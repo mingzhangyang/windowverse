@@ -1,5 +1,5 @@
 import {segmentGraphemes} from "../glyph/glyph";
-export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.1.0"; export const GLYPH_VERSION="embedded-16-v1";
+export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.2.0"; export const GLYPH_VERSION="embedded-16-v1";
 export type PlaybackMode="per-char"|"whole"|"per-word"|"per-line"|"scroll";
 export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir";
 export interface Scene{text:string;durationMs?:number}

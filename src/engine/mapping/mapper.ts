@@ -9,6 +9,14 @@ export class FacadeMapper{
   const gh=glyphs[0]?.length??0; const gw=glyphs[0]?.[0]?.length??0; const totalCols=gw*glyphs.length+opts.letterSpacing*Math.max(0,glyphs.length-1);
   const availCols=display.reduce((s,b)=>s+b.windowCols,0); const availRows=Math.min(...display.map(b=>b.windowRows));
   if(totalCols>availCols||gh>availRows){ const fb:Fallback=glyphs.length>1?"per-char":(gh>availRows?"scroll":"paginate"); return{placements:[],fallback:fb,reason:`need ${totalCols}x${gh}, have ${availCols}x${availRows}`,usedCols:totalCols,usedRows:gh}; }
+  // §5.2: a single glyph that fits on ONE display building goes there —
+  // centered in the building nearest the facade center — so no building
+  // gap ever cuts through its strokes.
+  if(glyphs.length===1){ const m=glyphs[0]!; const fit=display.filter(b=>b.windowCols>=gw&&b.windowRows>=gh);
+   if(fit.length){ const midIdx=Math.floor(display.length/2); let best=fit[0]!; let bestDist=Infinity; for(const b of fit){ const d=Math.abs(display.indexOf(b)-midIdx); if(d<bestDist){bestDist=d;best=b;} }
+    const colOff=Math.floor((best.windowCols-gw)/2); const rowOff=Math.floor((best.windowRows-gh)/2); const placements:MapResult["placements"]=[];
+    for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; placements.push({buildingId:best.id,row:rowOff+y,col:colOff+x,brightness:v}); }
+    return{placements,fallback:"none",reason:`ok (single building ${best.id})`,usedCols:gw,usedRows:gh}; } }
   // Center across display facade, preserving inter-building gaps: map logical columns sequentially skipping gap columns implicitly by advancing per building width
   const placements:MapResult["placements"]=[];
   let startBuilding=0; // compute offset centering: skip (availCols-totalCols)/2 logical cols across buildings

@@ -3,7 +3,7 @@ const MAX_DECODED=20000;
 const MAX_ENCODED=30000;
 function b64urlEncode(bytes:Uint8Array){let s=""; bytes.forEach(b=>s+=String.fromCharCode(b)); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
 function b64urlDecode(str:string){ const s=str.replace(/-/g,"+").replace(/_/g,"/"); const bin=atob(s.padEnd(Math.ceil(s.length/4)*4,"=")); return Uint8Array.from(bin,c=>c.charCodeAt(0)); }
-async function readBounded(stream:ReadableStream<Uint8Array>):Promise<Uint8Array>{
+async function readBounded(stream:ReadableStream<Uint8Array>):Promise<Uint8Array<ArrayBuffer>>{
  const reader=stream.getReader(); const chunks:Uint8Array[]=[]; let total=0;
  try{
   for(;;){const {done,value}=await reader.read(); if(done)break;
