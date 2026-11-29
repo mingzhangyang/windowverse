@@ -1,0 +1,1 @@
+import {test,expect} from '@playwright/test'; test('preview loads', async({page})=>{ await page.goto('/'); await expect(page.locator('canvas')).toBeVisible(); });
