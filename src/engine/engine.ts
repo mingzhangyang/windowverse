@@ -1,5 +1,6 @@
 import {
   validateShowConfig,
+  LIMITS,
   type ShowConfig,
 } from "./config/showConfig";
 import { CityGenerator, resolveLayout, type City, type LayoutMode } from "./city/city";
@@ -34,7 +35,7 @@ import {
   type ScheduleAt,
 } from "./animation/schedule";
 import { computeAnimatedFrame } from "./animation/animator";
-import { sanitizeForReducedMotion, type AnimationTriple } from "./animation/effects";
+import { MAX_PLAYBACK_SPEED, safeHoldEffect, sanitizeForReducedMotion, type AnimationTriple } from "./animation/effects";
 import { getPreset } from "./animation/presets";
 import {
   CanvasRenderer,
@@ -108,12 +109,20 @@ export class CityLightEngineImpl implements CityLightEngine {
       this.pausedElapsed = this.elapsedMs;
       this.startStamp = performance.now();
     }
-    this.speed = Math.min(4, Math.max(0.25, speed));
+    this.speed = Math.min(MAX_PLAYBACK_SPEED, Math.max(0.25, speed));
   }
   get elapsedMs(): number {
     if (!this.config) return 0;
-    if (this.playing) return this.pausedElapsed + (performance.now() - this.startStamp) * this.speed;
-    return this.pausedElapsed;
+    const elapsed = this.playing
+      ? this.pausedElapsed + (performance.now() - this.startStamp) * this.speed
+      : this.pausedElapsed;
+    return this.schedule && !this.schedule.loop ? Math.min(elapsed, this.durationMs) : elapsed;
+  }
+  /** Bounded UI position; the frame clock stays cumulative for looping. */
+  get positionMs(): number {
+    const duration = this.durationMs;
+    if (!duration) return 0;
+    return this.schedule?.loop ? this.elapsedMs % duration : Math.min(this.elapsedMs, duration);
   }
   /** effective reduced-motion: config flag or the explicit engine switch */
   get reducedMotion(): boolean {
@@ -227,8 +236,10 @@ export class CityLightEngineImpl implements CityLightEngine {
         }
       }
     });
+    const schedule = buildSchedule(items, cfg.playback.loop);
+    if (!schedule.segments.length || schedule.totalMs > LIMITS.timelineMs) throw new Error("invalid effective schedule");
     this.units = units;
-    this.schedule = buildSchedule(items, cfg.playback.loop);
+    this.schedule = schedule;
     this.autoFallbackNote = notes.join(" · ");
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
   }
@@ -272,6 +283,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     // first segment, without a next segment it degrades to fade.
     let nextMap: MapResult | null = null;
     let triple: AnimationTriple = reduced ? sanitizeForReducedMotion(unit.triple) : unit.triple;
+    triple = { ...triple, hold: safeHoldEffect(triple.hold, at.segment.holdMs, this.speed) };
+    const previous = this.units[at.segment.index - 1] ??
+      (cfg.playback.loop && timeMs >= this.durationMs ? this.units[this.units.length - 1] : undefined);
+    const incomingMorph = !reduced && at.phase === "enter" && unit.kind === "unit" &&
+      previous?.kind === "unit" && previous.triple.exit === "morph";
     if (at.phase === "exit" && unit.triple.exit === "morph" && !reduced) {
       const next = this.units[at.segment.index + 1] ?? (cfg.playback.loop ? this.units[0] : undefined);
       if (next && next.kind === "unit") nextMap = next.map;
@@ -282,13 +298,13 @@ export class CityLightEngineImpl implements CityLightEngine {
       map,
       nextMap,
       phase: at.phase,
-      progress: at.progress,
+      progress: incomingMorph ? 1 : at.progress,
       timeMs,
       triple,
       seed: cfg.seed,
       reducedMotion: reduced,
       ambientScale,
-      textColor: cfg.playback.enter || cfg.playback.hold || cfg.playback.exit ? "#ffe9b0" : getPreset(cfg.playback.preset).colorway,
+      textColor: getPreset(cfg.playback.preset).colorway,
     });
     // lighting.brightness scales text output on top of the animated frame
     if (cfg.lighting.brightness !== 1) {
@@ -320,6 +336,7 @@ export class CityLightEngineImpl implements CityLightEngine {
 
   play(): void {
     if (this.playing) return;
+    if (this.schedule && !this.schedule.loop && this.pausedElapsed >= this.durationMs) this.seek(0);
     this.playing = true;
     this.startStamp = performance.now();
   }
@@ -333,7 +350,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.play();
   }
   seek(timeMs: number): void {
-    this.pausedElapsed = Math.max(0, timeMs);
+    const end = this.schedule?.loop ? Math.max(0, this.durationMs - 0.000001) : this.durationMs;
+    this.pausedElapsed = Math.min(end, Math.max(0, timeMs));
     if (this.playing) this.startStamp = performance.now();
     this.renderAt(this.pausedElapsed);
   }

@@ -2,6 +2,7 @@ import {segmentGraphemes} from "../glyph/glyph";
 import {ENTER_IDS,EXIT_IDS,HOLD_IDS} from "../animation/effects";
 import {PRESET_IDS} from "../animation/presets";
 import {SCROLL_DIRECTIONS} from "../mapping/scroll";
+import {effectiveTimelineMs} from "../animation/schedule";
 export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.3.0"; export const GLYPH_VERSION="embedded-16-v1";
 export type PlaybackMode="per-char"|"whole"|"per-word"|"per-line"|"scroll";
 export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir";
@@ -32,8 +33,13 @@ export function validateShowConfig(v:unknown):{ok:true;config:ShowConfig}|{ok:fa
  if(!object(c.weather)||!label(c.weather.kind)||!unit(c.weather.intensity))e.push("invalid weather");
  if(!object(c.camera)||!label(c.camera.mode)||!label(c.aspectRatio))e.push("invalid camera or aspect ratio");
  if(!object(c.playback)||typeof c.playback.mode!=="string"||!modes.includes(c.playback.mode)||typeof c.playback.loop!=="boolean"||!duration(c.playback.enterMs)||!duration(c.playback.holdMs)||!duration(c.playback.exitMs))e.push("invalid playback mode, loop or phase duration");
- else{const pb=c.playback as Record<string,unknown>; if(pb.speed!==undefined&&!(typeof pb.speed==="number"&&Number.isFinite(pb.speed)&&pb.speed>=0.25&&pb.speed<=4))e.push("invalid playback speed"); if(pb.preset!==undefined&&!(typeof pb.preset==="string"&&(PRESET_IDS as string[]).includes(pb.preset)))e.push("invalid animation preset"); if(pb.enter!==undefined&&!(ENTER_IDS as string[]).includes(pb.enter as string))e.push("invalid enter effect"); if(pb.hold!==undefined&&!(HOLD_IDS as string[]).includes(pb.hold as string))e.push("invalid hold effect"); if(pb.exit!==undefined&&!(EXIT_IDS as string[]).includes(pb.exit as string))e.push("invalid exit effect"); if(pb.segmentSeparator!==undefined&&!(typeof pb.segmentSeparator==="string"&&pb.segmentSeparator.length<=4))e.push("invalid segment separator"); if(pb.scrollDirection!==undefined&&!(SCROLL_DIRECTIONS as string[]).includes(pb.scrollDirection as string))e.push("invalid scroll direction"); if(pb.lowMotion!==undefined&&typeof pb.lowMotion!=="boolean")e.push("invalid lowMotion flag"); if(Array.isArray(c.scenes)&&(c.playback.enterMs+c.playback.holdMs+c.playback.exitMs)*c.scenes.length>LIMITS.timelineMs)e.push("timeline must be at most 10 minutes");}
+ else{const pb=c.playback as Record<string,unknown>; if(pb.speed!==undefined&&!(typeof pb.speed==="number"&&Number.isFinite(pb.speed)&&pb.speed>=0.25&&pb.speed<=4))e.push("invalid playback speed"); if(pb.preset!==undefined&&!(typeof pb.preset==="string"&&(PRESET_IDS as string[]).includes(pb.preset)))e.push("invalid animation preset"); if(pb.enter!==undefined&&!(ENTER_IDS as string[]).includes(pb.enter as string))e.push("invalid enter effect"); if(pb.hold!==undefined&&!(HOLD_IDS as string[]).includes(pb.hold as string))e.push("invalid hold effect"); if(pb.exit!==undefined&&!(EXIT_IDS as string[]).includes(pb.exit as string))e.push("invalid exit effect"); if(pb.segmentSeparator!==undefined&&!(typeof pb.segmentSeparator==="string"&&pb.segmentSeparator.length<=4))e.push("invalid segment separator"); if(pb.scrollDirection!==undefined&&!(SCROLL_DIRECTIONS as string[]).includes(pb.scrollDirection as string))e.push("invalid scroll direction"); if(pb.lowMotion!==undefined&&typeof pb.lowMotion!=="boolean")e.push("invalid lowMotion flag");}
  if(typeof c.seed!=="number"||!Number.isFinite(c.seed))e.push("seed must be finite number");
+ if(!e.length){
+  const total=effectiveTimelineMs(c as unknown as ShowConfig);
+  if(total<=0)e.push("text produces no playback segments");
+  else if(total>LIMITS.timelineMs)e.push("timeline must be at most 10 minutes");
+ }
  return e.length?{ok:false,errors:e}:{ok:true,config:c as unknown as ShowConfig};
 }
 export function createTextShowConfig(base:ShowConfig,text:string):ShowConfig{

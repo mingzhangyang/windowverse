@@ -71,6 +71,12 @@ export class Player {
       const t0 = performance.now();
       this.engine.renderAt(this.engine.elapsedMs);
       this.engine.noteFrameDuration(performance.now() - t0);
+      if (!this.engine.schedule?.loop && this.engine.elapsedMs >= this.engine.durationMs) {
+        this.wantsPlayback = false;
+        this.stopLoop();
+        this.emitStatus();
+        return;
+      }
       if (++this.frameCount % 30 === 0) this.emitStatus();
       if (this.engine.isPlaying && this.raf === null) this.raf = requestAnimationFrame(loop);
     };
@@ -96,13 +102,14 @@ export class Player {
 
   replay(): void {
     this.wantsPlayback = true;
-    this.engine.replay();
+    if (!this.loading && this.engine.city) this.engine.seek(0);
     this.startIfReady();
     this.emitStatus();
   }
 
   /** Scrub to an exact show-time (transport is deterministic, §7). */
   seek(timeMs: number): void {
+    if (this.loading) return;
     this.engine.seek(timeMs);
     this.emitStatus();
   }
@@ -127,7 +134,7 @@ export class Player {
       note: e.autoFallbackNote,
       unit: at?.unit?.text ?? "",
       layout: e.layout,
-      timeMs: t,
+      timeMs: e.positionMs,
       durationMs: e.durationMs,
       phase: at?.phase ?? "",
     });

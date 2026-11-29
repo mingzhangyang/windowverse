@@ -5,6 +5,8 @@
 import { segmentGraphemes } from "../glyph/glyph";
 import type { PlaybackMode, Scene, ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
+import { CityGenerator, resolveLayout } from "../city/city";
+import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
 import type { AnimationTriple } from "./effects";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./effects";
 
@@ -132,6 +134,46 @@ export function segmentTiming(config: ShowConfig, scene: Scene | undefined): Seg
 export const SCROLL_COLS_PER_SEC = 9;
 export function scrollDurationMs(stripLen: number, facadeLen: number, colsPerSec = SCROLL_COLS_PER_SEC): number {
   return Math.max(1, Math.round(((stripLen + facadeLen) / colsPerSec) * 1000));
+}
+
+/** Exact schedule duration without glyph rasterization (both glyph sources
+ * produce square matrices of the configured size). */
+export function effectiveTimelineMs(cfg: ShowConfig): number {
+  const mode = cfg.playback.mode;
+  const size = cfg.typography.matrixSize;
+  const spacing = cfg.typography.letterSpacing;
+  const totalGraphemes = cfg.scenes.reduce((n, s) => n + segmentGraphemes(s.text).length, 0);
+  const city = mode === "per-char" ? null : new CityGenerator().generate(
+    cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, { totalGraphemes, mode }), size,
+  );
+  const facade = city ? facadeColumns(city) : undefined;
+  const wide = city ? widestDisplayBuilding(city) : undefined;
+  const display = facade?.buildings ?? [];
+  const tall = display.filter(b => b.windowRows >= size);
+  const eligible = tall.length ? tall : display;
+  const cols = eligible.reduce((sum, b) => sum + b.windowCols, 0);
+  const rows = Math.min(...eligible.map(b => b.windowRows));
+  let total = 0;
+  for (const scene of cfg.scenes) {
+    const timing = segmentTiming(cfg, scene);
+    const unitMs = timing.enterMs + timing.holdMs + timing.exitMs;
+    if (mode === "scroll") {
+      const horizontal = !["btt", "ttb"].includes(cfg.playback.scrollDirection ?? "rtl");
+      const count = segmentGraphemes(scene.text).length;
+      const stripLen = count * size + Math.max(0, count - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
+      const extent = horizontal ? facade!.minRows : (wide?.windowCols ?? 0);
+      const length = horizontal ? facade!.totalCols : (wide?.windowRows ?? 0);
+      total += size > extent ? count * unitMs : scrollDurationMs(stripLen, length);
+      continue;
+    }
+    for (const segment of segmentSceneText(scene.text, mode, cfg.playback.segmentSeparator)) {
+      const count = segmentGraphemes(segment).length;
+      const fits = eligible.length > 0 && size <= rows &&
+        size * count + spacing * Math.max(0, count - 1) <= cols;
+      total += (mode !== "per-char" && count > 1 && !fits ? count : 1) * unitMs;
+    }
+  }
+  return total;
 }
 
 /**

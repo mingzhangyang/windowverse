@@ -108,7 +108,11 @@ export function morphPlacements(a: MapResult, b: MapResult, progress: number): M
     const key = `${p.buildingId}:${p.row}:${p.col}`;
     if (sharedKeys.has(key)) {
       const prev = out.get(key);
-      const brightness = Math.max(prev?.brightness ?? 0, p.brightness);
+      const from = prev?.brightness ?? p.brightness;
+      const peak = Math.max(from, p.brightness);
+      const brightness = progress <= 0.5
+        ? from + (peak - from) * easeInOut(progress * 2)
+        : peak + (p.brightness - peak) * easeInOut((progress - 0.5) * 2);
       out.set(key, { ...p, brightness });
     } else if (fadeIn > 0.01) {
       out.set(key, { ...p, brightness: p.brightness * fadeIn });

@@ -10,9 +10,8 @@
 // makes every threshold effect monotonic in phase progress by construction.
 //
 // Flash safety (§7): the only time-driven hold oscillation is twinkle at
-// ~1.1 Hz; all other hold effects are driven by phase progress (one cycle
-// per hold phase). MAX_FLASH_HZ documents the global guard: no hold effect
-// may oscillate a window faster than 3 Hz.
+// a period safe even at 4x; progress-driven holds are guarded against
+// their effective wall-clock duration by safeHoldEffect.
 
 export interface WindowContext {
   /** facade key `${buildingId}:${row}:${col}` */
@@ -47,6 +46,8 @@ export interface EffectOutput {
 export type EffectFn = (ctx: WindowContext, progress: number, timeMs: number) => EffectOutput;
 
 export const MAX_FLASH_HZ = 3;
+export const MAX_PLAYBACK_SPEED = 4;
+export const TWINKLE_PERIOD_MS = 1500;
 
 export const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 export const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
@@ -106,7 +107,7 @@ export type EnterEffectId = keyof typeof ENTER_EFFECTS;
 
 // ---------------------------------------------------------------------------
 // Hold effects (§7.2). Driven by hold-phase progress (one cycle per hold)
-// except twinkle, which is time-driven at ~1.1 Hz (period 900 ms < 3 Hz cap).
+// except twinkle, whose show-time period remains safe at maximum speed.
 // ---------------------------------------------------------------------------
 const GOLD_CYCLE = ["#fff3d6", "#ffe9b0", "#ffd166", "#ffb26b", "#ffe9b0"];
 function cycleColor(at: number): string {
@@ -129,7 +130,7 @@ export const HOLD_EFFECTS = {
   }),
   twinkle: (ctx: WindowContext, _p: number, timeMs: number) =>
     ctx.rand > 0.8
-      ? { m: 0.72 + 0.28 * Math.sin((timeMs / 900) * Math.PI * 2 + ctx.rand * Math.PI * 2) }
+      ? { m: 0.72 + 0.28 * Math.sin((timeMs / TWINKLE_PERIOD_MS) * Math.PI * 2 + ctx.rand * Math.PI * 2) }
       : { m: 0.96 },
   heartbeat: (_ctx: WindowContext, p: number, _timeMs: number) => {
     const bump = (c: number, w: number) => Math.exp(-Math.pow((p - c) / w, 2));
@@ -148,6 +149,14 @@ export const HOLD_EFFECTS = {
   }),
 } satisfies Record<string, EffectFn>;
 export type HoldEffectId = keyof typeof HOLD_EFFECTS;
+
+/** Heartbeat pulse centers are 0.20 of the hold apart. Guard their tighter
+ * interval as well as the other effects' single-cycle durations. */
+export function safeHoldEffect(hold: HoldEffectId, holdMs: number, speed: number): HoldEffectId {
+  const realDuration = holdMs / speed;
+  const interval = hold === "heartbeat" ? realDuration * 0.20 : realDuration;
+  return hold !== "static" && interval < 1000 / MAX_FLASH_HZ ? "static" : hold;
+}
 
 // ---------------------------------------------------------------------------
 // Exit effects (§7.3). gravity-fall and particle-disintegrate also transform

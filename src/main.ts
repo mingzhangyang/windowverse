@@ -26,7 +26,7 @@ const player = new Player(canvas, {
     $("unit").textContent = s.unit ? `now showing: ${s.unit} (${s.phase})` : "";
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
     if (!scrubbing && s.durationMs > 0) {
-      input("seek").value = String(Math.round((s.timeMs / s.durationMs) * 1000) % 1001);
+      input("seek").value = String(Math.round((s.timeMs / s.durationMs) * 1000));
     }
     player.engine.lowMotion =
       input("lowMotion").checked ||
@@ -49,13 +49,14 @@ function readControls(): ShowConfig {
   const candidate = Number(input("seed").value);
   const seed = Number.isFinite(candidate) ? candidate : cfg.seed;
   const mode = select("pbMode").value as PlaybackMode;
-  const scenes =
-    mode === "per-char"
-      ? segmentGraphemes(text).map((ch) => ({ text: ch }))
-      : [{ text }];
+  const textChanged = text !== cfg.scenes.map(s => s.text).join("");
+  const regroup = mode !== cfg.playback.mode && cfg.scenes.every(
+    s => Object.keys(s).length === 1 && segmentGraphemes(s.text).length === 1,
+  );
+  const scenes = textChanged || regroup ? [{ text }] : cfg.scenes;
   const candidateCfg: ShowConfig = {
     ...cfg,
-    title: text,
+    title: textChanged ? text.slice(0, 80) : cfg.title,
     scenes,
     seed,
     city: { ...cfg.city, layout: select("layout").value || cfg.city.layout },
@@ -74,12 +75,27 @@ function readControls(): ShowConfig {
     },
   };
   const result = validateShowConfig(candidateCfg);
-  return result.ok ? result.config : cfg;
+  if (!result.ok) throw new Error(result.errors.join("; "));
+  return result.config;
 }
 
-async function reload(): Promise<void> {
-  cfg = readControls();
-  await player.load(cfg);
+let reloadRevision = 0;
+async function reload(intent?: "play" | "replay"): Promise<void> {
+  const revision = ++reloadRevision;
+  try {
+    const next = readControls();
+    $("status").textContent = "";
+    if (JSON.stringify(next) !== JSON.stringify(cfg)) {
+      cfg = next;
+      const pending = player.load(cfg);
+      // Queue intent before awaiting: later Pause or reload wins.
+      if (intent) player.play();
+      await pending;
+    } else if (intent === "replay") player.replay();
+    else if (intent === "play") player.play();
+  } catch (e) {
+    if (revision === reloadRevision) $("status").textContent = "Cannot play: " + (e as Error).message;
+  }
 }
 
 function syncControlsFromConfig(): void {
@@ -119,9 +135,9 @@ async function init(): Promise<void> {
   await player.load(cfg);
   player.play();
 
-  $("play").onclick = () => player.play();
+  $("play").onclick = () => void reload("play");
   $("pause").onclick = () => player.pause();
-  $("replay").onclick = () => player.replay();
+  $("replay").onclick = () => void reload("replay");
   for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir"]) {
     select(id).onchange = () => void reload();
   }
@@ -132,7 +148,11 @@ async function init(): Promise<void> {
     select("exitFx").value = preset.exit;
     void reload();
   };
-  select("speed").onchange = () => player.setSpeed(Number(select("speed").value) || 1);
+  select("speed").onchange = () => {
+    const speed = Number(select("speed").value) || 1;
+    cfg.playback.speed = speed;
+    player.setSpeed(speed);
+  };
   input("loop").onchange = () => void reload();
   input("lowMotion").onchange = () => void reload();
   input("separator").onchange = () => void reload();
@@ -145,6 +165,7 @@ async function init(): Promise<void> {
   const seek = input("seek");
   seek.addEventListener("pointerdown", () => { scrubbing = true; });
   seek.addEventListener("pointerup", () => { scrubbing = false; });
+  seek.addEventListener("pointercancel", () => { scrubbing = false; });
   seek.addEventListener("input", () => {
     const dur = player.engine.durationMs;
     if (dur > 0) player.seek((Number(seek.value) / 1000) * dur);

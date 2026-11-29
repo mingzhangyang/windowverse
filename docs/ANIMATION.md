@@ -107,10 +107,11 @@ without computing a frame. `frameAt(t)` remains the pure frame function.
 
 ## Motion safety (§7)
 
-- Global flash guard: no hold effect may oscillate a window faster than
-  **3 Hz** (`MAX_FLASH_HZ`). The only time-driven hold oscillation is
-  twinkle at ~1.1 Hz (900 ms period); all other holds run one cycle per
-  hold phase. Tested by sampling.
+- Hold-effect flash guard: the real-time frequency limit is **3 Hz**
+  (`MAX_FLASH_HZ`). Twinkle uses a 1500 ms show-time period (2.67 Hz at
+  4x). Progress-driven effects use the effective hold duration and current
+  speed; unsafe intervals fall back to static, including the tighter
+  spacing between heartbeat pulses.
 - Reduced motion — from `prefers-reduced-motion` (harness wires it to
   `engine.lowMotion`) or the config's `playback.lowMotion`:
   `sanitizeForReducedMotion` swaps converge/disintegrate-class effects to
