@@ -1,0 +1,154 @@
+// Deterministic scene schedule (spec §6/§7). Scenes are segmented into
+// playback segments by mode; every segment gets explicit enter/hold/exit
+// durations on a single show-time axis. The frame state at time t is a pure
+// function of this schedule — no wall clock anywhere.
+import { segmentGraphemes } from "../glyph/glyph";
+import type { PlaybackMode, Scene, ShowConfig } from "../config/showConfig";
+import { getPreset } from "./presets";
+import type { AnimationTriple } from "./effects";
+import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./effects";
+
+/**
+ * Split one scene's text into playback segments for a mode (§6):
+ * - per-char: grapheme clusters (never UTF-16 code units)
+ * - per-word: by the user's segment separator when present in the text,
+ *   else by whitespace (EN words), else graphemes (ZH without markers)
+ * - per-line: by newline, then by separator when provided
+ * - whole / scroll: the scene stays intact
+ */
+export function segmentSceneText(text: string, mode: PlaybackMode, separator?: string): string[] {
+  const sep = separator && separator.length > 0 ? separator : undefined;
+  switch (mode) {
+    case "per-char":
+      return segmentGraphemes(text);
+    case "per-word": {
+      if (sep && text.includes(sep)) return text.split(sep).filter((s) => s.length > 0);
+      if (/\s/.test(text)) return text.split(/\s+/).filter((s) => s.length > 0);
+      return segmentGraphemes(text);
+    }
+    case "per-line": {
+      let lines = text.split(/\r?\n/);
+      if (sep) lines = lines.flatMap((l) => l.split(sep));
+      return lines.filter((s) => s.length > 0);
+    }
+    default:
+      return [text];
+  }
+}
+
+export interface SegmentTiming {
+  enterMs: number;
+  holdMs: number;
+  exitMs: number;
+}
+
+export interface ScheduleSegment extends SegmentTiming {
+  index: number;
+  sceneIndex: number;
+  text: string;
+  kind: "unit" | "scroll";
+  startMs: number;
+  endMs: number;
+}
+
+export interface Schedule {
+  segments: ScheduleSegment[];
+  totalMs: number;
+  loop: boolean;
+}
+
+/** Lay out segments back-to-back on the show-time axis. Pure. */
+export function buildSchedule(
+  items: ({ sceneIndex: number; text: string; kind: "unit" | "scroll" } & SegmentTiming)[],
+  loop: boolean,
+): Schedule {
+  const segments: ScheduleSegment[] = [];
+  let t = 0;
+  items.forEach((it, i) => {
+    const dur = it.enterMs + it.holdMs + it.exitMs;
+    segments.push({ ...it, index: i, startMs: t, endMs: t + dur });
+    t += dur;
+  });
+  return { segments, totalMs: t, loop };
+}
+
+export type SchedulePhase = "enter" | "hold" | "exit" | "done";
+export interface ScheduleAt {
+  segment: ScheduleSegment;
+  phase: SchedulePhase;
+  /** progress within the current phase, 0..1 */
+  progress: number;
+  /** progress within the whole segment, 0..1 */
+  segmentProgress: number;
+}
+
+/** Look up (segment, phase, progress) at show-time t. Pure + deterministic. */
+export function scheduleAt(schedule: Schedule, timeMs: number): ScheduleAt {
+  const segs = schedule.segments;
+  if (!segs.length) throw new Error("empty schedule");
+  let t = timeMs;
+  if (schedule.loop && schedule.totalMs > 0) {
+    t = ((timeMs % schedule.totalMs) + schedule.totalMs) % schedule.totalMs;
+  }
+  if (t >= schedule.totalMs) {
+    const last = segs[segs.length - 1]!;
+    return { segment: last, phase: "done", progress: 1, segmentProgress: 1 };
+  }
+  // linear scan is fine: schedules are capped at LIMITS.scenes segments
+  let seg = segs[segs.length - 1]!;
+  for (const s of segs) {
+    if (t < s.endMs) { seg = s; break; }
+  }
+  const local = t - seg.startMs;
+  const segDur = Math.max(1, seg.endMs - seg.startMs);
+  if (seg.kind === "scroll") {
+    // A scroll segment is one continuous hold: progress drives the strip.
+    return { segment: seg, phase: "hold", progress: local / segDur, segmentProgress: local / segDur };
+  }
+  if (local < seg.enterMs) {
+    return { segment: seg, phase: "enter", progress: seg.enterMs ? local / seg.enterMs : 1, segmentProgress: local / segDur };
+  }
+  if (local < seg.enterMs + seg.holdMs) {
+    const p = seg.holdMs ? (local - seg.enterMs) / seg.holdMs : 1;
+    return { segment: seg, phase: "hold", progress: p, segmentProgress: local / segDur };
+  }
+  const p = seg.exitMs ? (local - seg.enterMs - seg.holdMs) / seg.exitMs : 1;
+  return { segment: seg, phase: "exit", progress: p, segmentProgress: local / segDur };
+}
+
+/** Base timing for one static segment: preset timing scale applied to the
+ * configured phase durations; a scene's own durationMs overrides hold. */
+export function segmentTiming(config: ShowConfig, scene: Scene | undefined): SegmentTiming {
+  const preset = getPreset(config.playback.preset);
+  const s = preset.timingScale;
+  return {
+    enterMs: Math.round(config.playback.enterMs * s),
+    holdMs: Math.round((scene?.durationMs ?? config.playback.holdMs) * s),
+    exitMs: Math.round(config.playback.exitMs * s),
+  };
+}
+
+/** Scroll speed: facade columns per second at playback speed 1 (§6.5). */
+export const SCROLL_COLS_PER_SEC = 9;
+export function scrollDurationMs(stripLen: number, facadeLen: number, colsPerSec = SCROLL_COLS_PER_SEC): number {
+  return Math.max(1, Math.round(((stripLen + facadeLen) / colsPerSec) * 1000));
+}
+
+/**
+ * Resolve the effective animation triple for a scene: preset first, then
+ * config-level effect ids, then per-scene overrides (§7: the three phases
+ * are independently selectable per scene).
+ */
+export function resolveTriple(config: ShowConfig, scene?: Scene): AnimationTriple {
+  const preset = getPreset(config.playback.preset);
+  const pb = config.playback as ShowConfig["playback"] & {
+    enter?: string; hold?: string; exit?: string;
+  };
+  const pick = <T extends string>(sceneVal: string | undefined, cfgVal: string | undefined, presetVal: T, valid: readonly string[]): T =>
+    (sceneVal && valid.includes(sceneVal) ? sceneVal : cfgVal && valid.includes(cfgVal) ? cfgVal : presetVal) as T;
+  return {
+    enter: pick(scene?.enter, pb.enter, preset.enter, ENTER_IDS),
+    hold: pick(scene?.hold, pb.hold, preset.hold, HOLD_IDS),
+    exit: pick(scene?.exit, pb.exit, preset.exit, EXIT_IDS),
+  };
+}

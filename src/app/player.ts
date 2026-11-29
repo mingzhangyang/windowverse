@@ -8,6 +8,9 @@ export interface PlayerStatus {
   note: string;
   unit: string;
   layout: string;
+  timeMs: number;
+  durationMs: number;
+  phase: string;
 }
 
 /** Owns the animation callback; the engine owns the running clock.
@@ -92,8 +95,20 @@ export class Player {
   }
 
   replay(): void {
-    this.engine.seek(0);
-    this.play();
+    this.wantsPlayback = true;
+    this.engine.replay();
+    this.startIfReady();
+    this.emitStatus();
+  }
+
+  /** Scrub to an exact show-time (transport is deterministic, §7). */
+  seek(timeMs: number): void {
+    this.engine.seek(timeMs);
+    this.emitStatus();
+  }
+
+  setSpeed(speed: number): void {
+    this.engine.setSpeed(speed);
   }
 
   private handleVisibility(): void {
@@ -105,12 +120,17 @@ export class Player {
     if (!this.onStatus) return;
     const e = this.engine;
     const t = e.elapsedMs;
-    const unit = e.units.length && e.config
-      ? e.units[Math.min(e.units.length - 1, Math.floor(t / Math.max(1,
-        e.config.playback.enterMs + e.config.playback.holdMs + e.config.playback.exitMs)) % e.units.length)]?.text ?? ""
-      : "";
-    this.onStatus({ quality: e.quality.level, font: e.fontStatus.status + " (" + e.fontStatus.fontId + ")",
-      note: e.autoFallbackNote, unit, layout: e.layout });
+    const at = e.transportAt(t);
+    this.onStatus({
+      quality: e.quality.level,
+      font: e.fontStatus.status + " (" + e.fontStatus.fontId + ")",
+      note: e.autoFallbackNote,
+      unit: at?.unit?.text ?? "",
+      layout: e.layout,
+      timeMs: t,
+      durationMs: e.durationMs,
+      phase: at?.phase ?? "",
+    });
   }
 
   destroy(): void {

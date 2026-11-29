@@ -1,14 +1,21 @@
 import { Player } from "./app/player";
 import {
   createDefaultShowConfig,
-  createTextShowConfig,
+  validateShowConfig,
+  type PlaybackMode,
   type ShowConfig,
 } from "./engine/config/showConfig";
+import { segmentGraphemes } from "./engine/glyph/glyph";
+import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
+import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 
 const canvas = document.getElementById("stage") as HTMLCanvasElement;
 const $ = (id: string) => document.getElementById(id)!;
+const input = (id: string) => $(id) as HTMLInputElement;
+const select = (id: string) => $(id) as HTMLSelectElement;
 let cfg: ShowConfig = createDefaultShowConfig();
+let scrubbing = false;
 
 const player = new Player(canvas, {
   onStatus: (s) => {
@@ -16,20 +23,58 @@ const player = new Player(canvas, {
     $("font").textContent = `font: ${s.font}`;
     $("layoutNow").textContent = `layout: ${s.layout}`;
     $("note").textContent = s.note;
-    $("unit").textContent = s.unit ? `now showing: ${s.unit}` : "";
+    $("unit").textContent = s.unit ? `now showing: ${s.unit} (${s.phase})` : "";
+    $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
+    if (!scrubbing && s.durationMs > 0) {
+      input("seek").value = String(Math.round((s.timeMs / s.durationMs) * 1000) % 1001);
+    }
+    player.engine.lowMotion =
+      input("lowMotion").checked ||
+      (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   },
 });
 
+function fillOptions(sel: HTMLSelectElement, values: readonly string[], labels?: Map<string, string>): void {
+  sel.innerHTML = "";
+  for (const v of values) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = labels?.get(v) ?? v;
+    sel.appendChild(o);
+  }
+}
+
 function readControls(): ShowConfig {
-  const text = ($("text") as HTMLInputElement).value;
-  const layout = ($("layout") as HTMLSelectElement).value || cfg.city.layout;
-  const candidate = Number(($("seed") as HTMLInputElement).value);
+  const text = input("text").value;
+  const candidate = Number(input("seed").value);
   const seed = Number.isFinite(candidate) ? candidate : cfg.seed;
-  const base: ShowConfig = { ...cfg, seed, city: { ...cfg.city, layout } };
-  // Replay/city-only changes must keep canonical scene boundaries and metadata.
-  if (text === cfg.scenes.map(s => s.text).join("")) return base;
-  try { return createTextShowConfig(base, text); }
-  catch { return base; }
+  const mode = select("pbMode").value as PlaybackMode;
+  const scenes =
+    mode === "per-char"
+      ? segmentGraphemes(text).map((ch) => ({ text: ch }))
+      : [{ text }];
+  const candidateCfg: ShowConfig = {
+    ...cfg,
+    title: text,
+    scenes,
+    seed,
+    city: { ...cfg.city, layout: select("layout").value || cfg.city.layout },
+    playback: {
+      ...cfg.playback,
+      mode,
+      preset: select("preset").value,
+      enter: select("enterFx").value,
+      hold: select("holdFx").value,
+      exit: select("exitFx").value,
+      speed: Number(select("speed").value) || 1,
+      loop: input("loop").checked,
+      lowMotion: input("lowMotion").checked,
+      segmentSeparator: input("separator").value,
+      scrollDirection: select("scrollDir").value,
+    },
+  };
+  const result = validateShowConfig(candidateCfg);
+  return result.ok ? result.config : cfg;
 }
 
 async function reload(): Promise<void> {
@@ -37,7 +82,30 @@ async function reload(): Promise<void> {
   await player.load(cfg);
 }
 
+function syncControlsFromConfig(): void {
+  input("text").value = cfg.scenes.map((s) => s.text).join("");
+  input("seed").value = String(cfg.seed);
+  select("layout").value = cfg.city.layout;
+  select("pbMode").value = cfg.playback.mode;
+  select("preset").value = cfg.playback.preset ?? "romantic-letter";
+  const preset = getPreset(cfg.playback.preset);
+  select("enterFx").value = cfg.playback.enter ?? preset.enter;
+  select("holdFx").value = cfg.playback.hold ?? preset.hold;
+  select("exitFx").value = cfg.playback.exit ?? preset.exit;
+  select("speed").value = String(cfg.playback.speed ?? 1);
+  input("loop").checked = cfg.playback.loop;
+  input("lowMotion").checked = cfg.playback.lowMotion ?? false;
+  input("separator").value = cfg.playback.segmentSeparator ?? "";
+  select("scrollDir").value = cfg.playback.scrollDirection ?? "rtl";
+}
+
 async function init(): Promise<void> {
+  fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
+    new Map(ANIMATION_PRESETS.map((p) => [p.id, `${p.nameZh} ${p.nameEn}`])));
+  fillOptions(select("enterFx"), ENTER_IDS);
+  fillOptions(select("holdFx"), HOLD_IDS);
+  fillOptions(select("exitFx"), EXIT_IDS);
+
   const hash = location.hash;
   if (hash.includes("s=")) {
     try {
@@ -47,25 +115,40 @@ async function init(): Promise<void> {
       $("mode").textContent = "Invalid share link: " + (e as Error).message;
     }
   }
-  ($("text") as HTMLInputElement).value = cfg.scenes.map((s) => s.text).join("");
-  ($("seed") as HTMLInputElement).value = String(cfg.seed);
-  ($("layout") as HTMLSelectElement).value = cfg.city.layout;
+  syncControlsFromConfig();
   await player.load(cfg);
   player.play();
 
   $("play").onclick = () => player.play();
   $("pause").onclick = () => player.pause();
-  $("replay").onclick = () => {
+  $("replay").onclick = () => player.replay();
+  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir"]) {
+    select(id).onchange = () => void reload();
+  }
+  select("preset").onchange = () => {
+    const preset = getPreset(select("preset").value);
+    select("enterFx").value = preset.enter;
+    select("holdFx").value = preset.hold;
+    select("exitFx").value = preset.exit;
     void reload();
-    player.play(); // queue intent now; a later Pause or reload takes precedence
   };
-  $("layout").onchange = () => void reload();
-  $("seed").onchange = () => void reload();
-  $("regen").onclick = () => {
-    if (($("lockSeed") as HTMLInputElement).checked) return;
-    ($("seed") as HTMLInputElement).value = String(Math.floor(Math.random() * 1_000_000));
+  select("speed").onchange = () => player.setSpeed(Number(select("speed").value) || 1);
+  input("loop").onchange = () => void reload();
+  input("lowMotion").onchange = () => void reload();
+  input("separator").onchange = () => void reload();
+  input("seed").onchange = () => void reload();
+  input("regen").onclick = () => {
+    if (input("lockSeed").checked) return;
+    input("seed").value = String(Math.floor(Math.random() * 1_000_000));
     void reload();
   };
+  const seek = input("seek");
+  seek.addEventListener("pointerdown", () => { scrubbing = true; });
+  seek.addEventListener("pointerup", () => { scrubbing = false; });
+  seek.addEventListener("input", () => {
+    const dur = player.engine.durationMs;
+    if (dur > 0) player.seek((Number(seek.value) / 1000) * dur);
+  });
   $("share").onclick = async () => {
     const status = $("status");
     try {
