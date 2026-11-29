@@ -1,4 +1,3 @@
-
 import type {City} from "../city/city"; import type {MapResult} from "../mapping/mapper";
 // Pure frame computation (testable/benchable without DOM)
 export function computeFrame(city:City, mapped:MapResult, intensity:number){ const lit=new Map<string,number>(); for(const p of mapped.placements) lit.set(`${p.buildingId}:${p.row}:${p.col}`,p.brightness*intensity); let ambient=0; for(const b of city.buildings) for(const win of b.windows) if(win.baseBrightness>0) ambient++; return{lit,ambientCount:ambient,totalWindows:city.buildings.reduce((s,b)=>s+b.windows.length,0)}; }
@@ -13,10 +12,10 @@ export class CanvasRenderer{
    s.fillStyle="rgba(10,18,36,0.8)"; for(let i=0;i<20;i++){const bw=W/20; s.fillRect(i*bw,horizon-60-((i*37)%50),bw,120);} this.staticCache=sc; }
   ctx.drawImage(this.staticCache,0,0);
   const frame=computeFrame(city,mapped,intensity); const scaleX=W/Math.max(1,city.buildings.reduce((s,b)=>s+b.width+12,0));
-  let x=0; const drawBuildings=(mirror:boolean)=>{ let bx=0; for(const b of city.buildings){ const bw=b.width*scaleX, bh=b.height*(mirror?0.55:1), by=mirror?horizon+8:horizon-bh; ctx.fillStyle=b.isDisplay?"#16233f":"#101a30"; ctx.fillRect(bx,by,bw,bh); const cw=bw/b.windowCols, ch=bh/b.windowRows; for(const win of b.windows){ const key=`${b.id}:${win.row}:${win.col}`; const textB=frame.lit.get(key); const base=win.baseBrightness; const wx=bx+win.col*cw, wy=by+win.row*ch; if(textB!==undefined&&textB>0.03){ ctx.globalAlpha=Math.min(1,textB); ctx.drawImage(this.glow,wx-2,wy-2,cw+4,ch+4); ctx.fillStyle="#ffe9b0"; ctx.fillRect(wx+1,wy+1,Math.max(1,cw-2),Math.max(1,ch-2)); ctx.globalAlpha=1; } else if(base>0){ ctx.globalAlpha=mirror?base*0.35:base*0.7; ctx.fillStyle="#c9a86a"; ctx.fillRect(wx+1,wy+1,Math.max(1,cw-2),Math.max(1,ch-2)); ctx.globalAlpha=1; } } bx+=bw+6; } };
+  const drawBuildings=(mirror:boolean)=>{ const opacity=mirror?0.45:1; let bx=0; for(const b of city.buildings){ const bw=b.width*scaleX, bh=b.height*(mirror?0.55:1), by=mirror?horizon+8:horizon-bh; ctx.globalAlpha=opacity; ctx.fillStyle=b.isDisplay?"#16233f":"#101a30"; ctx.fillRect(bx,by,bw,bh); const cw=bw/b.windowCols, ch=bh/b.windowRows; for(const win of b.windows){ const key=`${b.id}:${win.row}:${win.col}`; const textB=frame.lit.get(key); const base=win.baseBrightness; const wx=bx+win.col*cw, wy=by+(mirror?b.windowRows-1-win.row:win.row)*ch; if(textB!==undefined&&textB>0.03){ ctx.globalAlpha=opacity*Math.min(1,textB); ctx.drawImage(this.glow,wx-2,wy-2,cw+4,ch+4); ctx.fillStyle="#ffe9b0"; ctx.fillRect(wx+1,wy+1,Math.max(1,cw-2),Math.max(1,ch-2)); } else if(base>0){ ctx.globalAlpha=opacity*base*0.7; ctx.fillStyle="#c9a86a"; ctx.fillRect(wx+1,wy+1,Math.max(1,cw-2),Math.max(1,ch-2)); } } bx+=bw+6; } ctx.globalAlpha=1; };
   drawBuildings(false);
-  // water reflection: mirrored, alpha-attenuated, synced because same frame.lit used
-  ctx.save(); ctx.globalAlpha=0.45; drawBuildings(true); ctx.restore(); ctx.fillStyle="rgba(30,60,110,0.25)"; ctx.fillRect(0,horizon,W,H-horizon);
+  // water reflection: reverse window rows, attenuate all building/window layers, reuse same frame.lit
+  ctx.save(); drawBuildings(true); ctx.restore(); ctx.fillStyle="rgba(30,60,110,0.25)"; ctx.fillRect(0,horizon,W,H-horizon);
  }
  destroy(){this.staticCache=null;}
 }
