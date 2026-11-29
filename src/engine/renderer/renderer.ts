@@ -1,4 +1,4 @@
-import type { Building, City } from "../city/city";
+import { hashSeed, type Building, type City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
 
@@ -163,7 +163,7 @@ export function staticCacheKey(seed: number, w: number, h: number, theme: string
   return `static|${seed}|${w}x${h}|${theme}`;
 }
 export function structureCacheKey(city: City, w: number, h: number, theme: string): string {
-  return `struct|${city.seed}|${city.layout}|${city.worldWidth}|${city.buildings.length}|${w}x${h}|${theme}`;
+  return `struct|${city.seed}|${city.layout}|${city.worldWidth}x${city.worldHeight}|${city.buildings.length}|${w}x${h}|${theme}`;
 }
 
 export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
@@ -211,6 +211,8 @@ export class CanvasRenderer {
     this.canvas.height = h;
     this.staticCache = null;
     this.structureCache = null;
+    this.staticKey = "";
+    this.structureKey = "";
     this.geom = null;
   }
 
@@ -238,7 +240,7 @@ export class CanvasRenderer {
   private computeGeom(city: City, W: number, H: number): SceneGeom {
     const horizon = H * 0.78;
     const scaleX = W / city.worldWidth;
-    const scaleY = (H * 0.74) / 540;
+    const scaleY = (H * 0.74) / city.worldHeight;
     const winGeom = new Map<string, ScreenWin>();
     const buildingRects = new Map<string, { x: number; top: number; w: number; h: number }>();
     for (const b of city.buildings) {
@@ -304,14 +306,15 @@ export class CanvasRenderer {
     s.fill();
     // Layer 2: far skyline silhouette
     s.fillStyle = "rgba(8,14,30,0.85)";
+    const skylineSeed = hashSeed(city.seed);
     let fx = -10;
     let i = 0;
     while (fx < W + 20) {
-      const bw = 26 + ((i * 53 + city.seed) % 44);
-      const bh = 40 + ((i * 37 + city.seed * 3) % 85);
+      const bw = 26 + ((i * 53 + skylineSeed) % 44);
+      const bh = 40 + ((i * 37 + skylineSeed * 3) % 85);
       s.fillRect(fx, horizon - bh, bw, bh);
-      if ((i + city.seed) % 5 === 0) s.fillRect(fx + bw / 2 - 1, horizon - bh - 12, 2, 12);
-      fx += bw + 4 + ((i * 29) % 12);
+      if ((i + skylineSeed) % 5 === 0) s.fillRect(fx + bw / 2 - 1, horizon - bh - 12, 2, 12);
+      fx += bw + 4 + ((i * 29) % 12); // at least 30 pixels forward
       i++;
     }
     // Layer 7 (static part): horizon haze / light pollution

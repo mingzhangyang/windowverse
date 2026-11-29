@@ -13,11 +13,13 @@ def("A",["................",".......##.......","......####......",".....##..##..
 def("♡",["................","..###......###..",".#####....#####.","###############.","###############.",".#############..","..###########...","...#########....","....#######.....",".....#####......","......###.......",".......#........","................","................","................","................"]);
 def("♥",B["♡"]!); def("★",["................",".......#........","......###.......","......###.......",".#############..","..###########...","...#########....","....#######.....","....##...##.....","...##.....##....","..##.......##...",".##.........##..","................","................","................","................"]);
 def("☺",["................","....########....","..##........##..",".#............#.","#...##....##...#","#..............#","#..............#","#...#......#...#",".#...######...#.","..##........##..","....########....","................","................","................","................","................"]);
+def("\uFFFD",["................","...##########...","..##........##..","..##..####..##..","..##.##..##.##..","..##.....##.##..","..##....##..##..","..##...##...##..","..##...##...##..","..##........##..","..##...##...##..","..##...##...##..","..##........##..","...##########...","................","................"]);
 export const PATTERNS:Record<string,string>={"♡":"♡","♥":"♥","★":"★","☺":"☺",":)":"☺"};
 export class EmbeddedGlyphSource{
- has(g:string){return g in B}
+ has(g:string){return Object.hasOwn(B,g)}
  rasterize(g:string,size=16):BrightnessMatrix{
-   const src=B[g]??B["A"]!; const out:BrightnessMatrix=[];
+   if (/^\s+$/u.test(g)) return Array.from({length:size},()=>Array<number>(size).fill(0));
+   const src=this.has(g)?B[g]!:B["\uFFFD"]!; const out:BrightnessMatrix=[];
    for(let y=0;y<size;y++){const row:number[]=[]; const sy=Math.min(15,Math.floor(y*16/size)); for(let x=0;x<size;x++){const sx=Math.min(15,Math.floor(x*16/size)); row.push(src[sy]![sx]==="#"?1:0);} out.push(row);} return out;
  }
 }
@@ -31,27 +33,52 @@ export function applyThresholdCurve(v:number){ const t=Math.min(1,Math.max(0,(v-
 export class CanvasGlyphSource{
  constructor(private opts:{fontId?:string;supersample?:number}={}){}
  rasterize(g:string,size=16):BrightnessMatrix{
-   let cv:any; try{ cv=createCanvas(size*(this.opts.supersample??4),size*(this.opts.supersample??4)); }catch{ return new EmbeddedGlyphSource().rasterize(g,size); }
-   const scale=this.opts.supersample??4; const ctx=cv.getContext("2d"); if(!ctx) return new EmbeddedGlyphSource().rasterize(g,size);
-   const fontId=this.opts.fontId??DEFAULT_FONT_ID;
-   ctx.fillStyle="#000"; ctx.fillRect(0,0,cv.width,cv.height); ctx.fillStyle="#fff"; ctx.font=`700 ${Math.floor(size*scale*0.82)}px ${fontStackFor(fontId)}`; ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(g,cv.width/2,cv.height/2+size*scale*0.02);
-   let img:Uint8ClampedArray; try{ img=ctx.getImageData(0,0,cv.width,cv.height).data; }catch{ return new EmbeddedGlyphSource().rasterize(g,size); }
-   const out:BrightnessMatrix=[];
-   for(let y=0;y<size;y++){const row:number[]=[]; for(let x=0;x<size;x++){let sum=0; for(let sy=0;sy<scale;sy++)for(let sx=0;sx<scale;sx++){const idx=((y*scale+sy)*cv.width+(x*scale+sx))*4; sum+=img[idx]!/255;} row.push(applyThresholdCurve(sum/(scale*scale)));} out.push(row);} return out;
+   const embedded=new EmbeddedGlyphSource();
+   if (/^\s+$/u.test(g)) return embedded.rasterize(g,size);
+   try {
+     const scale=this.opts.supersample??4;
+     const cv=createCanvas(size*scale,size*scale);
+     const ctx=cv.getContext("2d"); if(!ctx) return embedded.rasterize(g,size);
+     const fontId=this.opts.fontId??DEFAULT_FONT_ID;
+     ctx.font=`700 ${Math.floor(size*scale*0.82)}px ${fontStackFor(fontId)}`;
+     ctx.textAlign="center"; ctx.textBaseline="middle";
+     const sample=(text:string):BrightnessMatrix=>{
+       ctx.fillStyle="#000"; ctx.fillRect(0,0,cv.width,cv.height);
+       ctx.fillStyle="#fff"; ctx.fillText(text,cv.width/2,cv.height/2+size*scale*0.02);
+       const img:Uint8ClampedArray=ctx.getImageData(0,0,cv.width,cv.height).data;
+       const out:BrightnessMatrix=[];
+       for(let y=0;y<size;y++){const row:number[]=[]; for(let x=0;x<size;x++){let sum=0; for(let sy=0;sy<scale;sy++)for(let sx=0;sx<scale;sx++){const idx=((y*scale+sy)*cv.width+(x*scale+sx))*4; sum+=img[idx]!/255;} row.push(applyThresholdCurve(sum/(scale*scale)));} out.push(row);}
+       return out;
+     };
+     const out=sample(g);
+     // Browsers expose no universal per-glyph coverage API. Detect blank ink
+     // or the common missing-glyph box; platform-specific tofu remains honest.
+     const missing=sample("\u0378");
+     if(!out.some(row=>row.some(v=>v>0)) || out.every((row,y)=>row.every((v,x)=>v===missing[y]![x]))) return embedded.rasterize(g,size);
+     return out;
+   } catch { return embedded.rasterize(g,size); }
  }
 }
 export type FontStatus={status:"loaded";fontId:string}|{status:"fallback"|"unavailable";fontId:string;reason:string};
-/** Detect whether the configured font is actually available (spec §5.1).
- *  Never throws; the caller records the result and falls back to the
- *  deterministic embedded source when the font is missing. */
+/** Wait for CSS faces when present, but installed/system fonts do not
+ * appear in the FontFaceSet.load result. Canvas remains the browser path. */
 export async function detectFont(fontId:string=DEFAULT_FONT_ID,timeoutMs=1500):Promise<FontStatus>{
- const fonts=(globalThis as any).document?.fonts; if(!fonts?.load) return{status:"unavailable",fontId,reason:"document.fonts not available in this environment"};
+ const doc=(globalThis as any).document;
+ if(!doc) return{status:"unavailable",fontId,reason:"no browser document; using embedded glyph source"};
+ try {
+   const ctx=createCanvas(1,1).getContext("2d");
+   if(!ctx) throw new Error("2D context unavailable");
+   ctx.getImageData(0,0,1,1);
+ } catch(e) { return{status:"unavailable",fontId,reason:(e as Error).message}; }
+ const fonts=doc.fonts;
+ if(!fonts?.load) return{status:"loaded",fontId};
  const spec=`700 32px ${fontStackFor(fontId)}`;
+ let timer:ReturnType<typeof setTimeout>|undefined;
  try{
-   const loaded=await Promise.race([ fonts.load(spec,"我"), new Promise<never>((_,rej)=>setTimeout(()=>rej(new Error("font load timeout")),timeoutMs)) ]);
-   if(Array.isArray(loaded)&&loaded.length>0&&fonts.check(spec)) return{status:"loaded",fontId};
-   return{status:"fallback",fontId,reason:"font not present; using embedded glyph source"};
- }catch(e){ return{status:"fallback",fontId,reason:(e as Error).message}; }
+   await Promise.race([fonts.load(spec,"我"),new Promise<never>((_,rej)=>{timer=setTimeout(()=>rej(new Error("font load timeout")),timeoutMs);})]);
+   return{status:"loaded",fontId};
+ }catch(e){return{status:"fallback",fontId,reason:(e as Error).message+"; using canvas system fallback"};}
+ finally{if(timer!==undefined)clearTimeout(timer);}
 }
 export class GlyphRasterizer{
  constructor(private source:EmbeddedGlyphSource|CanvasGlyphSource=new EmbeddedGlyphSource()){}

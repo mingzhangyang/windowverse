@@ -16,7 +16,8 @@ export class FacadeMapper{
    if(fit.length){ const midIdx=Math.floor(display.length/2); let best=fit[0]!; let bestDist=Infinity; for(const b of fit){ const d=Math.abs(display.indexOf(b)-midIdx); if(d<bestDist){bestDist=d;best=b;} }
     const colOff=Math.floor((best.windowCols-gw)/2); const rowOff=Math.floor((best.windowRows-gh)/2); const placements:MapResult["placements"]=[];
     for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; placements.push({buildingId:best.id,row:rowOff+y,col:colOff+x,brightness:v}); }
-    return{placements,fallback:"none",reason:`ok (single building ${best.id})`,usedCols:gw,usedRows:gh}; } }
+    return{placements,fallback:"none",reason:`ok (single building ${best.id})`,usedCols:gw,usedRows:gh}; }
+   return{placements:[],fallback:"paginate",reason:"glyph does not fit one display building",usedCols:gw,usedRows:gh}; }
   // Center across display facade, preserving inter-building gaps: map logical columns sequentially skipping gap columns implicitly by advancing per building width
   const placements:MapResult["placements"]=[];
   let startBuilding=0; // compute offset centering: skip (availCols-totalCols)/2 logical cols across buildings

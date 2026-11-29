@@ -143,9 +143,14 @@ interface BuildingSpec {
 }
 
 export class CityGenerator {
-  generate(seed: number, count = 18, layout: LayoutMode = "skyline"): City {
+  generate(seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16): City {
     const rnd = mulberry32(seed);
-    const specs = this.planLayout(rnd, count, layout);
+    // A display facade must fit a complete configured glyph, not half of one.
+    const specs = this.planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
+      ...spec,
+      width: Math.max(spec.width, MARGIN_X * 2 + matrixSize * PITCH_X - GAP_X),
+      height: Math.max(spec.height, MARGIN_Y * 2 + matrixSize * PITCH_Y - GAP_Y),
+    } : spec);
     const buildings: Building[] = [];
     let x = 0;
     specs.forEach((spec, i) => {

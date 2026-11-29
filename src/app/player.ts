@@ -10,36 +10,44 @@ export interface PlayerStatus {
   layout: string;
 }
 
-/**
- * rAF player harness (NOT the M4 editor): owns the clock loop, DPR-aware
- * canvas sizing, visibility pause/resume with timeline sync, and adaptive
- * quality feedback. All show state lives in the engine.
- */
+/** Owns the animation callback; the engine owns the running clock.
+ * User intent survives a reload or hidden tab, but not an explicit pause. */
 export class Player {
   readonly engine: CityLightEngineImpl;
   private raf: number | null = null;
-  private running = false;
-  private resumeOnVisible = false;
+  private wantsPlayback = false;
+  private loading = false;
+  private loadRevision = 0;
+  private destroyed = false;
   private frameCount = 0;
   private onStatus: ((s: PlayerStatus) => void) | undefined;
   private boundResize = (): void => this.fit();
   private boundVisibility = (): void => this.handleVisibility();
 
-  constructor(
-    private canvas: HTMLCanvasElement,
-    opts: { onStatus?: (s: PlayerStatus) => void } = {},
-  ) {
+  constructor(private canvas: HTMLCanvasElement, opts: { onStatus?: (s: PlayerStatus) => void } = {}) {
     this.onStatus = opts.onStatus;
-    this.engine = new CityLightEngineImpl(canvas as any);
+    this.engine = new CityLightEngineImpl(canvas);
     window.addEventListener("resize", this.boundResize);
     document.addEventListener("visibilitychange", this.boundVisibility);
   }
 
   async load(cfg: ShowConfig): Promise<void> {
-    this.fit();
-    await this.engine.load(cfg);
-    this.engine.renderAt(this.engine.elapsedMs);
-    this.emitStatus();
+    if (this.destroyed) return;
+    const revision = ++this.loadRevision;
+    this.loading = true;
+    this.stopLoop();
+    try {
+      this.fit();
+      await this.engine.load(cfg);
+      if (revision !== this.loadRevision) return;
+      this.engine.renderAt(this.engine.elapsedMs);
+      this.emitStatus();
+    } finally {
+      if (revision === this.loadRevision) {
+        this.loading = false;
+        this.startIfReady();
+      }
+    }
   }
 
   fit(): void {
@@ -51,78 +59,63 @@ export class Player {
     }
   }
 
-  play(): void {
-    if (this.running) return;
-    this.running = true;
+  private startIfReady(): void {
+    if (this.destroyed || this.loading || !this.wantsPlayback || document.hidden || !this.engine.city || this.raf !== null) return;
     this.engine.play();
     const loop = (): void => {
-      if (!this.running) return;
+      this.raf = null;
+      if (!this.engine.isPlaying) return;
       const t0 = performance.now();
       this.engine.renderAt(this.engine.elapsedMs);
-      const dt = performance.now() - t0;
-      this.engine.noteFrameDuration(dt);
-      this.frameCount++;
-      if (this.frameCount % 30 === 0) this.emitStatus();
-      this.raf = requestAnimationFrame(loop);
+      this.engine.noteFrameDuration(performance.now() - t0);
+      if (++this.frameCount % 30 === 0) this.emitStatus();
+      if (this.engine.isPlaying && this.raf === null) this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
   }
 
-  pause(): void {
-    this.running = false;
+  private stopLoop(): void {
     this.engine.pause();
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     this.raf = null;
+  }
+
+  play(): void {
+    this.wantsPlayback = true;
+    this.startIfReady();
+  }
+
+  pause(): void {
+    this.wantsPlayback = false;
+    this.stopLoop();
     this.emitStatus();
   }
 
   replay(): void {
-    this.pause();
     this.engine.seek(0);
     this.play();
   }
 
   private handleVisibility(): void {
-    if (document.hidden) {
-      if (this.running) {
-        this.resumeOnVisible = true;
-        this.pause(); // engine.pause freezes elapsed — timeline stays in sync
-      }
-    } else if (this.resumeOnVisible) {
-      this.resumeOnVisible = false;
-      this.play();
-    }
+    if (document.hidden) this.stopLoop();
+    else this.startIfReady();
   }
 
   private emitStatus(): void {
     if (!this.onStatus) return;
     const e = this.engine;
     const t = e.elapsedMs;
-    const unit =
-      e.units.length && e.config
-        ? e.units[
-            Math.min(
-              e.units.length - 1,
-              Math.floor(
-                t /
-                  Math.max(
-                    1,
-                    e.config.playback.enterMs + e.config.playback.holdMs + e.config.playback.exitMs,
-                  ),
-              ) % e.units.length,
-            )
-          ]?.text ?? ""
-        : "";
-    this.onStatus({
-      quality: e.quality.level,
-      font: `${e.fontStatus.status} (${e.fontStatus.fontId})`,
-      note: e.autoFallbackNote,
-      unit,
-      layout: e.layout,
-    });
+    const unit = e.units.length && e.config
+      ? e.units[Math.min(e.units.length - 1, Math.floor(t / Math.max(1,
+        e.config.playback.enterMs + e.config.playback.holdMs + e.config.playback.exitMs)) % e.units.length)]?.text ?? ""
+      : "";
+    this.onStatus({ quality: e.quality.level, font: e.fontStatus.status + " (" + e.fontStatus.fontId + ")",
+      note: e.autoFallbackNote, unit, layout: e.layout });
   }
 
   destroy(): void {
+    this.destroyed = true;
+    ++this.loadRevision;
     this.pause();
     window.removeEventListener("resize", this.boundResize);
     document.removeEventListener("visibilitychange", this.boundVisibility);

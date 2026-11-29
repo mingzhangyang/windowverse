@@ -97,6 +97,14 @@ describe("layouts (§4.3)", () => {
       }
     });
   }
+  it("large configured matrix stays on one visible facade", () => {
+    for (const layout of ["single-tower", "twin-towers", "continuous-group", "skyline"] as LayoutMode[]) {
+      const city = new CityGenerator().generate(99,18,layout,48);
+      const res = new FacadeMapper().map(city, new GlyphRasterizer().rasterize("我",48));
+      expect(res.fallback).toBe("none");
+      expect(new Set(res.placements.map(p=>p.buildingId)).size).toBe(1);
+    }
+  });
   it("recommendLayout follows text length + mode", () => {
     expect(recommendLayout({ totalGraphemes: 5, mode: "per-char" })).toBe("twin-towers");
     expect(recommendLayout({ totalGraphemes: 1, mode: "per-char" })).toBe("single-tower");
@@ -116,11 +124,18 @@ describe("layouts (§4.3)", () => {
       const res = new FacadeMapper().map(city, glyphs as any);
       expect(res.fallback, layout).toBe("none");
       expect(res.placements.length).toBeGreaterThan(40);
+      expect(new Set(res.placements.map(p => p.buildingId)).size).toBe(1);
     }
   });
 });
 
 describe("glyph snapshots + font detection (§5.1)", () => {
+  it("unknown embedded glyphs use a distinct missing-glyph marker; spaces stay dark", () => {
+    const source = new EmbeddedGlyphSource();
+    expect(source.rasterize("H",16)).toEqual(source.rasterize("\uFFFD",16));
+    expect(source.rasterize("H",16)).not.toEqual(source.rasterize("A",16));
+    expect(GlyphRasterizer.occupancy(source.rasterize(" ",16))).toBe(0);
+  });
   it("snapshot roundtrip preserves the matrix", () => {
     const src = new EmbeddedGlyphSource();
     const snap = createGlyphSnapshot(src, "想", 16, "embedded", "embedded-16-v1");

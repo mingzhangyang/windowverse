@@ -51,6 +51,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   private startStamp = 0;
   private pausedElapsed = 0;
   private totalMs = 0;
+  private loadRevision = 0;
 
   constructor(canvas?: CanvasLike) {
     if (canvas) this.renderer = new CanvasRenderer(canvas);
@@ -69,6 +70,9 @@ export class CityLightEngineImpl implements CityLightEngine {
     const v = validateShowConfig(config);
     if (!v.ok) throw new Error(`invalid ShowConfig: ${v.errors.join("; ")}`);
     const cfg = v.config;
+    const revision = ++this.loadRevision;
+    const fontStatus = await detectFont(DEFAULT_FONT_ID);
+    if (revision !== this.loadRevision) return;
     this.config = cfg;
     this.autoFallbackNote = "";
     this.glyphCache.clear();
@@ -77,15 +81,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.pausedElapsed = 0;
     this.playing = false;
 
-    // Glyph source selection (§5.1): real canvas font when it is actually
-    // loaded; deterministic embedded source otherwise. Choice is recorded.
-    this.fontStatus = await detectFont(DEFAULT_FONT_ID);
-    const source =
-      this.fontStatus.status === "loaded"
-        ? new CanvasGlyphSource({ fontId: DEFAULT_FONT_ID })
-        : new EmbeddedGlyphSource();
-    const fontIdForCache =
-      this.fontStatus.status === "loaded" ? DEFAULT_FONT_ID : "embedded";
+    // Browser canvas can use installed fonts even without CSS FontFace objects.
+    this.fontStatus = fontStatus;
+    const useCanvas = fontStatus.status !== "unavailable";
+    const source = useCanvas ? new CanvasGlyphSource({ fontId: DEFAULT_FONT_ID }) : new EmbeddedGlyphSource();
+    const fontIdForCache = useCanvas ? DEFAULT_FONT_ID : "embedded";
 
     const totalGraphemes = cfg.scenes.reduce(
       (s, sc) => s + segmentGraphemes(sc.text).length,
@@ -96,7 +96,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       mode: cfg.playback.mode,
     });
     const gen = new CityGenerator();
-    this.city = gen.generate(cfg.seed, cfg.city.buildingCount, this.layout);
+    this.city = gen.generate(cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize);
     this.stats.cityGenerations++;
 
     const mapper = new FacadeMapper();
@@ -203,7 +203,10 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   resize(w: number, h: number): void {
     this.renderer?.resize(w, h);
-    if (this.city && this.config) this.renderer?.setScene(this.city, this.config.theme);
+    if (this.city && this.config) {
+      this.renderer?.setScene(this.city, this.config.theme);
+      this.renderAt(this.elapsedMs);
+    }
   }
   /** Feed a measured frame duration into the adaptive quality scaler. */
   noteFrameDuration(ms: number): 0 | 1 | 2 {
@@ -213,6 +216,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     return this.renderer ? { ...this.renderer.stats } : null;
   }
   destroy(): void {
+    ++this.loadRevision;
     this.playing = false;
     this.renderer?.destroy();
     this.city = null;

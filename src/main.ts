@@ -21,19 +21,15 @@ const player = new Player(canvas, {
 });
 
 function readControls(): ShowConfig {
-  const text = ($("text") as HTMLInputElement).value || "我想你了";
-  const layout = ($("layout") as HTMLSelectElement).value;
-  const seed = Number(($("seed") as HTMLInputElement).value) || 0;
-  const base: ShowConfig = {
-    ...cfg,
-    seed,
-    city: { ...cfg.city, layout },
-  };
-  try {
-    return createTextShowConfig(base, text);
-  } catch {
-    return base;
-  }
+  const text = ($("text") as HTMLInputElement).value;
+  const layout = ($("layout") as HTMLSelectElement).value || cfg.city.layout;
+  const candidate = Number(($("seed") as HTMLInputElement).value);
+  const seed = Number.isFinite(candidate) ? candidate : cfg.seed;
+  const base: ShowConfig = { ...cfg, seed, city: { ...cfg.city, layout } };
+  // Replay/city-only changes must keep canonical scene boundaries and metadata.
+  if (text === cfg.scenes.map(s => s.text).join("")) return base;
+  try { return createTextShowConfig(base, text); }
+  catch { return base; }
 }
 
 async function reload(): Promise<void> {
@@ -47,21 +43,21 @@ async function init(): Promise<void> {
     try {
       cfg = await decodeShowConfig(decodeURIComponent(hash.split("s=")[1]!));
       $("mode").textContent = "Player mode · " + cfg.title;
-      ($("text") as HTMLInputElement).value = cfg.scenes.map((s) => s.text).join("");
-      ($("seed") as HTMLInputElement).value = String(cfg.seed);
-      ($("layout") as HTMLSelectElement).value = cfg.city.layout;
     } catch (e) {
       $("mode").textContent = "Invalid share link: " + (e as Error).message;
     }
   }
+  ($("text") as HTMLInputElement).value = cfg.scenes.map((s) => s.text).join("");
+  ($("seed") as HTMLInputElement).value = String(cfg.seed);
+  ($("layout") as HTMLSelectElement).value = cfg.city.layout;
   await player.load(cfg);
   player.play();
 
   $("play").onclick = () => player.play();
   $("pause").onclick = () => player.pause();
-  $("replay").onclick = async () => {
-    await reload();
-    player.replay();
+  $("replay").onclick = () => {
+    void reload();
+    player.play(); // queue intent now; a later Pause or reload takes precedence
   };
   $("layout").onchange = () => void reload();
   $("seed").onchange = () => void reload();
