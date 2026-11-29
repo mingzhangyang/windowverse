@@ -1,0 +1,42 @@
+import {segmentGraphemes} from "../glyph/glyph";
+export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.1.0"; export const GLYPH_VERSION="embedded-16-v1";
+export type PlaybackMode="per-char"|"whole"|"per-word"|"per-line"|"scroll";
+export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir";
+export interface Scene{text:string;durationMs?:number}
+export interface ShowConfig{schemaVersion:number;rendererVersion:string;glyphVersion:string;seed:number;title:string;scenes:Scene[];theme:ThemeId;city:{layout:string;buildingCount:number};typography:{matrixSize:number;letterSpacing:number;lineSpacing:number};lighting:{brightness:number;glow:number;ambient:number};weather:{kind:string;intensity:number};camera:{mode:string};playback:{mode:PlaybackMode;loop:boolean;enterMs:number;holdMs:number;exitMs:number};aspectRatio:string}
+export function createDefaultShowConfig():ShowConfig{return{schemaVersion:SCHEMA_VERSION,rendererVersion:RENDERER_VERSION,glyphVersion:GLYPH_VERSION,seed:20261129,title:"我想你了",scenes:[{text:"我"},{text:"想"},{text:"你"},{text:"了"},{text:"♡"}],theme:"midnight-gold",city:{layout:"skyline",buildingCount:18},typography:{matrixSize:16,letterSpacing:2,lineSpacing:2},lighting:{brightness:1,glow:0.8,ambient:0.35},weather:{kind:"clear",intensity:0},camera:{mode:"slow-zoom-out"},playback:{mode:"per-char",loop:true,enterMs:900,holdMs:1400,exitMs:700},aspectRatio:"16:9"}}
+export const LIMITS={textLength:500,scenes:32,matrixSize:48,buildingCount:64,titleLength:80,phaseMs:60000,timelineMs:600000};
+const themes=["midnight-gold","neon-future","moonlit-city","winter-letter","harbor-lights","minimal-noir"];
+const modes=["per-char","whole","per-word","per-line","scroll"];
+const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+const integer=(v:unknown,min:number,max:number):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=min&&v<=max;
+const unit=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1;
+const label=(v:unknown)=>typeof v==="string"&&v.trim().length>0&&v.length<=80;
+const duration=(v:unknown):v is number=>integer(v,1,LIMITS.phaseMs);
+export function validateShowConfig(v:unknown):{ok:true;config:ShowConfig}|{ok:false;errors:string[]}{
+ if(!object(v))return{ok:false,errors:["config must be object"]};
+ const c=v; const e:string[]=[];
+ if(c.schemaVersion!==SCHEMA_VERSION)e.push("unsupported schemaVersion");
+ if(!label(c.rendererVersion)||!label(c.glyphVersion))e.push("invalid renderer/glyph version");
+ if(typeof c.title!=="string"||c.title.length>LIMITS.titleLength)e.push(`title must be at most ${LIMITS.titleLength} code units`);
+ if(!Array.isArray(c.scenes)||c.scenes.length===0||c.scenes.length>LIMITS.scenes)e.push(`use 1–${LIMITS.scenes} scenes`);
+ else{let total=0; for(const s of c.scenes){if(!object(s)||typeof s.text!=="string"||s.text.length===0){e.push("scene text must be a nonempty string");continue;} total+=s.text.length; if(/<script|javascript:/i.test(s.text))e.push("unsafe text"); if(s.durationMs!==undefined&&!duration(s.durationMs))e.push("invalid scene duration");} if(total>LIMITS.textLength)e.push(`text must be at most ${LIMITS.textLength} code units`);}
+ if(typeof c.theme!=="string"||!themes.includes(c.theme))e.push("invalid theme");
+ if(!object(c.city)||!label(c.city.layout)||!integer(c.city.buildingCount,1,LIMITS.buildingCount))e.push("invalid city layout or building count");
+ if(!object(c.typography)||typeof c.typography.matrixSize!=="number"||![8,16,24,32,48].includes(c.typography.matrixSize)||!integer(c.typography.letterSpacing,0,48)||!integer(c.typography.lineSpacing,0,48))e.push("invalid matrix size or spacing");
+ if(!object(c.lighting)||!unit(c.lighting.brightness)||!unit(c.lighting.glow)||!unit(c.lighting.ambient))e.push("invalid lighting");
+ if(!object(c.weather)||!label(c.weather.kind)||!unit(c.weather.intensity))e.push("invalid weather");
+ if(!object(c.camera)||!label(c.camera.mode)||!label(c.aspectRatio))e.push("invalid camera or aspect ratio");
+ if(!object(c.playback)||typeof c.playback.mode!=="string"||!modes.includes(c.playback.mode)||typeof c.playback.loop!=="boolean"||!duration(c.playback.enterMs)||!duration(c.playback.holdMs)||!duration(c.playback.exitMs))e.push("invalid playback mode, loop or phase duration");
+ else if(Array.isArray(c.scenes)&&(c.playback.enterMs+c.playback.holdMs+c.playback.exitMs)*c.scenes.length>LIMITS.timelineMs)e.push("timeline must be at most 10 minutes");
+ if(typeof c.seed!=="number"||!Number.isFinite(c.seed))e.push("seed must be finite number");
+ return e.length?{ok:false,errors:e}:{ok:true,config:c as unknown as ShowConfig};
+}
+export function createTextShowConfig(base:ShowConfig,text:string):ShowConfig{
+ const scenes=segmentGraphemes(text).map(ch=>({text:ch}));
+ const result=validateShowConfig({...base,title:text,scenes});
+ if(!result.ok)throw new Error(result.errors.join("; "));
+ return result.config;
+}
+export function migrateShowConfig(v:unknown):ShowConfig{ // stub: only v1 known; unknown versions fall back to default with title preserved if safe
+ const d=createDefaultShowConfig(); if(v&&typeof v==="object"&&(v as any).title&&typeof (v as any).title==="string") d.title=(v as any).title.slice(0,80); return d;}
