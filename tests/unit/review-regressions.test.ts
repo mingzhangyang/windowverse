@@ -1,9 +1,10 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {createDefaultShowConfig,createTextShowConfig,validateShowConfig} from "../../src/engine/config/showConfig";
 import {decodeShowConfig,encodeShowConfig} from "../../src/sharing/codec/codec";
-import {startPlayer} from "../../src/app/player";
+import {Player} from "../../src/app/player";
+import {CityLightEngineImpl} from "../../src/engine/engine";
 import {CanvasRenderer} from "../../src/engine/renderer/renderer";
-import type {City} from "../../src/engine/city/city";
+import {CityGenerator} from "../../src/engine/city/city";
 import type {MapResult} from "../../src/engine/mapping/mapper";
 const rawLink=(value:unknown)=>"raw."+btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)),b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
@@ -35,30 +36,60 @@ describe("share trust boundary",()=>{
  });
 });
 function fakeCanvas(){
- const fills:{style:unknown;y:number;alpha:number}[]=[]; const glows:{y:number;alpha:number}[]=[]; const stack:number[]=[];
- const ctx={globalAlpha:1,fillStyle:"",createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),beginPath(){},arc(){},fill(){},fillRect(_x:number,y:number,_w:number,_h:number){fills.push({style:this.fillStyle,y,alpha:this.globalAlpha});},drawImage(_image:unknown,_x:number,y:number,...size:number[]){if(size.length)glows.push({y,alpha:this.globalAlpha});},save(){stack.push(this.globalAlpha);},restore(){this.globalAlpha=stack.pop()!;}};
- return {canvas:{width:400,height:400,getContext:()=>ctx} as unknown as HTMLCanvasElement,fills,glows};
+ const fills:{style:unknown;x:number;y:number;w:number;h:number;alpha:number}[]=[]; const glows:{y:number;alpha:number}[]=[]; const stack:number[]=[];
+ const ctx={globalAlpha:1,fillStyle:"",createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),beginPath(){},arc(){},fill(){},moveTo(){},lineTo(){},closePath(){},translate(){},scale(){},fillText(){},getImageData(_x:number,_y:number,w:number,h:number){return {data:new Uint8ClampedArray(w*h*4)};},fillRect(x:number,y:number,w:number,h:number){if(fills.length>20000)throw new Error("unbounded drawing");fills.push({style:this.fillStyle,x,y,w,h,alpha:this.globalAlpha});},drawImage(_image:unknown,_x:number,y:number,...size:number[]){if(size.length)glows.push({y,alpha:this.globalAlpha});},save(){stack.push(this.globalAlpha);},restore(){this.globalAlpha=stack.pop()!;}};
+ return {canvas:{width:400,height:400,clientWidth:400,getContext:()=>ctx} as unknown as HTMLCanvasElement,fills,glows};
 }
-it("keeps one animation callback across play, pause and replay",()=>{
- const pending=new Map<number,FrameRequestCallback>(); let id=0;
- vi.stubGlobal("document",{createElement:()=>fakeCanvas().canvas});
+it("keeps one animation callback and the clock in sync across reload, pause, replay and resize",async()=>{
+ const pending=new Map<number,FrameRequestCallback>(); let id=0; let now=0;
+ vi.spyOn(performance,"now").mockImplementation(()=>now);
+ vi.stubGlobal("window",{devicePixelRatio:1,addEventListener(){},removeEventListener(){}});
+ vi.stubGlobal("document",{hidden:false,createElement:()=>fakeCanvas().canvas,addEventListener(){},removeEventListener(){}});
  vi.stubGlobal("requestAnimationFrame",(cb:FrameRequestCallback)=>{pending.set(id,cb);return id++;});
  vi.stubGlobal("cancelAnimationFrame",(key:number)=>pending.delete(key));
- const player=startPlayer(fakeCanvas().canvas,createDefaultShowConfig());
- player.play();player.play();player.replay();expect(pending.size).toBe(1);
+ const {canvas}=fakeCanvas(); const player=new Player(canvas); const cfg=createDefaultShowConfig();
+ await player.load(cfg); player.play();player.play();player.replay();expect(pending.size).toBe(1);
+ now=1000; expect(player.engine.elapsedMs).toBe(1000);
+ await player.load({...cfg,seed:7,city:{...cfg.city,layout:"twin-towers"}});
+ expect(player.engine.isPlaying).toBe(true); expect(pending.size).toBe(1);
+ now=2400; expect(player.engine.elapsedMs).toBe(1400);
  player.pause();player.pause();expect(pending.size).toBe(0);
+ const frozen=player.engine.elapsedMs; const frames=player.engine.stats.framesRendered;
+ Object.defineProperty(canvas,"clientWidth",{value:500}); player.fit();
+ expect(player.engine.elapsedMs).toBe(frozen);expect(player.engine.stats.framesRendered).toBe(frames+1);
+ expect(player.engine.lastFrame).toEqual(player.engine.frameAt(frozen).frame);
  player.play();player.pause();player.play();expect(pending.size).toBe(1);
- const [key,cb]=[...pending][0]!;pending.delete(key);cb(performance.now()+100);expect(pending.size).toBe(1);
- player.pause();expect(pending.size).toBe(0);
+ const [key,cb]=[...pending][0]!;pending.delete(key);now+=100;cb(now);expect(pending.size).toBe(1);
+ player.destroy();expect(pending.size).toBe(0);
+});
+it("only the latest asynchronous engine load commits",async()=>{
+ const releases:(()=>void)[]=[];
+ vi.stubGlobal("document",{createElement:()=>fakeCanvas().canvas,fonts:{load:()=>new Promise<unknown[]>(resolve=>releases.push(()=>resolve([])))}});
+ const engine=new CityLightEngineImpl();const cfg=createDefaultShowConfig();
+ const first=engine.load({...cfg,seed:1});const second=engine.load({...cfg,seed:2});
+ releases[1]!();await second;releases[0]!();await first;
+ expect(engine.config?.seed).toBe(2);expect(engine.city?.seed).toBe(2);expect(engine.stats.cityGenerations).toBe(1);
+ engine.destroy();
 });
 it("reflects roof and ground rows in reverse order with attenuated light and glow",()=>{
  vi.stubGlobal("document",{createElement:()=>fakeCanvas().canvas});
  const {canvas,fills,glows}=fakeCanvas();
- const city:City={seed:1,buildings:[{id:"b",x:0,width:40,height:100,floors:2,windowRows:2,windowCols:1,type:"office",isDisplay:true,windows:[{row:0,col:0,baseBrightness:0,isDisplayCandidate:true},{row:1,col:0,baseBrightness:0,isDisplayCandidate:true}]}]};
- const mapped:MapResult={placements:[{buildingId:"b",row:0,col:0,brightness:1},{buildingId:"b",row:1,col:0,brightness:0.5}],fallback:"none",reason:"ok",usedCols:1,usedRows:2};
+ const city=new CityGenerator().generate(1,3,"single-tower");
+ const b=city.buildings.find(b=>b.isDisplay)!;for(const building of city.buildings)for(const w of building.windows)w.baseBrightness=0;
+ const mapped:MapResult={placements:[{buildingId:b.id,row:0,col:0,brightness:1},{buildingId:b.id,row:1,col:0,brightness:0.5}],fallback:"none",reason:"ok",usedCols:1,usedRows:2};
  new CanvasRenderer(canvas).render(city,mapped,1);
  const lit=fills.filter(f=>f.style==="#ffe9b0");expect(lit).toHaveLength(4);
  expect(lit[0]!.y).toBeLessThan(lit[1]!.y);expect(lit[2]!.y).toBeGreaterThan(lit[3]!.y);
- expect(lit[2]!.alpha).toBeCloseTo(lit[0]!.alpha*0.45);expect(lit[3]!.alpha).toBeCloseTo(lit[1]!.alpha*0.45);
- expect(glows[2]!.alpha).toBeCloseTo(glows[0]!.alpha*0.45);expect(glows[3]!.alpha).toBeCloseTo(glows[1]!.alpha*0.45);
+ expect(lit[2]!.alpha).toBeCloseTo(lit[0]!.alpha*0.6);expect(lit[3]!.alpha).toBeCloseTo(lit[1]!.alpha*0.6);
+ expect(glows[2]!.alpha).toBeCloseTo(glows[0]!.alpha*0.55/0.85);expect(glows[3]!.alpha).toBeCloseTo(glows[1]!.alpha*0.55/0.85);
+});
+it("far skyline draws positive bounded rectangles for extreme and fractional seeds",()=>{
+ for(const seed of [-1e30,-0.5,Number.MAX_VALUE,-Number.MAX_VALUE]){
+  const layers:ReturnType<typeof fakeCanvas>[]=[];
+  vi.stubGlobal("document",{createElement:()=>{const f=fakeCanvas();layers.push(f);return f.canvas;}});
+  const renderer=new CanvasRenderer(fakeCanvas().canvas);renderer.setScene(new CityGenerator().generate(seed,3));
+  const far=layers.flatMap(l=>l.fills).filter(f=>f.style==="rgba(8,14,30,0.85)");
+  expect(far.length).toBeGreaterThan(0);expect(far.length).toBeLessThan(100);
+  expect(far.every(f=>f.w>0&&f.h>0&&Number.isFinite(f.x)&&Number.isFinite(f.y))).toBe(true);
+ }
 });
