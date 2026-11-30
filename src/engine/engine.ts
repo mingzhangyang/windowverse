@@ -1,5 +1,6 @@
 import {
   validateShowConfig,
+  aspectRatioValue,
   LIMITS,
   type ShowConfig,
 } from "./config/showConfig";
@@ -146,6 +147,8 @@ export class CityLightEngineImpl implements CityLightEngine {
    *  default nor the factory default (romantic-letter) — that deliberate
    *  choice keeps its M2 colorway */
   get textColor(): string {
+    // An explicit editor-chosen color (M4) wins over theme and preset.
+    if (this.config?.textColor) return this.config.textColor;
     const preset = this.config?.playback.preset;
     if (preset && preset !== this.theme.preset && preset !== "romantic-letter") {
       return getPreset(preset).colorway;
@@ -195,7 +198,13 @@ export class CityLightEngineImpl implements CityLightEngine {
       mode: cfg.playback.mode,
     });
     const gen = new CityGenerator();
-    this.city = gen.generate(cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize);
+    // Compose the city for the config's stage aspect (M4): portrait stages
+    // get a narrower skyline so window proportions survive the renderer's
+    // anisotropic scaling; 16:9 keeps the established composition.
+    this.city = gen.generate(
+      cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize,
+      aspectRatioValue(cfg.aspectRatio),
+    );
     this.stats.cityGenerations++;
 
     const mapper = new FacadeMapper();

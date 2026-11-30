@@ -17,6 +17,10 @@ export interface PlayerStatus {
  * User intent survives a reload or hidden tab, but not an explicit pause. */
 export class Player {
   readonly engine: CityLightEngineImpl;
+  /** Stage aspect (width / height) used when the canvas has no CSS height. */
+  aspectRatio = 16 / 9;
+  /** When set, the adaptive quality scaler is pinned to this level. */
+  private qualityOverride: 0 | 1 | 2 | null = null;
   private raf: number | null = null;
   private wantsPlayback = false;
   private loading = false;
@@ -60,7 +64,7 @@ export class Player {
 
   fit(): void {
     const cssW = this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 960;
-    const cssH = Math.round((cssW * 9) / 16);
+    const cssH = this.canvas.clientHeight || Math.round(cssW / this.aspectRatio);
     const fit = fitCanvasSize(cssW, cssH, window.devicePixelRatio || 1, 2);
     if (this.canvas.width !== fit.width || this.canvas.height !== fit.height) {
       this.engine.resize(fit.width, fit.height);
@@ -76,6 +80,7 @@ export class Player {
       const t0 = performance.now();
       this.engine.renderAt(this.engine.elapsedMs);
       this.engine.noteFrameDuration(performance.now() - t0);
+      if (this.qualityOverride !== null) this.engine.quality.level = this.qualityOverride;
       if (!this.engine.schedule?.loop && this.engine.elapsedMs >= this.engine.durationMs) {
         this.wantsPlayback = false;
         this.stopLoop();
@@ -128,6 +133,19 @@ export class Player {
 
   setSpeed(speed: number): void {
     this.engine.setSpeed(speed);
+  }
+
+  /** Pin rendering quality (null = adaptive). Applies to the next frame and
+   * re-renders the current one so the change is visible while paused. */
+  setQualityOverride(level: 0 | 1 | 2 | null): void {
+    this.qualityOverride = level;
+    if (level !== null) this.engine.quality.level = level;
+    if (!this.loading && this.engine.city) this.engine.renderAt(this.engine.elapsedMs);
+  }
+
+  /** The user's play intent (survives reloads), for toggle-button labels. */
+  get isPlayingIntent(): boolean {
+    return this.wantsPlayback;
   }
 
   private handleVisibility(): void {

@@ -10,7 +10,7 @@ export type PlaybackMode="per-char"|"whole"|"per-word"|"per-line"|"scroll";
 export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir";
 export interface Scene{text:string;durationMs?:number;enter?:string;hold?:string;exit?:string}
 export interface PlaybackConfig{mode:PlaybackMode;loop:boolean;enterMs:number;holdMs:number;exitMs:number;speed?:number;preset?:string;enter?:string;hold?:string;exit?:string;segmentSeparator?:string;scrollDirection?:string;lowMotion?:boolean}
-export interface ShowConfig{schemaVersion:number;rendererVersion:string;glyphVersion:string;seed:number;title:string;scenes:Scene[];theme:ThemeId;city:{layout:string;buildingCount:number};typography:{matrixSize:number;letterSpacing:number;lineSpacing:number};lighting:{brightness:number;glow:number;ambient:number};weather:{kind:string;intensity:number};camera:{mode:string};playback:PlaybackConfig;aspectRatio:string}
+export interface ShowConfig{schemaVersion:number;rendererVersion:string;glyphVersion:string;seed:number;title:string;scenes:Scene[];theme:ThemeId;city:{layout:string;buildingCount:number};typography:{matrixSize:number;letterSpacing:number;lineSpacing:number};lighting:{brightness:number;glow:number;ambient:number};weather:{kind:string;intensity:number};camera:{mode:string};playback:PlaybackConfig;aspectRatio:string;textColor?:string}
 export function createDefaultShowConfig():ShowConfig{return{schemaVersion:SCHEMA_VERSION,rendererVersion:RENDERER_VERSION,glyphVersion:GLYPH_VERSION,seed:20261129,title:"我想你了",scenes:[{text:"我"},{text:"想"},{text:"你"},{text:"了"},{text:"♡"}],theme:"midnight-gold",city:{layout:"skyline",buildingCount:18},typography:{matrixSize:16,letterSpacing:2,lineSpacing:2},lighting:{brightness:1,glow:0.8,ambient:0.35},weather:{kind:"auto",intensity:0},camera:{mode:"auto"},playback:{mode:"per-char",loop:true,enterMs:900,holdMs:1400,exitMs:700,speed:1,preset:"romantic-letter",enter:"random-converge",hold:"breathe",exit:"fade",segmentSeparator:"",scrollDirection:"rtl",lowMotion:false},aspectRatio:"16:9"}}
 export const LIMITS={textLength:500,scenes:32,matrixSize:48,buildingCount:64,titleLength:80,phaseMs:60000,timelineMs:600000};
 const themes=["midnight-gold","neon-future","moonlit-city","winter-letter","harbor-lights","minimal-noir"];
@@ -37,6 +37,7 @@ export function validateShowConfig(v:unknown):{ok:true;config:ShowConfig}|{ok:fa
  if(!object(c.playback)||typeof c.playback.mode!=="string"||!modes.includes(c.playback.mode)||typeof c.playback.loop!=="boolean"||!duration(c.playback.enterMs)||!duration(c.playback.holdMs)||!duration(c.playback.exitMs))e.push("invalid playback mode, loop or phase duration");
  else{const pb=c.playback as Record<string,unknown>; if(pb.speed!==undefined&&!(typeof pb.speed==="number"&&Number.isFinite(pb.speed)&&pb.speed>=0.25&&pb.speed<=4))e.push("invalid playback speed"); if(pb.preset!==undefined&&!(typeof pb.preset==="string"&&(PRESET_IDS as string[]).includes(pb.preset)))e.push("invalid animation preset"); if(pb.enter!==undefined&&!(ENTER_IDS as string[]).includes(pb.enter as string))e.push("invalid enter effect"); if(pb.hold!==undefined&&!(HOLD_IDS as string[]).includes(pb.hold as string))e.push("invalid hold effect"); if(pb.exit!==undefined&&!(EXIT_IDS as string[]).includes(pb.exit as string))e.push("invalid exit effect"); if(pb.segmentSeparator!==undefined&&!(typeof pb.segmentSeparator==="string"&&pb.segmentSeparator.length<=4))e.push("invalid segment separator"); if(pb.scrollDirection!==undefined&&!(SCROLL_DIRECTIONS as string[]).includes(pb.scrollDirection as string))e.push("invalid scroll direction"); if(pb.lowMotion!==undefined&&typeof pb.lowMotion!=="boolean")e.push("invalid lowMotion flag");}
  if(typeof c.seed!=="number"||!Number.isFinite(c.seed))e.push("seed must be finite number");
+ if(c.textColor!==undefined&&!(typeof c.textColor==="string"&&/^#[0-9a-fA-F]{6}$/.test(c.textColor)))e.push("invalid text color");
  if(!e.length){
   const total=effectiveTimelineMs(c as unknown as ShowConfig);
   if(total<=0)e.push("text produces no playback segments");
@@ -44,6 +45,10 @@ export function validateShowConfig(v:unknown):{ok:true;config:ShowConfig}|{ok:fa
  }
  return e.length?{ok:false,errors:e}:{ok:true,config:c as unknown as ShowConfig};
 }
+/** Parse an "W:H" aspect-ratio label to a number; anything else (including
+ * legacy/free-form labels from share links) falls back to 16:9. The result
+ * is clamped to sane stage proportions. */
+export function aspectRatioValue(aspect:string):number{ const m=/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(aspect.trim()); if(!m)return 16/9; const w=Number(m[1]),h=Number(m[2]); if(!(w>0&&h>0))return 16/9; return Math.min(3.5,Math.max(0.3,w/h)); }
 export function createTextShowConfig(base:ShowConfig,text:string):ShowConfig{
  const scenes=segmentGraphemes(text).map(ch=>({text:ch}));
  const result=validateShowConfig({...base,title:text,scenes});
