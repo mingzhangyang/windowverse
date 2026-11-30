@@ -1,0 +1,48 @@
+# Deploy（部署到 Cloudflare Pages）
+
+WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络依赖。分享链接是 URL fragment（`#c=...`），服务器永远看不到演出内容。
+
+## Pages 设置清单
+
+1. **连接仓库**：Cloudflare Dashboard → Pages → Create → Connect to Git，选择 `mingzhangyang/windowverse`。
+2. **构建设置**：
+   - Framework preset：Vite（或 None 亦可）
+   - Build command：`npm run build`
+   - Build output directory：`dist`
+   - Node 版本：20+（仓库 `wrangler.toml` 已声明 `pages_build_output_dir = "dist"` 与兼容日期）
+3. **自定义域名**（可选）：Pages 项目 → Custom domains，按向导添加；DNS 在 Cloudflare 时自动完成。
+4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
+
+## 待上传的二进制资产（重要）
+
+推送通道只支持文本文件，以下 PNG 在本地仓库已生成并提交，但**需要经 GitHub 网页手动上传**到仓库对应路径（与 og-image.png 在 M5 的处理相同）：
+
+| 文件 | 用途 |
+| --- | --- |
+| `public/og-image.png` | 社交分享预览图（M5 已交付，确认是否已上传） |
+| `public/icon-192.png` | PWA 图标 192 |
+| `public/icon-512.png` | PWA 图标 512 |
+| `public/icon-maskable-512.png` | PWA maskable 图标 |
+
+未上传时的影响（优雅降级）：OG 预览无图、PWA 安装图标回退到矢量 `icon.svg`（manifest 中列为首选）。功能不受影响。重新生成：`node scripts/render-m5.mjs`（og）、`node scripts/render-m6.mjs`（图标）。
+
+## 部署后核对
+
+- [ ] 打开站点：默认演出自动播放（午夜鎏金，我想你了♡）。
+- [ ] 分享一篇：复制播放链接 → 无痕窗口打开 → 进入播放页且字形一致。
+- [ ] 海报与当前帧导出各下载一次，检查文件名与画面。
+- [ ] DevTools → Application → Manifest：名称「天际来信 · WindowVerse」、图标可加载（icon.svg 至少应 200）。
+- [ ] Application → Service Workers：`sw.js` 已 activated；刷新页面后 Network 中 `/assets/*` 出现 `(ServiceWorker)` / 磁盘缓存命中。
+- [ ] 响应头：`curl -sI https://<域名>/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
+- [ ] 手机安装（添加到主屏幕）：以独立窗口打开，无浏览器地址栏。
+
+## Service Worker 更新策略
+
+- 缓存名版本化（`windowverse-shell-v1`，见 `src/app/swLogic.ts`）；激活时删除旧版本缓存。
+- 导航请求 network-first：在线时永远拿新 index，**不会被旧壳卡住**；离线才回退缓存壳。
+- 新 worker **不** `skipWaiting`：等所有旧页面关闭后自然接管，不做强制刷新。改版后用户最多多留一个旧版本会话。
+- 若需紧急失效：把 `SW_VERSION` +1 并同步 `public/sw.js` 的缓存名（单测有漂移钉），重新部署。
+
+## 回滚
+
+Pages → Deployments → 选上一个成功部署 → Rollback。纯静态 + 无状态，回滚即时生效；已装 PWA 的用户在下次导航时经 network-first 自动回到回滚版本。

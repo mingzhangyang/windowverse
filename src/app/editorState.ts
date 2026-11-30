@@ -266,3 +266,35 @@ export function qualityLevel(choice: QualityChoice): 0 | 1 | 2 | null {
     default: return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Initial quality heuristic (§13, M6): an explicit user choice always wins.
+// On "auto", constrained environments (coarse pointer, small screen, or a
+// save-data signal) START the adaptive scaler one tier lower so the first
+// seconds are smooth; the scaler still climbs back if frames are fast.
+// Returns null when the scaler should start at its default (high) tier.
+// ---------------------------------------------------------------------------
+
+export interface QualityEnv {
+  coarsePointer: boolean;
+  smallScreen: boolean;
+  saveData: boolean;
+}
+
+export function initialQualityLevel(choice: QualityChoice, env: QualityEnv): 0 | 1 | 2 | null {
+  const pinned = qualityLevel(choice);
+  if (pinned !== null) return pinned;
+  return env.coarsePointer || env.smallScreen || env.saveData ? 1 : null;
+}
+
+/** Read the live environment for the heuristic (browser-only signals). */
+export function readQualityEnv(): QualityEnv {
+  const g = globalThis as any;
+  const mq = (q: string): boolean =>
+    typeof g.matchMedia === "function" ? g.matchMedia(q).matches : false;
+  return {
+    coarsePointer: mq("(pointer: coarse)"),
+    smallScreen: mq("(max-width: 760px)"),
+    saveData: g.navigator?.connection?.saveData === true,
+  };
+}

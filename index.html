@@ -14,6 +14,9 @@
 <meta name="twitter:title" content="天际来信 · WindowVerse — 有些话，值得点亮一座城"/>
 <meta name="twitter:description" content="用一座城市的万家灯火，把想说的话写在夜空里。"/>
 <meta name="twitter:image" content="/og-image.png"/>
+<link rel="manifest" href="/manifest.webmanifest"/>
+<link rel="icon" href="/icon.svg" type="image/svg+xml"/>
+<link rel="apple-touch-icon" href="/icon-192.png"/>
 <style>
 :root{
   --bg:#05080f; --panel:#0a1120; --panel2:#101a2e; --line:#1d2a44;
@@ -376,6 +379,23 @@ body.play-mode #btnExitImmersive{display:none}
       </select>
       <button id="sharePoster">保存海报</button>
     </div>
+    <div class="tRow">
+      <select id="exportScale" aria-label="帧图倍率">
+        <option value="1">帧图 ×1</option>
+        <option value="2">帧图 ×2</option>
+      </select>
+      <select id="exportFormat" aria-label="帧图格式">
+        <option value="png">PNG</option>
+        <option value="jpeg">JPG</option>
+      </select>
+      <button id="shareFrame">导出当前帧</button>
+    </div>
+    <div class="tRow">
+      <button id="shareRecord" style="flex:1">录制演出</button>
+      <button id="recordCancel" hidden>取消录制</button>
+    </div>
+    <p id="recordProgress" class="shareNote" role="status"></p>
+    <p id="recordNote" class="shareNote" hidden>此浏览器不支持录制（部分浏览器缺少 MediaRecorder），可用帧图 / 海报导出。</p>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

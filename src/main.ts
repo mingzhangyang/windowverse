@@ -14,8 +14,10 @@ import {
   aspectValue,
   configFromState,
   defaultEditorState,
+  initialQualityLevel,
   parseDraft,
   qualityLevel,
+  readQualityEnv,
   serializeDraft,
   stageBox,
   stateFromConfig,
@@ -23,6 +25,15 @@ import {
   type EditorState,
   type QualityChoice,
 } from "./app/editorState";
+import {
+  canvasToBlob,
+  downloadBlob,
+  exportFileName,
+  renderFrameExportCanvas,
+  type FrameExportFormat,
+  type FrameExportScale,
+} from "./app/frameExport";
+import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
 import {
   createDefaultShowConfig,
   type PlaybackMode,
@@ -451,7 +462,7 @@ function isCurrentShare(revision: number): boolean {
 }
 
 function setShareActionsReady(ready: boolean): void {
-  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster"]) {
+  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame", "shareRecord"]) {
     ($(id) as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled = !ready;
   }
 }
@@ -547,10 +558,21 @@ async function openShareSheet(): Promise<void> {
   }
   $("shareNative").hidden = typeof navigator.share !== "function";
   setShareActionsReady(true);
+  // Recording (§14): honestly unavailable where the platform lacks
+  // MediaRecorder/captureStream (older Safari) — note instead of a
+  // dead button; image/poster export remains available there.
+  $("recordNote").hidden = recordSupported;
+  ($("shareRecord") as HTMLButtonElement).disabled = !recordSupported;
+  setRecordUi();
 }
 
 function closeShareSheet(): void {
   ++shareRevision;
+  if (recorder) {
+    recorder.cancel();
+    stopRecordTimer();
+    recorder = null;
+  }
   clearShareData();
   $("shareSheet").hidden = true;
   $("app").inert = false;
@@ -633,6 +655,103 @@ async function savePoster(): Promise<void> {
     window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     $("shareStatus").textContent = "海报已保存";
   }, "image/png");
+}
+
+// ---------------------------------------------------------------------------
+// Export (M6, §14): current-frame image (offscreen deterministic render,
+// never a DOM screenshot) and live-show video recording (MediaRecorder).
+// ---------------------------------------------------------------------------
+
+async function saveFrameImage(): Promise<void> {
+  const revision = shareRevision;
+  if (!shareLinks || !isCurrentShare(revision)) return;
+  const shareConfig = shareLinks.config;
+  const scale = Number(select("exportScale").value) as FrameExportScale;
+  const format = select("exportFormat").value as FrameExportFormat;
+  $("shareStatus").textContent = "正在导出当前帧…";
+  try {
+    const off = await renderFrameExportCanvas(
+      shareConfig,
+      player.engine.elapsedMs,
+      canvas.width,
+      canvas.height,
+      scale === 2 ? 2 : 1,
+    );
+    const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
+    if (!isCurrentShare(revision)) return;
+    downloadBlob(blob, exportFileName(state.text, shareConfig.theme, format));
+    $("shareStatus").textContent = "当前帧已保存";
+  } catch {
+    if (!isCurrentShare(revision)) return;
+    $("shareStatus").textContent = "导出失败，请重试";
+  }
+}
+
+const recordSupported =
+  typeof (globalThis as any).MediaRecorder !== "undefined" &&
+  typeof (canvas as any).captureStream === "function";
+let recorder: ShowRecorder | null = null;
+let recordTimer: number | undefined;
+
+function setRecordUi(): void {
+  const active = recorder?.isRecording ?? false;
+  ($("shareRecord") as HTMLButtonElement).disabled = active || !shareLinks;
+  $("recordCancel").hidden = !active;
+  if (!active) $("recordProgress").textContent = "";
+}
+
+function stopRecordTimer(): void {
+  window.clearInterval(recordTimer);
+  recordTimer = undefined;
+}
+
+function finishRecordingUi(msg: string): void {
+  stopRecordTimer();
+  recorder = null;
+  setRecordUi();
+  $("shareStatus").textContent = msg;
+}
+
+async function startRecording(): Promise<void> {
+  if (!recordSupported || !shareLinks || recorder) return;
+  const shareConfig = shareLinks.config;
+  recorder = new ShowRecorder({
+    getStream: () => (canvas as any).captureStream(30),
+    createRecorder: (stream, mimeType) =>
+      new (globalThis as any).MediaRecorder(stream, mimeType ? { mimeType } : undefined),
+    isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
+    onFinalize: (blob, mimeType) => {
+      const name = exportFileName(state.text, shareConfig.theme, "png").replace(
+        /\.png$/,
+        `.${fileExtensionForMime(mimeType)}`,
+      );
+      downloadBlob(blob, name);
+      finishRecordingUi("录像已保存");
+    },
+    onError: () => finishRecordingUi("录制失败，请重试"),
+  });
+  // Restart the show from zero, then record it live (§14 flow).
+  await applyConfig("replay");
+  if (!recorder) return; // the sheet was closed while the show reloaded
+  if (!recorder.start()) {
+    finishRecordingUi("录制启动失败");
+    return;
+  }
+  setRecordUi();
+  $("shareStatus").textContent = "";
+  const duration = player.engine.durationMs;
+  recordTimer = window.setInterval(() => {
+    const elapsed = player.engine.elapsedMs;
+    $("recordProgress").textContent =
+      `录制中 ${(elapsed / 1000).toFixed(1)}s / ${(duration / 1000).toFixed(1)}s`;
+    if (duration > 0 && elapsed >= duration) recorder?.stop();
+  }, 200);
+}
+
+function cancelRecording(): void {
+  if (!recorder) return;
+  recorder.cancel();
+  finishRecordingUi("已取消录制");
 }
 
 // ---------------------------------------------------------------------------
@@ -737,6 +856,9 @@ function wireControls(): void {
   $("shareCopy").addEventListener("click", () => void copyShareLink());
   $("shareNative").addEventListener("click", () => void nativeShare());
   $("sharePoster").addEventListener("click", () => void savePoster());
+  $("shareFrame").addEventListener("click", () => void saveFrameImage());
+  $("shareRecord").addEventListener("click", () => void startRecording());
+  $("recordCancel").addEventListener("click", cancelRecording);
 
   $("btnReset").addEventListener("click", () => {
     window.clearTimeout(applyTimer);
@@ -878,6 +1000,16 @@ async function init(): Promise<void> {
 
   player.aspectRatio = aspectValue(state.aspectRatio);
   player.setQualityOverride(qualityLevel(state.quality));
+  // §13 initial-quality heuristic (M6): on "auto", constrained devices
+  // start the adaptive scaler one tier lower; an explicit choice (which
+  // setQualityOverride just pinned) is never overridden.
+  if (state.quality === "auto") {
+    const hint = initialQualityLevel("auto", readQualityEnv());
+    if (hint !== null) {
+      player.engine.quality.startLevel = hint;
+      player.engine.quality.level = hint;
+    }
+  }
   wireControls();
   applyLayout();
   if (shareError) showStageError(`分享链接无效（${shareError}），已载入本地草稿或默认配置。点此关闭。`);
@@ -885,3 +1017,12 @@ async function init(): Promise<void> {
 }
 
 void init();
+
+// PWA (M6): register the service worker in production builds only — the
+// dev server must never be shadowed by a stale shell. Registration is
+// best-effort; the app is fully functional without it.
+if ((import.meta as any).env?.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
