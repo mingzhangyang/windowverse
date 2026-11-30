@@ -143,14 +143,49 @@ interface BuildingSpec {
 }
 
 export class CityGenerator {
-  generate(seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16): City {
+  /**
+   * @param aspect optional stage aspect (width/height) the city is composed
+   * for (M4). The renderer scales X by W/worldWidth and Y by
+   * (H*0.74)/worldHeight, so window proportions only survive when
+   * worldWidth ≈ 1.45 * aspect * worldHeight / 0.74 (1.45 is the anisotropy
+   * of the proven 16:9 composition). When the natural skyline is much wider
+   * than that target — portrait stages — the outermost non-display buildings
+   * are dropped (edge ambience first; the display cluster and anything
+   * between its towers is never touched, so text mapping is unaffected).
+   * Display facades are the physical floor: if they alone exceed the
+   * target, the world stays that wide. Omitting `aspect` keeps the exact
+   * pre-M4 composition.
+   */
+  generate(seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16, aspect?: number): City {
     const rnd = mulberry32(seed);
     // A display facade must fit a complete configured glyph, not half of one.
-    const specs = this.planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
+    let specs = this.planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
       ...spec,
       width: Math.max(spec.width, MARGIN_X * 2 + matrixSize * PITCH_X - GAP_X),
       height: Math.max(spec.height, MARGIN_Y * 2 + matrixSize * PITCH_Y - GAP_Y),
     } : spec);
+    if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0) {
+      const plannedHeight = Math.max(WORLD_HEIGHT, ...specs.map(s => s.height));
+      const target = (1.45 * aspect * plannedHeight) / 0.74;
+      const gapOf = (s: BuildingSpec) => (s.stratum === "foreground" ? 26 : 13);
+      const totalOf = (list: BuildingSpec[]) =>
+        list.reduce((sum, s, i) => sum + s.width + (i > 0 ? gapOf(s) : 0), 0);
+      const list = [...specs];
+      while (list.length > 1 && totalOf(list) > target * 1.15) {
+        const dispIdx = list.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
+        if (!dispIdx.length) break;
+        const lo = Math.min(...dispIdx);
+        const hi = Math.max(...dispIdx);
+        let left = -1;
+        let right = -1;
+        for (let i = 0; i < lo; i++) if (!list[i]!.isDisplay) { left = i; break; }
+        for (let i = list.length - 1; i > hi; i--) if (!list[i]!.isDisplay) { right = i; break; }
+        if (left < 0 && right < 0) break;
+        const dropLeft = left >= 0 && (right < 0 || lo - left >= right - hi);
+        list.splice(dropLeft ? left : right, 1);
+      }
+      specs = list;
+    }
     const buildings: Building[] = [];
     let x = 0;
     specs.forEach((spec, i) => {

@@ -1,0 +1,264 @@
+// Editor state layer (M4, spec §10/§13). DOM-free by design: the flat
+// EditorState is what the controls show, ShowConfig is what the engine eats,
+// and every conversion between them lives here as pure functions so the
+// mapping is unit-tested without a DOM. The DOM wiring in main.ts stays thin:
+// controls -> EditorState -> configFromState -> engine, and back via
+// stateFromConfig when a draft or share link supplies the initial config.
+//
+// Invalid states are impossible by construction: selects only offer valid
+// ids, numeric fields are clamped into the schema ranges here, and text is
+// validated with user-facing Chinese messages before anything reaches the
+// engine (the running show is never torn down by a bad edit).
+
+import {
+  createDefaultShowConfig,
+  validateShowConfig,
+  LIMITS,
+  type PlaybackMode,
+  type ShowConfig,
+  type ThemeId,
+} from "../engine/config/showConfig";
+import { segmentGraphemes } from "../engine/glyph/glyph";
+import { getPreset } from "../engine/animation/presets";
+
+export type QualityChoice = "auto" | "high" | "medium" | "low";
+
+export interface EditorState {
+  text: string;
+  theme: ThemeId;
+  preset: string;
+  enter: string;
+  hold: string;
+  exit: string;
+  enterMs: number;
+  holdMs: number;
+  exitMs: number;
+  mode: PlaybackMode;
+  speed: number;
+  loop: boolean;
+  lowMotion: boolean;
+  segmentSeparator: string;
+  scrollDirection: string;
+  layout: string;
+  seed: number;
+  buildingCount: number;
+  weatherKind: string;
+  weatherIntensity: number;
+  cameraMode: string;
+  aspectRatio: string;
+  quality: QualityChoice;
+  /** explicit text color (#rrggbb); null = follow the theme */
+  textColor: string | null;
+}
+
+export const ASPECT_PRESETS: readonly { id: string; label: string; ratio: number }[] = [
+  { id: "16:9", label: "16:9 横屏", ratio: 16 / 9 },
+  { id: "9:16", label: "9:16 竖屏", ratio: 9 / 16 },
+  { id: "1:1", label: "1:1 方形", ratio: 1 },
+  { id: "4:5", label: "4:5 竖幅", ratio: 4 / 5 },
+];
+
+export function aspectValue(id: string): number {
+  return ASPECT_PRESETS.find((a) => a.id === id)?.ratio ?? 16 / 9;
+}
+
+export function isAspectId(id: string): boolean {
+  return ASPECT_PRESETS.some((a) => a.id === id);
+}
+
+/** Grapheme-aware text statistics for the editor's character counter. */
+export function textStats(text: string): { graphemes: number; codeUnits: number } {
+  return { graphemes: segmentGraphemes(text).length, codeUnits: text.length };
+}
+
+const clampNum = (v: number, min: number, max: number, fallback: number): number =>
+  Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+const clampInt = (v: number, min: number, max: number, fallback: number): number =>
+  Math.round(clampNum(v, min, max, fallback));
+const clampPhase = (v: number, fallback: number): number => clampInt(v, 1, LIMITS.phaseMs, fallback);
+
+export type ConfigFromStateResult =
+  | { ok: true; config: ShowConfig }
+  | { ok: false; errors: string[]; detail?: string[] };
+
+/**
+ * Build a validated ShowConfig from editor state. `base` is the last applied
+ * config: when the text and playback mode are unchanged its scenes are kept
+ * verbatim (per-scene data from a share link survives unrelated edits); a
+ * text edit — or a mode change over single-grapheme scenes — regroups the
+ * text into one scene and lets the schedule segment it, exactly like the
+ * M2/M3 harness did.
+ */
+export function configFromState(state: EditorState, base: ShowConfig): ConfigFromStateResult {
+  const text = state.text;
+  if (text.trim().length === 0) return { ok: false, errors: ["请输入要显示的文字"] };
+  if (text.length > LIMITS.textLength) {
+    return { ok: false, errors: [`文字太长了，最多 ${LIMITS.textLength} 个字符（当前 ${text.length} 个）`] };
+  }
+  if (/<script|javascript:/i.test(text)) return { ok: false, errors: ["文字包含不被允许的内容，请修改后重试"] };
+
+  const sameText = text === base.scenes.map((s) => s.text).join("");
+  const regroup =
+    state.mode !== base.playback.mode &&
+    base.scenes.every((s) => Object.keys(s).length === 1 && segmentGraphemes(s.text).length === 1);
+  const scenes = !sameText || regroup ? [{ text }] : base.scenes;
+
+  const candidate: ShowConfig = {
+    ...base,
+    title: sameText ? base.title : text.slice(0, LIMITS.titleLength),
+    scenes,
+    seed: Number.isFinite(state.seed) ? Math.trunc(state.seed) : base.seed,
+    theme: state.theme,
+    city: { layout: state.layout || base.city.layout, buildingCount: clampInt(state.buildingCount, 1, LIMITS.buildingCount, base.city.buildingCount) },
+    weather: { kind: state.weatherKind, intensity: clampNum(state.weatherIntensity, 0, 1, 0) },
+    camera: { mode: state.cameraMode },
+    aspectRatio: isAspectId(state.aspectRatio) ? state.aspectRatio : "16:9",
+    playback: {
+      ...base.playback,
+      mode: state.mode,
+      preset: state.preset,
+      enter: state.enter,
+      hold: state.hold,
+      exit: state.exit,
+      enterMs: clampPhase(state.enterMs, base.playback.enterMs),
+      holdMs: clampPhase(state.holdMs, base.playback.holdMs),
+      exitMs: clampPhase(state.exitMs, base.playback.exitMs),
+      speed: clampNum(state.speed, 0.25, 4, 1),
+      loop: state.loop,
+      lowMotion: state.lowMotion,
+      segmentSeparator: state.segmentSeparator.slice(0, 4),
+      scrollDirection: state.scrollDirection,
+    },
+  };
+  if (state.textColor) candidate.textColor = state.textColor;
+  else delete candidate.textColor;
+
+  const result = validateShowConfig(candidate);
+  if (!result.ok) {
+    return { ok: false, errors: ["当前设置无法应用，请调整后重试"], detail: result.errors };
+  }
+  return { ok: true, config: result.config };
+}
+
+/** Inverse mapping: a config (defaults, draft, share link) -> editor state. */
+export function stateFromConfig(cfg: ShowConfig): EditorState {
+  const preset = getPreset(cfg.playback.preset);
+  return {
+    text: cfg.scenes.map((s) => s.text).join(""),
+    theme: cfg.theme,
+    preset: cfg.playback.preset ?? preset.id,
+    enter: cfg.playback.enter ?? preset.enter,
+    hold: cfg.playback.hold ?? preset.hold,
+    exit: cfg.playback.exit ?? preset.exit,
+    enterMs: cfg.playback.enterMs,
+    holdMs: cfg.playback.holdMs,
+    exitMs: cfg.playback.exitMs,
+    mode: cfg.playback.mode,
+    speed: cfg.playback.speed ?? 1,
+    loop: cfg.playback.loop,
+    lowMotion: cfg.playback.lowMotion ?? false,
+    segmentSeparator: cfg.playback.segmentSeparator ?? "",
+    scrollDirection: cfg.playback.scrollDirection ?? "rtl",
+    layout: cfg.city.layout,
+    seed: cfg.seed,
+    buildingCount: cfg.city.buildingCount,
+    weatherKind: cfg.weather.kind,
+    weatherIntensity: cfg.weather.intensity,
+    // Both pull-out spellings behave identically; keep the canonical one so
+    // the select never renders empty (M3 harness note).
+    cameraMode: cfg.camera.mode === "pull-out" ? "slow-zoom-out" : cfg.camera.mode,
+    aspectRatio: isAspectId(cfg.aspectRatio) ? cfg.aspectRatio : "16:9",
+    quality: "auto",
+    textColor: cfg.textColor ?? null,
+  };
+}
+
+export function defaultEditorState(): EditorState {
+  return stateFromConfig(createDefaultShowConfig());
+}
+
+// ---------------------------------------------------------------------------
+// Draft autosave (§10): the editor state (not the config) is what persists —
+// it also carries UI-only choices like quality. Versioned key; a corrupt or
+// schema-invalid draft parses to null and the caller falls back to defaults.
+// ---------------------------------------------------------------------------
+
+export const DRAFT_KEY = "windowverse.draft.v1";
+export const DRAFT_VERSION = 1;
+
+export function serializeDraft(state: EditorState): string {
+  return JSON.stringify({ version: DRAFT_VERSION, savedAt: Date.now(), state });
+}
+
+const STRING_KEYS = [
+  "text", "preset", "enter", "hold", "exit", "segmentSeparator", "scrollDirection",
+  "layout", "weatherKind", "cameraMode", "aspectRatio",
+] as const;
+const NUMBER_KEYS = ["enterMs", "holdMs", "exitMs", "speed", "seed", "buildingCount", "weatherIntensity"] as const;
+const BOOLEAN_KEYS = ["loop", "lowMotion"] as const;
+const THEME_IDS: readonly string[] = [
+  "midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir",
+];
+const MODE_IDS: readonly string[] = ["per-char", "whole", "per-word", "per-line", "scroll"];
+const QUALITY_IDS: readonly string[] = ["auto", "high", "medium", "low"];
+
+/** Copy only known, correctly-typed fields over the defaults. */
+export function sanitizeState(raw: unknown): EditorState | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const src = raw as Record<string, unknown>;
+  const out = defaultEditorState();
+  for (const k of STRING_KEYS) if (typeof src[k] === "string") out[k] = src[k] as string;
+  for (const k of NUMBER_KEYS) if (typeof src[k] === "number" && Number.isFinite(src[k])) out[k] = src[k] as number;
+  for (const k of BOOLEAN_KEYS) if (typeof src[k] === "boolean") out[k] = src[k] as boolean;
+  if (typeof src.theme === "string" && THEME_IDS.includes(src.theme)) out.theme = src.theme as ThemeId;
+  if (typeof src.mode === "string" && MODE_IDS.includes(src.mode)) out.mode = src.mode as PlaybackMode;
+  if (typeof src.quality === "string" && QUALITY_IDS.includes(src.quality)) out.quality = src.quality as QualityChoice;
+  if (src.textColor === null) out.textColor = null;
+  else if (typeof src.textColor === "string" && /^#[0-9a-fA-F]{6}$/.test(src.textColor)) out.textColor = src.textColor;
+  return out;
+}
+
+export function parseDraft(raw: string | null | undefined): EditorState | null {
+  if (!raw) return null;
+  let obj: unknown;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!obj || typeof obj !== "object") return null;
+  const rec = obj as Record<string, unknown>;
+  if (rec.version !== DRAFT_VERSION) return null;
+  const state = sanitizeState(rec.state);
+  if (!state) return null;
+  // The draft must still produce a valid show; otherwise it is unusable.
+  return configFromState(state, createDefaultShowConfig()).ok ? state : null;
+}
+
+// ---------------------------------------------------------------------------
+// Layout (§13): the stage is the largest box of the chosen aspect that fits
+// the available area; the page letterboxes the rest. Pure so it is testable.
+// ---------------------------------------------------------------------------
+
+export function stageBox(availW: number, availH: number, aspectId: string): { width: number; height: number } {
+  const ratio = aspectValue(aspectId);
+  const aw = Math.max(1, Math.floor(availW));
+  const ah = Math.max(1, Math.floor(availH));
+  let width = aw;
+  let height = Math.floor(width / ratio);
+  if (height > ah) {
+    height = ah;
+    width = Math.floor(height * ratio);
+  }
+  return { width: Math.max(1, width), height: Math.max(1, height) };
+}
+
+/** Editor quality choice -> renderer quality level (null = adaptive). */
+export function qualityLevel(choice: QualityChoice): 0 | 1 | 2 | null {
+  switch (choice) {
+    case "high": return 0;
+    case "medium": return 1;
+    case "low": return 2;
+    default: return null;
+  }
+}

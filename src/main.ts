@@ -1,206 +1,518 @@
+// Editor entry (M4, spec §10/§13). Thin DOM wiring over the pure state
+// layer in ./editorState: controls -> EditorState -> configFromState ->
+// Player/engine, and back via stateFromConfig for the initial config
+// (share link > local draft > defaults). Structural edits rebuild the show
+// (debounced); speed / quality / aspect apply instantly where the engine
+// allows. Every applied state is autosaved as a local draft and mirrored
+// into the URL hash (#c=..., M0 codec) so a refresh or a copied link
+// restores exactly what is on stage. Full share page is M5.
+
 import { Player } from "./app/player";
 import {
+  ASPECT_PRESETS,
+  DRAFT_KEY,
+  aspectValue,
+  configFromState,
+  defaultEditorState,
+  parseDraft,
+  qualityLevel,
+  serializeDraft,
+  stageBox,
+  stateFromConfig,
+  textStats,
+  type EditorState,
+  type QualityChoice,
+} from "./app/editorState";
+import {
   createDefaultShowConfig,
-  validateShowConfig,
   type PlaybackMode,
   type ShowConfig,
+  type ThemeId,
 } from "./engine/config/showConfig";
-import { segmentGraphemes } from "./engine/glyph/glyph";
 import { THEMES, getTheme } from "./engine/themes/themes";
-import type { ThemeId } from "./engine/config/showConfig";
 import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 
-const canvas = document.getElementById("stage") as HTMLCanvasElement;
 const $ = (id: string) => document.getElementById(id)!;
 const input = (id: string) => $(id) as HTMLInputElement;
 const select = (id: string) => $(id) as HTMLSelectElement;
+const canvas = $("stage") as HTMLCanvasElement;
+const stageWrap = $("stageWrap");
+const panel = $("panel");
+
+const EFFECT_LABELS: Record<string, string> = {
+  "fade-in": "淡入", "city-awakens": "城市苏醒", "radar-scan": "雷达扫描",
+  "random-converge": "随机汇聚", "city-relay": "城市接力", current: "电流涌动",
+  domino: "多米诺", ripple: "涟漪扩散", starfall: "星辰坠落", sunrise: "日出升起",
+  static: "静止", breathe: "呼吸", "gradient-flow": "渐变流动", "color-cycle": "色彩循环",
+  "stroke-flow": "笔画流动", "building-wave": "楼宇波浪", heartbeat: "心跳", twinkle: "闪烁",
+  fade: "淡出", "random-dissolve": "随机消散", "reverse-scan": "反向扫描",
+  "gravity-fall": "重力坠落", "ripple-contract": "涟漪收缩",
+  "particle-disintegrate": "粒子分解", "layer-off": "分层熄灭", morph: "形变过渡",
+};
+const LAYOUT_LABELS: Record<string, string> = {
+  "single-tower": "单栋", "twin-towers": "双子塔", "continuous-group": "连续楼群", skyline: "天际线",
+};
+const PHASE_LABELS: Record<string, string> = { enter: "入场", hold: "停留", exit: "退场" };
+
+let state: EditorState = defaultEditorState();
 let cfg: ShowConfig = createDefaultShowConfig();
+let loaded = false;
+let hasLoadedOnce = false;
+let loadRevision = 0;
 let scrubbing = false;
+
+// ---------------------------------------------------------------------------
+// Player + status line
+// ---------------------------------------------------------------------------
 
 const player = new Player(canvas, {
   onStatus: (s) => {
-    $("quality").textContent = `quality: ${["high", "medium", "low"][s.quality]}`;
-    $("font").textContent = `font: ${s.font}`;
-    $("layoutNow").textContent = `layout: ${s.layout}`;
-    $("note").textContent = s.note;
-    $("unit").textContent = s.unit ? `now showing: ${s.unit} (${s.phase})` : "";
+    $("btnPlayPause").textContent = player.isPlayingIntent ? "⏸ 暂停" : "▶ 播放";
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
+    $("unitLine").textContent = s.unit
+      ? `正在点亮：${s.unit}${s.phase ? ` · ${PHASE_LABELS[s.phase] ?? s.phase}` : ""}`
+      : "";
+    $("metaLine").textContent =
+      `画质 ${["高", "中", "低"][s.quality]} · 布局 ${LAYOUT_LABELS[s.layout] ?? s.layout} · 字体 ${s.font}`;
+    $("noteLine").textContent = s.note;
     if (!scrubbing && s.durationMs > 0) {
       input("seek").value = String(Math.round((s.timeMs / s.durationMs) * 1000));
     }
-    player.engine.lowMotion =
-      input("lowMotion").checked ||
-      (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   },
 });
+
+// ---------------------------------------------------------------------------
+// DOM <-> state
+// ---------------------------------------------------------------------------
 
 function fillOptions(sel: HTMLSelectElement, values: readonly string[], labels?: Map<string, string>): void {
   sel.innerHTML = "";
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = labels?.get(v) ?? v;
+    o.textContent = labels?.get(v) ?? EFFECT_LABELS[v] ?? v;
     sel.appendChild(o);
   }
 }
 
-function readControls(): ShowConfig {
-  const text = input("text").value;
-  const candidate = Number(input("seed").value);
-  const seed = Number.isFinite(candidate) ? candidate : cfg.seed;
-  const mode = select("pbMode").value as PlaybackMode;
-  const textChanged = text !== cfg.scenes.map(s => s.text).join("");
-  const regroup = mode !== cfg.playback.mode && cfg.scenes.every(
-    s => Object.keys(s).length === 1 && segmentGraphemes(s.text).length === 1,
-  );
-  const scenes = textChanged || regroup ? [{ text }] : cfg.scenes;
-  const candidateCfg: ShowConfig = {
-    ...cfg,
-    title: textChanged ? text.slice(0, 80) : cfg.title,
-    scenes,
-    seed,
-    theme: select("theme").value as ThemeId,
-    weather: { kind: select("weatherKind").value, intensity: Number(input("weatherIntensity").value) || 0 },
-    camera: { mode: select("camera").value },
-    city: { ...cfg.city, layout: select("layout").value || cfg.city.layout },
-    playback: {
-      ...cfg.playback,
-      mode,
-      preset: select("preset").value,
-      enter: select("enterFx").value,
-      hold: select("holdFx").value,
-      exit: select("exitFx").value,
-      speed: Number(select("speed").value) || 1,
-      loop: input("loop").checked,
-      lowMotion: input("lowMotion").checked,
-      segmentSeparator: input("separator").value,
-      scrollDirection: select("scrollDir").value,
-    },
-  };
-  const result = validateShowConfig(candidateCfg);
-  if (!result.ok) throw new Error(result.errors.join("; "));
-  return result.config;
-}
-
-let reloadRevision = 0;
-let loaded = false;
-async function reload(intent?: "play" | "replay"): Promise<void> {
-  let revision = reloadRevision;
-  try {
-    const next = readControls();
-    $("status").textContent = "";
-    if (!loaded || JSON.stringify(next) !== JSON.stringify(cfg)) {
-      revision = ++reloadRevision;
-      loaded = false;
-      const pending = player.load(next);
-      // Queue intent before awaiting: later Pause or reload wins.
-      if (intent) player.play();
-      await pending;
-      if (revision === reloadRevision) {
-        cfg = next;
-        loaded = true;
-      }
-    } else if (intent === "replay") player.replay();
-    else if (intent === "play") player.play();
-  } catch (e) {
-    if (revision === reloadRevision) $("status").textContent = "Cannot play: " + (e as Error).message;
+function buildThemeCards(): void {
+  const grid = $("themeGrid");
+  grid.innerHTML = "";
+  for (const t of THEMES) {
+    const b = document.createElement("button");
+    b.className = "theme-card";
+    b.dataset.theme = t.id;
+    b.style.background = `linear-gradient(180deg, ${t.sky.top} 0%, ${t.sky.horizon} 72%, ${t.water.bottom} 100%)`;
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = t.textColor;
+    dot.style.color = t.textColor;
+    const name = document.createElement("span");
+    name.textContent = t.nameZh;
+    b.append(dot, name);
+    b.onclick = () => {
+      // A theme carries a default animation preset (§9): adopt it and its
+      // effect triple, like the M3 harness did.
+      state = { ...state, theme: t.id };
+      const preset = getPreset(t.preset);
+      state = { ...state, preset: preset.id, enter: preset.enter, hold: preset.hold, exit: preset.exit };
+      syncDomFromState();
+      scheduleApply(60);
+    };
+    grid.appendChild(b);
   }
 }
 
-function syncControlsFromConfig(): void {
-  input("text").value = cfg.scenes.map((s) => s.text).join("");
-  input("seed").value = String(cfg.seed);
-  select("theme").value = cfg.theme;
-  select("weatherKind").value = cfg.weather.kind;
-  input("weatherIntensity").value = String(cfg.weather.intensity);
-  // Both accepted pull-out spellings have identical camera behavior. Keep the
-  // UI's canonical spelling so a shared alias never leaves the select empty.
-  select("camera").value = cfg.camera.mode === "pull-out" ? "slow-zoom-out" : cfg.camera.mode;
-  select("layout").value = cfg.city.layout;
-  select("pbMode").value = cfg.playback.mode;
-  select("preset").value = cfg.playback.preset ?? "romantic-letter";
-  const preset = getPreset(cfg.playback.preset);
-  select("enterFx").value = cfg.playback.enter ?? preset.enter;
-  select("holdFx").value = cfg.playback.hold ?? preset.hold;
-  select("exitFx").value = cfg.playback.exit ?? preset.exit;
-  select("speed").value = String(cfg.playback.speed ?? 1);
-  input("loop").checked = cfg.playback.loop;
-  input("lowMotion").checked = cfg.playback.lowMotion ?? false;
-  input("separator").value = cfg.playback.segmentSeparator ?? "";
-  select("scrollDir").value = cfg.playback.scrollDirection ?? "rtl";
+function buildAspectSeg(): void {
+  const seg = $("aspectSeg");
+  seg.innerHTML = "";
+  for (const a of ASPECT_PRESETS) {
+    const b = document.createElement("button");
+    b.dataset.aspect = a.id;
+    b.textContent = a.label;
+    b.onclick = () => {
+      state = { ...state, aspectRatio: a.id };
+      syncDomFromState();
+      applyLayout();
+      scheduleApply(60); // the city is composed for the aspect: rebuild
+    };
+    seg.appendChild(b);
+  }
 }
 
-async function init(): Promise<void> {
-  fillOptions(select("theme"), THEMES.map((t) => t.id),
-    new Map(THEMES.map((t) => [t.id, `${t.nameZh} ${t.nameEn}`])));
-  fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
-    new Map(ANIMATION_PRESETS.map((p) => [p.id, `${p.nameZh} ${p.nameEn}`])));
-  fillOptions(select("enterFx"), ENTER_IDS);
-  fillOptions(select("holdFx"), HOLD_IDS);
-  fillOptions(select("exitFx"), EXIT_IDS);
+// Range sliders cannot represent every legal config value (durations run
+// to 60s in the schema; sliders span 0.2–4s for sane editing). Track the
+// last synced slider position per field: a read only adopts the slider's
+// value when the user actually moved it, so an unrelated edit never
+// silently clamps an out-of-range value inherited from a share link.
+const syncedRange = new Map<string, string>();
+function syncRange(id: string, v: number): void {
+  input(id).value = String(v);
+  syncedRange.set(id, input(id).value);
+}
+function readRange(id: string, current: number): number {
+  const v = input(id).value;
+  if (v === syncedRange.get(id)) return current;
+  syncedRange.set(id, v);
+  const value = Number(v);
+  return Number.isFinite(value) ? value : current;
+}
 
-  const hash = location.hash;
-  if (hash.includes("s=")) {
-    try {
-      cfg = await decodeShowConfig(decodeURIComponent(hash.split("s=")[1]!));
-      $("mode").textContent = "Player mode · " + cfg.title;
-    } catch (e) {
-      $("mode").textContent = "Invalid share link: " + (e as Error).message;
+/** Read every control into the editor state (single write path). */
+function readDomIntoState(): void {
+  const activeTheme = document.querySelector<HTMLElement>("#themeGrid .theme-card.active")?.dataset.theme;
+  const activeAspect = document.querySelector<HTMLElement>("#aspectSeg button.active")?.dataset.aspect;
+  state = {
+    ...state,
+    text: ($("text") as HTMLTextAreaElement).value,
+    theme: (activeTheme as ThemeId | undefined) ?? state.theme,
+    preset: select("preset").value,
+    enter: select("enterFx").value,
+    hold: select("holdFx").value,
+    exit: select("exitFx").value,
+    enterMs: readRange("enterMs", state.enterMs),
+    holdMs: readRange("holdMs", state.holdMs),
+    exitMs: readRange("exitMs", state.exitMs),
+    mode: select("pbMode").value as PlaybackMode,
+    speed: Number(select("speed").value) || 1,
+    loop: input("loop").checked,
+    lowMotion: input("lowMotion").checked,
+    segmentSeparator: input("separator").value,
+    scrollDirection: select("scrollDir").value,
+    layout: select("layout").value,
+    seed: Number(input("seed").value),
+    buildingCount: readRange("buildingCount", state.buildingCount),
+    weatherKind: select("weatherKind").value,
+    weatherIntensity: readRange("weatherIntensity", state.weatherIntensity),
+    cameraMode: select("camera").value,
+    aspectRatio: activeAspect ?? state.aspectRatio,
+    quality: select("quality").value as QualityChoice,
+    // textColor is managed by its own handlers (color input / theme reset)
+  };
+  updateRangeLabels();
+}
+
+function fmtMs(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} 秒`;
+}
+
+function updateRangeLabels(): void {
+  $("enterMsVal").textContent = fmtMs(Number(input("enterMs").value) || 0);
+  $("holdMsVal").textContent = fmtMs(Number(input("holdMs").value) || 0);
+  $("exitMsVal").textContent = fmtMs(Number(input("exitMs").value) || 0);
+  $("buildingCountVal").textContent = `${input("buildingCount").value} 栋`;
+  $("weatherIntensityVal").textContent = `${Math.round((Number(input("weatherIntensity").value) || 0) * 100)}%`;
+}
+
+function updateCharCount(): void {
+  const st = textStats(state.text);
+  $("charCount").textContent = `${st.graphemes} 字 · ${st.codeUnits}/500`;
+}
+
+function syncDomFromState(): void {
+  ($("text") as HTMLTextAreaElement).value = state.text;
+  document.querySelectorAll<HTMLElement>("#themeGrid .theme-card").forEach((el) => {
+    el.classList.toggle("active", el.dataset.theme === state.theme);
+  });
+  document.querySelectorAll<HTMLElement>("#aspectSeg button").forEach((el) => {
+    el.classList.toggle("active", el.dataset.aspect === state.aspectRatio);
+  });
+  select("pbMode").value = state.mode;
+  select("preset").value = state.preset;
+  select("enterFx").value = state.enter;
+  select("holdFx").value = state.hold;
+  select("exitFx").value = state.exit;
+  // Speed is any value in [0.25, 4] in the schema; if the state's speed is
+  // not one of the preset options (share link), add it so it survives.
+  const speedSel = select("speed");
+  if (![...speedSel.options].some((o) => o.value === String(state.speed))) {
+    const o = document.createElement("option");
+    o.value = String(state.speed);
+    o.textContent = `${state.speed}×`;
+    speedSel.appendChild(o);
+  }
+  speedSel.value = String(state.speed);
+  syncRange("enterMs", state.enterMs);
+  syncRange("holdMs", state.holdMs);
+  syncRange("exitMs", state.exitMs);
+  input("loop").checked = state.loop;
+  input("lowMotion").checked = state.lowMotion;
+  input("separator").value = state.segmentSeparator;
+  select("scrollDir").value = state.scrollDirection;
+  select("layout").value = state.layout;
+  input("seed").value = String(state.seed);
+  syncRange("buildingCount", state.buildingCount);
+  select("weatherKind").value = state.weatherKind;
+  syncRange("weatherIntensity", state.weatherIntensity);
+  select("camera").value = state.cameraMode;
+  select("quality").value = state.quality;
+  const theme = getTheme(state.theme);
+  input("textColor").value = state.textColor ?? theme.textColor;
+  $("textColorNow").textContent = state.textColor
+    ? `自定义颜色 ${state.textColor}`
+    : `跟随主题 · ${theme.nameZh}`;
+  updateRangeLabels();
+  updateCharCount();
+}
+
+// ---------------------------------------------------------------------------
+// Applying state: load, persist (draft + URL)
+// ---------------------------------------------------------------------------
+
+function showTextError(msg: string): void {
+  $("textError").textContent = msg;
+  ($("text") as HTMLTextAreaElement).setAttribute("aria-invalid", "true");
+}
+function clearTextError(): void {
+  $("textError").textContent = "";
+  ($("text") as HTMLTextAreaElement).removeAttribute("aria-invalid");
+}
+function showStatus(msg: string): void {
+  $("statusLine").textContent = msg;
+}
+
+let loadTimer: number | undefined;
+function beginLoadingVisual(revision: number): void {
+  window.clearTimeout(loadTimer);
+  if (!hasLoadedOnce) {
+    $("loadingOverlay").classList.remove("hidden");
+    return;
+  }
+  loadTimer = window.setTimeout(() => {
+    if (revision === loadRevision) $("loadingOverlay").classList.remove("hidden");
+  }, 180);
+}
+function endLoadingVisual(): void {
+  window.clearTimeout(loadTimer);
+  $("loadingOverlay").classList.add("hidden");
+}
+
+async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+  const r = configFromState(state, base);
+  if (!r.ok) {
+    // Text problems are reported inline next to the textarea; the running
+    // show is left untouched either way.
+    const textProblem = state.text.trim().length === 0 || state.text.length > 500 || /<script|javascript:/i.test(state.text);
+    if (textProblem) showTextError(r.errors[0]!);
+    else showStatus(r.errors[0]!);
+    return;
+  }
+  clearTextError();
+  showStatus("");
+  const next = r.config;
+  // Speed is a live clock setting, not a structural scene change. Compare
+  // with the requested speed so a speed-only reset does not rebuild the city.
+  const comparable = { ...cfg, playback: { ...cfg.playback, speed: next.playback.speed } };
+  if (loaded && JSON.stringify(next) === JSON.stringify(comparable)) {
+    const speed = next.playback.speed ?? 1;
+    if (player.engine.playbackSpeed !== speed) player.setSpeed(speed);
+    cfg = next;
+    if (intent === "replay") player.replay();
+    else if (intent === "play") player.play();
+    persistSoon();
+    return;
+  }
+  const revision = ++loadRevision;
+  loaded = false;
+  beginLoadingVisual(revision);
+  try {
+    const pending = player.load(next);
+    // Queue intent before awaiting: a later pause or reload wins (M2 flow).
+    if (intent) player.play();
+    await pending;
+    if (revision === loadRevision) {
+      cfg = next;
+      loaded = true;
+      hasLoadedOnce = true;
+      endLoadingVisual();
+      hideStageError();
+      persistSoon();
+    }
+  } catch (e) {
+    if (revision === loadRevision) {
+      endLoadingVisual();
+      showStatus("无法播放：" + (e as Error).message);
     }
   }
-  syncControlsFromConfig();
-  try {
-    await player.load(cfg);
-    loaded = true;
-    player.play();
-  } catch (e) {
-    $("status").textContent = "Cannot play: " + (e as Error).message;
-  }
+}
 
-  $("play").onclick = () => void reload("play");
-  $("pause").onclick = () => player.pause();
-  $("replay").onclick = () => void reload("replay");
-  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir", "weatherKind", "camera"]) {
-    select(id).onchange = () => void reload();
+let applyTimer: number | undefined;
+function scheduleApply(delayMs: number): void {
+  window.clearTimeout(applyTimer);
+  applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
+}
+
+let persistTimer: number | undefined;
+let urlSeq = 0;
+function persistSoon(): void {
+  window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(DRAFT_KEY, serializeDraft(state));
+    } catch {
+      /* storage unavailable (private mode etc.) — drafts are best-effort */
+    }
+    void syncUrl();
+  }, 350);
+}
+
+async function syncUrl(): Promise<void> {
+  const seq = ++urlSeq;
+  const r = configFromState(state, cfg);
+  if (!r.ok) return;
+  try {
+    const enc = await encodeShowConfig(r.config);
+    if (seq !== urlSeq) return; // a newer edit superseded this encode
+    const url = `#c=${encodeURIComponent(enc)}`;
+    if (location.hash !== url) history.replaceState(null, "", url);
+  } catch {
+    /* encoding is best-effort; the show itself is unaffected */
   }
-  input("weatherIntensity").onchange = () => void reload();
-  select("theme").onchange = () => {
-    // A theme carries a default animation preset (§9): adopt it (and its
-    // effect triple) when the theme changes, like the preset selector does.
-    const theme = getTheme(select("theme").value);
-    select("preset").value = theme.preset;
-    const preset = getPreset(theme.preset);
-    select("enterFx").value = preset.enter;
-    select("holdFx").value = preset.hold;
-    select("exitFx").value = preset.exit;
-    void reload();
+}
+
+// ---------------------------------------------------------------------------
+// Layout: stage box from the aspect preset, letterboxed by CSS grid
+// ---------------------------------------------------------------------------
+
+function applyLayout(): void {
+  const box = stageBox(stageWrap.clientWidth, stageWrap.clientHeight, state.aspectRatio);
+  canvas.style.width = `${box.width}px`;
+  canvas.style.height = `${box.height}px`;
+  player.aspectRatio = aspectValue(state.aspectRatio);
+  player.fit();
+}
+
+// ---------------------------------------------------------------------------
+// Transport, fullscreen, immersive
+// ---------------------------------------------------------------------------
+
+function togglePlay(): void {
+  if (player.isPlayingIntent) {
+    player.pause();
+    $("btnPlayPause").textContent = "▶ 播放";
+  } else {
+    void applyConfig("play");
+  }
+}
+
+function toggleFullscreen(): void {
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  else void stageWrap.requestFullscreen?.().catch(() => {});
+}
+
+let idleTimer: number | undefined;
+function armIdle(): void {
+  document.body.classList.remove("idle");
+  window.clearTimeout(idleTimer);
+  idleTimer = window.setTimeout(() => {
+    if (document.body.classList.contains("immersive") || document.fullscreenElement) {
+      document.body.classList.add("idle");
+    }
+  }, 2500);
+}
+
+function toggleImmersive(): void {
+  const on = document.body.classList.toggle("immersive");
+  $("btnImmersive").setAttribute("aria-pressed", String(on));
+  $("btnExitImmersive").hidden = !on;
+  (on ? $("btnExitImmersive") : $("btnImmersive")).focus();
+  armIdle();
+}
+
+function showStageError(msg: string): void {
+  const el = $("stageError");
+  el.textContent = msg;
+  el.hidden = false;
+}
+function hideStageError(): void {
+  $("stageError").hidden = true;
+}
+
+// ---------------------------------------------------------------------------
+// Wiring
+// ---------------------------------------------------------------------------
+
+function wireControls(): void {
+  const structural = () => {
+    readDomIntoState();
+    scheduleApply(180);
   };
-  select("preset").onchange = () => {
+  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir", "weatherKind", "camera"]) {
+    select(id).addEventListener("change", structural);
+  }
+  for (const id of ["enterMs", "holdMs", "exitMs", "buildingCount", "weatherIntensity"]) {
+    input(id).addEventListener("input", () => {
+      readDomIntoState();
+      scheduleApply(220);
+    });
+  }
+  input("separator").addEventListener("change", structural);
+  input("seed").addEventListener("change", structural);
+  input("loop").addEventListener("change", structural);
+  input("lowMotion").addEventListener("change", structural);
+
+  select("preset").addEventListener("change", () => {
     const preset = getPreset(select("preset").value);
     select("enterFx").value = preset.enter;
     select("holdFx").value = preset.hold;
     select("exitFx").value = preset.exit;
-    void reload();
-  };
-  select("speed").onchange = () => {
-    const speed = Number(select("speed").value) || 1;
-    // A pending load owns a snapshot of the controls. Supersede it so the
-    // latest speed is not overwritten by an older load on completion.
-    if (!loaded) { void reload(); return; }
-    cfg.playback.speed = speed;
-    player.setSpeed(speed);
-  };
-  input("loop").onchange = () => void reload();
-  input("lowMotion").onchange = () => void reload();
-  input("separator").onchange = () => void reload();
-  input("seed").onchange = () => void reload();
-  input("regen").onclick = () => {
-    if (input("lockSeed").checked) return;
-    input("seed").value = String(Math.floor(Math.random() * 1_000_000));
-    void reload();
-  };
+    structural();
+  });
+
+  const textEl = $("text") as HTMLTextAreaElement;
+  textEl.addEventListener("input", () => {
+    state = { ...state, text: textEl.value };
+    updateCharCount();
+    if (configFromState(state, cfg).ok) clearTextError();
+    scheduleApply(400);
+  });
+
+  select("speed").addEventListener("change", () => {
+    readDomIntoState();
+    if (!loaded) {
+      scheduleApply(0);
+      return;
+    }
+    player.setSpeed(state.speed);
+    // Keep the applied snapshot in step with the actual running clock.
+    cfg = { ...cfg, playback: { ...cfg.playback, speed: player.engine.playbackSpeed } };
+    persistSoon();
+  });
+
+  select("quality").addEventListener("change", () => {
+    readDomIntoState();
+    player.setQualityOverride(qualityLevel(state.quality));
+    persistSoon();
+  });
+
+  input("textColor").addEventListener("input", () => {
+    state = { ...state, textColor: input("textColor").value };
+    $("textColorNow").textContent = `自定义颜色 ${state.textColor}`;
+    scheduleApply(220);
+  });
+  $("btnTextColorReset").addEventListener("click", () => {
+    state = { ...state, textColor: null };
+    syncDomFromState();
+    scheduleApply(60);
+  });
+
+  $("btnRandomSeed").addEventListener("click", () => {
+    state = { ...state, seed: Math.floor(Math.random() * 1_000_000) };
+    input("seed").value = String(state.seed);
+    scheduleApply(60);
+  });
+
+  $("btnPlayPause").addEventListener("click", togglePlay);
+  $("btnReplay").addEventListener("click", () => void applyConfig("replay"));
+  $("btnFullscreen").addEventListener("click", toggleFullscreen);
+  $("btnImmersive").addEventListener("click", toggleImmersive);
+  $("btnExitImmersive").addEventListener("click", toggleImmersive);
+  canvas.addEventListener("dblclick", toggleFullscreen);
+  $("stageError").addEventListener("click", hideStageError);
+  $("sheetHandle").addEventListener("click", () => panel.classList.toggle("sheet-open"));
+
   const seek = input("seek");
   seek.addEventListener("pointerdown", () => { scrubbing = true; });
   seek.addEventListener("pointerup", () => { scrubbing = false; });
@@ -209,17 +521,154 @@ async function init(): Promise<void> {
     const dur = player.engine.durationMs;
     if (dur > 0) player.seek((Number(seek.value) / 1000) * dur);
   });
-  $("share").onclick = async () => {
-    const status = $("status");
-    try {
-      const c = readControls();
-      const enc = await encodeShowConfig(c);
-      const url = `${location.origin}${location.pathname}#s=${encodeURIComponent(enc)}`;
-      await navigator.clipboard?.writeText(url).catch(() => {});
-      status.textContent = url;
-    } catch (e) {
-      status.textContent = "Cannot share: " + (e as Error).message;
+
+  $("btnShare").addEventListener("click", async () => {
+    const fallback = input("shareUrlFallback");
+    fallback.hidden = true;
+    const r = configFromState(state, cfg);
+    if (!r.ok) {
+      showStatus(r.errors[0]!);
+      return;
     }
-  };
+    try {
+      const enc = await encodeShowConfig(r.config);
+      const url = `${location.origin}${location.pathname}#c=${encodeURIComponent(enc)}`;
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(url);
+        showStatus("分享链接已复制");
+      } catch {
+        showStatus("无法自动复制，请手动复制下方分享链接。");
+        fallback.value = url;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+      }
+    } catch (e) {
+      showStatus("无法生成分享链接：" + (e as Error).message);
+    }
+  });
+
+  $("btnReset").addEventListener("click", () => {
+    window.clearTimeout(applyTimer);
+    window.clearTimeout(persistTimer);
+    ++urlSeq;
+    input("shareUrlFallback").hidden = true;
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch { /* ignore */ }
+    state = defaultEditorState();
+    syncDomFromState();
+    player.setQualityOverride(null);
+    applyLayout();
+    history.replaceState(null, "", location.pathname);
+    void applyConfig("play", createDefaultShowConfig());
+  });
+
+  document.addEventListener("keydown", (e) => {
+    const t = e.target as HTMLElement;
+    if (e.isComposing || t.closest("input, textarea, select, [contenteditable]")) return;
+    switch (e.code) {
+      case "Space":
+        if (t.closest("button")) return; // let the focused button handle it
+        e.preventDefault();
+        togglePlay();
+        break;
+      case "ArrowLeft":
+        e.preventDefault();
+        player.seek(player.engine.positionMs - 5000);
+        break;
+      case "ArrowRight":
+        e.preventDefault();
+        player.seek(player.engine.positionMs + 5000);
+        break;
+      case "KeyR":
+        void applyConfig("replay");
+        break;
+      case "KeyF":
+        toggleFullscreen();
+        break;
+      case "KeyH":
+        toggleImmersive();
+        break;
+      default:
+        return;
+    }
+    armIdle();
+  });
+  document.addEventListener("pointermove", armIdle);
+  document.addEventListener("fullscreenchange", () => {
+    applyLayout();
+    armIdle();
+  });
+
+  let rafPending = false;
+  const ro = new ResizeObserver(() => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      applyLayout();
+    });
+  });
+  ro.observe(stageWrap);
 }
+
+// ---------------------------------------------------------------------------
+// Init: share link (#c=, legacy #s=) > local draft > defaults
+// ---------------------------------------------------------------------------
+
+async function init(): Promise<void> {
+  fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
+    new Map(ANIMATION_PRESETS.map((p) => [p.id, p.nameZh])));
+  fillOptions(select("enterFx"), ENTER_IDS);
+  fillOptions(select("holdFx"), HOLD_IDS);
+  fillOptions(select("exitFx"), EXIT_IDS);
+  buildThemeCards();
+  buildAspectSeg();
+
+  let draft: EditorState | null = null;
+  try {
+    draft = parseDraft(localStorage.getItem(DRAFT_KEY));
+  } catch { /* storage unavailable */ }
+
+  let shareError = "";
+  const hash = location.hash;
+  const m = /[#&]c=([^&]+)/.exec(hash) ?? /[#&]s=([^&]+)/.exec(hash);
+  if (m) {
+    try {
+      cfg = await decodeShowConfig(decodeURIComponent(m[1]!));
+      state = stateFromConfig(cfg);
+      // Shared show content wins; rendering quality is a local preference.
+      if (draft) state.quality = draft.quality;
+    } catch (e) {
+      shareError = (e as Error).message;
+    }
+  }
+  if ((!m || shareError) && draft) state = draft;
+
+  syncDomFromState();
+  const mq = window.matchMedia("(max-width: 760px)");
+  const applyDetailsMode = () => {
+    document.querySelectorAll<HTMLDetailsElement>("details.group").forEach((d, i) => {
+      d.open = !mq.matches || i === 0;
+    });
+  };
+  mq.addEventListener("change", applyDetailsMode);
+  applyDetailsMode();
+
+  // OS-level reduced motion is OR-ed with the config flag by the engine.
+  const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const applyMotionPref = () => { player.engine.lowMotion = motionMq.matches; };
+  motionMq.addEventListener("change", applyMotionPref);
+  applyMotionPref();
+
+  player.aspectRatio = aspectValue(state.aspectRatio);
+  player.setQualityOverride(qualityLevel(state.quality));
+  wireControls();
+  applyLayout();
+  if (shareError) showStageError(`分享链接无效（${shareError}），已载入本地草稿或默认配置。点此关闭。`);
+  await applyConfig("play");
+}
+
 void init();

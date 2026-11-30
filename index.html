@@ -1,1 +1,276 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><title>WindowVerse · 天际来信</title><meta name="description" content="Some words deserve a whole city of lights."/><style>:root{--bg:#071022;--panel:#0e1a33;--text:#f5eeda;--accent:#f2c66d}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:16px}canvas{width:100%;aspect-ratio:16/9;background:#071022;border-radius:12px;display:block}.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;align-items:center}input,button,select{background:var(--panel);color:var(--text);border:1px solid #334;padding:10px;border-radius:8px}button{cursor:pointer}input[type=range]{flex:1;min-width:160px;padding:0}label{font-size:14px}</style></head><body><main><h1>WindowVerse · 天际来信</h1><p>有些话，值得点亮一座城。</p><canvas id="stage" width="960" height="540"></canvas><div class="row"><input id="text" value="我想你了" maxlength="100"/><button id="play">▶ Play</button><button id="pause">⏸ Pause</button><button id="replay">↺ Replay</button><button id="share">Share link</button><span id="status"></span></div><div class="row"><input id="seek" type="range" min="0" max="1000" value="0" step="1"/><span id="clock">0.0s / 0.0s</span><span id="unit"></span></div><div class="row"><label>Mode <select id="pbMode"><option value="per-char">逐字 Per-char</option><option value="per-word">逐词 Per-word</option><option value="whole">整句 Whole</option><option value="per-line">逐句 Per-line</option><option value="scroll">滚动 Scroll</option></select></label><label>Preset <select id="preset"></select></label><label>Enter <select id="enterFx"></select></label><label>Hold <select id="holdFx"></select></label><label>Exit <select id="exitFx"></select></label><label>Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label><label><input id="loop" type="checkbox" checked/> Loop</label><label><input id="lowMotion" type="checkbox"/> Low motion</label></div><div class="row"><label>Theme 主题 <select id="theme"></select></label><label>Weather 天气 <select id="weatherKind"><option value="auto">主题默认 (theme default)</option><option value="clear">晴 Clear</option><option value="light-rain">微雨 Light rain</option><option value="heavy-rain">大雨 Heavy rain</option><option value="snow">雪 Snow</option><option value="fog">雾 Fog</option></select></label><label>Intensity <input id="weatherIntensity" type="range" min="0" max="1" step="0.05" value="0" style="width:110px"/></label><label>Camera 镜头 <select id="camera"><option value="auto">主题默认 (theme default)</option><option value="fixed">固定 Fixed</option><option value="slow-zoom-out">缓拉远 Pull-out</option><option value="push-in">缓推进 Push-in</option><option value="pan">横移 Pan</option><option value="rise">升降 Rise</option></select></label></div><div class="row"><label>Scroll <select id="scrollDir"><option value="rtl">右→左</option><option value="ltr">左→右</option><option value="btt">下→上</option><option value="ttb">上→下</option></select></label><label>Separator <input id="separator" style="width:52px" maxlength="4" placeholder="如 |"/></label><label>Layout <select id="layout"><option value="auto">Auto (recommended)</option><option value="single-tower">Single tower</option><option value="twin-towers">Twin towers</option><option value="continuous-group">Continuous group</option><option value="skyline" selected>Skyline</option></select></label><label>Seed <input id="seed" type="number" value="20261129" style="width:110px"/></label><label><input id="lockSeed" type="checkbox"/> Lock seed</label><button id="regen">🎲 Regenerate city</button><span id="layoutNow"></span><span id="quality"></span><span id="font"></span></div><p id="note"></p><p id="mode"></p></main><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>WindowVerse · 天际来信</title>
+<meta name="description" content="有些话，值得点亮一座城。"/>
+<style>
+:root{
+  --bg:#05080f; --panel:#0a1120; --panel2:#101a2e; --line:#1d2a44;
+  --text:#f3ecd9; --muted:#8fa0bd; --accent:#f2c66d; --danger:#ff9c9c;
+  --peek:148px; /* sheet handle (26) + full transport bar incl. seek row */
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+#app{display:flex;height:100dvh}
+/* ---------- stage ---------- */
+#stageWrap{flex:1;min-width:0;position:relative;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 30%,#0a1730 0%,#05080f 70%)}
+#stageWrap:fullscreen{background:#000}
+body.idle #stageWrap{cursor:none}
+#stage{display:block;background:#071022;border-radius:10px;box-shadow:0 18px 60px rgba(0,0,0,.55)}
+#loadingOverlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(5,8,15,.66);z-index:5;transition:opacity .3s}
+#loadingOverlay.hidden{opacity:0;pointer-events:none}
+#loadingOverlay .box{text-align:center}
+.loadBrand{font-size:22px;letter-spacing:.14em}
+.loadTag{margin-top:8px;color:var(--muted);font-size:13px;letter-spacing:.3em}
+.loadBar{margin:18px auto 0;width:168px;height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+.loadBar span{display:block;height:100%;width:40%;border-radius:2px;background:var(--accent);animation:load 1.1s ease-in-out infinite alternate}
+@keyframes load{from{transform:translateX(-60%)}to{transform:translateX(280%)}}
+#stageError{position:absolute;top:14px;left:50%;transform:translateX(-50%);max-width:min(92%,560px);background:rgba(64,18,22,.92);border:1px solid #7a2e35;color:#ffd7d7;padding:9px 14px;border-radius:10px;font-size:13px;z-index:6;cursor:pointer}
+/* ---------- panel ---------- */
+#panel{width:348px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+body.immersive #panel{display:none}
+#btnExitImmersive{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));min-height:44px;min-width:44px;z-index:7;background:rgba(10,17,32,.85)}
+#sheetHandle{display:none}
+#transport{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.tRow{display:flex;gap:8px;align-items:center}
+#btnPlayPause{flex:1;background:var(--accent);color:#23180a;border-color:var(--accent);font-weight:600}
+#clock{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px;white-space:nowrap}
+#unitLine{font-size:12px;color:var(--muted);min-height:15px}
+#panelScroll{flex:1;overflow-y:auto;padding:2px 14px calc(16px + env(safe-area-inset-bottom))}
+.brand h1{font-size:17px;margin:14px 0 2px;letter-spacing:.06em}
+.brand p{margin:0 0 4px;color:var(--muted);font-size:12.5px;letter-spacing:.24em}
+details.group{border-top:1px solid var(--line);padding:8px 0 14px}
+details.group>summary{cursor:pointer;list-style:none;font-size:13px;letter-spacing:.28em;color:var(--muted);padding:6px 0;display:flex;justify-content:space-between;align-items:center}
+details.group>summary::-webkit-details-marker{display:none}
+details.group>summary::after{content:"▾";letter-spacing:0;transition:transform .2s}
+details.group:not([open])>summary::after{transform:rotate(-90deg)}
+label.flabel{display:block;font-size:12.5px;color:var(--muted);margin:10px 0 5px}
+select,input[type=text],input[type=number],textarea{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:14px;font-family:inherit}
+textarea{font-size:16px;line-height:1.55;min-height:66px;resize:vertical}
+textarea[aria-invalid="true"]{border-color:#7a2e35}
+input[type=range]{flex:1;accent-color:var(--accent);min-width:0}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--line);padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px;font-family:inherit}
+button:hover{border-color:var(--accent)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rangeRow{display:flex;align-items:center;gap:10px}
+.rangeVal{font-size:12.5px;color:var(--muted);min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.fieldMeta{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px}
+#charCount{color:var(--muted);white-space:nowrap}
+#textError{color:var(--danger)}
+.checkRow{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;cursor:pointer}
+.checkRow input{width:18px;height:18px;accent-color:var(--accent)}
+#themeGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.theme-card{position:relative;text-align:left;min-height:56px;border-radius:10px;padding:8px 10px;display:flex;align-items:flex-end;gap:7px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.8);border:1px solid var(--line);font-size:13px}
+.theme-card .dot{width:11px;height:11px;border-radius:50%;flex:none;margin-bottom:2px;box-shadow:0 0 8px currentColor}
+.theme-card.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+#aspectSeg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+#aspectSeg button{padding:8px 2px;font-size:12.5px}
+#aspectSeg button.active{border-color:var(--accent);color:var(--accent)}
+.colorRow{display:flex;align-items:center;gap:10px;margin-top:6px}
+input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+#textColorNow{font-size:12.5px;color:var(--muted);flex:1}
+.panelFooter{border-top:1px solid var(--line);padding:12px 0 4px;font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+#statusLine{color:var(--danger)}
+#btnShare{flex:1}
+.hint{margin:4px 0 0;line-height:1.7}
+/* ---------- mobile bottom sheet (<=760px) ---------- */
+@media (max-width:760px){
+  #app{flex-direction:column}
+  #panel{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:82dvh;border-left:none;border-top:1px solid var(--line);border-radius:16px 16px 0 0;transform:translateY(calc(100% - var(--peek)));transition:transform .3s ease;z-index:20;box-shadow:0 -12px 40px rgba(0,0,0,.5)}
+  #panel.sheet-open{transform:none}
+  #sheetHandle{display:flex;height:26px;align-items:center;justify-content:center;cursor:pointer;flex:none}
+  #sheetHandle::before{content:"";width:42px;height:4px;border-radius:2px;background:var(--line)}
+  button,select{min-height:44px}
+  input[type=text],input[type=number]{min-height:44px}
+  details.group>summary{padding:12px 0}
+  .theme-card{min-height:60px}
+}
+@media (pointer:coarse){
+  input[type=range]{height:30px}
+  .checkRow input{width:22px;height:22px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stageWrap">
+    <canvas id="stage" width="960" height="540"></canvas>
+    <button id="btnExitImmersive" hidden aria-controls="panel" title="退出沉浸模式 (H)">退出沉浸</button>
+    <div id="stageError" hidden></div>
+    <div id="loadingOverlay">
+      <div class="box">
+        <div class="loadBrand">WindowVerse · 天际来信</div>
+        <div class="loadTag">有些话，值得点亮一座城</div>
+        <div class="loadBar"><span></span></div>
+      </div>
+    </div>
+  </div>
+  <aside id="panel">
+    <div id="sheetHandle" role="button" aria-label="展开或收起编辑面板"></div>
+    <div id="transport">
+      <div class="tRow">
+        <button id="btnPlayPause">▶ 播放</button>
+        <button id="btnReplay" title="重播 (R)">↺ 重播</button>
+        <button id="btnImmersive" title="沉浸模式 (H)" aria-pressed="false">沉浸</button>
+        <button id="btnFullscreen" title="全屏 (F)">全屏</button>
+      </div>
+      <div class="tRow">
+        <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度"/>
+        <span id="clock">0.0s / 0.0s</span>
+      </div>
+      <div id="unitLine"></div>
+    </div>
+    <div id="panelScroll">
+      <header class="brand">
+        <h1>WindowVerse · 天际来信</h1>
+        <p>有些话，值得点亮一座城</p>
+      </header>
+
+      <details class="group" open>
+        <summary>文字</summary>
+        <label class="flabel" for="text">想要点亮的话</label>
+        <textarea id="text" rows="3" placeholder="例如：我想你了"></textarea>
+        <div class="fieldMeta"><span id="textError"></span><span id="charCount"></span></div>
+      </details>
+
+      <details class="group" open>
+        <summary>主题</summary>
+        <div id="themeGrid"></div>
+      </details>
+
+      <details class="group" open>
+        <summary>动画</summary>
+        <label class="flabel" for="pbMode">播放模式</label>
+        <select id="pbMode">
+          <option value="per-char">逐字</option>
+          <option value="per-word">逐词</option>
+          <option value="whole">整句</option>
+          <option value="per-line">逐句</option>
+          <option value="scroll">滚动</option>
+        </select>
+        <label class="flabel" for="preset">动画预设</label>
+        <select id="preset"></select>
+        <div class="row2">
+          <div><label class="flabel" for="enterFx">入场效果</label><select id="enterFx"></select></div>
+          <div><label class="flabel" for="holdFx">停留效果</label><select id="holdFx"></select></div>
+        </div>
+        <div class="row2">
+          <div><label class="flabel" for="exitFx">退场效果</label><select id="exitFx"></select></div>
+          <div><label class="flabel" for="speed">播放速度</label>
+            <select id="speed">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </div>
+        </div>
+        <label class="flabel">入场时长 <span class="rangeVal" id="enterMsVal"></span></label>
+        <div class="rangeRow"><input id="enterMs" type="range" min="200" max="4000" step="100"/></div>
+        <label class="flabel">停留时长 <span class="rangeVal" id="holdMsVal"></span></label>
+        <div class="rangeRow"><input id="holdMs" type="range" min="200" max="4000" step="100"/></div>
+        <label class="flabel">退场时长 <span class="rangeVal" id="exitMsVal"></span></label>
+        <div class="rangeRow"><input id="exitMs" type="range" min="200" max="4000" step="100"/></div>
+        <div class="row2">
+          <div><label class="flabel" for="scrollDir">滚动方向</label>
+            <select id="scrollDir">
+              <option value="rtl">右 → 左</option>
+              <option value="ltr">左 → 右</option>
+              <option value="btt">下 → 上</option>
+              <option value="ttb">上 → 下</option>
+            </select>
+          </div>
+          <div><label class="flabel" for="separator">分段分隔符</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/></div>
+        </div>
+        <label class="checkRow"><input id="loop" type="checkbox"/> 循环播放</label>
+      </details>
+
+      <details class="group" open>
+        <summary>城市</summary>
+        <label class="flabel" for="layout">城市布局</label>
+        <select id="layout">
+          <option value="auto">自动推荐</option>
+          <option value="single-tower">单栋</option>
+          <option value="twin-towers">双子塔</option>
+          <option value="continuous-group">连续楼群</option>
+          <option value="skyline">天际线</option>
+        </select>
+        <div class="row2">
+          <div><label class="flabel" for="seed">城市种子</label><input id="seed" type="number"/></div>
+          <div><label class="flabel">&nbsp;</label><button id="btnRandomSeed" style="width:100%">🎲 随机一座城</button></div>
+        </div>
+        <label class="flabel">建筑数量 <span class="rangeVal" id="buildingCountVal"></span></label>
+        <div class="rangeRow"><input id="buildingCount" type="range" min="4" max="40" step="1"/></div>
+      </details>
+
+      <details class="group" open>
+        <summary>画面</summary>
+        <label class="flabel">画幅</label>
+        <div id="aspectSeg"></div>
+        <div class="row2">
+          <div><label class="flabel" for="weatherKind">天气</label>
+            <select id="weatherKind">
+              <option value="auto">主题默认</option>
+              <option value="clear">晴空</option>
+              <option value="light-rain">微雨</option>
+              <option value="heavy-rain">大雨</option>
+              <option value="snow">落雪</option>
+              <option value="fog">薄雾</option>
+            </select>
+          </div>
+          <div><label class="flabel" for="camera">镜头</label>
+            <select id="camera">
+              <option value="auto">主题默认</option>
+              <option value="fixed">固定</option>
+              <option value="push-in">缓推进</option>
+              <option value="slow-zoom-out">缓拉远</option>
+              <option value="pan">横移</option>
+              <option value="rise">升降</option>
+            </select>
+          </div>
+        </div>
+        <label class="flabel">天气强度 <span class="rangeVal" id="weatherIntensityVal"></span></label>
+        <div class="rangeRow"><input id="weatherIntensity" type="range" min="0" max="1" step="0.05"/></div>
+        <div class="row2">
+          <div><label class="flabel" for="quality">画质</label>
+            <select id="quality">
+              <option value="auto">自动</option>
+              <option value="high">高</option>
+              <option value="medium">中</option>
+              <option value="low">低</option>
+            </select>
+          </div>
+          <div><label class="flabel">动态</label>
+            <label class="checkRow" style="margin-top:4px"><input id="lowMotion" type="checkbox"/> 低动态模式</label>
+          </div>
+        </div>
+        <label class="flabel">文字颜色</label>
+        <div class="colorRow">
+          <input id="textColor" type="color" value="#ffe9b0"/>
+          <span id="textColorNow"></span>
+          <button id="btnTextColorReset">跟随主题</button>
+        </div>
+      </details>
+
+      <div class="panelFooter">
+        <div id="metaLine"></div>
+        <div id="noteLine"></div>
+        <div id="statusLine" role="status"></div>
+        <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
+        <div class="tRow">
+          <button id="btnShare">复制分享链接</button>
+          <button id="btnReset">恢复默认</button>
+        </div>
+        <p class="hint">快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式<br/>草稿会自动保存在这台设备上；链接会随编辑实时更新，复制地址栏即可分享。</p>
+      </div>
+    </div>
+  </aside>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
