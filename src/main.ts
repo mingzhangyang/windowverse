@@ -302,7 +302,13 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
   clearTextError();
   showStatus("");
   const next = r.config;
-  if (loaded && JSON.stringify(next) === JSON.stringify(cfg)) {
+  // Speed is a live clock setting, not a structural scene change. Compare
+  // with the requested speed so a speed-only reset does not rebuild the city.
+  const comparable = { ...cfg, playback: { ...cfg.playback, speed: next.playback.speed } };
+  if (loaded && JSON.stringify(next) === JSON.stringify(comparable)) {
+    const speed = next.playback.speed ?? 1;
+    if (player.engine.playbackSpeed !== speed) player.setSpeed(speed);
+    cfg = next;
     if (intent === "replay") player.replay();
     else if (intent === "play") player.play();
     persistSoon();
@@ -470,6 +476,8 @@ function wireControls(): void {
       return;
     }
     player.setSpeed(state.speed);
+    // Keep the applied snapshot in step with the actual running clock.
+    cfg = { ...cfg, playback: { ...cfg.playback, speed: player.engine.playbackSpeed } };
     persistSoon();
   });
 

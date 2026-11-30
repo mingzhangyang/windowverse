@@ -86,6 +86,47 @@ test("restore defaults discards hidden fields and scene overrides", async ({ pag
   await expect.poll(() => sharedConfig(page)).toEqual(base);
 });
 
+test("restore defaults resets the live clock after a speed-only edit", async ({ page }) => {
+  await page.goto("/");
+  await ready(page);
+  expect(await sharedConfig(page)).toEqual(createDefaultShowConfig());
+
+  // Observe the real engine through the existing Player API. Do not stub
+  // playback or replace its clock; also count unwanted scene rebuilds.
+  await page.evaluate(async () => {
+    const modulePath = "/src/app/player.ts";
+    const { Player } = await import(modulePath);
+    let engine: { playbackSpeed: number } | undefined;
+    let rebuilds = 0;
+    const setSpeed = Player.prototype.setSpeed;
+    Player.prototype.setSpeed = function (this: { engine: { playbackSpeed: number } }, speed: number) {
+      setSpeed.call(this, speed);
+      engine = this.engine;
+    };
+    const load = Player.prototype.load;
+    Player.prototype.load = function (this: unknown, config: unknown) {
+      rebuilds++;
+      return load.call(this, config);
+    };
+    Object.defineProperty(window, "__editorSpeedProbe", {
+      configurable: true,
+      get: () => ({ speed: engine?.playbackSpeed ?? null, rebuilds }),
+    });
+  });
+  const probe = () => page.evaluate(() => (window as Window & {
+    __editorSpeedProbe: { speed: number | null; rebuilds: number };
+  }).__editorSpeedProbe);
+
+  await page.locator("#speed").selectOption("2");
+  await expect.poll(probe).toEqual({ speed: 2, rebuilds: 0 });
+  await expect.poll(async () => (await sharedConfig(page))?.playback.speed).toBe(2);
+
+  await page.locator("#btnReset").click();
+  await expect(page.locator("#speed")).toHaveValue("1");
+  await expect.poll(probe).toEqual({ speed: 1, rebuilds: 0 });
+  await expect.poll(() => sharedConfig(page)).toEqual(createDefaultShowConfig());
+});
+
 for (const mode of ["denied", "unavailable", "success"] as const) {
   test("share link clipboard: " + mode, async ({ page }) => {
     await page.addInitScript((kind) => {
