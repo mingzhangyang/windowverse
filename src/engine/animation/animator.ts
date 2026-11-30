@@ -136,6 +136,8 @@ export interface AnimatedFrameArgs {
   reducedMotion?: boolean;
   ambientScale?: number;
   textColor?: string;
+  /** theme ambient palette (§9): remaps seeded ambient window colors */
+  ambientPalette?: readonly string[];
 }
 
 /**
@@ -200,7 +202,7 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
     { placements, fallback: map.fallback, reason: map.reason, usedCols: map.usedCols, usedRows: map.usedRows },
     1,
     timeMs,
-    { ambientScale: args.ambientScale, textColor: args.textColor },
+    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette },
   );
   if (colorByKey && colorByKey.size) {
     for (const [key, fw] of frame.lit) {

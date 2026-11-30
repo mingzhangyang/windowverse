@@ -6,6 +6,8 @@ import {
   type ShowConfig,
 } from "./engine/config/showConfig";
 import { segmentGraphemes } from "./engine/glyph/glyph";
+import { THEMES, getTheme } from "./engine/themes/themes";
+import type { ThemeId } from "./engine/config/showConfig";
 import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
@@ -59,6 +61,9 @@ function readControls(): ShowConfig {
     title: textChanged ? text.slice(0, 80) : cfg.title,
     scenes,
     seed,
+    theme: select("theme").value as ThemeId,
+    weather: { kind: select("weatherKind").value, intensity: Number(input("weatherIntensity").value) || 0 },
+    camera: { mode: select("camera").value },
     city: { ...cfg.city, layout: select("layout").value || cfg.city.layout },
     playback: {
       ...cfg.playback,
@@ -107,6 +112,10 @@ async function reload(intent?: "play" | "replay"): Promise<void> {
 function syncControlsFromConfig(): void {
   input("text").value = cfg.scenes.map((s) => s.text).join("");
   input("seed").value = String(cfg.seed);
+  select("theme").value = cfg.theme;
+  select("weatherKind").value = cfg.weather.kind;
+  input("weatherIntensity").value = String(cfg.weather.intensity);
+  select("camera").value = cfg.camera.mode;
   select("layout").value = cfg.city.layout;
   select("pbMode").value = cfg.playback.mode;
   select("preset").value = cfg.playback.preset ?? "romantic-letter";
@@ -122,6 +131,8 @@ function syncControlsFromConfig(): void {
 }
 
 async function init(): Promise<void> {
+  fillOptions(select("theme"), THEMES.map((t) => t.id),
+    new Map(THEMES.map((t) => [t.id, `${t.nameZh} ${t.nameEn}`])));
   fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
     new Map(ANIMATION_PRESETS.map((p) => [p.id, `${p.nameZh} ${p.nameEn}`])));
   fillOptions(select("enterFx"), ENTER_IDS);
@@ -149,9 +160,21 @@ async function init(): Promise<void> {
   $("play").onclick = () => void reload("play");
   $("pause").onclick = () => player.pause();
   $("replay").onclick = () => void reload("replay");
-  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir"]) {
+  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir", "weatherKind", "camera"]) {
     select(id).onchange = () => void reload();
   }
+  input("weatherIntensity").onchange = () => void reload();
+  select("theme").onchange = () => {
+    // A theme carries a default animation preset (§9): adopt it (and its
+    // effect triple) when the theme changes, like the preset selector does.
+    const theme = getTheme(select("theme").value);
+    select("preset").value = theme.preset;
+    const preset = getPreset(theme.preset);
+    select("enterFx").value = preset.enter;
+    select("holdFx").value = preset.hold;
+    select("exitFx").value = preset.exit;
+    void reload();
+  };
   select("preset").onchange = () => {
     const preset = getPreset(select("preset").value);
     select("enterFx").value = preset.enter;

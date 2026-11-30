@@ -44,6 +44,9 @@ import {
   type CityLightEngine,
 } from "./renderer/renderer";
 import type { CanvasLike } from "./renderer/canvasFactory";
+import { getTheme, type Theme } from "./themes/themes";
+import { cameraAt, isCameraMode, type CameraTransform } from "./renderer/camera";
+import { resolveWeather, type WeatherKind } from "./renderer/weather";
 
 export interface PlaybackUnit {
   text: string;
@@ -127,6 +130,38 @@ export class CityLightEngineImpl implements CityLightEngine {
   /** effective reduced-motion: config flag or the explicit engine switch */
   get reducedMotion(): boolean {
     return this.lowMotion || (this.config?.playback.lowMotion ?? false);
+  }
+  /** the resolved visual theme (§9) for the loaded config */
+  get theme(): Theme {
+    return getTheme(this.config?.theme);
+  }
+  /** effective weather (§8.4/§9): explicit config weather wins; "auto"
+   *  (or the pre-M3 clear-at-zero default) defers to the theme default */
+  get effectiveWeather(): { kind: WeatherKind; intensity: number } {
+    if (!this.config) return { kind: "clear", intensity: 0 };
+    return resolveWeather(this.config.weather, this.theme.weather);
+  }
+  /** effective text color (§9): the theme's text color wins, unless the
+   *  user deliberately picked a preset that is neither the theme's own
+   *  default nor the factory default (romantic-letter) — that deliberate
+   *  choice keeps its M2 colorway */
+  get textColor(): string {
+    const preset = this.config?.playback.preset;
+    if (preset && preset !== this.theme.preset && preset !== "romantic-letter") {
+      return getPreset(preset).colorway;
+    }
+    return this.theme.textColor;
+  }
+  /** camera transform at a show time (§8.6): config mode wins; "auto" or
+   *  an unknown value defers to the theme's camera default */
+  cameraAtTime(timeMs: number): CameraTransform {
+    const theme = this.theme;
+    const mode = this.config && isCameraMode(this.config.camera.mode)
+      ? this.config.camera.mode
+      : theme.camera.mode;
+    const total = this.durationMs;
+    const progress = total > 0 ? Math.min(1, Math.max(0, timeMs / total)) : 0;
+    return cameraAt(mode, progress, theme.camera.amount);
   }
 
   async load(config: unknown): Promise<void> {
@@ -258,12 +293,12 @@ export class CityLightEngineImpl implements CityLightEngine {
     const at = scheduleAt(this.schedule, timeMs);
     const unit = this.units[at.segment.index];
     const reduced = this.reducedMotion;
-    const ambientScale = 0.25 + cfg.lighting.ambient * 0.6;
+    const ambientScale = (0.25 + cfg.lighting.ambient * 0.6) * this.theme.ambientScale;
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {
         map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,
         triple: unit?.triple ?? resolveTriple(cfg), seed: cfg.seed, reducedMotion: reduced,
-        ambientScale, textColor: getPreset(cfg.playback.preset).colorway,
+        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette,
       });
 
     if (!unit || at.phase === "done") {
@@ -304,7 +339,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       seed: cfg.seed,
       reducedMotion: reduced,
       ambientScale,
-      textColor: getPreset(cfg.playback.preset).colorway,
+      textColor: this.textColor,
+      ambientPalette: this.theme.ambientPalette,
     });
     // lighting.brightness scales text output on top of the animated frame
     if (cfg.lighting.brightness !== 1) {
@@ -321,15 +357,14 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.lastFrame = frame;
     this.stats.framesRendered++;
     if (this.renderer) {
-      const total = this.durationMs;
-      const zoom =
-        this.config.camera.mode === "slow-zoom-out" && total > 0
-          ? 1.06 - 0.06 * Math.min(1, Math.max(0, timeMs / total))
-          : 1;
+      const theme = this.theme;
       this.renderer.renderFrame(this.city, frame, {
         timeMs,
         quality: this.quality.level,
-        zoom,
+        camera: this.cameraAtTime(timeMs),
+        theme: theme.id,
+        weather: this.effectiveWeather,
+        bloom: theme.post.bloom * (0.35 + 0.65 * this.config.lighting.glow),
       });
     }
   }

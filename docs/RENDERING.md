@@ -1,35 +1,55 @@
-# Rendering (M1)
+# Rendering (M3)
 
 ## Layers (§4.2, drawn back-to-front in CanvasRenderer.renderFrame)
-1. **Sky + celestial** — gradient, seeded stars, moon with halo. Static cache.
-2. **Far skyline silhouette** — seeded procedural rooftops/antennas. Static cache.
-3. **Mid buildings** — structure cache (bodies, side shading, roofs, facade grids, unlit window glass).
-4. **Display buildings** — same structure cache + per-frame lit windows (pre-rendered glow sprite; NO per-window shadowBlur in the hot loop) + aviation obstruction lights (slow blink on antenna/spire masts).
-5. **Foreground silhouettes** — near-camera dark blocks + street lights from `city.foreground`.
-6. **Water + reflection** — water base in static cache; per frame the structure layer and the *same* lit-window map are mirrored around the horizon (0.55 vertical squash, alpha attenuation, slight ripple offset). Reflection can never drift from the facade because both passes consume one `FrameResult`.
-7. **Atmosphere** — horizon haze / light pollution (static) + drifting motes (dynamic, high quality only).
-8. **Post glow** — soft radial glow behind the display facade (high quality only).
+1. **Sky + celestial** — theme gradient (4 stops), seeded starfield, moon (halo, disc, phase shadow clipped to the disc), horizon haze band. Static cache, keyed by theme.
+2. **Far skyline silhouette** — seeded procedural rooftops/antennas in the theme's `farSkyline` color. Static cache.
+3. **Clouds** (§8.3) — three pre-rendered tinted sprites per theme, seeded positions, slow drift; a separate dynamic pass over the static sky (3-arg `drawImage` at natural sprite size).
+4. **Mid buildings** — structure cache: per-material facade treatment (§8.2: glass gradient + mullion overlay, concrete/metal banding tint, side shading, floor banding, roof silhouettes, antennas), unlit window glass with seeded per-window alpha jitter. Noir themes flatten this to silhouettes.
+5. **Display buildings** — same structure cache + per-frame lit windows (§8.1) + aviation obstruction lights (slow blink, theme color).
+6. **Water + reflection** (§8.5) — water base in static cache; per frame, structure and the *same* lit-window map are mirrored around the horizon (see "Reflection" below).
+7. **Weather** (§8.4) — deterministic particle pass (see "Weather" below).
+8. **Foreground silhouettes** — near-shore band + low blocks whose bases sit exactly at the canvas bottom edge (M3 redesign; the M1 "pillars in water" read is gone — nothing stands in open water).
+9. **Atmosphere** — drifting motes (quality 0 only).
+10. **Post** — radial post-glow behind the display facade (theme `glowColor`), then cached vignette (quality < 2) + grain (quality 0) overlays at theme `post` strengths.
 
-Parallax factors (`PARALLAX`): sky 0.05, far 0.15, mid/display 0.6, water 0.6, foreground 1.15. The camera drift (slow zoom-out: 1.06 → 1.0 across the show) is scaled by each layer's factor around the horizon anchor.
+Parallax factors (`PARALLAX`): sky 0.05, far 0.15, mid/display 0.6, water 0.6, foreground 1.15. The camera transform (§8.6) is scaled by each layer's factor around the horizon anchor.
+
+## Window light & bloom (§8.1)
+Each lit text window is drawn as three parts: a **pre-rendered glow sprite** (per-color cache, bounded at 24 entries), the **color body**, and a **white-hot core** inset (quality 0). No per-window `shadowBlur` anywhere. Glow size follows the window **width** (3.1× at quality 0, 2.3× at quality 1, scaled by the bloom factor) — scaling by height was tried and merged adjacent strokes into a blob (caught in the M3 frame review). Glass variation: every window's unlit glass has a seeded alpha jitter baked into the structure cache, and lit windows get a seeded glass sheen overlay (skipped for silhouette themes). Tests sample real pixels: text-window mean luminance > 1.5× ambient mean, and < 25% of text samples may be near-white clipped (no blowout).
+
+## Reflection (§8.5)
+Two passes over one `FrameResult`, so the reflection can never drift from the facade:
+- **Structure**: the cached structure layer mirrored in two passes — a sharp pass (alpha 0.35 × strength) and a vertically smeared pass (+1.5 px, alpha 0.18 × strength) — a layered-alpha blur approximation with no per-pixel work.
+- **Lit windows**: drawn directly from the frame's lit map with a per-column ripple phase (`sin(t/620 + x·0.045 + seedPhase) · 1.6 px`), vertical squash (theme `water.squash`), text fill alpha 0.6× facade and glow 0.55 (ratios pinned by the M2 regression suite), all scaled by theme strength `reflectionAlpha / 0.5`.
+- **Distance decay**: a water-colored gradient veil over the water band deepens toward the bottom, plus rain-aware surface shimmer lines.
+A pixel test renders a lit frame and an empty frame through the same scene and asserts the text reflection appears/vanishes with the lit set.
+
+## Weather (§8.4)
+`buildWeatherField(seed, kind, intensity, quality)` builds a seeded particle field; `weatherParticlesAt(field, t, W, H)` is a **pure function of time** — no accumulated simulation state, so seeking stays exact (round-trip-tested). Kinds: clear / light-rain / heavy-rain / snow / fog (layered translucent bands with seeded drift). Rain is drawn in two passes: full density behind/around buildings, and a capped pass over display buildings.
+**Hard rule — weather never obscures text:** over display buildings, particle alpha is capped (`DISPLAY_WEATHER_ALPHA = 0.35` back pass excluded; fog bands cap at `FOG_MAX_ALPHA = 0.16`), and `weatherObscuration(field)` exposes the structural cap. Pixel tests assert sampled text luminance under heavy rain (and winter snow) stays ≥ 85% of the clear render.
+
+## Camera (§8.6)
+`cameraAt(mode, progress, amount)` is pure: fixed / push-in (→1.07) / pull-out & slow-zoom-out (1.06→1) / pan (±0.028 + 1.02 zoom) / rise. **Hard rule — the camera never crops the current text:** before drawing, the renderer computes the text bounds from the frame, fits the display-layer transform with `fitLayerTransformToBounds` (exact-fit scale reduction floored at 0.5×, then edge-by-edge translation correction), records the outcome in `renderer.lastCameraClamp` (counted in `stats.cameraClamps`), and derives the effective camera from the clamped transform so all layers stay consistent. A test sweeps all 6 themes × 5 modes × 3 progress points and asserts the transformed text bounds stay inside the frame. The default show's camera is `slow-zoom-out`, so the §19 demo ends on a slow pull-out.
 
 ## Caching (§14)
 - `CityLightEngineImpl.load()` generates the city, glyph snapshots and facade mappings **once per config**. `renderAt(t)` only evaluates the timeline + `computeFrame` and draws — proven by engine stats counters in tests (1 city generation / 5 rasterizations / 5 mappings across 100 frames).
 - Glyph snapshots: `GlyphSnapshotCache` keyed by `(char, size, fontId, glyphVersion)`; a snapshot is a serializable brightness matrix (`serializeSnapshot`/`parseSnapshot` roundtrip-tested).
-- Static layer cache key: `static|seed|WxH|theme`. Structure cache key adds layout/worldWidth/building count. Both rebuild only when their key changes (renderer stats expose build counts).
+- Static layer cache key: `static|seed|WxH|theme`. Structure cache key adds layout/worldWidth/building count. Both rebuild only when their key changes (renderer stats expose build counts); theme switching therefore costs exactly one rebuild per layer per switch and leaks nothing (M3 test: 12 loads → 12 static + 12 structure builds, glow sprite cache ≤ 25 entries).
+- Weather fields rebuild only when `(seed, kind, intensity, quality)` changes.
 - Window screen geometry is precomputed per (city, size) — the per-frame loop iterates only lit windows.
 
 ## Adaptive quality (QualityScaler)
 EMA of frame render time with streak hysteresis:
 - sustained EMA > 22 ms (20 frames) → degrade one level; sustained EMA < 10 ms (120 frames) → restore one level.
-- Level 0 (high): glow sprite 3.4×, reflection alpha 0.5 + structure reflection, atmosphere motes, post glow.
-- Level 1 (medium): glow sprite 2.4×, reflection alpha 0.32, no motes/post glow.
-- Level 2 (low): no glow sprite, no reflection pass (water base only).
+- Level 0 (high): glow sprite 3.1×, structure + lit reflection, weather full counts, motes, post glow, vignette + grain.
+- Level 1 (medium): glow sprite 2.3×, reflection on, weather counts × 0.6, vignette on, no motes/post glow/grain.
+- Level 2 (low): no glow sprite, no reflection pass, no vignette/grain, weather counts × 0.3 (water base only).
 
 ## Canvas sizing
 `fitCanvasSize()`: DPR capped at 2 and total pixels capped at 2,073,600 (≈1920×1080) so high-DPR devices cannot blow up memory.
 
 ## Perf budgets
-Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M1 build: 12.06 KiB). Current measured frame cost is in M1-PR-NOTES.md. Known hot spot: `computeFrame` evaluates ambient state for every window per frame (~1 ms at ~2,700 windows); an ambient index is future work if profiling demands it.
+Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in M3-PR-NOTES.md, including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
 
 ## Headless verification
-`node scripts/render-frame.mjs [seed]` bundles the real engine with esbuild, injects `@napi-rs/canvas` via `setCanvasFactory()`, and exports 1280×720 PNG frames of the default show (hold moments of 我 and ♡). The engine itself has no DOM dependency (spec §13) — the browser is just one canvas host.
+`node scripts/render-frame.mjs [seed]` (M1/M2 frames) and `node scripts/render-m3.mjs [seed]` (M3: one hold frame per theme + winter snowfall + neon heavy rain) bundle the real engine with esbuild, inject `@napi-rs/canvas` via `setCanvasFactory()`, and export 1280×720 PNG frames. The engine itself has no DOM dependency (spec §13) — the browser is just one canvas host.
