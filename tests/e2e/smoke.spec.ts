@@ -139,3 +139,87 @@ test("share dialog contains keyboard focus, blocks editor shortcuts and restores
   await expect(page.locator("#btnShare")).toBeFocused();
   expect(await page.locator("#app").evaluate(el => (el as HTMLElement).inert)).toBe(false);
 });
+
+// Clipboard permissions vary by browser; deterministic deferred writes let us
+// exercise both failure orderings without relying on actual permissions.
+test("manual copy feedback belongs to the current variant and latest copy", async ({ page }) => {
+  type Attempt = { url: string; resolve: () => void; reject: () => void };
+  await page.addInitScript(() => {
+    const attempts: Attempt[] = [];
+    Object.assign(window, { clipboardAttempts: attempts });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (url: string) => new Promise<void>((resolve, reject) => {
+          attempts.push({ url, resolve, reject: () => reject(new Error("Permission denied")) });
+        }),
+      },
+    });
+  });
+  await page.goto("/");
+  await page.locator("#btnShare").click();
+  const copy = page.locator("#shareCopy");
+  const link = page.locator("#shareLinkText");
+  const fallback = page.locator("#shareUrlFallback");
+  const status = page.locator("#shareStatus");
+  const edit = page.locator("#shareVariantEdit");
+  const play = page.locator("#shareVariantPlay");
+  await expect(copy).toBeEnabled();
+  const playUrl = await link.inputValue();
+  expect(playUrl).toMatch(/&play=1$/);
+
+  const write = async (index: number, expectedUrl: string) => {
+    await copy.click();
+    expect(await page.evaluate((i) => (window as unknown as { clipboardAttempts: Attempt[] }).clipboardAttempts[i]?.url, index)).toBe(expectedUrl);
+  };
+  const settle = async (index: number, outcome: "resolve" | "reject") => {
+    await page.evaluate(async ({ index, outcome }) => {
+      (window as unknown as { clipboardAttempts: Attempt[] }).clipboardAttempts[index]![outcome]();
+      await Promise.resolve();
+    }, { index, outcome });
+  };
+  const expectCleared = async () => {
+    await expect(fallback).toBeHidden();
+    await expect(fallback).toHaveValue("");
+    await expect(status).toBeEmpty();
+  };
+
+  // A visible manual-copy field must disappear as soon as the variant changes.
+  await write(0, playUrl);
+  await settle(0, "reject");
+  await expect(fallback).toBeVisible();
+  await expect(fallback).toHaveValue(playUrl);
+  await edit.click();
+  const editUrl = await link.inputValue();
+  expect(editUrl).toBe(playUrl.replace(/&play=1$/, ""));
+  await expectCleared();
+
+  // Switching away and back still invalidates the old write (not just URL equality).
+  await write(1, editUrl);
+  await play.click();
+  await edit.click();
+  await settle(1, "reject");
+  await expectCleared();
+  await expect(edit).toBeFocused();
+
+  // A newer copy attempt supersedes the earlier one even on the same variant.
+  await write(2, editUrl);
+  await write(3, editUrl);
+  await settle(3, "resolve");
+  await expect(status).toHaveText("已复制");
+  await settle(2, "reject");
+  await expect(status).toHaveText("已复制");
+  await expect(fallback).toBeHidden();
+  await expect(fallback).toHaveValue("");
+
+  // An old success must not overwrite the current attempt's manual-copy hint.
+  await write(4, editUrl);
+  await play.click();
+  await write(5, playUrl);
+  await settle(5, "reject");
+  await expect(fallback).toBeVisible();
+  await expect(fallback).toHaveValue(playUrl);
+  await settle(4, "resolve");
+  await expect(status).toContainText("无法自动复制");
+  await expect(fallback).toHaveValue(playUrl);
+});

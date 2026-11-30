@@ -443,6 +443,7 @@ function hideStageError(): void {
 
 let shareLinks: ShareLinks | null = null;
 let shareRevision = 0;
+let shareCopyRevision = 0;
 let shareReturnFocus: HTMLElement | null = null;
 
 function isCurrentShare(revision: number): boolean {
@@ -459,9 +460,6 @@ function clearShareData(): void {
   shareLinks = null;
   setShareActionsReady(false);
   setShareVariant("play");
-  const fallback = input("shareUrlFallback");
-  fallback.hidden = true;
-  fallback.value = "";
   $("shareSnapshotNote").hidden = true;
   $("qrBlock").hidden = true;
   $("qrUnavailable").hidden = true;
@@ -477,7 +475,20 @@ function currentShareUrl(): string {
   return shareVariant === "play" ? shareLinks.playUrl : shareLinks.editorUrl;
 }
 
+// Copy feedback belongs to one variant and one copy attempt, not merely
+// one open sheet. A pending clipboard operation cannot be cancelled, but
+// its completion must not publish stale feedback or steal focus.
+function resetShareCopyFeedback(): number {
+  const revision = ++shareCopyRevision;
+  const fallback = input("shareUrlFallback");
+  fallback.hidden = true;
+  fallback.value = "";
+  $("shareStatus").textContent = "";
+  return revision;
+}
+
 function setShareVariant(v: "play" | "edit"): void {
+  resetShareCopyFeedback();
   shareVariant = v;
   $("shareVariantPlay").classList.toggle("active", v === "play");
   $("shareVariantEdit").classList.toggle("active", v === "edit");
@@ -551,15 +562,16 @@ async function copyShareLink(): Promise<void> {
   const revision = shareRevision;
   const url = currentShareUrl();
   if (!url || !isCurrentShare(revision)) return;
+  const copyRevision = resetShareCopyFeedback();
+  const isCurrentCopy = () => isCurrentShare(revision) && copyRevision === shareCopyRevision;
   const fallback = input("shareUrlFallback");
-  fallback.hidden = true;
   try {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
     await navigator.clipboard.writeText(url);
-    if (!isCurrentShare(revision)) return;
+    if (!isCurrentCopy()) return;
     $("shareStatus").textContent = "已复制";
   } catch {
-    if (!isCurrentShare(revision)) return;
+    if (!isCurrentCopy()) return;
     $("shareStatus").textContent = "无法自动复制，请手动复制下方链接。";
     fallback.value = url;
     fallback.hidden = false;
