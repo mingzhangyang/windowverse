@@ -52,3 +52,28 @@ test("non-loop completion stops at 100 percent", async ({ page }) => {
   await expect(page.locator("#seek")).toHaveValue("1000", { timeout: 10000 });
   await expect(page.locator("#unit")).toContainText("done");
 });
+
+test("renderer rebuilds both cached layers after destroy with the same city", async ({ page }) => {
+  await page.goto("/");
+  const stats = await page.evaluate(async () => {
+    const rendererPath = "/src/engine/renderer/renderer.ts";
+    const cityPath = "/src/engine/city/city.ts";
+    const { CanvasRenderer, computeFrame } = await import(rendererPath);
+    const { CityGenerator } = await import(cityPath);
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const renderer = new CanvasRenderer(canvas);
+    const city = new CityGenerator().generate(42);
+    const frame = computeFrame(city, { placements: [], fallback: "none", reason: "", usedCols: 0, usedRows: 0 }, 1);
+    renderer.renderFrame(city, frame);
+    renderer.destroy();
+    renderer.destroy();
+    renderer.renderFrame(city, frame);
+    renderer.renderFrame(city, frame);
+    const result = { ...renderer.stats };
+    renderer.destroy();
+    return result;
+  });
+  expect(stats).toEqual({ staticBuilds: 2, structureBuilds: 2, framesDrawn: 3 });
+});
