@@ -728,7 +728,7 @@ export class CanvasRenderer {
       ctx.globalAlpha = 1;
     }
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
-    if (field.kind === "fog") this.drawFog(ctx, field, W, H, timeMs, 1);
+    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1);
     // layers 3+4: structure + windows, with display parallax
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
@@ -742,9 +742,9 @@ export class CanvasRenderer {
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
     this.drawForeground(ctx, city, geom, theme, effective, timeMs);
     // fog front pass (halved) + rain/snow (§8.4, text-protected)
-    if (field.kind === "fog") this.drawFog(ctx, field, W, H, timeMs, 0.5);
+    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5);
     if (field.kind !== "clear" && field.kind !== "fog") {
-      this.drawWeather(ctx, city, field, geom, W, H, timeMs);
+      this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective);
     }
     // layer 8: post — facade bloom glow, atmosphere motes, vignette, grain
     if (quality === 0) {
@@ -949,7 +949,7 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawFog(ctx: any, field: WeatherField, W: number, H: number, timeMs: number, passScale: number): void {
+  private drawFog(ctx: any, field: WeatherField, W: number, H: number, passScale: number): void {
     for (const band of field.fogBands) {
       const cy = band.y * H;
       const hh = band.h * H;
@@ -959,9 +959,9 @@ export class CanvasRenderer {
       grad.addColorStop(0.5, `rgba(200,212,228,${a})`);
       grad.addColorStop(1, "rgba(200,212,228,0)");
       ctx.fillStyle = grad;
-      const drift = ((timeMs / 1000) * band.drift * W) % W;
-      ctx.fillRect(-W + drift, cy - hh / 2, W * 2, hh);
-      ctx.fillRect(drift, cy - hh / 2, W * 2, hh);
+      // A vertical gradient has no horizontal texture to drift. Paint
+      // exactly once; overlapping tiles would exceed the band's alpha cap.
+      ctx.fillRect(0, cy - hh / 2, W, hh);
     }
   }
 
@@ -973,14 +973,30 @@ export class CanvasRenderer {
     W: number,
     H: number,
     timeMs: number,
+    cam: CameraTransform,
   ): void {
     const particles = weatherParticlesAt(field, timeMs, W, H);
     if (!particles.length) return;
+    // Match applyLayer's effective (possibly clamped) display transform.
+    const t = layerTransform(cam, PARALLAX.display, W, H);
     const displayRects = city.buildings
       .filter((b) => b.isDisplay)
-      .map((b) => geom.buildingRects.get(b.id)!);
-    const overDisplay = (x: number, y: number): boolean =>
-      displayRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.top && y <= r.top + r.h);
+      .map((b) => {
+        const r = geom.buildingRects.get(b.id)!;
+        return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
+      });
+    // Conservatively attenuate the WHOLE particle if any of its footprint
+    // can touch a facade. Include the stroke/dot edge and antialias fringe;
+    // an origin outside the facade does not imply a safe full-alpha stroke.
+    const overDisplay = (p: (typeof particles)[number]): boolean => {
+      const pad = p.radius + 1;
+      const minX = p.x - p.len * 0.1 - pad;
+      const maxX = p.x + pad;
+      const minY = p.y - pad;
+      const maxY = p.y + p.len + pad;
+      return displayRects.some((r) =>
+        minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
+    };
     const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
     if (isRain && typeof ctx.stroke === "function") {
       // Pass 1: particles NOT over display buildings, at full weather alpha.
@@ -990,7 +1006,7 @@ export class CanvasRenderer {
       ctx.lineWidth = 1;
       ctx.beginPath();
       particles.forEach((p) => {
-        if (overDisplay(p.x, p.y)) return;
+        if (overDisplay(p)) return;
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
       });
@@ -998,7 +1014,7 @@ export class CanvasRenderer {
       ctx.stroke();
       ctx.beginPath();
       particles.forEach((p, i) => {
-        if (!overDisplay(p.x, p.y) || i % 2 === 0) return;
+        if (!overDisplay(p) || i % 2 === 0) return;
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
       });
@@ -1007,7 +1023,7 @@ export class CanvasRenderer {
     } else {
       // snow: soft dots; over display buildings the alpha is capped (§8.4)
       for (const p of particles) {
-        const over = overDisplay(p.x, p.y);
+        const over = overDisplay(p);
         ctx.globalAlpha = over ? p.alpha * DISPLAY_WEATHER_ALPHA : p.alpha;
         ctx.fillStyle = "#f4f7ff";
         ctx.beginPath();

@@ -1,10 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import type { ShowConfig } from "../../src/engine/config/showConfig";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
-import type { FrameResult } from "../../src/engine/renderer/renderer";
+import { CanvasRenderer, type FrameResult } from "../../src/engine/renderer/renderer";
 import { THEMES, THEME_IDS, getTheme } from "../../src/engine/themes/themes";
 import {
   CAMERA_MODES,
@@ -19,7 +19,10 @@ import {
   weatherObscuration,
   FOG_MAX_ALPHA,
   DISPLAY_WEATHER_ALPHA,
+  resolveWeather,
+  type WeatherField,
 } from "../../src/engine/renderer/weather";
+import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { getPreset } from "../../src/engine/animation/presets";
 
 setCanvasFactory((w, h) => createCanvas(w, h));
@@ -323,7 +326,7 @@ describe("M3 camera (§8.6)", () => {
 
   it("the default show (§19 demo) ends on a slow pull-out", async () => {
     const cfg = createDefaultShowConfig();
-    expect(cfg.camera.mode).toBe("slow-zoom-out");
+    expect(cfg.camera.mode).toBe("auto");
     const canvas = createCanvas(W, H);
     const engine = new CityLightEngineImpl(canvas as never);
     await engine.load(cfg);
@@ -332,6 +335,91 @@ describe("M3 camera (§8.6)", () => {
     expect(start).toBeGreaterThan(end);
     expect(end).toBeCloseTo(1, 2);
     engine.destroy();
+  });
+});
+
+describe("M3 review regressions", () => {
+  it("explicit zero-intensity clear survives a share round-trip; auto still uses the theme", async () => {
+    for (const theme of ["winter-letter", "neon-future"] as const) {
+      const cfg = { ...createDefaultShowConfig(), theme };
+      expect(resolveWeather(cfg.weather, getTheme(theme).weather)).toEqual(getTheme(theme).weather);
+      cfg.weather = { kind: "clear", intensity: 0 };
+      const decoded = await decodeShowConfig(await encodeShowConfig(cfg));
+      expect(decoded.weather).toEqual(cfg.weather);
+      expect(resolveWeather(decoded.weather, getTheme(theme).weather)).toEqual(cfg.weather);
+    }
+  });
+
+  it("a new show follows theme cameras but an explicit mode survives theme changes", async () => {
+    const engine = new CityLightEngineImpl();
+    const cfg = createDefaultShowConfig();
+    expect(cfg.camera.mode).toBe("auto");
+    for (const theme of THEMES) {
+      await engine.load({ ...cfg, theme: theme.id });
+      expect(engine.cameraAtTime(0)).toEqual(cameraAt(theme.camera.mode, 0, theme.camera.amount));
+    }
+    for (const theme of THEMES) {
+      await engine.load({ ...cfg, theme: theme.id, camera: { mode: "fixed" } });
+      expect(engine.cameraAtTime(0)).toEqual(cameraAt("fixed", 0));
+    }
+    engine.destroy();
+  });
+
+  it("attenuates rain streaks and snow dots crossing the transformed facade edge", () => {
+    const canvas = createCanvas(100, 100);
+    const ctx = canvas.getContext("2d");
+    const renderer = new CanvasRenderer(canvas as never);
+    const draw = (renderer as unknown as { drawWeather: (...args: any[]) => void }).drawWeather.bind(renderer);
+    const city = { buildings: [{ id: "display", isDisplay: true }] };
+    const geom = { horizon: 70, buildingRects: new Map([["display", { x: 20, top: 20, w: 20, h: 20 }]]) };
+    // Display parallax 0.6: the facade moves from [20,40] to [50,70] on both axes.
+    const cam = { zoom: 1, panX: 0.5, panY: 0.5 };
+    const alphaAt = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3]!;
+    const particle = (x: number, y: number) => ({ x, y, size: 1, speed: 0, phase: 0 });
+    const snow: WeatherField = {
+      kind: "snow", intensity: 1, fogBands: [],
+      particles: [particle(0.505, 0.64), particle(0.82, 0.64)],
+    };
+    draw(ctx, city, snow, geom, 100, 100, 0, cam);
+    expect(alphaAt(50, 60)).toBeGreaterThan(0);
+    expect(alphaAt(50, 60)).toBeLessThanOrEqual(Math.ceil(255 * 0.85 * DISPLAY_WEATHER_ALPHA));
+    expect(alphaAt(80, 60)).toBeGreaterThan(180);
+    ctx.clearRect(0, 0, 100, 100);
+    // x = (0.695 + 0.4 * 0.1 - 0.025) * 100 = 71; streak ends at x=68.03.
+    const rain: WeatherField = {
+      kind: "heavy-rain", intensity: 1, fogBands: [],
+      particles: [particle(0.8, 0.46), particle(0.695, 0.46)],
+    };
+    draw(ctx, city, rain, geom, 100, 100, 0, cam);
+    const edgeAlpha = Math.max(alphaAt(68, 60), alphaAt(69, 60), alphaAt(68, 65), alphaAt(69, 65));
+    expect(edgeAlpha).toBeGreaterThan(0);
+    expect(edgeAlpha).toBeLessThanOrEqual(Math.ceil(255 * 0.30 * DISPLAY_WEATHER_ALPHA));
+  });
+
+  it("renderFrame sends the effective clamped camera to the weather pass", async () => {
+    const { engine } = await renderEngine({ weather: { kind: "heavy-rain", intensity: 1 } }, 1600);
+    const renderer = rendererOf(engine);
+    const spy = vi.spyOn(renderer as unknown as { drawWeather: (...args: any[]) => void }, "drawWeather");
+    renderer.renderFrame(engine.city!, engine.lastFrame!, {
+      timeMs: 1600, camera: { zoom: 2, panX: 2, panY: 2 },
+      weather: { kind: "heavy-rain", intensity: 1 },
+    });
+    expect(renderer.lastCameraClamp?.clamped).toBe(true);
+    expect(spy.mock.calls[0]?.[7]).toEqual(renderer.lastCameraClamp?.effective);
+    spy.mockRestore();
+    engine.destroy();
+  });
+
+  it("each fog band paints its center at the actual half-alpha cap", () => {
+    const canvas = createCanvas(100, 100);
+    const ctx = canvas.getContext("2d");
+    const renderer = new CanvasRenderer(canvas as never);
+    const field = buildWeatherField(42, "fog", 1);
+    const draw = (renderer as unknown as { drawFog: (...args: any[]) => void }).drawFog.bind(renderer);
+    draw(ctx, field, 100, 100, 0.5);
+    const alpha = ctx.getImageData(50, 52, 1, 1).data[3]! / 255;
+    expect(alpha).toBeGreaterThan(0.07);
+    expect(alpha).toBeLessThanOrEqual(FOG_MAX_ALPHA * 0.5 + 1 / 255);
   });
 });
 

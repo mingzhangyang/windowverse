@@ -115,7 +115,9 @@ function syncControlsFromConfig(): void {
   select("theme").value = cfg.theme;
   select("weatherKind").value = cfg.weather.kind;
   input("weatherIntensity").value = String(cfg.weather.intensity);
-  select("camera").value = cfg.camera.mode;
+  // Both accepted pull-out spellings have identical camera behavior. Keep the
+  // UI's canonical spelling so a shared alias never leaves the select empty.
+  select("camera").value = cfg.camera.mode === "pull-out" ? "slow-zoom-out" : cfg.camera.mode;
   select("layout").value = cfg.city.layout;
   select("pbMode").value = cfg.playback.mode;
   select("preset").value = cfg.playback.preset ?? "romantic-letter";

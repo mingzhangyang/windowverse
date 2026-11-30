@@ -135,8 +135,8 @@ export class CityLightEngineImpl implements CityLightEngine {
   get theme(): Theme {
     return getTheme(this.config?.theme);
   }
-  /** effective weather (§8.4/§9): explicit config weather wins; "auto"
-   *  (or the pre-M3 clear-at-zero default) defers to the theme default */
+  /** effective weather (§8.4/§9): explicit config weather wins; only
+   *  "auto" defers to the theme default */
   get effectiveWeather(): { kind: WeatherKind; intensity: number } {
     if (!this.config) return { kind: "clear", intensity: 0 };
     return resolveWeather(this.config.weather, this.theme.weather);

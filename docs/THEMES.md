@@ -62,7 +62,7 @@ for explicit preset picks.
 
 `ShowConfig.theme` selects the theme; `weather.kind: "auto"` (the
 default) and `camera.mode: "auto"` defer to the theme's defaults. An
-explicit weather kind with intensity > 0 always wins; forcing clear is
-`{kind: "clear", intensity: 1}`. The §19 default show resolves to
-midnight-gold + slow-zoom-out (its config camera mode is literally
-`slow-zoom-out`), so the demo ends on a slow pull-out as specified.
+explicit weather kind always wins, including `{kind: "clear", intensity: 0}`.
+The §19 default show uses `camera.mode: "auto"`, resolving to midnight-gold's
+slow-zoom-out, so the demo still ends on a slow pull-out as specified.
+Explicit camera modes remain unchanged when switching themes.

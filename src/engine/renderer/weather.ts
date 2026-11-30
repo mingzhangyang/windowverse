@@ -7,8 +7,8 @@
 // HARD RULE (§8.4): weather serves the mood and must never obscure the
 // text. Two structural guarantees enforce this:
 //  1. Particles falling over a display building are drawn at
-//     DISPLAY_WEATHER_ALPHA of their normal alpha (and every other one is
-//     skipped outright) — see CanvasRenderer.drawWeather.
+//     DISPLAY_WEATHER_ALPHA of their normal alpha when their footprint
+//     intersects a transformed display facade (rain also skips half).
 //  2. Fog bands are capped at FOG_MAX_ALPHA and sit mostly behind the
 //     buildings; the over-buildings pass is halved again.
 // weatherObscuration() exposes the worst-case effective alpha over the
@@ -181,17 +181,14 @@ export function weatherObscuration(field: WeatherField): number {
 }
 
 /** Resolve the effective weather: an explicit config weather wins; the
- *  config value "auto" (or clear at zero intensity, the pre-M3 default)
- *  defers to the theme's default weather (§9: weather is part of a theme). */
+ *  config value "auto" alone defers to the theme's default weather
+ *  (§9: weather is part of a theme). Explicit clear wins at any intensity. */
 export function resolveWeather(
   cfgWeather: { kind: string; intensity: number },
   themeWeather: { kind: WeatherKind; intensity: number },
 ): { kind: WeatherKind; intensity: number } {
-  if (isWeatherKind(cfgWeather.kind) && !(cfgWeather.kind === "clear" && cfgWeather.intensity === 0)) {
+  if (isWeatherKind(cfgWeather.kind)) {
     return { kind: cfgWeather.kind, intensity: cfgWeather.intensity };
-  }
-  if (cfgWeather.kind === "clear" && cfgWeather.intensity > 0) {
-    return { kind: "clear", intensity: cfgWeather.intensity };
   }
   return { ...themeWeather };
 }
