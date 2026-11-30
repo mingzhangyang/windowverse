@@ -107,6 +107,7 @@ body.play-mode #btnExitImmersive{display:none}
 /* ---------- share sheet (M5) ---------- */
 #shareSheet{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(3,5,10,.66);padding:16px}
 #shareSheet[hidden]{display:none}
+#shareSheet button:disabled,#shareSheet select:disabled{opacity:.5;cursor:default}
 .sheetCard{width:min(94vw,430px);max-height:88dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
 .sheetHead{display:flex;align-items:center;justify-content:space-between}
 .sheetHead h2{font-size:16px;margin:0;letter-spacing:.06em}
@@ -132,6 +133,12 @@ body.play-mode #btnExitImmersive{display:none}
   input[type=text],input[type=number]{min-height:44px}
   details.group>summary{padding:12px 0}
   .theme-card{min-height:60px}
+  .playBar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 8px}
+  #playBrand{grid-column:1;grid-row:1}
+  #playTitle{grid-column:2;grid-row:1}
+  .playBtns{grid-column:1;grid-row:2}
+  #playCta{grid-column:2;grid-row:2;justify-content:center;white-space:normal;text-align:center;padding:4px 8px;overflow-wrap:anywhere}
+
 }
 @media (pointer:coarse){
   input[type=range]{height:30px}

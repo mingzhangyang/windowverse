@@ -64,13 +64,19 @@ export function collectSnapshots(
   cfg: ShowConfig,
   source: { rasterize(g: string, size: number): number[][] },
 ): GlyphSnapshot[] {
+  // Match the engine's first size-compatible snapshot for each grapheme.
+  const provided = new Map<string, GlyphSnapshot>();
+  for (const snap of cfg.glyphSnapshots ?? []) {
+    if (snap.size === cfg.typography.matrixSize && !provided.has(snap.char)) provided.set(snap.char, snap);
+  }
   const seen = new Set<string>();
   const out: GlyphSnapshot[] = [];
   for (const scene of cfg.scenes) {
     for (const g of segmentGraphemes(scene.text)) {
-      if (seen.has(g) || /^\s+$/u.test(g)) continue;
+      const existing = provided.get(g);
+      if (seen.has(g) || (!existing && /^\s+$/u.test(g))) continue;
       seen.add(g);
-      out.push(createGlyphSnapshot(source, g, cfg.typography.matrixSize, DEFAULT_FONT_ID, cfg.glyphVersion));
+      out.push(existing ?? createGlyphSnapshot(source, g, cfg.typography.matrixSize, DEFAULT_FONT_ID, cfg.glyphVersion));
     }
   }
   return out;
@@ -110,10 +116,10 @@ export async function buildShareLinks(
       /* fall through to the plain link */
     }
   }
-  const encoded = await encodeShowConfig(cfg);
-  const urls = shareUrls(origin, pathname, encoded);
-  const hadSnapshots = snapshots.length > 0;
   const plain: ShowConfig = { ...cfg };
   delete plain.glyphSnapshots;
+  const encoded = await encodeShowConfig(plain);
+  const urls = shareUrls(origin, pathname, encoded);
+  const hadSnapshots = snapshots.length > 0 || !!cfg.glyphSnapshots?.length;
   return { ...urls, config: plain, snapshotIncluded: false, snapshotOmitted: hadSnapshots };
 }

@@ -5,6 +5,7 @@ import { createDefaultShowConfig, createTextShowConfig, validateShowConfig, type
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { buildShareLinks, collectSnapshots, parseShareRoute, shareUrls, SHARE_URL_LIMIT } from "../../src/sharing/share";
 import { CanvasGlyphSource, EmbeddedGlyphSource, snapshotToMatrix } from "../../src/engine/glyph/glyph";
+import { configFromState, stateFromConfig } from "../../src/app/editorState";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { buildBlocks, encodeQr, drawQr, rsCheck, byteCapacity } from "../../src/sharing/qr/qr";
 import { POSTER_SIZES, posterLayout, posterHeadline, coverCrop } from "../../src/sharing/poster";
@@ -109,12 +110,25 @@ describe("buildShareLinks length guard (M5 §11)", () => {
     const baseCfg = createDefaultShowConfig();
     const cfg: ShowConfig = { ...baseCfg, title: longText, scenes: [{ text: longText }] };
     expect(validateShowConfig(cfg).ok).toBe(true);
-    const links = await buildShareLinks(cfg, ORIGIN, "/", noisy as never);
+    const incoming = { ...cfg, glyphSnapshots: collectSnapshots(cfg, noisy) };
+    const links = await buildShareLinks(incoming, ORIGIN, "/", noisy);
     expect(links.snapshotIncluded).toBe(false);
     expect(links.snapshotOmitted).toBe(true);
     expect(links.config.glyphSnapshots).toBeUndefined();
     const back = await decodeShowConfig(links.playUrl.split("#c=")[1]!.replace(/&play=1$/, ""));
     expect(back.scenes.map((s) => s.text).join("")).toBe(longText);
+    expect(back.glyphSnapshots).toBeUndefined();
+    expect(links.playUrl.length).toBeLessThanOrEqual(SHARE_URL_LIMIT);
+  });
+
+  it("reuses the first size-compatible snapshot and rasterizes only missing glyphs", () => {
+    const cfg = createTextShowConfig(createDefaultShowConfig(), "AB");
+    const a = collectSnapshots(cfg, embedded)[0]!;
+    const rasterize = vi.fn((g: string, size: number) => embedded.rasterize(g, size));
+    const snaps = collectSnapshots({ ...cfg, glyphSnapshots: [{ ...a, size: a.size + 1 }, a, { ...a, data: a.data.map(() => 0) }] }, { rasterize });
+    expect(snaps[0]).toEqual(a);
+    expect(snaps.map((s) => s.char)).toEqual(["A", "B"]);
+    expect(rasterize).toHaveBeenCalledTimes(1);
   });
 
   it("collectSnapshots dedupes graphemes and skips whitespace", () => {
@@ -136,6 +150,22 @@ describe("cross-device glyph determinism (M5 §11)", () => {
     eng.destroy();
     return keys;
   }
+
+  it("decode -> editor -> re-share preserves the sender's rendered glyphs", async () => {
+    const incoming = await decodeShowConfig(await encodeShowConfig(withSnapshots(createDefaultShowConfig())));
+    const expected = await litTextKeys(incoming);
+    expect(expected.length).toBeGreaterThan(50);
+    const edited = configFromState(stateFromConfig(incoming), incoming);
+    if (!edited.ok) throw new Error("editor rejected shared config");
+    const wrong = vi.spyOn(CanvasGlyphSource.prototype, "rasterize").mockImplementation(
+      (_g: string, size = 16) => Array.from({ length: size }, () => Array<number>(size).fill(0.9)),
+    );
+    const links = await buildShareLinks(edited.config, ORIGIN, "/", new CanvasGlyphSource({}));
+    expect(links.snapshotIncluded).toBe(true);
+    expect(wrong).not.toHaveBeenCalled();
+    const back = await decodeShowConfig(decodeURIComponent(parseShareRoute(new URL(links.playUrl).hash).encoded!));
+    expect(await litTextKeys(back)).toEqual(expected);
+  });
 
   it("snapshot config renders identical lit sets even with a wrong local glyph source", async () => {
     const cfg = withSnapshots(createDefaultShowConfig());
