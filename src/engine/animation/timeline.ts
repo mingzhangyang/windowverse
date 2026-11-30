@@ -10,5 +10,8 @@ export function phaseAt(timeMs:number,c:TimelineConfig):{sceneIndex:number;phase
  if(local<c.enterMs+c.holdMs){const p=(local-c.enterMs)/c.holdMs; return{sceneIndex,phase:"hold",progress:p,intensity:0.92+0.08*Math.sin(p*Math.PI*2)}}
  const p=(local-c.enterMs-c.holdMs)/c.exitMs; return{sceneIndex,phase:"exit",progress:p,intensity:1-easeInOut(p)};
 }
-// Morph note (M0 stub, documented): morph preserves windows lit in both glyphs; only differing windows transition. Full implementation in M2.
+// Morph (M2, implemented in animation/animator.ts): morph preserves windows
+// lit in both glyphs; only differing windows transition. This glyph-matrix
+// helper remains for quick counts; the facade-level analyzeMorph /
+// morphPlacements in animator.ts are the real implementation.
 export function morphSharedCount(a:number[][],b:number[][]){let n=0; for(let y=0;y<Math.min(a.length,b.length);y++)for(let x=0;x<Math.min(a[y]!.length,b[y]!.length);x++) if(a[y]![x]!>0.1&&b[y]![x]!>0.1)n++; return n;}

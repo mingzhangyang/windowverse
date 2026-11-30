@@ -574,6 +574,8 @@ export class CanvasRenderer {
   destroy(): void {
     this.staticCache = null;
     this.structureCache = null;
+    this.staticKey = "";
+    this.structureKey = "";
     this.geom = null;
   }
 }

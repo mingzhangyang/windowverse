@@ -1,5 +1,6 @@
 import {
   validateShowConfig,
+  LIMITS,
   type ShowConfig,
 } from "./config/showConfig";
 import { CityGenerator, resolveLayout, type City, type LayoutMode } from "./city/city";
@@ -14,11 +15,31 @@ import {
   type FontStatus,
 } from "./glyph/glyph";
 import { FacadeMapper, type MapResult } from "./mapping/mapper";
-import { phaseAt, type TimelineConfig } from "./animation/timeline";
+import {
+  buildStrip,
+  facadeColumns,
+  scrollOffsetAt,
+  scrollPlacements,
+  widestDisplayBuilding,
+  type GlyphStrip,
+  type ScrollDirection,
+} from "./mapping/scroll";
+import {
+  buildSchedule,
+  resolveTriple,
+  scheduleAt,
+  scrollDurationMs,
+  segmentSceneText,
+  segmentTiming,
+  type Schedule,
+  type ScheduleAt,
+} from "./animation/schedule";
+import { computeAnimatedFrame } from "./animation/animator";
+import { MAX_PLAYBACK_SPEED, safeHoldEffect, sanitizeForReducedMotion, type AnimationTriple } from "./animation/effects";
+import { getPreset } from "./animation/presets";
 import {
   CanvasRenderer,
   QualityScaler,
-  computeFrame,
   type FrameResult,
   type CityLightEngine,
 } from "./renderer/renderer";
@@ -26,31 +47,46 @@ import type { CanvasLike } from "./renderer/canvasFactory";
 
 export interface PlaybackUnit {
   text: string;
+  sceneIndex: number;
+  kind: "unit" | "scroll";
+  /** static facade mapping (kind "unit"); empty for scroll units */
   map: MapResult;
   fallback: string;
+  triple: AnimationTriple;
+  /** scroll-only: the virtual glyph strip + direction */
+  strip?: GlyphStrip;
+  scrollDirection?: ScrollDirection;
+  scrollFacadeLen?: number;
 }
+
+const EMPTY_MAP: MapResult = { placements: [], fallback: "none", reason: "empty", usedCols: 0, usedRows: 0 };
+
 /**
- * CityLightEngine (spec §13/§14): load() builds the city, glyph snapshots
- * and facade mappings exactly once per config; renderAt(t) is a pure
- * function of the loaded state + time — it never regenerates anything.
+ * CityLightEngine (spec §13/§14): load() builds the city, glyph snapshots,
+ * facade mappings, scroll strips and the deterministic schedule exactly
+ * once per config; frameAt(t)/renderAt(t) are pure functions of the loaded
+ * state + show-time — seeking away and back reproduces identical frames.
  */
 export class CityLightEngineImpl implements CityLightEngine {
   config: ShowConfig | null = null;
   city: City | null = null;
   layout: LayoutMode = "skyline";
   units: PlaybackUnit[] = [];
-  /** set when a whole-sentence scene did not fit and was split per-char */
+  schedule: Schedule | null = null;
+  /** set when a scene did not fit and was degraded (never silently shrunk) */
   autoFallbackNote = "";
   fontStatus: FontStatus = { status: "unavailable", fontId: DEFAULT_FONT_ID, reason: "not loaded yet" };
   readonly glyphCache = new GlyphSnapshotCache();
   readonly quality = new QualityScaler();
   stats = { cityGenerations: 0, glyphRasterizations: 0, mappings: 0, framesRendered: 0 };
   lastFrame: FrameResult | null = null;
+  /** explicit low-motion switch (harness wires prefers-reduced-motion here) */
+  lowMotion = false;
   private renderer: CanvasRenderer | null = null;
   private playing = false;
   private startStamp = 0;
   private pausedElapsed = 0;
-  private totalMs = 0;
+  private speed = 1;
   private loadRevision = 0;
 
   constructor(canvas?: CanvasLike) {
@@ -60,10 +96,37 @@ export class CityLightEngineImpl implements CityLightEngine {
   get isPlaying(): boolean {
     return this.playing;
   }
+  /** total show duration in show-time ms (one pass, before looping) */
+  get durationMs(): number {
+    return this.schedule?.totalMs ?? 0;
+  }
+  get playbackSpeed(): number {
+    return this.speed;
+  }
+  setSpeed(speed: number): void {
+    // Rebase the running clock so changing speed never jumps the position.
+    if (this.playing) {
+      this.pausedElapsed = this.elapsedMs;
+      this.startStamp = performance.now();
+    }
+    this.speed = Math.min(MAX_PLAYBACK_SPEED, Math.max(0.25, speed));
+  }
   get elapsedMs(): number {
     if (!this.config) return 0;
-    if (this.playing) return this.pausedElapsed + (performance.now() - this.startStamp);
-    return this.pausedElapsed;
+    const elapsed = this.playing
+      ? this.pausedElapsed + (performance.now() - this.startStamp) * this.speed
+      : this.pausedElapsed;
+    return this.schedule && !this.schedule.loop ? Math.min(elapsed, this.durationMs) : elapsed;
+  }
+  /** Bounded UI position; the frame clock stays cumulative for looping. */
+  get positionMs(): number {
+    const duration = this.durationMs;
+    if (!duration) return 0;
+    return this.schedule?.loop ? this.elapsedMs % duration : Math.min(this.elapsedMs, duration);
+  }
+  /** effective reduced-motion: config flag or the explicit engine switch */
+  get reducedMotion(): boolean {
+    return this.lowMotion || (this.config?.playback.lowMotion ?? false);
   }
 
   async load(config: unknown): Promise<void> {
@@ -80,6 +143,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.quality.reset();
     this.pausedElapsed = 0;
     this.playing = false;
+    this.speed = cfg.playback.speed ?? 1;
 
     // Browser canvas can use installed fonts even without CSS FontFace objects.
     this.fontStatus = fontStatus;
@@ -107,65 +171,148 @@ export class CityLightEngineImpl implements CityLightEngine {
       this.stats.glyphRasterizations++;
       return this.glyphCache.getOrCreate(source, g, size, fontIdForCache, cfg.glyphVersion);
     };
+    const matricesFor = (graphemes: string[]) => graphemes.map((g) => snapshotToMatrix(snapshotFor(g)));
     const mapGlyphs = (graphemes: string[]): MapResult => {
-      const matrices = graphemes.map((g) => snapshotToMatrix(snapshotFor(g)));
       this.stats.mappings++;
-      return mapper.map(this.city!, matrices, { letterSpacing: cfg.typography.letterSpacing });
+      return mapper.map(this.city!, matricesFor(graphemes), { letterSpacing: cfg.typography.letterSpacing });
     };
 
-    // Expand scenes into playback units. per-char/per-word split into
-    // graphemes; whole/per-line keep the scene intact — but if a whole
-    // scene cannot fit the facade, split it per-char and say so (§5.2).
+    // Expand scenes into playback units + schedule items (§6). Static
+    // segments that cannot fit the facade degrade to per-char segments of
+    // the same text and say so (§5.2) — glyphs are never silently shrunk.
+    const mode = cfg.playback.mode;
     const units: PlaybackUnit[] = [];
-    for (const scene of cfg.scenes) {
-      const graphemes = segmentGraphemes(scene.text);
-      if (cfg.playback.mode === "per-char" || cfg.playback.mode === "per-word") {
-        for (const g of graphemes) {
-          const map = mapGlyphs([g]);
-          units.push({ text: g, map, fallback: map.fallback });
+    const items: Parameters<typeof buildSchedule>[0] = [];
+    const notes: string[] = [];
+    const pushStatic = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
+      const map = mapGlyphs(segmentGraphemes(text));
+      units.push({ text, sceneIndex, kind: "unit", map, fallback: map.fallback, triple: resolveTriple(cfg, scene) });
+      items.push({ sceneIndex, text, kind: "unit", ...segmentTiming(cfg, scene) });
+    };
+
+    cfg.scenes.forEach((scene, sceneIndex) => {
+      const segments = segmentSceneText(scene.text, mode, cfg.playback.segmentSeparator);
+      if (mode === "scroll") {
+        const direction = (cfg.playback.scrollDirection ?? "rtl") as ScrollDirection;
+        const matrices = matricesFor(segmentGraphemes(scene.text));
+        const strip = buildStrip(
+          matrices,
+          direction === "rtl" || direction === "ltr" ? cfg.typography.letterSpacing : cfg.typography.lineSpacing,
+          direction,
+        );
+        const horizontal = direction === "rtl" || direction === "ltr";
+        const facade = facadeColumns(this.city!);
+        const wide = widestDisplayBuilding(this.city!);
+        const facadeLen = horizontal ? facade.totalCols : (wide?.windowRows ?? 0);
+        const stripLen = horizontal ? strip.cols : strip.rows;
+        const glyphExtent = horizontal ? strip.rows : strip.cols;
+        const facadeExtent = horizontal ? facade.minRows : (wide?.windowCols ?? 0);
+        if (glyphExtent > facadeExtent) {
+          notes.push(`scene "${scene.text}" glyphs are ${glyphExtent} cells across but the facade offers ${facadeExtent}; auto-switched to per-char playback`);
+          for (const g of segmentGraphemes(scene.text)) pushStatic(g, sceneIndex, scene);
+          return;
         }
-      } else {
+        const dur = scrollDurationMs(stripLen, facadeLen);
+        units.push({
+          text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
+          triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,
+        });
+        items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0, holdMs: dur, exitMs: 0 });
+        return;
+      }
+      for (const segText of segments) {
+        const graphemes = segmentGraphemes(segText);
+        if (mode === "per-char" || graphemes.length <= 1) {
+          pushStatic(segText, sceneIndex, scene);
+          continue;
+        }
         const map = mapGlyphs(graphemes);
-        if (map.fallback !== "none" && graphemes.length > 1) {
-          this.autoFallbackNote = `scene "${scene.text}" did not fit the ${this.layout} facade (${map.reason}); auto-switched to per-char playback`;
-          for (const g of graphemes) {
-            const m = mapGlyphs([g]);
-            units.push({ text: g, map: m, fallback: m.fallback });
-          }
+        if (map.fallback !== "none") {
+          notes.push(`segment "${segText}" did not fit the ${this.layout} facade (${map.reason}); auto-switched to per-char playback`);
+          for (const g of graphemes) pushStatic(g, sceneIndex, scene);
         } else {
-          units.push({ text: scene.text, map, fallback: map.fallback });
+          units.push({ text: segText, sceneIndex, kind: "unit", map, fallback: map.fallback, triple: resolveTriple(cfg, scene) });
+          items.push({ sceneIndex, text: segText, kind: "unit", ...segmentTiming(cfg, scene) });
         }
       }
-    }
+    });
+    const schedule = buildSchedule(items, cfg.playback.loop);
+    if (!schedule.segments.length || schedule.totalMs > LIMITS.timelineMs) throw new Error("invalid effective schedule");
     this.units = units;
-    const tl = this.timeline();
-    this.totalMs = (tl.enterMs + tl.holdMs + tl.exitMs) * Math.max(1, units.length);
+    this.schedule = schedule;
+    this.autoFallbackNote = notes.join(" · ");
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
   }
 
-  private timeline(): TimelineConfig {
-    const cfg = this.config!;
-    return {
-      enterMs: cfg.playback.enterMs,
-      holdMs: cfg.playback.holdMs,
-      exitMs: cfg.playback.exitMs,
-      sceneCount: Math.max(1, this.units.length),
-      loop: cfg.playback.loop,
-    };
+  /** Lightweight transport lookup (no frame computation). */
+  transportAt(timeMs: number): (ScheduleAt & { unit: PlaybackUnit | undefined }) | null {
+    if (!this.schedule) return null;
+    const at = scheduleAt(this.schedule, timeMs);
+    return { ...at, unit: this.units[at.segment.index] };
   }
 
-  /** Current timeline state for a given elapsed time (pure). */
-  frameAt(timeMs: number): { phase: ReturnType<typeof phaseAt>; unit: PlaybackUnit | undefined; frame: FrameResult } {
-    if (!this.config || !this.city) throw new Error("engine not loaded");
-    const ph = phaseAt(timeMs, this.timeline());
-    const unit = this.units[ph.sceneIndex];
-    const empty: MapResult = { placements: [], fallback: "none", reason: "empty", usedCols: 0, usedRows: 0 };
-    const frame = computeFrame(this.city, unit?.map ?? empty, ph.intensity, timeMs, {
-      ambientScale: 0.25 + this.config.lighting.ambient * 0.6,
-      textColor: "#ffe9b0",
+  /** The animated frame at show-time t. Pure: identical t, identical frame. */
+  frameAt(timeMs: number): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
+    if (!this.config || !this.city || !this.schedule) throw new Error("engine not loaded");
+    const cfg = this.config;
+    const at = scheduleAt(this.schedule, timeMs);
+    const unit = this.units[at.segment.index];
+    const reduced = this.reducedMotion;
+    const ambientScale = 0.25 + cfg.lighting.ambient * 0.6;
+    const emptyFrame = () =>
+      computeAnimatedFrame(this.city!, {
+        map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,
+        triple: unit?.triple ?? resolveTriple(cfg), seed: cfg.seed, reducedMotion: reduced,
+        ambientScale, textColor: getPreset(cfg.playback.preset).colorway,
+      });
+
+    if (!unit || at.phase === "done") {
+      return { phase: at, unit, frame: emptyFrame() };
+    }
+
+    let map = unit.map;
+    if (unit.kind === "scroll" && unit.strip) {
+      const direction = unit.scrollDirection ?? "rtl";
+      const horizontal = direction === "rtl" || direction === "ltr";
+      const stripLen = horizontal ? unit.strip.cols : unit.strip.rows;
+      const offset = scrollOffsetAt(at.segmentProgress, direction, stripLen, unit.scrollFacadeLen ?? 0);
+      map = scrollPlacements(this.city, unit.strip, offset, direction);
+    }
+
+    // Morph crosses into the NEXT segment; with looping it wraps to the
+    // first segment, without a next segment it degrades to fade.
+    let nextMap: MapResult | null = null;
+    let triple: AnimationTriple = reduced ? sanitizeForReducedMotion(unit.triple) : unit.triple;
+    triple = { ...triple, hold: safeHoldEffect(triple.hold, at.segment.holdMs, this.speed) };
+    const previous = this.units[at.segment.index - 1] ??
+      (cfg.playback.loop && timeMs >= this.durationMs ? this.units[this.units.length - 1] : undefined);
+    const incomingMorph = !reduced && at.phase === "enter" && unit.kind === "unit" &&
+      previous?.kind === "unit" && previous.triple.exit === "morph";
+    if (at.phase === "exit" && unit.triple.exit === "morph" && !reduced) {
+      const next = this.units[at.segment.index + 1] ?? (cfg.playback.loop ? this.units[0] : undefined);
+      if (next && next.kind === "unit") nextMap = next.map;
+      else triple = { ...triple, exit: "fade" };
+    }
+
+    const frame = computeAnimatedFrame(this.city, {
+      map,
+      nextMap,
+      phase: at.phase,
+      progress: incomingMorph ? 1 : at.progress,
+      timeMs,
+      triple,
+      seed: cfg.seed,
+      reducedMotion: reduced,
+      ambientScale,
+      textColor: getPreset(cfg.playback.preset).colorway,
     });
-    // lighting.brightness scales text output on top of phase intensity
-    return { phase: ph, unit, frame };
+    // lighting.brightness scales text output on top of the animated frame
+    if (cfg.lighting.brightness !== 1) {
+      for (const [key, fw] of frame.lit) {
+        if (fw.isText) frame.lit.set(key, { ...fw, brightness: fw.brightness * cfg.lighting.brightness });
+      }
+    }
+    return { phase: at, unit, frame };
   }
 
   renderAt(timeMs: number): void {
@@ -174,9 +321,10 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.lastFrame = frame;
     this.stats.framesRendered++;
     if (this.renderer) {
+      const total = this.durationMs;
       const zoom =
-        this.config.camera.mode === "slow-zoom-out" && this.totalMs > 0
-          ? 1.06 - 0.06 * Math.min(1, Math.max(0, timeMs / this.totalMs))
+        this.config.camera.mode === "slow-zoom-out" && total > 0
+          ? 1.06 - 0.06 * Math.min(1, Math.max(0, timeMs / total))
           : 1;
       this.renderer.renderFrame(this.city, frame, {
         timeMs,
@@ -188,6 +336,7 @@ export class CityLightEngineImpl implements CityLightEngine {
 
   play(): void {
     if (this.playing) return;
+    if (this.schedule && !this.schedule.loop && this.pausedElapsed >= this.durationMs) this.seek(0);
     this.playing = true;
     this.startStamp = performance.now();
   }
@@ -196,8 +345,16 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.pausedElapsed = this.elapsedMs;
     this.playing = false;
   }
+  replay(): void {
+    this.seek(0);
+    this.play();
+  }
   seek(timeMs: number): void {
-    this.pausedElapsed = Math.max(0, timeMs);
+    // The engine clock is cumulative in loop mode: seeking to a later
+    // cycle must retain its incoming morph. Replay explicitly seeks to 0.
+    this.pausedElapsed = this.schedule?.loop
+      ? Math.max(0, timeMs)
+      : Math.min(this.durationMs, Math.max(0, timeMs));
     if (this.playing) this.startStamp = performance.now();
     this.renderAt(this.pausedElapsed);
   }
@@ -221,6 +378,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.renderer?.destroy();
     this.city = null;
     this.units = [];
+    this.schedule = null;
     this.lastFrame = null;
   }
 }

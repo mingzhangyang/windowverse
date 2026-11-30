@@ -18,7 +18,7 @@ test("replay and city edits keep shared scenes and paused resize repaints",async
  const shared=await page.evaluate(async()=>{
   const configPath="/src/engine/config/showConfig.ts",codecPath="/src/sharing/codec/codec.ts";
   const {createDefaultShowConfig}=await import(configPath);const {encodeShowConfig}=await import(codecPath);
-  const c:ShowConfig=createDefaultShowConfig();c.scenes=[{text:"HE",durationMs:2000},{text:"LO",durationMs:3000}];c.playback.mode="whole";c.city.layout="continuous-group";
+  const c:ShowConfig=createDefaultShowConfig();c.title="Canonical title";c.scenes=[{text:"HE",durationMs:2000,enter:"fade-in"},{text:"LO",durationMs:3000,hold:"static",exit:"morph"}];c.playback.mode="whole";c.city.layout="continuous-group";
   return encodeShowConfig(c);
  });
  await page.goto("/#s="+encodeURIComponent(shared));await page.reload();
@@ -35,5 +35,5 @@ test("replay and city edits keep shared scenes and paused resize repaints",async
  await page.locator("#share").click();await expect(page.locator("#status")).toContainText("#s=");
  const url=(await page.locator("#status").textContent())!;
  const decoded=await page.evaluate(async(url)=>{const path="/src/sharing/codec/codec.ts";const {decodeShowConfig}=await import(path);return decodeShowConfig(decodeURIComponent(url.split("#s=")[1]!));},url);
- expect(decoded.scenes).toEqual([{text:"HE",durationMs:2000},{text:"LO",durationMs:3000}]);expect(decoded.playback.mode).toBe("whole");
+ expect(decoded.scenes).toEqual([{text:"HE",durationMs:2000,enter:"fade-in"},{text:"LO",durationMs:3000,hold:"static",exit:"morph"}]);expect(decoded.playback.mode).toBe("whole");expect(decoded.title).toBe("Canonical title");
 });

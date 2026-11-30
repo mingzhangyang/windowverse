@@ -8,6 +8,9 @@ export interface PlayerStatus {
   note: string;
   unit: string;
   layout: string;
+  timeMs: number;
+  durationMs: number;
+  phase: string;
 }
 
 /** Owns the animation callback; the engine owns the running clock.
@@ -42,6 +45,11 @@ export class Player {
       if (revision !== this.loadRevision) return;
       this.engine.renderAt(this.engine.elapsedMs);
       this.emitStatus();
+    } catch (error) {
+      // A failed load can leave a partially built city/schedule. Do not
+      // resume it in finally; discard it so the next load starts cleanly.
+      if (revision === this.loadRevision) this.engine.destroy();
+      throw error;
     } finally {
       if (revision === this.loadRevision) {
         this.loading = false;
@@ -68,6 +76,12 @@ export class Player {
       const t0 = performance.now();
       this.engine.renderAt(this.engine.elapsedMs);
       this.engine.noteFrameDuration(performance.now() - t0);
+      if (!this.engine.schedule?.loop && this.engine.elapsedMs >= this.engine.durationMs) {
+        this.wantsPlayback = false;
+        this.stopLoop();
+        this.emitStatus();
+        return;
+      }
       if (++this.frameCount % 30 === 0) this.emitStatus();
       if (this.engine.isPlaying && this.raf === null) this.raf = requestAnimationFrame(loop);
     };
@@ -92,8 +106,28 @@ export class Player {
   }
 
   replay(): void {
-    this.engine.seek(0);
-    this.play();
+    this.wantsPlayback = true;
+    if (!this.loading && this.engine.city) this.engine.seek(0);
+    this.startIfReady();
+    this.emitStatus();
+  }
+
+  /** Scrub within the current cycle; Replay alone resets to cycle zero. */
+  seek(timeMs: number): void {
+    if (this.loading || !this.engine.city) return;
+    const duration = this.engine.durationMs;
+    if (this.engine.schedule?.loop && duration > 0) {
+      const cycle = Math.floor(this.engine.elapsedMs / duration);
+      const position = Math.min(Math.max(0, duration - 0.000001), Math.max(0, timeMs));
+      this.engine.seek(cycle * duration + position);
+    } else {
+      this.engine.seek(timeMs);
+    }
+    this.emitStatus();
+  }
+
+  setSpeed(speed: number): void {
+    this.engine.setSpeed(speed);
   }
 
   private handleVisibility(): void {
@@ -105,12 +139,17 @@ export class Player {
     if (!this.onStatus) return;
     const e = this.engine;
     const t = e.elapsedMs;
-    const unit = e.units.length && e.config
-      ? e.units[Math.min(e.units.length - 1, Math.floor(t / Math.max(1,
-        e.config.playback.enterMs + e.config.playback.holdMs + e.config.playback.exitMs)) % e.units.length)]?.text ?? ""
-      : "";
-    this.onStatus({ quality: e.quality.level, font: e.fontStatus.status + " (" + e.fontStatus.fontId + ")",
-      note: e.autoFallbackNote, unit, layout: e.layout });
+    const at = e.transportAt(t);
+    this.onStatus({
+      quality: e.quality.level,
+      font: e.fontStatus.status + " (" + e.fontStatus.fontId + ")",
+      note: e.autoFallbackNote,
+      unit: at?.unit?.text ?? "",
+      layout: e.layout,
+      timeMs: e.positionMs,
+      durationMs: e.durationMs,
+      phase: at?.phase ?? "",
+    });
   }
 
   destroy(): void {

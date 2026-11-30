@@ -24,7 +24,7 @@ export class EmbeddedGlyphSource{
  }
 }
 export const DEFAULT_FONT_ID="wv-sans-v1";
-export const FONT_STACKS:Record<string,string>={ "wv-sans-v1":`"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif` };
+export const FONT_STACKS:Record<string,string>={ "wv-sans-v1":`"Noto Sans SC","Noto Sans CJK SC","Noto Serif CJK SC","PingFang SC","Microsoft YaHei",sans-serif` };
 export function fontStackFor(fontId:string){return FONT_STACKS[fontId]??FONT_STACKS[DEFAULT_FONT_ID]!;}
 // Anti-alias sampling + soft threshold (spec §5.1): supersample the glyph,
 // average each cell, then apply a gentle contrast curve so faint AA fringe
@@ -64,12 +64,14 @@ export type FontStatus={status:"loaded";fontId:string}|{status:"fallback"|"unava
  * appear in the FontFaceSet.load result. Canvas remains the browser path. */
 export async function detectFont(fontId:string=DEFAULT_FONT_ID,timeoutMs=1500):Promise<FontStatus>{
  const doc=(globalThis as any).document;
- if(!doc) return{status:"unavailable",fontId,reason:"no browser document; using embedded glyph source"};
  try {
    const ctx=createCanvas(1,1).getContext("2d");
    if(!ctx) throw new Error("2D context unavailable");
    ctx.getImageData(0,0,1,1);
  } catch(e) { return{status:"unavailable",fontId,reason:(e as Error).message}; }
+ // Headless hosts (no DOM) that injected a canvas factory can still use the
+ // canvas glyph source with system fonts — honest status: fallback.
+ if(!doc) return{status:"fallback",fontId,reason:"no browser document; canvas 2D available — using canvas glyph source with system fonts"};
  const fonts=doc.fonts;
  if(!fonts?.load) return{status:"loaded",fontId};
  const spec=`700 32px ${fontStackFor(fontId)}`;
