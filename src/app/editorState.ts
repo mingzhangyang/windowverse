@@ -132,6 +132,10 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
   };
   if (state.textColor) candidate.textColor = state.textColor;
   else delete candidate.textColor;
+  // Glyph snapshots (M5) were rasterized for the shared text; once the text
+  // changes they no longer describe the show, so edits drop them (the
+  // recipient-side determinism guarantee applies to unmodified shares).
+  if (!sameText) delete candidate.glyphSnapshots;
 
   const result = validateShowConfig(candidate);
   if (!result.ok) {

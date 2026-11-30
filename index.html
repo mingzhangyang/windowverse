@@ -3,8 +3,17 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
-<title>WindowVerse · 天际来信</title>
-<meta name="description" content="有些话，值得点亮一座城。"/>
+<title>天际来信 · WindowVerse — 有些话，值得点亮一座城</title>
+<meta name="description" content="有些话，值得点亮一座城。用一座城市的万家灯火，把想说的话写在夜空里。"/>
+<meta name="theme-color" content="#05080f"/>
+<meta property="og:type" content="website"/>
+<meta property="og:title" content="天际来信 · WindowVerse — 有些话，值得点亮一座城"/>
+<meta property="og:description" content="用一座城市的万家灯火，把想说的话写在夜空里。"/>
+<meta property="og:image" content="/og-image.png"/>
+<meta name="twitter:card" content="summary_large_image"/>
+<meta name="twitter:title" content="天际来信 · WindowVerse — 有些话，值得点亮一座城"/>
+<meta name="twitter:description" content="用一座城市的万家灯火，把想说的话写在夜空里。"/>
+<meta name="twitter:image" content="/og-image.png"/>
 <style>
 :root{
   --bg:#05080f; --panel:#0a1120; --panel2:#101a2e; --line:#1d2a44;
@@ -76,6 +85,43 @@ input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);bo
 #statusLine{color:var(--danger)}
 #btnShare{flex:1}
 .hint{margin:4px 0 0;line-height:1.7}
+/* ---------- recipient play view (M5) ---------- */
+body.play-mode #panel{display:none}
+body.play-mode #btnExitImmersive{display:none}
+#playChrome{position:absolute;left:0;right:0;bottom:0;z-index:6;padding:0 14px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,rgba(3,5,10,.72) 38%)}
+#playProgress{height:2px;background:rgba(255,255,255,.18);border-radius:1px;margin:10px 0 8px;overflow:hidden}
+#playProgressFill{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
+.playBar{display:flex;align-items:center;gap:12px}
+#playBrand{font-size:12.5px;letter-spacing:.18em;color:rgba(243,236,217,.85);white-space:nowrap}
+#playTitle{flex:1;min-width:0;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.playBtns{display:flex;gap:8px;align-items:center}
+.playBtns button{min-width:44px;min-height:44px;background:rgba(10,17,32,.8)}
+#playCta{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid var(--accent);border-radius:8px;color:var(--accent);text-decoration:none;font-size:13.5px;background:rgba(10,17,32,.8);white-space:nowrap}
+#bigPlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:88px;height:88px;border-radius:50%;font-size:34px;z-index:7;background:rgba(10,17,32,.78);color:var(--accent);border:1px solid var(--accent)}
+#playError{position:absolute;inset:0;z-index:8;display:grid;place-items:center;background:rgba(5,8,15,.88)}
+#playError[hidden]{display:none}
+.playErrorCard{text-align:center;max-width:min(88%,420px);padding:28px 24px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.playErrorBrand{letter-spacing:.14em;font-size:16px}
+.playErrorCard p{color:var(--muted);line-height:1.7;font-size:14px}
+.playErrorCard button{background:var(--accent);color:#23180a;border-color:var(--accent);font-weight:600;min-height:44px}
+/* ---------- share sheet (M5) ---------- */
+#shareSheet{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(3,5,10,.66);padding:16px}
+#shareSheet[hidden]{display:none}
+#shareSheet button:disabled,#shareSheet select:disabled{opacity:.5;cursor:default}
+.sheetCard{width:min(94vw,430px);max-height:88dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.sheetHead{display:flex;align-items:center;justify-content:space-between}
+.sheetHead h2{font-size:16px;margin:0;letter-spacing:.06em}
+#shareClose{min-width:44px;min-height:44px}
+.segRow{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:14px 0 10px}
+.segRow .seg{padding:9px 2px}
+.segRow .seg.active{border-color:var(--accent);color:var(--accent)}
+#shareLinkText{margin-bottom:8px}
+.shareNote{color:var(--accent);font-size:12.5px;line-height:1.6;margin:6px 0}
+#shareStatus{color:var(--accent);font-size:13px;min-height:18px;margin-top:8px}
+#qrBlock{text-align:center;margin:14px 0 4px}
+#qrBlock canvas{background:#fff;border-radius:8px}
+.qrCaption{color:var(--muted);font-size:12.5px;margin:8px 0 10px}
+#posterSize{flex:1}
 /* ---------- mobile bottom sheet (<=760px) ---------- */
 @media (max-width:760px){
   #app{flex-direction:column}
@@ -87,6 +133,13 @@ input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);bo
   input[type=text],input[type=number]{min-height:44px}
   details.group>summary{padding:12px 0}
   .theme-card{min-height:60px}
+  .playBar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 8px}
+  #playBrand{grid-column:1;grid-row:1}
+  #playTitle{grid-column:2;grid-row:1}
+  .playBtns{grid-column:1/-1;grid-row:2;min-width:0;gap:6px}
+  .playBtns button{flex:none;padding:9px 8px}
+  #playCta{flex:1;min-width:0;justify-content:center;white-space:normal;text-align:center;padding:4px 8px;overflow-wrap:anywhere}
+
 }
 @media (pointer:coarse){
   input[type=range]{height:30px}
@@ -99,6 +152,28 @@ input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);bo
   <div id="stageWrap">
     <canvas id="stage" width="960" height="540"></canvas>
     <button id="btnExitImmersive" hidden aria-controls="panel" title="退出沉浸模式 (H)">退出沉浸</button>
+    <!-- recipient play view chrome (M5) -->
+    <div id="playChrome" hidden>
+      <div id="playProgress"><span id="playProgressFill"></span></div>
+      <div class="playBar">
+        <span id="playBrand">天际来信 · WindowVerse</span>
+        <span id="playTitle"></span>
+        <span class="playBtns">
+          <button id="playToggle" aria-label="播放或暂停">⏸</button>
+          <button id="playReplay" aria-label="重播">↺</button>
+          <button id="playFs" aria-label="全屏">全屏</button>
+          <a id="playCta" href="#">我也来点亮一座城 ✦</a>
+        </span>
+      </div>
+    </div>
+    <button id="bigPlay" hidden aria-label="播放">▶</button>
+    <div id="playError" hidden>
+      <div class="playErrorCard">
+        <div class="playErrorBrand">天际来信 · WindowVerse</div>
+        <p id="playErrorMsg"></p>
+        <button id="playErrorBtn">打开编辑器，点亮一座城</button>
+      </div>
+    </div>
     <div id="stageError" hidden></div>
     <div id="loadingOverlay">
       <div class="box">
@@ -261,15 +336,47 @@ input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);bo
         <div id="metaLine"></div>
         <div id="noteLine"></div>
         <div id="statusLine" role="status"></div>
-        <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
         <div class="tRow">
-          <button id="btnShare">复制分享链接</button>
+          <button id="btnShare">分享</button>
           <button id="btnReset">恢复默认</button>
         </div>
         <p class="hint">快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式<br/>草稿会自动保存在这台设备上；链接会随编辑实时更新，复制地址栏即可分享。</p>
       </div>
     </div>
   </aside>
+</div>
+<!-- share sheet (M5) -->
+<div id="shareSheet" hidden role="dialog" aria-modal="true" aria-label="分享这场灯光秀">
+  <div class="sheetCard">
+    <div class="sheetHead">
+      <h2>分享这场灯光秀</h2>
+      <button id="shareClose" aria-label="关闭分享面板">✕</button>
+    </div>
+    <div class="segRow" role="group" aria-label="链接类型">
+      <button id="shareVariantPlay" class="seg active">播放链接</button>
+      <button id="shareVariantEdit" class="seg">编辑链接</button>
+    </div>
+    <input id="shareLinkText" type="text" readonly aria-label="分享链接"/>
+    <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
+    <p id="shareSnapshotNote" class="shareNote" hidden>链接过长，已省略字形快照，不同设备字体可能略有差异</p>
+    <div class="tRow">
+      <button id="shareCopy">复制链接</button>
+      <button id="shareNative" hidden>系统分享…</button>
+    </div>
+    <div id="shareStatus" role="status"></div>
+    <div id="qrBlock">
+      <canvas id="shareQr" width="184" height="184"></canvas>
+      <p class="qrCaption">扫码在手机上看播放页</p>
+    </div>
+    <p id="qrUnavailable" class="shareNote" hidden>链接过长，二维码不可用，请复制链接分享</p>
+    <div class="tRow">
+      <select id="posterSize" aria-label="海报尺寸">
+        <option value="4:5">海报 4:5 · 1080×1350</option>
+        <option value="1:1">海报 1:1 · 1080×1080</option>
+      </select>
+      <button id="sharePoster">保存海报</button>
+    </div>
+  </div>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -33,6 +33,11 @@ import { THEMES, getTheme } from "./engine/themes/themes";
 import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
+import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
+import { bootPlayView } from "./app/playView";
+import { CanvasGlyphSource } from "./engine/glyph/glyph";
+import { encodeQr, drawQr } from "./sharing/qr/qr";
+import { POSTER_SIZES, drawPoster, posterHeadline, type PosterSizeId } from "./sharing/poster";
 
 const $ = (id: string) => document.getElementById(id)!;
 const input = (id: string) => $(id) as HTMLInputElement;
@@ -431,6 +436,206 @@ function hideStageError(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Share sheet (M5, §11): link variants, QR, system share, poster export.
+// Links carry serialized glyph snapshots when they fit the length guard;
+// the omission notice in the sheet is part of the contract (never silent).
+// ---------------------------------------------------------------------------
+
+let shareLinks: ShareLinks | null = null;
+let shareRevision = 0;
+let shareCopyRevision = 0;
+let shareReturnFocus: HTMLElement | null = null;
+
+function isCurrentShare(revision: number): boolean {
+  return revision === shareRevision && !$("shareSheet").hidden;
+}
+
+function setShareActionsReady(ready: boolean): void {
+  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster"]) {
+    ($(id) as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled = !ready;
+  }
+}
+
+function clearShareData(): void {
+  shareLinks = null;
+  setShareActionsReady(false);
+  setShareVariant("play");
+  $("shareSnapshotNote").hidden = true;
+  $("qrBlock").hidden = true;
+  $("qrUnavailable").hidden = true;
+  $("shareNative").hidden = true;
+  const qr = $("shareQr") as HTMLCanvasElement;
+  qr.width = qr.width;
+  $("shareStatus").textContent = "";
+}
+let shareVariant: "play" | "edit" = "play";
+
+function currentShareUrl(): string {
+  if (!shareLinks) return "";
+  return shareVariant === "play" ? shareLinks.playUrl : shareLinks.editorUrl;
+}
+
+// Copy feedback belongs to one variant and one copy attempt, not merely
+// one open sheet. A pending clipboard operation cannot be cancelled, but
+// its completion must not publish stale feedback or steal focus.
+function resetShareCopyFeedback(): number {
+  const revision = ++shareCopyRevision;
+  const fallback = input("shareUrlFallback");
+  fallback.hidden = true;
+  fallback.value = "";
+  $("shareStatus").textContent = "";
+  return revision;
+}
+
+function setShareVariant(v: "play" | "edit"): void {
+  resetShareCopyFeedback();
+  shareVariant = v;
+  $("shareVariantPlay").classList.toggle("active", v === "play");
+  $("shareVariantEdit").classList.toggle("active", v === "edit");
+  input("shareLinkText").value = currentShareUrl();
+}
+
+async function openShareSheet(): Promise<void> {
+  if (!$("shareSheet").hidden) return;
+  const r = configFromState(state, cfg);
+  if (!r.ok) {
+    showStatus(r.errors[0]!);
+    return;
+  }
+  const revision = ++shareRevision;
+  clearShareData();
+  shareReturnFocus = document.activeElement instanceof HTMLElement && $("app").contains(document.activeElement)
+    ? document.activeElement : $("btnShare");
+  $("shareStatus").textContent = "正在生成链接…";
+  $("shareSheet").hidden = false;
+  $("app").inert = true;
+  $("shareClose").focus();
+  // Flush debounced edits so the poster frame and the link describe the same show.
+  window.clearTimeout(applyTimer);
+  try {
+    if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) await applyConfig();
+    if (!isCurrentShare(revision)) return;
+    if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) throw new Error("当前演出尚未加载");
+    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}));
+    if (!isCurrentShare(revision)) return;
+    shareLinks = links;
+  } catch (e) {
+    if (!isCurrentShare(revision)) return;
+    closeShareSheet();
+    showStatus("无法生成分享链接：" + (e as Error).message);
+    return;
+  }
+  $("shareStatus").textContent = "";
+  $("shareSnapshotNote").hidden = !shareLinks.snapshotOmitted;
+  input("shareUrlFallback").hidden = true;
+  setShareVariant("play");
+  // QR for the play link (the recipient experience).
+  const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
+  try {
+    const qr = encodeQr(shareLinks.playUrl);
+    const scale = Math.max(1, Math.floor(184 / (qr.size + 8)));
+    const dim = (qr.size + 8) * scale;
+    qrCanvas.width = dim;
+    qrCanvas.height = dim;
+    const ctx = qrCanvas.getContext("2d")!;
+    drawQr(ctx, qr, 0, 0, scale);
+    $("qrBlock").hidden = false;
+    $("qrUnavailable").hidden = true;
+  } catch {
+    $("qrBlock").hidden = true;
+    $("qrUnavailable").hidden = false;
+  }
+  $("shareNative").hidden = typeof navigator.share !== "function";
+  setShareActionsReady(true);
+}
+
+function closeShareSheet(): void {
+  ++shareRevision;
+  clearShareData();
+  $("shareSheet").hidden = true;
+  $("app").inert = false;
+  shareReturnFocus?.focus();
+  shareReturnFocus = null;
+}
+
+async function copyShareLink(): Promise<void> {
+  const revision = shareRevision;
+  const url = currentShareUrl();
+  if (!url || !isCurrentShare(revision)) return;
+  const copyRevision = resetShareCopyFeedback();
+  const isCurrentCopy = () => isCurrentShare(revision) && copyRevision === shareCopyRevision;
+  const fallback = input("shareUrlFallback");
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+    await navigator.clipboard.writeText(url);
+    if (!isCurrentCopy()) return;
+    $("shareStatus").textContent = "已复制";
+  } catch {
+    if (!isCurrentCopy()) return;
+    $("shareStatus").textContent = "无法自动复制，请手动复制下方链接。";
+    fallback.value = url;
+    fallback.hidden = false;
+    fallback.focus();
+    fallback.select();
+  }
+}
+
+async function nativeShare(): Promise<void> {
+  if (!shareLinks || !isCurrentShare(shareRevision) || typeof navigator.share !== "function") return;
+  try {
+    await navigator.share({
+      title: "天际来信 · WindowVerse",
+      text: "有些话，值得点亮一座城",
+      url: currentShareUrl(),
+    });
+  } catch {
+    /* user dismissed the share dialog — nothing to report */
+  }
+}
+
+async function savePoster(): Promise<void> {
+  const revision = shareRevision;
+  if (!shareLinks || !isCurrentShare(revision)) return;
+  const shareConfig = shareLinks.config;
+  const sizeId = select("posterSize").value as PosterSizeId;
+  const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
+  const poster = document.createElement("canvas");
+  poster.width = size.width;
+  poster.height = size.height;
+  const ctx = poster.getContext("2d")!;
+  const theme = getTheme(shareConfig.theme);
+  let qr = null;
+  try {
+    qr = encodeQr(shareLinks.playUrl);
+  } catch {
+    /* oversized link: the poster simply carries no QR */
+  }
+  drawPoster(ctx, {
+    frame: canvas as unknown as import("./engine/renderer/canvasFactory").CanvasLike,
+    width: size.width,
+    height: size.height,
+    text: posterHeadline(shareConfig.scenes.map((s) => s.text).join("")),
+    bgTop: theme.sky.top,
+    bgBottom: theme.sky.bottom,
+    accent: theme.textColor,
+    qr,
+  });
+  poster.toBlob((blob) => {
+    if (!isCurrentShare(revision)) return;
+    if (!blob) {
+      $("shareStatus").textContent = "海报生成失败，请重试";
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `windowverse-poster-${sizeId.replace(":", "x")}.png`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    $("shareStatus").textContent = "海报已保存";
+  }, "image/png");
+}
+
+// ---------------------------------------------------------------------------
 // Wiring
 // ---------------------------------------------------------------------------
 
@@ -522,32 +727,16 @@ function wireControls(): void {
     if (dur > 0) player.seek((Number(seek.value) / 1000) * dur);
   });
 
-  $("btnShare").addEventListener("click", async () => {
-    const fallback = input("shareUrlFallback");
-    fallback.hidden = true;
-    const r = configFromState(state, cfg);
-    if (!r.ok) {
-      showStatus(r.errors[0]!);
-      return;
-    }
-    try {
-      const enc = await encodeShowConfig(r.config);
-      const url = `${location.origin}${location.pathname}#c=${encodeURIComponent(enc)}`;
-      try {
-        if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-        await navigator.clipboard.writeText(url);
-        showStatus("分享链接已复制");
-      } catch {
-        showStatus("无法自动复制，请手动复制下方分享链接。");
-        fallback.value = url;
-        fallback.hidden = false;
-        fallback.focus();
-        fallback.select();
-      }
-    } catch (e) {
-      showStatus("无法生成分享链接：" + (e as Error).message);
-    }
+  $("btnShare").addEventListener("click", () => void openShareSheet());
+  $("shareClose").addEventListener("click", closeShareSheet);
+  $("shareSheet").addEventListener("click", (e) => {
+    if (e.target === $("shareSheet")) closeShareSheet();
   });
+  $("shareVariantPlay").addEventListener("click", () => setShareVariant("play"));
+  $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
+  $("shareCopy").addEventListener("click", () => void copyShareLink());
+  $("shareNative").addEventListener("click", () => void nativeShare());
+  $("sharePoster").addEventListener("click", () => void savePoster());
 
   $("btnReset").addEventListener("click", () => {
     window.clearTimeout(applyTimer);
@@ -566,6 +755,23 @@ function wireControls(): void {
   });
 
   document.addEventListener("keydown", (e) => {
+    const sheet = $("shareSheet");
+    if (!sheet.hidden) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeShareSheet();
+      } else if (e.key === "Tab") {
+        const focusable = [...sheet.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]")]
+          .filter((el) => el.getClientRects().length > 0);
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (first && last && (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+      return; // no editor transport/layout shortcuts while modal
+    }
     const t = e.target as HTMLElement;
     if (e.isComposing || t.closest("input, textarea, select, [contenteditable]")) return;
     switch (e.code) {
@@ -619,6 +825,13 @@ function wireControls(): void {
 // ---------------------------------------------------------------------------
 
 async function init(): Promise<void> {
+  // Recipient play links (#c=...&play=1) boot the minimal play view and
+  // never touch the editor (M5, §11).
+  const route = parseShareRoute(location.hash);
+  if (route.play) {
+    await bootPlayView(route.encoded);
+    return;
+  }
   fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
     new Map(ANIMATION_PRESETS.map((p) => [p.id, p.nameZh])));
   fillOptions(select("enterFx"), ENTER_IDS);
