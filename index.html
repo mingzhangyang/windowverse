@@ -136,8 +136,9 @@ body.play-mode #btnExitImmersive{display:none}
   .playBar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 8px}
   #playBrand{grid-column:1;grid-row:1}
   #playTitle{grid-column:2;grid-row:1}
-  .playBtns{grid-column:1;grid-row:2}
-  #playCta{grid-column:2;grid-row:2;justify-content:center;white-space:normal;text-align:center;padding:4px 8px;overflow-wrap:anywhere}
+  .playBtns{grid-column:1/-1;grid-row:2;min-width:0;gap:6px}
+  .playBtns button{flex:none;padding:9px 8px}
+  #playCta{flex:1;min-width:0;justify-content:center;white-space:normal;text-align:center;padding:4px 8px;overflow-wrap:anywhere}
 
 }
 @media (pointer:coarse){
