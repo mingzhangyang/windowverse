@@ -1,6 +1,22 @@
-import { hashSeed, type Building, type City } from "../city/city";
+import { AMBIENT_COLORS, hashSeed, type Building, type City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
+import { getTheme, type Theme } from "../themes/themes";
+import {
+  cameraFromLayerTransform,
+  fitLayerTransformToBounds,
+  layerTransform,
+  transformBounds,
+  type Bounds,
+  type CameraTransform,
+} from "./camera";
+import {
+  buildWeatherField,
+  weatherParticlesAt,
+  DISPLAY_WEATHER_ALPHA,
+  type WeatherField,
+  type WeatherKind,
+} from "./weather";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -48,7 +64,7 @@ export function computeFrame(
   mapped: MapResult,
   intensity: number,
   timeMs = 0,
-  opts: { ambientScale?: number; textColor?: string } = {},
+  opts: { ambientScale?: number; textColor?: string; ambientPalette?: readonly string[] } = {},
 ): FrameResult {
   const ambientScale = opts.ambientScale ?? 0.55;
   const textColor = opts.textColor ?? "#ffe9b0";
@@ -72,7 +88,14 @@ export function computeFrame(
         ambientBrightnessAt(win.baseBrightness, win.ambientSeed, win.ambientPeriodSec, win.ambientPhase, timeMs) *
         ambientScale;
       if (v > 0.01) {
-        lit.set(key, { brightness: v, color: win.color, isText: false });
+        // Theme ambient palette (§9): remap the city's seeded ambient color
+        // through the theme palette by its index in AMBIENT_COLORS.
+        let color = win.color;
+        if (opts.ambientPalette && opts.ambientPalette.length) {
+          const idx = AMBIENT_COLORS.indexOf(win.color);
+          if (idx >= 0) color = opts.ambientPalette[idx % opts.ambientPalette.length]!;
+        }
+        lit.set(key, { brightness: v, color, isText: false });
         ambientCount++;
         if (v > maxAmbient) maxAmbient = v;
       }
@@ -150,12 +173,14 @@ export class QualityScaler {
 }
 
 // ---------------------------------------------------------------------------
-// Layered renderer (§4.2). Parallax factors per layer; camera drift (slow
-// zoom) is scaled by each layer's factor so nearer layers move more.
+// Layered renderer (§4.2 + §8 + §9). Parallax factors per layer; the camera
+// transform is scaled by each layer's factor so nearer layers move more.
 //   1 sky+celestial (static cache)   2 far skyline (static cache)
 //   3 mid buildings (structure)      4 display buildings (structure+windows)
-//   5 foreground silhouettes         6 water + reflection
-//   7 atmosphere (haze/particles)    8 post glow
+//   5 foreground shore + rooftops    6 water + reflection
+//   7 atmosphere (clouds/fog/weather) 8 post (bloom glow, vignette, grain)
+// Every visual parameter comes from the active Theme (§9) — the renderer
+// holds no hard-coded palette of its own anymore.
 // ---------------------------------------------------------------------------
 export const PARALLAX = { sky: 0.05, far: 0.15, mid: 0.6, display: 0.6, foreground: 1.15, water: 0.6 } as const;
 
@@ -166,23 +191,28 @@ export function structureCacheKey(city: City, w: number, h: number, theme: strin
   return `struct|${city.seed}|${city.layout}|${city.worldWidth}x${city.worldHeight}|${city.buildings.length}|${w}x${h}|${theme}`;
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return [255, 217, 138];
+  const n = parseInt(m[1]!, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/** Pre-rendered radial glow sprite (§8.1/§14): core color → soft falloff.
+ *  Sprites are drawn scaled to several radii; the hot loop never touches
+ *  shadowBlur or per-window gradients. */
 export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
   const c = createCanvas(size, size);
   const ctx = c.getContext("2d");
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, color);
-  g.addColorStop(0.35, "rgba(255,190,90,0.5)");
-  g.addColorStop(1, "rgba(255,180,80,0)");
-  ctx.fillStyle = g;
+  const [r, g, b] = hexToRgb(color);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, `rgba(${r},${g},${b},0.9)`);
+  grad.addColorStop(0.3, `rgba(${r},${g},${b},0.38)`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   return c;
 }
-
-const MATERIAL_FILL: Record<Building["material"], [string, string]> = {
-  glass: ["#1b2f4d", "#0c1729"],
-  concrete: ["#232936", "#141926"],
-  metal: ["#1a2438", "#0e1626"],
-};
 
 interface ScreenWin { x: number; y: number; w: number; h: number }
 interface SceneGeom {
@@ -193,17 +223,43 @@ interface SceneGeom {
   buildingRects: Map<string, { x: number; top: number; w: number; h: number }>;
 }
 
+export interface RenderFrameOpts {
+  timeMs?: number;
+  quality?: 0 | 1 | 2;
+  /** legacy single-axis zoom (M1 tests) — mapped to a camera transform */
+  zoom?: number;
+  camera?: CameraTransform;
+  theme?: string;
+  /** effective weather for this frame; null = force clear */
+  weather?: { kind: WeatherKind; intensity: number } | null;
+  /** post bloom multiplier (theme.post.bloom × lighting.glow by the engine) */
+  bloom?: number;
+}
+
 export class CanvasRenderer {
   private staticCache: CanvasLike | null = null;
   private staticKey = "";
   private structureCache: CanvasLike | null = null;
   private structureKey = "";
-  private glow: CanvasLike;
   private geom: SceneGeom | null = null;
-  stats = { staticBuilds: 0, structureBuilds: 0, framesDrawn: 0 };
+  private cityRef: City | null = null;
+  private glowSprites = new Map<string, CanvasLike>();
+  private cloudSprites: CanvasLike[] | null = null;
+  private cloudSpriteKey = "";
+  private vignetteCache: CanvasLike | null = null;
+  private vignetteKey = "";
+  private grainTile: CanvasLike | null = null;
+  private weatherField: WeatherField | null = null;
+  private weatherKey = "";
+  themeId = "midnight-gold";
+  /** result of the last camera clamp (§8.6): what was asked vs what was used */
+  lastCameraClamp: { clamped: boolean; requested: CameraTransform; effective: CameraTransform } | null = null;
+  stats = { staticBuilds: 0, structureBuilds: 0, framesDrawn: 0, cameraClamps: 0 };
 
-  constructor(private canvas: CanvasLike) {
-    this.glow = makeGlowSprite();
+  constructor(private canvas: CanvasLike) {}
+
+  get theme(): Theme {
+    return getTheme(this.themeId);
   }
 
   resize(w: number, h: number): void {
@@ -214,31 +270,36 @@ export class CanvasRenderer {
     this.staticKey = "";
     this.structureKey = "";
     this.geom = null;
+    this.vignetteCache = null;
+    this.vignetteKey = "";
   }
 
   /** Build/refresh cached layers for a city. Safe to call every frame —
    *  caches are keyed and only rebuilt when seed/size/theme/city change. */
-  setScene(city: City, theme = "midnight-gold"): void {
+  setScene(city: City, theme = this.themeId): void {
+    this.themeId = theme;
     const W = this.canvas.width;
     const H = this.canvas.height;
     if (!W || !H) return;
+    const th = this.theme;
     const sKey = staticCacheKey(city.seed, W, H, theme);
     if (this.staticKey !== sKey) {
-      this.staticCache = this.buildStaticLayer(city, W, H);
+      this.staticCache = this.buildStaticLayer(city, W, H, th);
       this.staticKey = sKey;
       this.stats.staticBuilds++;
     }
     const gKey = structureCacheKey(city, W, H, theme);
     if (this.structureKey !== gKey) {
-      this.geom = this.computeGeom(city, W, H);
-      this.structureCache = this.buildStructureLayer(city, this.geom, W, H);
+      this.geom = this.computeGeom(city, W, H, th);
+      this.structureCache = this.buildStructureLayer(city, this.geom, W, H, th);
       this.structureKey = gKey;
       this.stats.structureBuilds++;
     }
+    this.cityRef = city;
   }
 
-  private computeGeom(city: City, W: number, H: number): SceneGeom {
-    const horizon = H * 0.78;
+  private computeGeom(city: City, W: number, H: number, theme: Theme): SceneGeom {
+    const horizon = H * (1 - theme.water.band);
     const scaleX = W / city.worldWidth;
     const scaleY = (H * 0.74) / city.worldHeight;
     const winGeom = new Map<string, ScreenWin>();
@@ -261,16 +322,16 @@ export class CanvasRenderer {
     return { scaleX, scaleY, horizon, winGeom, buildingRects };
   }
 
-  private buildStaticLayer(city: City, W: number, H: number): CanvasLike {
+  // -- Layer 1+2: sky, celestial, far skyline, haze, water base (static) --
+  private buildStaticLayer(city: City, W: number, H: number, theme: Theme): CanvasLike {
     const sc = createCanvas(W, H);
     const s = sc.getContext("2d");
-    const horizon = H * 0.78;
-    // Layer 1: sky + celestial
+    const horizon = H * (1 - theme.water.band);
     const grad = s.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, "#04081a");
-    grad.addColorStop(0.55, "#0a1834");
-    grad.addColorStop(0.78, "#12244a");
-    grad.addColorStop(1, "#081426");
+    grad.addColorStop(0, theme.sky.top);
+    grad.addColorStop(0.55, theme.sky.upper);
+    grad.addColorStop(0.78, theme.sky.horizon);
+    grad.addColorStop(1, theme.sky.bottom);
     s.fillStyle = grad;
     s.fillRect(0, 0, W, H);
     // stars (seeded, deterministic)
@@ -280,32 +341,62 @@ export class CanvasRenderer {
       return a / 4294967296;
     };
     s.fillStyle = "#dfe8ff";
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0; i < theme.stars.count; i++) {
       const sx = rnd() * W;
       const sy = rnd() * horizon * 0.7;
-      s.globalAlpha = 0.25 + rnd() * 0.6;
+      s.globalAlpha = 0.2 + rnd() * theme.stars.maxAlpha * 0.8;
       const r = rnd() < 0.12 ? 1.6 : 1;
       s.fillRect(sx, sy, r, r);
     }
     s.globalAlpha = 1;
-    // moon + halo
-    const mx = W * 0.82;
-    const my = H * 0.14;
-    const halo = s.createRadialGradient(mx, my, 4, mx, my, 90);
-    halo.addColorStop(0, "rgba(245,238,218,0.35)");
-    halo.addColorStop(1, "rgba(245,238,218,0)");
-    s.fillStyle = halo;
-    s.fillRect(mx - 90, my - 90, 180, 180);
-    s.fillStyle = "#f5eeda";
-    s.beginPath();
-    s.arc(mx, my, Math.max(10, H * 0.03), 0, Math.PI * 2);
-    s.fill();
-    s.fillStyle = "rgba(190,180,150,0.35)";
-    s.beginPath();
-    s.arc(mx - 8, my - 4, Math.max(3, H * 0.008), 0, Math.PI * 2);
-    s.fill();
+    // moon + halo (§8.3): phase = a sky-colored shadow disc offset sideways
+    if (theme.moon.visible) {
+      const mx = W * theme.moon.x;
+      const my = H * theme.moon.y;
+      const mr = Math.max(10, H * 0.03) * theme.moon.radius;
+      const haloR = mr * 3.2;
+      const [hr, hg, hb] = hexToRgb(theme.moon.color);
+      const halo = s.createRadialGradient(mx, my, mr * 0.4, mx, my, haloR);
+      halo.addColorStop(0, `rgba(${hr},${hg},${hb},${theme.moon.haloAlpha})`);
+      halo.addColorStop(1, `rgba(${hr},${hg},${hb},0)`);
+      s.fillStyle = halo;
+      s.fillRect(mx - haloR, my - haloR, haloR * 2, haloR * 2);
+      s.fillStyle = theme.moon.color;
+      s.beginPath();
+      s.arc(mx, my, mr, 0, Math.PI * 2);
+      s.fill();
+      if (theme.moon.phase > 0) {
+        // Phase shadow, CLIPPED to the moon disc so it never shows against
+        // the halo/sky: phase 0 = full moon (shadow clear), phase 1 = deep
+        // crescent (shadow nearly concentric).
+        const dx = mx + (1.92 - theme.moon.phase * 1.9) * mr;
+        const dy = my - mr * 0.12;
+        s.fillStyle = theme.sky.top;
+        s.globalAlpha = 0.45;
+        if (typeof s.clip === "function" && typeof s.save === "function") {
+          s.save();
+          s.beginPath();
+          s.arc(mx, my, mr, 0, Math.PI * 2);
+          s.clip();
+          s.beginPath();
+          s.arc(dx, dy, mr * 0.92, 0, Math.PI * 2);
+          s.fill();
+          s.restore();
+        } else {
+          s.globalAlpha = 0.22;
+          s.beginPath();
+          s.arc(dx, dy, mr * 0.92, 0, Math.PI * 2);
+          s.fill();
+        }
+        s.globalAlpha = 1;
+      }
+      s.fillStyle = "rgba(120,115,95,0.18)";
+      s.beginPath();
+      s.arc(mx - mr * 0.3, my - mr * 0.15, mr * 0.16, 0, Math.PI * 2);
+      s.fill();
+    }
     // Layer 2: far skyline silhouette
-    s.fillStyle = "rgba(8,14,30,0.85)";
+    s.fillStyle = theme.farSkyline;
     const skylineSeed = hashSeed(city.seed);
     let fx = -10;
     let i = 0;
@@ -314,36 +405,51 @@ export class CanvasRenderer {
       const bh = 40 + ((i * 37 + skylineSeed * 3) % 85);
       s.fillRect(fx, horizon - bh, bw, bh);
       if ((i + skylineSeed) % 5 === 0) s.fillRect(fx + bw / 2 - 1, horizon - bh - 12, 2, 12);
-      fx += bw + 4 + ((i * 29) % 12); // at least 30 pixels forward
+      fx += bw + 4 + ((i * 29) % 12);
       i++;
     }
-    // Layer 7 (static part): horizon haze / light pollution
+    // horizon haze / light pollution (static part of layer 7)
     const haze = s.createLinearGradient(0, horizon - 60, 0, horizon + 30);
-    haze.addColorStop(0, "rgba(255,190,110,0)");
-    haze.addColorStop(0.7, "rgba(255,190,110,0.10)");
-    haze.addColorStop(1, "rgba(255,190,110,0)");
+    haze.addColorStop(0, `rgba(${theme.haze.rgb},0)`);
+    haze.addColorStop(0.7, `rgba(${theme.haze.rgb},${theme.haze.alpha})`);
+    haze.addColorStop(1, `rgba(${theme.haze.rgb},0)`);
     s.fillStyle = haze;
     s.fillRect(0, horizon - 60, W, 90);
     // water base (layer 6 base; reflections are drawn per frame)
     const water = s.createLinearGradient(0, horizon, 0, H);
-    water.addColorStop(0, "#0a1c38");
-    water.addColorStop(1, "#050d1e");
+    water.addColorStop(0, theme.water.top);
+    water.addColorStop(1, theme.water.bottom);
     s.fillStyle = water;
     s.fillRect(0, horizon, W, H - horizon);
     return sc;
   }
 
-  private buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number): CanvasLike {
+  // -- Layers 3+4 structure: bodies, materials, roofs, unlit glass (§8.2) --
+  private buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number, theme: Theme): CanvasLike {
     const sc = createCanvas(W, H);
     const s = sc.getContext("2d");
     const { scaleY, horizon } = geom;
+    let bIndex = 0;
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const [cTop, cBot] = MATERIAL_FILL[b.material];
+      const mat = theme.materials[b.material];
+      if (theme.silhouette) {
+        // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
+        // only the window dots (drawn per frame) carry information.
+        s.fillStyle = mat.bottom;
+        s.fillRect(bx, top, bw, bh);
+        s.fillStyle = mat.top;
+        s.fillRect(bx, top, bw, 1.5);
+        if (b.antennaHeight > 0) {
+          s.fillRect(bx + bw / 2 - 0.75, top - b.antennaHeight * scaleY, 1.5, b.antennaHeight * scaleY);
+        }
+        bIndex++;
+        continue;
+      }
       // side face (pseudo-depth shading, §8.2)
       const sideW = Math.min(14, Math.max(3, b.depth * 16));
-      s.fillStyle = "rgba(0,0,0,0.45)";
+      s.fillStyle = mat.bottom;
       s.beginPath();
       s.moveTo(bx + bw, top + sideW * 0.5);
       s.lineTo(bx + bw + sideW, top);
@@ -351,21 +457,32 @@ export class CanvasRenderer {
       s.lineTo(bx + bw, horizon);
       s.closePath();
       s.fill();
-      // stepped silhouette: narrower tiers near the top
+      s.fillStyle = "rgba(0,0,0,0.35)";
+      s.fill();
+      // body with material gradient
       if (b.roof === "stepped" || b.type === "stepped") {
-        s.fillStyle = cBot;
-        s.fillRect(bx, top, bw, bh);
         const g2 = s.createLinearGradient(0, top, 0, top + bh);
-        g2.addColorStop(0, cTop);
-        g2.addColorStop(1, cBot);
+        g2.addColorStop(0, mat.top);
+        g2.addColorStop(1, mat.bottom);
         s.fillStyle = g2;
+        s.fillRect(bx, top, bw, bh);
         s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
         s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
       } else {
         const g = s.createLinearGradient(0, top, 0, top + bh);
-        g.addColorStop(0, cTop);
-        g.addColorStop(1, cBot);
+        g.addColorStop(0, mat.top);
+        g.addColorStop(1, mat.bottom);
         s.fillStyle = g;
+        s.fillRect(bx, top, bw, bh);
+      }
+      // glass curtain sheen (§8.2): one diagonal reflective sweep per
+      // glass building — a single gradient fill, not per-window work.
+      if (b.material === "glass") {
+        const sheen = s.createLinearGradient(bx, top, bx + bw, top + bh);
+        sheen.addColorStop(0, "rgba(255,255,255,0.07)");
+        sheen.addColorStop(0.45, "rgba(255,255,255,0.01)");
+        sheen.addColorStop(1, "rgba(255,255,255,0.05)");
+        s.fillStyle = sheen;
         s.fillRect(bx, top, bw, bh);
       }
       // roof treatments
@@ -386,20 +503,29 @@ export class CanvasRenderer {
       } else {
         s.fillRect(bx, top, bw, 1.5); // flat roof outline
       }
-      // facade grid + unlit window glass (§8.2) — lit windows are per-frame
+      // unlit window glass with seeded per-window reflection variation
+      // (§8.1: subtle glass reflection differs window to window)
+      let wIndex = 0;
       for (const win of b.windows) {
         const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
-        s.fillStyle = "rgba(140,170,220,0.10)";
+        const jitter = hash01((bIndex + 1) * 100003 + wIndex * 131);
+        s.globalAlpha = 0.55 + jitter * 0.75;
+        s.fillStyle = mat.glass;
         s.fillRect(g.x, g.y, g.w, g.h);
+        wIndex++;
       }
+      s.globalAlpha = 1;
+      // facade treatments: mullion grid for curtain glass, floor banding
+      // for banded facades and concrete (§8.2)
       if (b.facade === "curtain-glass") {
-        s.fillStyle = "rgba(160,200,255,0.07)";
+        s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
           const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
           s.fillRect(gx, top, 1, bh);
         }
-      } else if (b.facade === "banded") {
-        s.fillStyle = "rgba(220,230,255,0.06)";
+      }
+      if (b.facade === "banded" || b.material === "concrete") {
+        s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
           const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
           s.fillRect(bx, gy, bw, 1);
@@ -408,94 +534,219 @@ export class CanvasRenderer {
       // ground shadow line
       s.fillStyle = "rgba(0,0,0,0.35)";
       s.fillRect(bx - 2, horizon - 1, bw + sideW + 4, 2);
+      bIndex++;
     }
     return sc;
   }
 
-  private applyZoom(ctx: any, factor: number, zoom: number, W: number, horizon: number): void {
-    const s = 1 + (zoom - 1) * factor;
-    ctx.translate(W / 2, horizon);
-    ctx.scale(s, s);
+  private glowFor(color: string): CanvasLike {
+    let sprite = this.glowSprites.get(color);
+    if (!sprite) {
+      if (this.glowSprites.size > 24) this.glowSprites.clear(); // bounded cache
+      sprite = makeGlowSprite(96, color);
+      this.glowSprites.set(color, sprite);
+    }
+    return sprite;
+  }
+
+  /** Cloud sprites in three fixed sizes, drawn with the 3-arg drawImage so
+   *  cloud rendering never masquerades as a window-glow draw (the M2
+   *  regression suite observes sized drawImage calls as glows). */
+  private cloudSpritesFor(theme: Theme): CanvasLike[] {
+    const key = theme.clouds.tint;
+    if (this.cloudSprites && this.cloudSpriteKey === key) return this.cloudSprites;
+    const [r, g, b] = hexToRgb(theme.clouds.tint);
+    const sprites = [192, 256, 320].map((w) => {
+      const h = w / 2;
+      const c = createCanvas(w, h);
+      const ctx = c.getContext("2d");
+      const grad = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.85)`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.save();
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(1, 0.45);
+      ctx.translate(-w / 2, -h / 2);
+      ctx.fillRect(0, -h * 0.6, w, h * 2.2);
+      ctx.restore();
+      return c;
+    });
+    this.cloudSprites = sprites;
+    this.cloudSpriteKey = key;
+    return sprites;
+  }
+
+  private vignetteFor(W: number, H: number, theme: Theme): CanvasLike {
+    const key = `${W}x${H}|${theme.id}|${theme.post.vignette}`;
+    if (this.vignetteCache && this.vignetteKey === key) return this.vignetteCache;
+    const c = createCanvas(W, H);
+    const ctx = c.getContext("2d");
+    const r = Math.hypot(W, H) / 2;
+    const grad = ctx.createRadialGradient(W / 2, H / 2, r * 0.42, W / 2, H / 2, r);
+    grad.addColorStop(0, "rgba(0,0,0,0)");
+    grad.addColorStop(1, `rgba(0,0,0,${(theme.post.vignette * 0.55).toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    this.vignetteCache = c;
+    this.vignetteKey = key;
+    return c;
+  }
+
+  private grainTileFor(): CanvasLike {
+    if (this.grainTile) return this.grainTile;
+    const c = createCanvas(128, 128);
+    const ctx = c.getContext("2d");
+    let a = 987654321 >>> 0;
+    const rnd = () => {
+      a = (Math.imul(a ^ (a >>> 15), 2246822519) ^ (a >>> 13)) >>> 0;
+      return a / 4294967296;
+    };
+    for (let i = 0; i < 900; i++) {
+      const v = Math.floor(rnd() * 255);
+      ctx.fillStyle = `rgba(${v},${v},${v},${0.05 + rnd() * 0.1})`;
+      ctx.fillRect(Math.floor(rnd() * 128), Math.floor(rnd() * 128), 1, 1);
+    }
+    this.grainTile = c;
+    return c;
+  }
+
+  /** Screen rects of the frame's lit windows (facade space, untransformed).
+   *  Used by the camera clamp and by visual-regression tests. */
+  litScreenRects(frame: FrameResult): { x: number; y: number; w: number; h: number; isText: boolean }[] {
+    if (!this.geom) return [];
+    const out: { x: number; y: number; w: number; h: number; isText: boolean }[] = [];
+    for (const [key, fw] of frame.lit) {
+      const g = this.geom.winGeom.get(key);
+      if (g) out.push({ x: g.x, y: g.y, w: g.w, h: g.h, isText: fw.isText });
+    }
+    return out;
+  }
+
+  textBounds(frame: FrameResult): Bounds | null {
+    let b: Bounds | null = null;
+    for (const r of this.litScreenRects(frame)) {
+      if (!r.isText) continue;
+      if (!b) b = { minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h };
+      else {
+        b.minX = Math.min(b.minX, r.x);
+        b.minY = Math.min(b.minY, r.y);
+        b.maxX = Math.max(b.maxX, r.x + r.w);
+        b.maxY = Math.max(b.maxY, r.y + r.h);
+      }
+    }
+    return b;
+  }
+
+  /** Foreground screen rects (M3 redesign): every foreground shape stands
+   *  on the near shore at the very bottom edge — base exactly at H. */
+  foregroundScreenRects(city: City): { x: number; y: number; w: number; h: number; bottom: number }[] {
+    if (!this.geom) return [];
+    const H = this.canvas.height;
+    return city.foreground.map((f) => {
+      const fh = f.height * this.geom!.scaleY;
+      return {
+        x: f.x * this.geom!.scaleX,
+        y: H - fh,
+        w: f.width * this.geom!.scaleX,
+        h: fh,
+        bottom: H,
+      };
+    });
+  }
+
+  private applyLayer(
+    ctx: any,
+    cam: CameraTransform,
+    factor: number,
+    W: number,
+    horizon: number,
+  ): void {
+    const t = layerTransform(cam, factor, W, this.canvas.height);
+    ctx.translate(W / 2 + t.tx, horizon + t.ty);
+    ctx.scale(t.s, t.s);
     ctx.translate(-W / 2, -horizon);
   }
 
-  renderFrame(
-    city: City,
-    frame: FrameResult,
-    opts: { timeMs?: number; quality?: 0 | 1 | 2; zoom?: number } = {},
-  ): void {
+  renderFrame(city: City, frame: FrameResult, opts: RenderFrameOpts = {}): void {
     const timeMs = opts.timeMs ?? 0;
     const quality = opts.quality ?? 0;
-    const zoom = opts.zoom ?? 1;
+    const theme = opts.theme ? getTheme(opts.theme) : this.theme;
+    if (opts.theme) this.themeId = opts.theme;
     const ctx = this.canvas.getContext("2d");
     if (!ctx) return;
     const W = this.canvas.width;
     const H = this.canvas.height;
     if (!W || !H) return;
-    this.setScene(city);
+    this.setScene(city, theme.id);
     const geom = this.geom!;
     const horizon = geom.horizon;
-    // layers 1+2 (static)
+    const bloom = opts.bloom ?? theme.post.bloom;
+
+    // --- camera (§8.6): request → clamp against the text bounds → use ---
+    const requested: CameraTransform =
+      opts.camera ?? (opts.zoom !== undefined ? { zoom: opts.zoom, panX: 0, panY: 0 } : { zoom: 1, panX: 0, panY: 0 });
+    let effective = requested;
+    const bounds = this.textBounds(frame);
+    if (bounds) {
+      const dispT = layerTransform(requested, PARALLAX.display, W, H);
+      const fit = fitLayerTransformToBounds(bounds, dispT, W / 2, horizon, W, H, 0);
+      if (fit.clamped) {
+        this.stats.cameraClamps++;
+        effective = cameraFromLayerTransform(fit.transform, PARALLAX.display, W, H);
+      }
+      this.lastCameraClamp = { clamped: fit.clamped, requested, effective };
+    }
+
+    // --- weather field (deterministic; rebuilt only on key change) ---
+    const effWeather = opts.weather === null ? { kind: "clear" as WeatherKind, intensity: 0 } : (opts.weather ?? theme.weather);
+    const wKey = `${city.seed}|${effWeather.kind}|${effWeather.intensity}|${quality}`;
+    if (this.weatherKey !== wKey) {
+      this.weatherField = buildWeatherField(city.seed, effWeather.kind, effWeather.intensity, quality);
+      this.weatherKey = wKey;
+    }
+    const field = this.weatherField!;
+
+    // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
+    // clouds (§8.3): separately cached tinted sprites, slow seeded drift
+    if (theme.clouds.count > 0 && theme.clouds.alpha > 0) {
+      const sprites = this.cloudSpritesFor(theme);
+      ctx.save();
+      this.applyLayer(ctx, effective, PARALLAX.sky, W, horizon);
+      ctx.globalAlpha = theme.clouds.alpha;
+      for (let i = 0; i < theme.clouds.count; i++) {
+        const h1 = hash01(city.seed * 31 + i * 7919);
+        const h2 = hash01(city.seed * 57 + i * 104729);
+        const sprite = sprites[i % sprites.length]!;
+        const speed = 0.0016 + h1 * 0.0022; // fraction of width per second
+        const cx = (((h1 * 1.3 + (timeMs / 1000) * speed) % 1.3) - 0.15) * W;
+        const cy = h2 * horizon * 0.34;
+        ctx.drawImage(sprite, cx - sprite.width / 2, cy - sprite.height / 2);
+      }
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+    // fog back pass (§8.4): bands veil the skyline, buildings stay in front
+    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1);
     // layers 3+4: structure + windows, with display parallax
     ctx.save();
-    this.applyZoom(ctx, PARALLAX.display, zoom, W, horizon);
+    this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
-    this.drawLitWindows(ctx, city, frame, geom, quality, false);
-    this.drawAviationLights(ctx, city, geom, timeMs);
+    this.drawLitWindows(ctx, frame, geom, quality, bloom);
+    this.drawAviationLights(ctx, city, geom, timeMs, theme);
     ctx.restore();
-    // layer 6: water reflection — same lit map, mirrored + squashed + faded
-    if (quality < 2) {
-      ctx.save();
-      ctx.globalAlpha = quality === 0 ? 0.5 : 0.32;
-      this.applyZoom(ctx, PARALLAX.water, zoom, W, horizon);
-      if (this.structureCache) {
-        // mirror around the horizon with 0.55 vertical squash:
-        // y -> horizon*1.55 - 0.55*y  (horizon maps to itself)
-        ctx.save();
-        ctx.globalAlpha *= 0.5;
-        ctx.translate(0, horizon * 1.55);
-        ctx.scale(1, -0.55);
-        ctx.drawImage(this.structureCache, 0, 0);
-        ctx.restore();
-      }
-      this.drawLitWindows(ctx, city, frame, geom, quality, true, timeMs);
-      ctx.restore();
-      // ripple shimmer lines
-      ctx.fillStyle = "rgba(140,180,255,0.05)";
-      for (let i = 0; i < 5; i++) {
-        const ry = horizon + 8 + i * ((H - horizon) / 5) + Math.sin(timeMs / 900 + i * 1.7) * 1.5;
-        ctx.fillRect(0, ry, W, 1);
-      }
+    // layer 6: water reflection (§8.5) — offscreen mirrored lit map, faded
+    // with depth, blitted in vertical strips with per-column ripple phase
+    if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
+    // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
+    this.drawForeground(ctx, city, geom, theme, effective, timeMs);
+    // fog front pass (halved) + rain/snow (§8.4, text-protected)
+    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5);
+    if (field.kind !== "clear" && field.kind !== "fog") {
+      this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective);
     }
-    // layer 5: foreground silhouettes (nearest — strongest parallax)
-    ctx.save();
-    this.applyZoom(ctx, PARALLAX.foreground, zoom, W, horizon);
-    ctx.fillStyle = "rgba(3,6,14,0.92)";
-    for (const f of city.foreground) {
-      const fx = f.x * geom.scaleX;
-      const fw = f.width * geom.scaleX;
-      const fh = f.height * geom.scaleY;
-      ctx.fillRect(fx, horizon - fh + 6, fw, fh + (H - horizon));
-    }
-    // street lights
-    ctx.fillStyle = "rgba(255,200,120,0.8)";
-    for (let i = 0; i < city.foreground.length; i++) {
-      const f = city.foreground[i]!;
-      const lx = (f.x + f.width * 0.5) * geom.scaleX;
-      ctx.fillRect(lx, horizon - 3, 2, 2);
-    }
-    ctx.restore();
-    // layer 7 (dynamic): drifting atmosphere motes at high quality
-    if (quality === 0) {
-      ctx.fillStyle = "rgba(200,220,255,0.16)";
-      for (let i = 0; i < 22; i++) {
-        const px = ((i * 173 + Math.floor(timeMs / 60) * (1 + (i % 3))) % (W + 40)) - 20;
-        const py = (i * 89) % Math.floor(horizon * 0.85) + Math.sin(timeMs / 1400 + i) * 3;
-        ctx.fillRect(px, py, 1.6, 1.6);
-      }
-    }
-    // layer 8: post glow behind the display facade
+    // layer 8: post — facade bloom glow, atmosphere motes, vignette, grain
     if (quality === 0) {
       const disp = city.buildings.filter((b) => b.isDisplay);
       if (disp.length) {
@@ -504,52 +755,286 @@ export class CanvasRenderer {
         const cx = (first.x + last.x + last.w) / 2;
         const cy = horizon - (first.h + last.h) / 4;
         const r = Math.max(last.x + last.w - first.x, 200) * 0.75;
+        const [gr, gg, gb] = hexToRgb(theme.glowColor);
         const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-        g.addColorStop(0, "rgba(255,200,110,0.10)");
-        g.addColorStop(1, "rgba(255,200,110,0)");
+        g.addColorStop(0, `rgba(${gr},${gg},${gb},${(0.13 * bloom).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
         ctx.fillStyle = g;
         ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
       }
+      ctx.fillStyle = "rgba(200,220,255,0.16)";
+      for (let i = 0; i < 22; i++) {
+        const px = ((i * 173 + Math.floor(timeMs / 60) * (1 + (i % 3))) % (W + 40)) - 20;
+        const py = (i * 89) % Math.floor(horizon * 0.85) + Math.sin(timeMs / 1400 + i) * 3;
+        ctx.fillRect(px, py, 1.6, 1.6);
+      }
+    }
+    if (quality < 2 && theme.post.vignette > 0) {
+      ctx.drawImage(this.vignetteFor(W, H, theme), 0, 0);
+    }
+    if (quality === 0 && theme.post.grain > 0) {
+      ctx.save();
+      ctx.globalAlpha = theme.post.grain * 0.6;
+      const off = (Math.floor(timeMs / 120) % 3) - 1;
+      ctx.drawImage(this.grainTileFor(), off, off, W, H);
+      ctx.restore();
+      ctx.globalAlpha = 1;
     }
     this.stats.framesDrawn++;
   }
 
   private drawLitWindows(
     ctx: any,
-    city: City,
     frame: FrameResult,
     geom: SceneGeom,
     quality: 0 | 1 | 2,
-    mirror: boolean,
-    timeMs = 0,
+    bloom: number,
   ): void {
-    const horizon = geom.horizon;
     for (const [key, fw] of frame.lit) {
       const g = geom.winGeom.get(key);
       if (!g) continue;
-      let y = g.y;
-      if (mirror) {
-        y = horizon + (horizon - (g.y + g.h)) * 0.55 + Math.sin(timeMs / 700 + g.x * 0.05) * 0.8;
-      }
       if (fw.isText) {
-        if (quality < 2) {
-          const gs = g.w * (quality === 0 ? 3.4 : 2.4);
-          ctx.globalAlpha = Math.min(1, fw.brightness) * (mirror ? 0.55 : 0.85);
-          ctx.drawImage(this.glow, g.x + g.w / 2 - gs / 2, y + g.h / 2 - gs / 2, gs, gs);
+        // §8.1: glow sprite (local halo) + colored body (soft edge) +
+        // white-hot core. Brightness is capped by construction (<=1), so
+        // text reads clearly without blowing out.
+        if (quality < 2 && bloom > 0) {
+          // Glow scale follows the window WIDTH (the horizontal pitch is
+          // what separates strokes; scaling by height merges them).
+          const gs = g.w * (quality === 0 ? 3.1 : 2.3) * (0.55 + 0.65 * bloom);
+          ctx.globalAlpha = Math.min(1, fw.brightness) * 0.85;
+          ctx.drawImage(this.glowFor(fw.color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
         }
-        ctx.globalAlpha = Math.min(1, fw.brightness) * (mirror ? 0.6 : 1);
+        ctx.globalAlpha = Math.min(1, fw.brightness);
         ctx.fillStyle = fw.color;
-        ctx.fillRect(g.x, y, g.w, g.h);
+        ctx.fillRect(g.x, g.y, g.w, g.h);
+        ctx.globalAlpha = Math.min(1, fw.brightness) * 0.38;
+        ctx.fillStyle = "#ffffff";
+        const iw = g.w * 0.44;
+        const ih = g.h * 0.44;
+        ctx.fillRect(g.x + (g.w - iw) / 2, g.y + (g.h - ih) / 2, iw, ih);
       } else {
-        ctx.globalAlpha = fw.brightness * (mirror ? 0.55 : 0.75);
+        ctx.globalAlpha = fw.brightness * 0.75;
         ctx.fillStyle = fw.color;
-        ctx.fillRect(g.x, y, g.w, g.h);
+        ctx.fillRect(g.x, g.y, g.w, g.h);
       }
     }
     ctx.globalAlpha = 1;
   }
 
-  private drawAviationLights(ctx: any, city: City, geom: SceneGeom, timeMs: number): void {
+  private drawReflection(
+    ctx: any,
+    city: City,
+    frame: FrameResult,
+    geom: SceneGeom,
+    theme: Theme,
+    quality: 0 | 1 | 2,
+    bloom: number,
+    cam: CameraTransform,
+    timeMs: number,
+    field: WeatherField,
+  ): void {
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const horizon = geom.horizon;
+    const squash = theme.water.squash;
+    // Theme reflection strength relative to the calibrated mid value 0.5:
+    // harbor water reflects richer, noir water barely does (§9).
+    const strength = theme.water.reflectionAlpha / 0.5;
+    const seedPhase = (city.seed % 7) * 0.9;
+    ctx.save();
+    this.applyLayer(ctx, cam, PARALLAX.water, W, horizon);
+    // Mirrored structure in two passes (§8.5 blur approximation via layered
+    // alpha offsets: a sharp pass + a vertically smeared pass). Both are
+    // 3-arg drawImage calls of the cached structure layer.
+    if (this.structureCache) {
+      for (const [alpha, smear] of [[0.35, 0], [0.18, 1.5]] as const) {
+        ctx.save();
+        ctx.globalAlpha = alpha * strength;
+        ctx.translate(0, horizon * (1 + squash) + smear);
+        ctx.scale(1, -squash);
+        ctx.drawImage(this.structureCache, 0, 0);
+        ctx.restore();
+      }
+    }
+    // Mirrored lit windows — drawn from THIS frame's lit map (§8.5: the
+    // reflection can never drift from the facade). Per-column ripple phase
+    // offsets each window vertically by its x position; vertical stretch
+    // is the squash factor; fills run at 0.6× facade alpha (text) with the
+    // glow at 0.55 (ratios pinned by the M2 regression suite).
+    for (const [key, fw] of frame.lit) {
+      const g = geom.winGeom.get(key);
+      if (!g) continue;
+      const ripple = Math.sin(timeMs / 620 + g.x * 0.045 + seedPhase) * 1.6;
+      const y = horizon + (horizon - (g.y + g.h)) * squash + ripple;
+      if (fw.isText) {
+        if (quality < 2 && bloom > 0) {
+          const gs = g.w * (quality === 0 ? 2.8 : 2.1) * (0.55 + 0.65 * bloom);
+          ctx.globalAlpha = Math.min(1, fw.brightness) * 0.55 * strength;
+          ctx.drawImage(this.glowFor(fw.color), g.x + g.w / 2 - gs / 2, y + (g.h * squash) / 2 - gs / 2, gs, gs);
+        }
+        ctx.globalAlpha = Math.min(1, fw.brightness) * 0.6 * strength;
+        ctx.fillStyle = fw.color;
+        ctx.fillRect(g.x, y, g.w, Math.max(1, g.h * squash));
+      } else {
+        ctx.globalAlpha = fw.brightness * 0.45 * strength;
+        ctx.fillStyle = fw.color;
+        ctx.fillRect(g.x, y, g.w, Math.max(1, g.h * squash));
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    // Brightness decay with distance (§8.5): a water-colored gradient veil
+    // deepens toward the bottom of the water band, over everything the
+    // reflection pass drew.
+    const [br, bg, bb] = hexToRgb(theme.water.bottom);
+    const fade = ctx.createLinearGradient(0, horizon, 0, H);
+    fade.addColorStop(0, `rgba(${br},${bg},${bb},0)`);
+    fade.addColorStop(1, `rgba(${br},${bg},${bb},0.52)`);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, horizon, W, H - horizon);
+    // surface shimmer lines (denser in rain)
+    const raining = field.kind === "light-rain" || field.kind === "heavy-rain";
+    ctx.fillStyle = `rgba(140,180,255,${raining ? 0.09 : 0.05})`;
+    const lines = raining ? 8 : 5;
+    for (let i = 0; i < lines; i++) {
+      const ry = horizon + 8 + i * ((H - horizon) / lines) + Math.sin(timeMs / 900 + i * 1.7) * 1.5;
+      ctx.fillRect(0, ry, W, 1);
+    }
+  }
+
+  private drawForeground(
+    ctx: any,
+    city: City,
+    geom: SceneGeom,
+    theme: Theme,
+    cam: CameraTransform,
+    timeMs: number,
+  ): void {
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const horizon = geom.horizon;
+    ctx.save();
+    this.applyLayer(ctx, cam, PARALLAX.foreground, W, horizon);
+    // near shore band: a dark strip along the bottom the rooftops stand on,
+    // so foreground masses sit on land at the frame edge — never in open
+    // water (M3 fix for the M1 "pillars in water" read).
+    const rects = this.foregroundScreenRects(city);
+    const shoreTop = rects.length ? Math.min(...rects.map((r) => r.y)) + 6 : H - 26;
+    ctx.fillStyle = theme.foreground.shore;
+    ctx.fillRect(-40, shoreTop, W + 80, H - shoreTop + 40);
+    ctx.fillStyle = "rgba(190,210,255,0.10)";
+    ctx.fillRect(-40, shoreTop, W + 80, 1);
+    ctx.fillStyle = theme.foreground.fill;
+    city.foreground.forEach((f, i) => {
+      const fx = f.x * geom.scaleX;
+      const fw = f.width * geom.scaleX;
+      const fh = f.height * geom.scaleY;
+      const fy = H - fh;
+      ctx.fillRect(fx, fy, fw, fh + 40);
+      // rooftop furniture: water tank / parapet notch on some blocks
+      if (i % 2 === 0) ctx.fillRect(fx + fw * 0.18, fy - 5, fw * 0.2, 5);
+      if (i % 3 === 0) ctx.fillRect(fx + fw * 0.72, fy - 8, 1.5, 8);
+      // a couple of dim windows so the blocks read as near buildings
+      ctx.fillStyle = "rgba(255,205,130,0.28)";
+      if (i % 2 === 1) ctx.fillRect(fx + fw * 0.3, fy + fh * 0.4, 2.4, 3);
+      ctx.fillStyle = theme.foreground.fill;
+    });
+    // street lights along the shore edge
+    ctx.fillStyle = "rgba(255,200,120,0.8)";
+    for (const f of city.foreground) {
+      const lx = (f.x + f.width * 0.5) * geom.scaleX;
+      ctx.fillRect(lx, shoreTop - 2, 2, 2);
+    }
+    void timeMs;
+    ctx.restore();
+  }
+
+  private drawFog(ctx: any, field: WeatherField, W: number, H: number, passScale: number): void {
+    for (const band of field.fogBands) {
+      const cy = band.y * H;
+      const hh = band.h * H;
+      const grad = ctx.createLinearGradient(0, cy - hh / 2, 0, cy + hh / 2);
+      const a = (band.alpha * passScale).toFixed(3);
+      grad.addColorStop(0, "rgba(200,212,228,0)");
+      grad.addColorStop(0.5, `rgba(200,212,228,${a})`);
+      grad.addColorStop(1, "rgba(200,212,228,0)");
+      ctx.fillStyle = grad;
+      // A vertical gradient has no horizontal texture to drift. Paint
+      // exactly once; overlapping tiles would exceed the band's alpha cap.
+      ctx.fillRect(0, cy - hh / 2, W, hh);
+    }
+  }
+
+  private drawWeather(
+    ctx: any,
+    city: City,
+    field: WeatherField,
+    geom: SceneGeom,
+    W: number,
+    H: number,
+    timeMs: number,
+    cam: CameraTransform,
+  ): void {
+    const particles = weatherParticlesAt(field, timeMs, W, H);
+    if (!particles.length) return;
+    // Match applyLayer's effective (possibly clamped) display transform.
+    const t = layerTransform(cam, PARALLAX.display, W, H);
+    const displayRects = city.buildings
+      .filter((b) => b.isDisplay)
+      .map((b) => {
+        const r = geom.buildingRects.get(b.id)!;
+        return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
+      });
+    // Conservatively attenuate the WHOLE particle if any of its footprint
+    // can touch a facade. Include the stroke/dot edge and antialias fringe;
+    // an origin outside the facade does not imply a safe full-alpha stroke.
+    const overDisplay = (p: (typeof particles)[number]): boolean => {
+      const pad = p.radius + 1;
+      const minX = p.x - p.len * 0.1 - pad;
+      const maxX = p.x + pad;
+      const minY = p.y - pad;
+      const maxY = p.y + p.len + pad;
+      return displayRects.some((r) =>
+        minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
+    };
+    const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
+    if (isRain && typeof ctx.stroke === "function") {
+      // Pass 1: particles NOT over display buildings, at full weather alpha.
+      // Pass 2: particles over display buildings — half of them skipped,
+      // the rest stroked at the capped DISPLAY_WEATHER_ALPHA (§8.4), so
+      // rain can never veil the text at full strength.
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      particles.forEach((p) => {
+        if (overDisplay(p)) return;
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
+      });
+      ctx.strokeStyle = `rgba(170,200,255,${field.kind === "heavy-rain" ? 0.30 : 0.22})`;
+      ctx.stroke();
+      ctx.beginPath();
+      particles.forEach((p, i) => {
+        if (!overDisplay(p) || i % 2 === 0) return;
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
+      });
+      ctx.strokeStyle = `rgba(170,200,255,${(0.22 * DISPLAY_WEATHER_ALPHA).toFixed(3)})`;
+      ctx.stroke();
+    } else {
+      // snow: soft dots; over display buildings the alpha is capped (§8.4)
+      for (const p of particles) {
+        const over = overDisplay(p);
+        ctx.globalAlpha = over ? p.alpha * DISPLAY_WEATHER_ALPHA : p.alpha;
+        ctx.fillStyle = "#f4f7ff";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  private drawAviationLights(ctx: any, city: City, geom: SceneGeom, timeMs: number, theme: Theme): void {
     city.buildings.forEach((b, i) => {
       if (b.antennaHeight <= 0) return;
       const rect = geom.buildingRects.get(b.id)!;
@@ -557,7 +1042,7 @@ export class CanvasRenderer {
       const ay = rect.top - b.antennaHeight * geom.scaleY;
       const blink = Math.sin(timeMs / 800 + i * 1.3) > 0.55 ? 1 : 0.12; // slow blink
       ctx.globalAlpha = blink;
-      ctx.fillStyle = "#ff4444";
+      ctx.fillStyle = theme.aviationColor;
       ctx.beginPath();
       ctx.arc(ax, ay, 2, 0, Math.PI * 2);
       ctx.fill();
@@ -577,6 +1062,12 @@ export class CanvasRenderer {
     this.staticKey = "";
     this.structureKey = "";
     this.geom = null;
+    this.cityRef = null;
+    this.glowSprites.clear();
+    this.cloudSprites = null;
+    this.vignetteCache = null;
+    this.weatherField = null;
+    this.weatherKey = "";
   }
 }
 

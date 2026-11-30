@@ -8,7 +8,7 @@ export function hashSeed(seed: number | string): number {
   }
   return h >>> 0;
 }
-export function mulberry32(seed: number) {
+export function mulberry32(seed: number | string) {
   let a = hashSeed(seed);
   return () => {
     a |= 0;
@@ -118,7 +118,7 @@ const MARGIN_Y = 5;
 const PITCH_X = WIN_W + GAP_X;
 const PITCH_Y = WIN_H + GAP_Y;
 
-const AMBIENT_COLORS = ["#ffd9a0", "#ffc98a", "#fff0c8", "#f7b267", "#ffe4b3"];
+export const AMBIENT_COLORS = ["#ffd9a0", "#ffc98a", "#fff0c8", "#f7b267", "#ffe4b3"];
 
 const TYPE_STYLE: Record<
   BuildingType,

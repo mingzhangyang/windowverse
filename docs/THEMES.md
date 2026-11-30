@@ -1,0 +1,68 @@
+# Themes (§9)
+
+A theme is a **complete configuration**, not a color swap: sky + celestial,
+building-material treatment, window palettes, water, weather default,
+camera default, default animation preset, and post processing. All six
+themes run on the same engine; switching a theme only changes data in
+`src/engine/themes/themes.ts` (plus cache invalidation keyed by theme id
+in the renderer — static/structure caches rebuild once per switch, glow
+sprites are bounded and shared).
+
+## The six themes
+
+| Theme | Sky | Text | Ambient | Water (band / refl / squash) | Weather default | Camera default | Preset | Post (bloom / vig / grain) |
+|---|---|---|---|---|---|---|---|---|
+| `midnight-gold` 午夜鎏金 | deep-night, small crescent moon | `#ffe9b0` warm gold | warm palette ×1.0 | 0.22 / 0.50 / 0.55 | clear | slow-zoom-out ×1.0 | romantic-letter | 0.80 / 0.35 / 0.05 |
+| `neon-future` 未来霓虹 | midnight purple, no moon | `#7df9ff` cyan | neon palette (cyan/magenta/green) ×0.8 | 0.24 / 0.62 / 0.60 | light-rain 0.6 | push-in ×0.8 | future-pulse | 1.25 / 0.45 / 0.08 |
+| `moonlit-city` 月下之城 | midnight silver, **large moon** (r×1.5, phase 0.3), thin clouds | `#eef2ff` silver-white | cool desaturated ×0.7 | 0.22 / 0.55 / 0.55 | fog 0.3 | rise ×0.6 | silent-memorial | 0.60 / 0.40 / 0.06 |
+| `winter-letter` 雪夜来信 | **dusk** (rose horizon `#57404a`), small moon | `#ffd9a0` hearth warm | warm residential ×1.15 | 0.24 / 0.45 / 0.50 | **snow 0.8** | slow-zoom-out ×0.7 | poetic-night | 0.75 / 0.38 / 0.05 |
+| `harbor-lights` 海港灯火 | deep-night, moon left | `#ffdf9e` harbor gold | mixed warm/blue/pink ×1.0 | **0.34 / 0.68 / 0.62** | clear | pan ×0.8 | city-awakens | 0.95 / 0.30 / 0.04 |
+| `minimal-noir` 极简黑夜 | pure black, no moon/clouds | `#ffffff` white | grey ×0.45 | 0.18 / 0.30 / 0.50 | clear | fixed | silent-memorial | 0.35 / 0.55 / 0.03 |
+
+Distinctness is structural, not just hue: noir flattens buildings to
+silhouettes (`silhouette: true` — facade gradients, mullions and sheen are
+skipped; windows only), harbor widens the water band to 0.34 of the frame
+with the richest reflections, winter is the only dusk sky, moonlit has the
+only featured moon, neon is the only rain-default theme with a neon
+ambient palette.
+
+## How a theme maps to engine parameters
+
+| Theme field | Consumed by |
+|---|---|
+| `sky.{variant,top,upper,horizon,bottom}` | static layer gradient (4 stops) |
+| `stars.{count,maxAlpha}` | static layer starfield (seeded positions and per-star alpha, baked into the static cache) |
+| `moon.{visible,x,y,radius,color,haloAlpha,phase}` | static layer moon: halo radial, disc, one surface spot, phase shadow **clipped to the disc** |
+| `clouds.{count,alpha,tint}` | dynamic pass: 3 pre-rendered tinted sprites (192/256/320 px), seeded drift; drawn with 3-arg `drawImage` |
+| `haze.{rgb,alpha}` | static layer horizon light-pollution band |
+| `farSkyline` | static layer far-silhouette color |
+| `water.{top,bottom,band,reflectionAlpha,squash}` | static water gradient; scene horizon = `H × (1 − band)`; reflection strength = `reflectionAlpha / 0.5` relative to the calibrated mid value; `squash` = vertical reflection scale |
+| `materials.{glass,concrete,metal}.{top,bottom,glass,overlay}` | structure layer per-material facade gradient, unlit glass tint, mullion/banding overlay tint |
+| `silhouette` | structure layer: flat near-black bodies, no glass/sheen/banding; dynamic: no glass sheen on lit windows |
+| `textColor` | engine text color (see precedence below) |
+| `ambientPalette` / `ambientScale` | `computeFrame` remaps the city's seeded ambient colors through the palette and scales ambient brightness |
+| `glowColor` | post-glow radial behind the display facade |
+| `aviationColor` | obstruction-light blink color |
+| `weather` | effective weather when the config's weather is `auto` |
+| `camera.{mode,amount}` | effective camera when the config's camera mode is `auto` |
+| `preset` | harness adopts it on theme switch; engine uses it for the text-color precedence rule |
+| `post.{bloom,vignette,grain}` | bloom = `post.bloom × (0.35 + 0.65 × lighting.glow)` at render; vignette/grain are cached full-screen overlays (quality 0 only) |
+| `foreground.{fill,shore}` | foreground shore band + silhouette fill |
+
+## Text color precedence (§9 vs §7.4)
+
+The theme's `textColor` wins, **unless** the user deliberately picked an
+animation preset that is neither the theme's own default nor the factory
+default (`romantic-letter`) — that deliberate choice keeps its M2 preset
+colorway. This keeps "switch theme → text recolors" true for share
+configs and the harness, while preserving M2's preset-colorway behavior
+for explicit preset picks.
+
+## Config resolution
+
+`ShowConfig.theme` selects the theme; `weather.kind: "auto"` (the
+default) and `camera.mode: "auto"` defer to the theme's defaults. An
+explicit weather kind always wins, including `{kind: "clear", intensity: 0}`.
+The §19 default show uses `camera.mode: "auto"`, resolving to midnight-gold's
+slow-zoom-out, so the demo still ends on a slow pull-out as specified.
+Explicit camera modes remain unchanged when switching themes.
