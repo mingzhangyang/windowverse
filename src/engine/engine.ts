@@ -350,8 +350,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.play();
   }
   seek(timeMs: number): void {
-    const end = this.schedule?.loop ? Math.max(0, this.durationMs - 0.000001) : this.durationMs;
-    this.pausedElapsed = Math.min(end, Math.max(0, timeMs));
+    // The engine clock is cumulative in loop mode: seeking to a later
+    // cycle must retain its incoming morph. Replay explicitly seeks to 0.
+    this.pausedElapsed = this.schedule?.loop
+      ? Math.max(0, timeMs)
+      : Math.min(this.durationMs, Math.max(0, timeMs));
     if (this.playing) this.startStamp = performance.now();
     this.renderAt(this.pausedElapsed);
   }

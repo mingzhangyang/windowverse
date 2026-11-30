@@ -45,6 +45,11 @@ export class Player {
       if (revision !== this.loadRevision) return;
       this.engine.renderAt(this.engine.elapsedMs);
       this.emitStatus();
+    } catch (error) {
+      // A failed load can leave a partially built city/schedule. Do not
+      // resume it in finally; discard it so the next load starts cleanly.
+      if (revision === this.loadRevision) this.engine.destroy();
+      throw error;
     } finally {
       if (revision === this.loadRevision) {
         this.loading = false;
@@ -107,10 +112,17 @@ export class Player {
     this.emitStatus();
   }
 
-  /** Scrub to an exact show-time (transport is deterministic, §7). */
+  /** Scrub within the current cycle; Replay alone resets to cycle zero. */
   seek(timeMs: number): void {
-    if (this.loading) return;
-    this.engine.seek(timeMs);
+    if (this.loading || !this.engine.city) return;
+    const duration = this.engine.durationMs;
+    if (this.engine.schedule?.loop && duration > 0) {
+      const cycle = Math.floor(this.engine.elapsedMs / duration);
+      const position = Math.min(Math.max(0, duration - 0.000001), Math.max(0, timeMs));
+      this.engine.seek(cycle * duration + position);
+    } else {
+      this.engine.seek(timeMs);
+    }
     this.emitStatus();
   }
 

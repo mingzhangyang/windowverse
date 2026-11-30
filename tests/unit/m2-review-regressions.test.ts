@@ -4,6 +4,9 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { safeHoldEffect, MAX_FLASH_HZ, MAX_PLAYBACK_SPEED, TWINKLE_PERIOD_MS } from "../../src/engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { effectiveTimelineMs } from "../../src/engine/animation/schedule";
+import { morphPlacements } from "../../src/engine/animation/animator";
+import { easeInOut } from "../../src/engine/animation/effects";
+import type { MapResult } from "../../src/engine/mapping/mapper";
 
 describe("M2 review regressions", () => {
   it("rejects empty effective segments at validation, sharing and engine load", async () => {
@@ -70,6 +73,44 @@ describe("M2 review regressions", () => {
       expect([...at.keys()].sort()).toEqual([...before.keys()].sort());
       for (const [k, brightness] of at) expect(brightness).toBeCloseTo(before.get(k)!, 4);
     }
+    e.destroy();
+  });
+  it("blends overlapping faint and strong morph windows continuously", () => {
+    const map = (values: number[]): MapResult => ({
+      placements: values.map((brightness, col) => ({ buildingId: "b", row: 0, col, brightness })),
+      fallback: "none", reason: "", usedCols: values.length, usedRows: 1,
+    });
+    const a = map([0.8, 0.06, 0.07, 1]);
+    const b = map([0.06, 0.9, 0.09, 1]);
+    for (const p of [0, 0.001, 0.05, 0.1, 0.5, 0.9, 0.999, 1]) {
+      const result = morphPlacements(a, b, p);
+      expect(result).toHaveLength(4);
+      for (let i = 0; i < 3; i++) {
+        const t = easeInOut(p);
+        const expected = a.placements[i]!.brightness * (1 - t) + b.placements[i]!.brightness * t;
+        expect(result.find(w => w.col === i)!.brightness).toBeCloseTo(expected, 10);
+      }
+      expect(result.find(w => w.col === 3)!.brightness).toBe(1);
+    }
+  });
+  it("preserves incoming loop morph when seeking, but replay starts cold", async () => {
+    const c = createDefaultShowConfig();
+    c.scenes = [{ text: "我" }, { text: "想" }];
+    Object.assign(c.playback, { loop: true, enter: "fade-in", hold: "static", exit: "morph" });
+    const e = new CityLightEngineImpl();
+    await e.load(c);
+    const at = e.durationMs * 2 + e.schedule!.segments[0]!.enterMs * 0.1;
+    const expected = e.frameAt(at).frame;
+    expect(expected.maxTextBrightness).toBeGreaterThan(0);
+    e.seek(at);
+    expect(e.elapsedMs).toBe(at);
+    expect(e.lastFrame?.lit).toEqual(expected.lit);
+    e.seek(0);
+    expect(e.lastFrame?.maxTextBrightness).toBe(0);
+    e.seek(at);
+    expect(e.lastFrame?.lit).toEqual(expected.lit);
+    e.replay();
+    expect(e.lastFrame?.maxTextBrightness).toBe(0);
     e.destroy();
   });
   it("bounds transport position across cycles and non-loop end", async () => {

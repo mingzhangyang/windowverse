@@ -102,7 +102,7 @@ export function morphPlacements(a: MapResult, b: MapResult, progress: number): M
   for (const p of a.placements) {
     const key = `${p.buildingId}:${p.row}:${p.col}`;
     const m = sharedKeys.has(key) ? 1 : fadeOut;
-    if (m > 0.01) out.set(key, { ...p, brightness: p.brightness * m });
+    if (m > 0) out.set(key, { ...p, brightness: p.brightness * m });
   }
   for (const p of b.placements) {
     const key = `${p.buildingId}:${p.row}:${p.col}`;
@@ -114,8 +114,11 @@ export function morphPlacements(a: MapResult, b: MapResult, progress: number): M
         ? from + (peak - from) * easeInOut(progress * 2)
         : peak + (p.brightness - peak) * easeInOut((progress - 0.5) * 2);
       out.set(key, { ...p, brightness });
-    } else if (fadeIn > 0.01) {
-      out.set(key, { ...p, brightness: p.brightness * fadeIn });
+    } else if (fadeIn > 0) {
+      // A faint antialiased window may exist in both maps without being
+      // a shared strong stroke. Blend both contributions, not just B.
+      const brightness = (out.get(key)?.brightness ?? 0) + p.brightness * fadeIn;
+      out.set(key, { ...p, brightness });
     }
   }
   return [...out.values()];

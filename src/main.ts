@@ -80,17 +80,23 @@ function readControls(): ShowConfig {
 }
 
 let reloadRevision = 0;
+let loaded = false;
 async function reload(intent?: "play" | "replay"): Promise<void> {
-  const revision = ++reloadRevision;
+  let revision = reloadRevision;
   try {
     const next = readControls();
     $("status").textContent = "";
-    if (JSON.stringify(next) !== JSON.stringify(cfg)) {
-      cfg = next;
-      const pending = player.load(cfg);
+    if (!loaded || JSON.stringify(next) !== JSON.stringify(cfg)) {
+      revision = ++reloadRevision;
+      loaded = false;
+      const pending = player.load(next);
       // Queue intent before awaiting: later Pause or reload wins.
       if (intent) player.play();
       await pending;
+      if (revision === reloadRevision) {
+        cfg = next;
+        loaded = true;
+      }
     } else if (intent === "replay") player.replay();
     else if (intent === "play") player.play();
   } catch (e) {
@@ -132,8 +138,13 @@ async function init(): Promise<void> {
     }
   }
   syncControlsFromConfig();
-  await player.load(cfg);
-  player.play();
+  try {
+    await player.load(cfg);
+    loaded = true;
+    player.play();
+  } catch (e) {
+    $("status").textContent = "Cannot play: " + (e as Error).message;
+  }
 
   $("play").onclick = () => void reload("play");
   $("pause").onclick = () => player.pause();
@@ -150,6 +161,9 @@ async function init(): Promise<void> {
   };
   select("speed").onchange = () => {
     const speed = Number(select("speed").value) || 1;
+    // A pending load owns a snapshot of the controls. Supersede it so the
+    // latest speed is not overwritten by an older load on completion.
+    if (!loaded) { void reload(); return; }
     cfg.playback.speed = speed;
     player.setSpeed(speed);
   };

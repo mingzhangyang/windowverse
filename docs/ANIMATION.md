@@ -55,9 +55,10 @@ Exit (§7.3): `fade`, `random-dissolve`, `reverse-scan` (right→left),
 
 Morph is computed from two facade maps, not by an effect function.
 `analyzeMorph(a, b)` identifies windows by `building:row:col` with
-brightness > 0.1: **shared** windows are lit in both glyphs and stay lit at
-full strength for the entire transition; only the symmetric difference
-animates (A-only fades out, B-only fades in, both eased). Morph applies to
+brightness > 0.1: **shared** strong windows stay lit through the transition,
+with their endpoint brightness restored exactly. Other windows blend the
+A and B contributions continuously, including faint antialiased overlaps.
+Morph applies to
 a segment's exit into the next segment (wrapping to the first when
 looping); with no next segment — or under reduced motion — it degrades to
 `fade`. `morphPlacements(a, b, 0)` reproduces A's key set and
@@ -103,7 +104,9 @@ config-level effect id → preset.
 Engine transport is in show-time: `play / pause / seek(t) / replay`,
 `setSpeed(0.25–4)` (rebases the running clock so speed changes never jump
 the position), `durationMs`, and `transportAt(t)` for segment/phase
-without computing a frame. `frameAt(t)` remains the pure frame function.
+without computing a frame. `seek(t)` accepts cumulative show-time when
+looping; the scrubber seeks within the current cycle, while Replay resets
+to time zero. `frameAt(t)` remains the pure frame function.
 
 ## Motion safety (§7)
 
