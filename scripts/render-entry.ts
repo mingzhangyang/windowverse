@@ -3,3 +3,9 @@
 export { CityLightEngineImpl } from "../src/engine/engine";
 export { createDefaultShowConfig } from "../src/engine/config/showConfig";
 export { setCanvasFactory } from "../src/engine/renderer/canvasFactory";
+// M5: sharing / poster / QR pieces for headless verification renders.
+export { buildShareLinks } from "../src/sharing/share";
+export { CanvasGlyphSource } from "../src/engine/glyph/glyph";
+export { encodeQr, drawQr } from "../src/sharing/qr/qr";
+export { POSTER_SIZES, drawPoster, posterHeadline } from "../src/sharing/poster";
+export { getTheme } from "../src/engine/themes/themes";

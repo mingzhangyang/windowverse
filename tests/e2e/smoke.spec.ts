@@ -21,3 +21,25 @@ test("mobile viewport collapses the panel into a bottom sheet", async ({ page })
   await page.locator("#sheetHandle").click();
   await expect(page.locator("#text")).toBeVisible();
 });
+
+test("share sheet offers link variants, QR and poster export", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareSheet")).toBeVisible();
+  await expect(page.locator("#shareLinkText")).not.toHaveValue("");
+  await expect(page.locator("#shareLinkText")).toHaveValue(/&play=1$/);
+  await expect(page.locator("#shareQr")).toBeVisible();
+  await page.locator("#shareVariantEdit").click();
+  await expect(page.locator("#shareLinkText")).not.toHaveValue(/&play=1$/);
+  await expect(page.locator("#posterSize")).toBeVisible();
+  await expect(page.locator("#sharePoster")).toBeVisible();
+  await page.locator("#shareClose").click();
+  await expect(page.locator("#shareSheet")).toBeHidden();
+});
+
+test("play link with a corrupt config shows the friendly error, never a blank page", async ({ page }) => {
+  await page.goto("/#c=not-a-real-config&play=1");
+  await expect(page.locator("#playError")).toBeVisible();
+  await expect(page.locator("#playErrorBtn")).toBeVisible();
+  await expect(page.locator("#panel")).toBeHidden();
+});

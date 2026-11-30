@@ -1,0 +1,119 @@
+// Share-link construction + route parsing (M5, spec §11). DOM-free: the
+// editor's share sheet and the recipient play view both consume this.
+//
+// Link format (documented in docs/SHARING.md):
+//   editor link:  <origin><path>#c=<codec>
+//   play link:    <origin><path>#c=<codec>&play=1
+// The legacy #s= fragment is still accepted on read. The codec payload may
+// carry serialized glyph snapshots so recipients render identical glyphs
+// on any device; when the play URL would exceed SHARE_URL_LIMIT the
+// snapshot is omitted instead and the caller MUST surface that (the share
+// sheet shows a notice) — the fallback is never silent.
+
+import type { ShowConfig } from "../engine/config/showConfig";
+import {
+  createGlyphSnapshot,
+  segmentGraphemes,
+  DEFAULT_FONT_ID,
+  type GlyphSnapshot,
+} from "../engine/glyph/glyph";
+import { encodeShowConfig } from "./codec/codec";
+
+/** Full play URLs longer than this drop their glyph snapshot (see header). */
+export const SHARE_URL_LIMIT = 2000;
+
+export interface ShareRoute {
+  /** encoded codec payload from #c= (or legacy #s=), still URI-escaped */
+  encoded: string | null;
+  /** true when the link asks for the recipient play view (&play=1) */
+  play: boolean;
+  /** true when the payload came from the legacy #s= key */
+  legacy: boolean;
+}
+
+/** Parse a location.hash into a share route. Pure; tolerant of ordering. */
+export function parseShareRoute(hash: string): ShareRoute {
+  const out: ShareRoute = { encoded: null, play: false, legacy: false };
+  const frag = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!frag) return out;
+  for (const part of frag.split("&")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const key = part.slice(0, eq);
+    const value = part.slice(eq + 1);
+    if (key === "c" && value) out.encoded = value;
+    else if (key === "s" && value && !out.encoded) { out.encoded = value; out.legacy = true; }
+    else if (key === "play" && value === "1") out.play = true;
+  }
+  return out;
+}
+
+/** Build the two URL variants for an encoded payload. */
+export function shareUrls(origin: string, pathname: string, encoded: string): { editorUrl: string; playUrl: string } {
+  const editorUrl = `${origin}${pathname}#c=${encodeURIComponent(encoded)}`;
+  return { editorUrl, playUrl: `${editorUrl}&play=1` };
+}
+
+/**
+ * Collect one glyph snapshot per distinct grapheme in the show's text
+ * (whitespace excluded — every source rasterizes it to zeros anyway).
+ * The source decides whose rasterization is frozen: the editor passes the
+ * same CanvasGlyphSource the engine prefers, tests pass the embedded one.
+ */
+export function collectSnapshots(
+  cfg: ShowConfig,
+  source: { rasterize(g: string, size: number): number[][] },
+): GlyphSnapshot[] {
+  const seen = new Set<string>();
+  const out: GlyphSnapshot[] = [];
+  for (const scene of cfg.scenes) {
+    for (const g of segmentGraphemes(scene.text)) {
+      if (seen.has(g) || /^\s+$/u.test(g)) continue;
+      seen.add(g);
+      out.push(createGlyphSnapshot(source, g, cfg.typography.matrixSize, DEFAULT_FONT_ID, cfg.glyphVersion));
+    }
+  }
+  return out;
+}
+
+export interface ShareLinks {
+  editorUrl: string;
+  playUrl: string;
+  /** the config actually encoded (with snapshots unless omitted) */
+  config: ShowConfig;
+  snapshotIncluded: boolean;
+  /** true when the length guard dropped the snapshot — must be surfaced */
+  snapshotOmitted: boolean;
+}
+
+/**
+ * Build share links for a config: try with glyph snapshots first; if the
+ * resulting play URL exceeds SHARE_URL_LIMIT (or encoding fails, e.g. the
+ * decoded-size cap), fall back to the plain config and report the omission.
+ */
+export async function buildShareLinks(
+  cfg: ShowConfig,
+  origin: string,
+  pathname: string,
+  source: { rasterize(g: string, size: number): number[][] },
+): Promise<ShareLinks> {
+  const snapshots = collectSnapshots(cfg, source);
+  if (snapshots.length) {
+    try {
+      const withSnap: ShowConfig = { ...cfg, glyphSnapshots: snapshots };
+      const encoded = await encodeShowConfig(withSnap);
+      const urls = shareUrls(origin, pathname, encoded);
+      if (urls.playUrl.length <= SHARE_URL_LIMIT) {
+        return { ...urls, config: withSnap, snapshotIncluded: true, snapshotOmitted: false };
+      }
+    } catch {
+      /* fall through to the plain link */
+    }
+  }
+  const encoded = await encodeShowConfig(cfg);
+  const urls = shareUrls(origin, pathname, encoded);
+  const hadSnapshots = snapshots.length > 0;
+  const plain: ShowConfig = { ...cfg };
+  delete plain.glyphSnapshots;
+  return { ...urls, config: plain, snapshotIncluded: false, snapshotOmitted: hadSnapshots };
+}

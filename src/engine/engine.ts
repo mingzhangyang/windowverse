@@ -209,7 +209,16 @@ export class CityLightEngineImpl implements CityLightEngine {
 
     const mapper = new FacadeMapper();
     const size = cfg.typography.matrixSize;
+    // Share-link glyph snapshots (M5, §11) win over the local glyph source:
+    // the recipient sees the sender's exact rasterization on any device,
+    // whatever fonts are installed locally. Keyed by grapheme, size-matched.
+    const providedSnapshots = new Map<string, NonNullable<typeof cfg.glyphSnapshots>[number]>();
+    for (const s of cfg.glyphSnapshots ?? []) {
+      if (s.size === size && !providedSnapshots.has(s.char)) providedSnapshots.set(s.char, s);
+    }
     const snapshotFor = (g: string) => {
+      const provided = providedSnapshots.get(g);
+      if (provided) return provided;
       const hit = this.glyphCache.get(g, size, fontIdForCache, cfg.glyphVersion);
       if (hit) return hit;
       this.stats.glyphRasterizations++;
