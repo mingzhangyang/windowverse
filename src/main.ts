@@ -59,6 +59,7 @@ const PHASE_LABELS: Record<string, string> = { enter: "入场", hold: "停留", 
 let state: EditorState = defaultEditorState();
 let cfg: ShowConfig = createDefaultShowConfig();
 let loaded = false;
+let hasLoadedOnce = false;
 let loadRevision = 0;
 let scrubbing = false;
 
@@ -155,7 +156,8 @@ function readRange(id: string, current: number): number {
   const v = input(id).value;
   if (v === syncedRange.get(id)) return current;
   syncedRange.set(id, v);
-  return Number(v) || current;
+  const value = Number(v);
+  return Number.isFinite(value) ? value : current;
 }
 
 /** Read every control into the editor state (single write path). */
@@ -272,21 +274,23 @@ function showStatus(msg: string): void {
 }
 
 let loadTimer: number | undefined;
-function beginLoadingVisual(): void {
-  if (!loaded) {
+function beginLoadingVisual(revision: number): void {
+  window.clearTimeout(loadTimer);
+  if (!hasLoadedOnce) {
     $("loadingOverlay").classList.remove("hidden");
     return;
   }
-  window.clearTimeout(loadTimer);
-  loadTimer = window.setTimeout(() => $("loadingOverlay").classList.remove("hidden"), 180);
+  loadTimer = window.setTimeout(() => {
+    if (revision === loadRevision) $("loadingOverlay").classList.remove("hidden");
+  }, 180);
 }
 function endLoadingVisual(): void {
   window.clearTimeout(loadTimer);
   $("loadingOverlay").classList.add("hidden");
 }
 
-async function applyConfig(intent?: "play" | "replay"): Promise<void> {
-  const r = configFromState(state, cfg);
+async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+  const r = configFromState(state, base);
   if (!r.ok) {
     // Text problems are reported inline next to the textarea; the running
     // show is left untouched either way.
@@ -306,7 +310,7 @@ async function applyConfig(intent?: "play" | "replay"): Promise<void> {
   }
   const revision = ++loadRevision;
   loaded = false;
-  beginLoadingVisual();
+  beginLoadingVisual(revision);
   try {
     const pending = player.load(next);
     // Queue intent before awaiting: a later pause or reload wins (M2 flow).
@@ -315,6 +319,7 @@ async function applyConfig(intent?: "play" | "replay"): Promise<void> {
     if (revision === loadRevision) {
       cfg = next;
       loaded = true;
+      hasLoadedOnce = true;
       endLoadingVisual();
       hideStageError();
       persistSoon();
@@ -405,6 +410,8 @@ function armIdle(): void {
 function toggleImmersive(): void {
   const on = document.body.classList.toggle("immersive");
   $("btnImmersive").setAttribute("aria-pressed", String(on));
+  $("btnExitImmersive").hidden = !on;
+  (on ? $("btnExitImmersive") : $("btnImmersive")).focus();
   armIdle();
 }
 
@@ -493,6 +500,7 @@ function wireControls(): void {
   $("btnReplay").addEventListener("click", () => void applyConfig("replay"));
   $("btnFullscreen").addEventListener("click", toggleFullscreen);
   $("btnImmersive").addEventListener("click", toggleImmersive);
+  $("btnExitImmersive").addEventListener("click", toggleImmersive);
   canvas.addEventListener("dblclick", toggleFullscreen);
   $("stageError").addEventListener("click", hideStageError);
   $("sheetHandle").addEventListener("click", () => panel.classList.toggle("sheet-open"));
@@ -507,6 +515,8 @@ function wireControls(): void {
   });
 
   $("btnShare").addEventListener("click", async () => {
+    const fallback = input("shareUrlFallback");
+    fallback.hidden = true;
     const r = configFromState(state, cfg);
     if (!r.ok) {
       showStatus(r.errors[0]!);
@@ -515,14 +525,27 @@ function wireControls(): void {
     try {
       const enc = await encodeShowConfig(r.config);
       const url = `${location.origin}${location.pathname}#c=${encodeURIComponent(enc)}`;
-      await navigator.clipboard?.writeText(url).catch(() => {});
-      showStatus("分享链接已复制：" + url);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+        await navigator.clipboard.writeText(url);
+        showStatus("分享链接已复制");
+      } catch {
+        showStatus("无法自动复制，请手动复制下方分享链接。");
+        fallback.value = url;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+      }
     } catch (e) {
       showStatus("无法生成分享链接：" + (e as Error).message);
     }
   });
 
   $("btnReset").addEventListener("click", () => {
+    window.clearTimeout(applyTimer);
+    window.clearTimeout(persistTimer);
+    ++urlSeq;
+    input("shareUrlFallback").hidden = true;
     try {
       localStorage.removeItem(DRAFT_KEY);
     } catch { /* ignore */ }
@@ -531,7 +554,7 @@ function wireControls(): void {
     player.setQualityOverride(null);
     applyLayout();
     history.replaceState(null, "", location.pathname);
-    void applyConfig("play");
+    void applyConfig("play", createDefaultShowConfig());
   });
 
   document.addEventListener("keydown", (e) => {
@@ -596,6 +619,11 @@ async function init(): Promise<void> {
   buildThemeCards();
   buildAspectSeg();
 
+  let draft: EditorState | null = null;
+  try {
+    draft = parseDraft(localStorage.getItem(DRAFT_KEY));
+  } catch { /* storage unavailable */ }
+
   let shareError = "";
   const hash = location.hash;
   const m = /[#&]c=([^&]+)/.exec(hash) ?? /[#&]s=([^&]+)/.exec(hash);
@@ -603,17 +631,13 @@ async function init(): Promise<void> {
     try {
       cfg = await decodeShowConfig(decodeURIComponent(m[1]!));
       state = stateFromConfig(cfg);
+      // Shared show content wins; rendering quality is a local preference.
+      if (draft) state.quality = draft.quality;
     } catch (e) {
       shareError = (e as Error).message;
     }
   }
-  if (!m || shareError) {
-    let draft: EditorState | null = null;
-    try {
-      draft = parseDraft(localStorage.getItem(DRAFT_KEY));
-    } catch { /* storage unavailable */ }
-    if (draft) state = draft;
-  }
+  if ((!m || shareError) && draft) state = draft;
 
   syncDomFromState();
   const mq = window.matchMedia("(max-width: 760px)");

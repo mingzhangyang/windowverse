@@ -32,6 +32,7 @@ body.idle #stageWrap{cursor:none}
 /* ---------- panel ---------- */
 #panel{width:348px;flex:none;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
 body.immersive #panel{display:none}
+#btnExitImmersive{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));min-height:44px;min-width:44px;z-index:7;background:rgba(10,17,32,.85)}
 #sheetHandle{display:none}
 #transport{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .tRow{display:flex;gap:8px;align-items:center}
@@ -97,6 +98,7 @@ input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);bo
 <div id="app">
   <div id="stageWrap">
     <canvas id="stage" width="960" height="540"></canvas>
+    <button id="btnExitImmersive" hidden aria-controls="panel" title="退出沉浸模式 (H)">退出沉浸</button>
     <div id="stageError" hidden></div>
     <div id="loadingOverlay">
       <div class="box">
@@ -258,7 +260,8 @@ input[type=color]{width:54px;height:38px;padding:2px;background:var(--panel2);bo
       <div class="panelFooter">
         <div id="metaLine"></div>
         <div id="noteLine"></div>
-        <div id="statusLine"></div>
+        <div id="statusLine" role="status"></div>
+        <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
         <div class="tRow">
           <button id="btnShare">复制分享链接</button>
           <button id="btnReset">恢复默认</button>
