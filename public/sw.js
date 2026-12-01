@@ -2,8 +2,9 @@
 // graph; import changes also cause the browser to install a new worker.
 // No forced activation: a new worker waits for old clients to close.
 importScripts("/sw-build.js");
-const CACHE_NAME = `windowverse-shell-v2-${self.WINDOWVERSE_BUILD_ID}`;
-const PRECACHE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", ...self.WINDOWVERSE_BUILD_ASSETS];
+const CACHE_NAME = `windowverse-shell-v3-${self.WINDOWVERSE_BUILD_ID}`;
+// Pages redirects /index.html to /. Cache only the canonical, direct HTML.
+const PRECACHE = ["/", "/manifest.webmanifest", "/icon.svg", ...self.WINDOWVERSE_BUILD_ASSETS];
 
 function route(url, mode) {
   if (mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") return "network-first";
@@ -32,8 +33,8 @@ self.addEventListener("install", (event) => {
     // Fetch the whole graph before writing. An incomplete deploy must not
     // install a worker that promises a usable offline shell.
     const entries = await Promise.all(PRECACHE.map(async (path) => {
-      const response = await fetch(path, { cache: "reload" });
-      if (!validResponse(path, response)) throw new Error(`Precache failed: ${path}`);
+      const response = await fetch(path, { cache: "reload", redirect: path === "/" ? "error" : "follow" });
+      if (!validResponse(path, response) || (path === "/" && response.redirected)) throw new Error(`Precache failed: ${path}`);
       return [path, response];
     }));
     const cache = await caches.open(CACHE_NAME);
@@ -69,7 +70,12 @@ self.addEventListener("fetch", (event) => {
   if (strategy === "network-first") {
     // Serve the latest deployed shell online, but keep the installed,
     // fully precached shell for offline use (never mix deployment graphs).
-    event.respondWith(fetch(request).catch(async () => (await (await cache).match("/index.html")) ?? unavailable()));
+    event.respondWith(fetch(request).catch(async () => {
+      const shell = await (await cache).match("/");
+      // Navigations use redirect: manual; a followed redirect is not a
+      // valid service-worker response for such a request.
+      return validResponse("/", shell) && !shell.redirected ? shell : unavailable();
+    }));
     return;
   }
 

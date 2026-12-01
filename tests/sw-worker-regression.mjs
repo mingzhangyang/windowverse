@@ -10,7 +10,7 @@ function harness() {
   const handlers = new Map(), stores = new Map();
   const path = (request) => new URL(typeof request === "string" ? request : request.url, origin).href;
   const network = new Map([
-    ["/", () => response("shell", "text/html")], ["/index.html", () => response("shell", "text/html")],
+    ["/", () => response("shell", "text/html")],
     ["/manifest.webmanifest", () => response("{}", "application/manifest+json")], ["/icon.svg", () => response("svg", "image/svg+xml")],
     [asset, () => response("bundle", "text/javascript")],
   ]);
@@ -71,4 +71,25 @@ test("stale refresh extends event lifetime, invalid refresh preserves hit, offli
   const next = h.request("/icon.svg"); assert.equal(await (await next.result).text(), "updated"); await Promise.all(next.waits);
   h.network.clear(); assert.equal(await (await h.request("/icon.svg").result).text(), "updated");
   assert.equal((await h.request("/unknown.png").result).status, 503);
+});
+test("canonical shell works offline even when the host redirects /index.html", async () => {
+  const h = harness();
+  h.network.set("/index.html", () => { throw Error("redirecting alias must not be precached"); });
+  await Promise.all(h.fire("install").waits);
+  h.network.clear();
+  for (const path of ["/", "/index.html"]) {
+    const shell = await h.request(path, "navigate").result;
+    assert.equal(shell.status, 200);
+    assert.equal(shell.redirected, false);
+    assert.equal(await shell.text(), "shell");
+  }
+});
+test("a redirected canonical shell cannot be installed", async () => {
+  const h = harness();
+  h.network.set("/", () => {
+    const redirected = response("shell", "text/html");
+    Object.defineProperty(redirected, "redirected", { value: true });
+    return redirected;
+  });
+  await assert.rejects(Promise.all(h.fire("install").waits), /Precache failed/);
 });
