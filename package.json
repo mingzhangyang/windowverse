@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run && node --test tests/sw-worker-regression.mjs",
     "test:watch": "vitest",
     "bench": "node scripts/bench.mjs"
   },

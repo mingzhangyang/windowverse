@@ -1,16 +1,49 @@
 # WindowVerse · 天际来信
 
-有些话，值得点亮一座城。 Some words deserve a whole city of lights.
+**有些话，值得点亮一座城。**
 
-M0 foundation: TypeScript + Vite + Canvas 2D, deterministic seeded city, glyph rasterizer, facade mapper, timeline, minimal renderer, URL-fragment sharing codec. No UI framework.
+把一句话写进城市的夜空：输入中文、英文、数字或符号，整座城市的窗户会成为像素，一栋栋楼为你亮起一场灯光秀——逐字点亮、整句铺满天际线、或者让文字像星河一样滚过楼群。调好主题、天气与镜头，一键生成可分享的播放页、海报、图片与录像，把这封信寄给想给的人。
 
-## Run
+## 功能
+
+- **五种播放模式**：逐字 / 逐词 / 整句 / 逐句 / 滚动（四方向、循环、变速），入场 10 种 · 停留 8 种 · 退场 8 种效果自由组合，另有 8 个命名预设（浪漫来信、城市苏醒、未来脉冲、午夜告白……）。
+- **六套完整主题**：午夜鎏金 · 未来霓虹 · 月下之城 · 雪夜来信 · 海港灯火 · 极简黑夜——每套是完整的天空、建筑材质、天气、镜头与配色，不是换个滤镜。
+- **真实的城市**：种子生成的建筑群（材质、屋顶、天线航空障碍灯）、八层视差、月亮与星空、雨雪雾天气、水面倒影与楼面同帧同步；镜头推拉平移永不裁切正在显示的文字。
+- **确定性引擎**：同一配置在任何时刻的画面可精确复现（seek 到哪一帧就是哪一帧）；分享链接内嵌字形快照，对方设备缺字体也能看到一模一样的字。
+- **编辑器**：文字 / 主题 / 动画 / 城市 / 画面全可视化调节，实时预览；草稿自动保存，链接随编辑实时更新。移动端底部抽屉 + 竖屏（9:16 / 4:5）构图专门适配。
+- **分享与导出**：收件人播放页（打开即演）、二维码（本地生成，零外部服务）、海报（1080×1350 / 1080×1080）、当前帧图片（PNG/JPG，×1/×2，离屏精确重绘）、演出录像（WebM）。
+- **PWA**：可安装到主屏幕独立运行；离线壳缓存（导航 network-first，永不卡旧版）。
+- **隐私**：零后端、零账号、零运行时第三方请求；演出内容只存在于链接的 `#` 片段里，不经过任何服务器。
+
+## 本地开发
+
 ```bash
 npm install
-npm run dev
-npm test
-npm run build
-node scripts/bench.mjs
+npm run dev        # 开发服务器
+npm test           # 单元测试（含引擎确定性、分享编解码、天气不遮字等断言）
+npm run build      # 类型检查 + 生产构建（dist/）
+npm run preview    # 预览生产构建
+node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench.test.ts）
 ```
-Default demo: 我 → 想 → 你 → 了 → ♡, Midnight Gold, per-char playback.
-See docs/ and M0-PR-NOTES.md.
+
+技术栈：TypeScript + Vite + Canvas 2D，无 UI 框架，无运行时依赖。
+
+## 部署（Cloudflare Pages）
+
+仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`。完整清单（自定义域名、待手动上传的图标/OG 二进制文件、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+
+## 文档
+
+- [docs/SHOW-CONFIG.md](docs/SHOW-CONFIG.md) — 演出配置格式（链接里的一切）
+- [docs/ANIMATION.md](docs/ANIMATION.md) — 播放模式与动画语义
+- [docs/THEMES.md](docs/THEMES.md) — 六套主题的设计表
+- [docs/RENDERING.md](docs/RENDERING.md) — 分层渲染、天空/天气/倒影/镜头
+- [docs/EDITOR.md](docs/EDITOR.md) — 编辑器结构、草稿与 URL 同步规则
+- [docs/SHARING.md](docs/SHARING.md) — 分享链接、播放页、二维码与海报
+- [docs/EXPORT.md](docs/EXPORT.md) — 帧图与录像导出、浏览器支持矩阵
+- [docs/DEPLOY.md](docs/DEPLOY.md) — Pages 部署清单
+- [docs/ROADMAP.md](docs/ROADMAP.md) — M0–M6 里程碑（已完成）与 M7 展望
+
+## 默认演出
+
+「我想你了♡」· 午夜鎏金 · 逐字点亮，最后镜头缓缓拉远。

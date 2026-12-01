@@ -6,7 +6,7 @@
 // error for corrupt links (never a blank page).
 
 import { Player } from "./player";
-import { aspectValue, stageBox } from "./editorState";
+import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./editorState";
 import { decodeShowConfig } from "../sharing/codec/codec";
 import type { ShowConfig } from "../engine/config/showConfig";
 
@@ -59,6 +59,13 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     },
   });
   player.aspectRatio = aspectValue(cfg.aspectRatio);
+  // §13 initial-quality heuristic (M6): recipients get the "auto"
+  // treatment — constrained devices start one quality tier lower.
+  const hint = initialQualityLevel("auto", readQualityEnv());
+  if (hint !== null) {
+    player.engine.quality.startLevel = hint;
+    player.engine.quality.level = hint;
+  }
 
   const applyLayout = (): void => {
     const box = stageBox(stageWrap.clientWidth, stageWrap.clientHeight, cfg.aspectRatio);

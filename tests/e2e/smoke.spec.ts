@@ -34,6 +34,12 @@ test("share sheet offers link variants, QR and poster export", async ({ page }) 
   await expect(page.locator("#shareLinkText")).not.toHaveValue(/&play=1$/);
   await expect(page.locator("#posterSize")).toBeVisible();
   await expect(page.locator("#sharePoster")).toBeVisible();
+  // M6 export controls: frame image (scale/format) + recording
+  await expect(page.locator("#exportScale")).toBeVisible();
+  await expect(page.locator("#exportFormat")).toBeVisible();
+  await expect(page.locator("#shareFrame")).toBeVisible();
+  await expect(page.locator("#shareRecord")).toBeVisible();
+  await expect(page.locator("#recordCancel")).toBeHidden();
   await page.locator("#shareClose").click();
   await expect(page.locator("#shareSheet")).toBeHidden();
 });

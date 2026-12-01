@@ -1,0 +1,152 @@
+// Video export (§14, M6). Own the recorder and capture tracks for the
+// entire session; late native events must never affect a later recording.
+export type RecorderState = "idle" | "arming" | "recording" | "finalizing";
+
+export interface MediaRecorderLike {
+  readonly state: string;
+  readonly mimeType: string;
+  start(timesliceMs?: number): void;
+  stop(): void;
+  ondataavailable: ((e: { data: Blob }) => void) | null;
+  onstop: (() => void) | null;
+  onerror: ((e: unknown) => void) | null;
+}
+
+export interface CaptureStreamLike {
+  getTracks?: () => { stop(): void }[];
+}
+
+export interface RecorderDeps {
+  getStream: () => CaptureStreamLike;
+  createRecorder: (stream: CaptureStreamLike, mimeType: string | undefined) => MediaRecorderLike;
+  isTypeSupported: (mimeType: string) => boolean;
+  onFinalize?: (blob: Blob, mimeType: string) => void;
+  onStateChange?: (state: RecorderState) => void;
+  onError?: (error: unknown) => void;
+}
+
+export const MIME_CANDIDATES: readonly string[] = [
+  "video/webm;codecs=vp9",
+  "video/webm;codecs=vp8",
+  "video/webm",
+];
+
+export function pickMimeType(isTypeSupported: (mimeType: string) => boolean): string | undefined {
+  for (const candidate of MIME_CANDIDATES) {
+    try {
+      if (isTypeSupported(candidate)) return candidate;
+    } catch { /* a throwing probe counts as unsupported */ }
+  }
+  return undefined;
+}
+
+export function fileExtensionForMime(mimeType: string): string {
+  return mimeType.split(";")[0]!.trim().toLowerCase() === "video/mp4" ? "mp4" : "webm";
+}
+
+export class ShowRecorder {
+  state: RecorderState = "idle";
+  private recorder: MediaRecorderLike | null = null;
+  private stream: CaptureStreamLike | null = null;
+  private chunks: Blob[] = [];
+  private discarding = false;
+
+  constructor(private deps: RecorderDeps) {}
+
+  get isRecording(): boolean {
+    return this.state === "recording" || this.state === "arming";
+  }
+
+  private setState(next: RecorderState): void {
+    this.state = next;
+    this.deps.onStateChange?.(next);
+  }
+
+  start(): boolean {
+    if (this.state !== "idle") return false;
+    this.setState("arming");
+    this.chunks = [];
+    this.discarding = false;
+    try {
+      this.stream = this.deps.getStream();
+      const recorder = this.deps.createRecorder(this.stream, pickMimeType(this.deps.isTypeSupported));
+      this.recorder = recorder;
+      recorder.ondataavailable = (e) => {
+        if (this.recorder === recorder && !this.discarding && e.data.size > 0) this.chunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        if (this.recorder === recorder) this.finish();
+      };
+      recorder.onerror = (e) => {
+        if (this.recorder === recorder) this.fail(e);
+      };
+      recorder.start(250);
+      if (this.recorder !== recorder) return false;
+    } catch (e) {
+      if (this.recorder || this.stream || (this.state as RecorderState) !== "idle") this.fail(e);
+      return false;
+    }
+    this.setState("recording");
+    return true;
+  }
+
+  stop(): boolean {
+    if (this.state !== "recording" || !this.recorder) return false;
+    const recorder = this.recorder;
+    this.setState("finalizing");
+    try { recorder.stop(); }
+    catch (e) { if (this.recorder === recorder) this.fail(e); }
+    return true;
+  }
+
+  /** Cancellation is terminal even while native stop events are queued. */
+  cancel(): boolean {
+    if (this.state === "idle") return false;
+    const recorder = this.recorder;
+    this.discarding = true;
+    if (this.state !== "finalizing") {
+      this.setState("finalizing");
+      try { if (recorder && recorder.state !== "inactive") recorder.stop(); }
+      catch { /* discard still completes */ }
+    }
+    if (this.recorder === recorder && this.state === "finalizing") this.finish();
+    return true;
+  }
+
+  private fail(error: unknown): void {
+    const recorder = this.recorder;
+    this.discarding = true;
+    // Detach callbacks and release tracks before publishing the terminal error.
+    this.finish();
+    try { if (recorder && recorder.state !== "inactive") recorder.stop(); }
+    catch { /* the owned capture tracks have already been released */ }
+    this.deps.onError?.(error);
+  }
+
+  private finish(): void {
+    const recorder = this.recorder;
+    const chunks = this.chunks;
+    const discard = this.discarding;
+    this.recorder = null;
+    this.chunks = [];
+    this.discarding = false;
+    if (recorder) {
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      recorder.onerror = null;
+    }
+    const stream = this.stream;
+    this.stream = null;
+    for (const track of new Set(stream?.getTracks?.() ?? [])) {
+      try { track.stop(); } catch { /* release the remaining tracks */ }
+    }
+    this.setState("idle");
+    if (discard) return;
+    if (!recorder || chunks.length === 0) {
+      this.deps.onError?.(new Error("Recording produced no video data"));
+      return;
+    }
+    const mimeType = recorder.mimeType || "video/webm";
+    this.deps.onFinalize?.(new Blob(chunks, { type: mimeType }), mimeType);
+  }
+}

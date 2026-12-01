@@ -140,6 +140,10 @@ export function fitCanvasSize(
 // ---------------------------------------------------------------------------
 export class QualityScaler {
   level: 0 | 1 | 2 = 0;
+  /** Tier the scaler returns to on reset (M6, §13): the app seeds this
+   *  from an environment heuristic (small screen / coarse pointer /
+   *  save-data → start one tier lower) unless the user pinned a quality. */
+  startLevel: 0 | 1 | 2 = 0;
   private ema = 16;
   private slowStreak = 0;
   private fastStreak = 0;
@@ -165,7 +169,7 @@ export class QualityScaler {
     return this.level;
   }
   reset(): void {
-    this.level = 0;
+    this.level = this.startLevel;
     this.ema = 16;
     this.slowStreak = 0;
     this.fastStreak = 0;
@@ -249,6 +253,12 @@ export class CanvasRenderer {
   private vignetteCache: CanvasLike | null = null;
   private vignetteKey = "";
   private grainTile: CanvasLike | null = null;
+  /** Per-frame gradient caches (M6 perf): the post-bloom radial and the
+   *  reflection fade linear gradients depend only on scene geometry +
+   *  theme + bloom, all stable across frames of a show — recreating them
+   *  every frame was pure waste in the hot loop. */
+  private bloomGradientCache: { key: string; grad: any } | null = null;
+  private reflectionFadeCache: { key: string; grad: any } | null = null;
   private weatherField: WeatherField | null = null;
   private weatherKey = "";
   themeId = "midnight-gold";
@@ -755,11 +765,15 @@ export class CanvasRenderer {
         const cx = (first.x + last.x + last.w) / 2;
         const cy = horizon - (first.h + last.h) / 4;
         const r = Math.max(last.x + last.w - first.x, 200) * 0.75;
-        const [gr, gg, gb] = hexToRgb(theme.glowColor);
-        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-        g.addColorStop(0, `rgba(${gr},${gg},${gb},${(0.13 * bloom).toFixed(3)})`);
-        g.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
-        ctx.fillStyle = g;
+        const bloomKey = `${theme.id}|${cx.toFixed(1)}|${cy.toFixed(1)}|${r.toFixed(1)}|${(0.13 * bloom).toFixed(3)}`;
+        if (!this.bloomGradientCache || this.bloomGradientCache.key !== bloomKey) {
+          const [gr, gg, gb] = hexToRgb(theme.glowColor);
+          const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+          g.addColorStop(0, `rgba(${gr},${gg},${gb},${(0.13 * bloom).toFixed(3)})`);
+          g.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
+          this.bloomGradientCache = { key: bloomKey, grad: g };
+        }
+        ctx.fillStyle = this.bloomGradientCache.grad;
         ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
       }
       ctx.fillStyle = "rgba(200,220,255,0.16)";
@@ -860,7 +874,8 @@ export class CanvasRenderer {
     // reflection can never drift from the facade). Per-column ripple phase
     // offsets each window vertically by its x position; vertical stretch
     // is the squash factor; fills run at 0.6× facade alpha (text) with the
-    // glow at 0.55 (ratios pinned by the M2 regression suite).
+    // glow at 0.55 (ratios pinned by the M2 regression suite — including
+    // draws that land below the canvas edge, so no culling here).
     for (const [key, fw] of frame.lit) {
       const g = geom.winGeom.get(key);
       if (!g) continue;
@@ -885,12 +900,16 @@ export class CanvasRenderer {
     ctx.restore();
     // Brightness decay with distance (§8.5): a water-colored gradient veil
     // deepens toward the bottom of the water band, over everything the
-    // reflection pass drew.
-    const [br, bg, bb] = hexToRgb(theme.water.bottom);
-    const fade = ctx.createLinearGradient(0, horizon, 0, H);
-    fade.addColorStop(0, `rgba(${br},${bg},${bb},0)`);
-    fade.addColorStop(1, `rgba(${br},${bg},${bb},0.52)`);
-    ctx.fillStyle = fade;
+    // reflection pass drew. (Gradient cached — M6 perf.)
+    const fadeKey = `${theme.id}|${horizon}|${H}`;
+    if (!this.reflectionFadeCache || this.reflectionFadeCache.key !== fadeKey) {
+      const [br, bg, bb] = hexToRgb(theme.water.bottom);
+      const fade = ctx.createLinearGradient(0, horizon, 0, H);
+      fade.addColorStop(0, `rgba(${br},${bg},${bb},0)`);
+      fade.addColorStop(1, `rgba(${br},${bg},${bb},0.52)`);
+      this.reflectionFadeCache = { key: fadeKey, grad: fade };
+    }
+    ctx.fillStyle = this.reflectionFadeCache.grad;
     ctx.fillRect(0, horizon, W, H - horizon);
     // surface shimmer lines (denser in rain)
     const raining = field.kind === "light-rain" || field.kind === "heavy-rain";
@@ -1063,6 +1082,8 @@ export class CanvasRenderer {
     this.structureKey = "";
     this.geom = null;
     this.cityRef = null;
+    this.bloomGradientCache = null;
+    this.reflectionFadeCache = null;
     this.glowSprites.clear();
     this.cloudSprites = null;
     this.vignetteCache = null;
