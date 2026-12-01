@@ -1,7 +1,7 @@
 // Frame image export (§14, M6). The exported image is rendered OFFSCREEN
 // by a fresh deterministic engine at (stage pixels × scale) — never a
 // screenshot of the DOM canvas — so exports are resolution-independent
-// and pixel-exact for a given (config, timeMs): the same pure renderAt
+// and deterministic for a given (config, timeMs, runtime settings): the same pure renderAt
 // path the stage uses, at a bigger canvas. A share config's embedded
 // glyph snapshots (§11) make the export match the sender's rasterization
 // on any machine, exactly like the recipient play view.
@@ -13,6 +13,11 @@ import { segmentGraphemes } from "../engine/glyph/glyph";
 
 export type FrameExportFormat = "png" | "jpeg";
 export type FrameExportScale = 1 | 2;
+
+export interface FrameRenderSettings {
+  quality: 0 | 1 | 2;
+  reducedMotion: boolean;
+}
 
 export const FRAME_EXPORT_SCALES: readonly FrameExportScale[] = [1, 2];
 
@@ -40,6 +45,7 @@ export async function renderFrameExportCanvas(
   baseWidth: number,
   baseHeight: number,
   scale: FrameExportScale,
+  settings?: FrameRenderSettings,
 ): Promise<CanvasLike> {
   const width = Math.max(1, Math.round(baseWidth * scale));
   const height = Math.max(1, Math.round(baseHeight * scale));
@@ -47,6 +53,10 @@ export async function renderFrameExportCanvas(
   const engine = new CityLightEngineImpl(canvas);
   try {
     await engine.load(config);
+    if (settings) {
+      engine.quality.level = settings.quality;
+      engine.lowMotion = settings.reducedMotion;
+    }
     engine.renderAt(timeMs);
   } finally {
     engine.destroy();

@@ -1,38 +1,62 @@
-// WindowVerse service worker (M6). Thin shell over the routing decisions
-// specified in src/app/swLogic.ts — keep the cache name and routes in
-// sync with that module (a unit test pins the cache-name constant).
-// Conservative updates: no skipWaiting, no clients.claim — a new worker
-// activates only after every old client has closed.
-const CACHE_NAME = "windowverse-shell-v1";
-const PRECACHE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
+// WindowVerse service worker (M6). The Vite build emits a versioned asset
+// graph; import changes also cause the browser to install a new worker.
+// No forced activation: a new worker waits for old clients to close.
+importScripts("/sw-build.js");
+const CACHE_NAME = `windowverse-shell-v2-${self.WINDOWVERSE_BUILD_ID}`;
+const PRECACHE = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", ...self.WINDOWVERSE_BUILD_ASSETS];
 
 function route(url, mode) {
-  if (mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") {
-    return "network-first";
-  }
+  if (mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") return "network-first";
   if (url.pathname.startsWith("/assets/")) return "cache-first";
   return "stale-while-revalidate";
 }
 
+function validResponse(path, response) {
+  if (!response || response.status !== 200 || response.type === "opaque") return false;
+  const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (path === "/" || path.endsWith(".html")) return type === "text/html";
+  if (path.endsWith(".js") || path.endsWith(".mjs")) return /^(text|application)\/(javascript|ecmascript|x-javascript)$/.test(type);
+  if (path.endsWith(".css")) return type === "text/css";
+  if (path.endsWith(".svg")) return type === "image/svg+xml";
+  if (path.endsWith(".png")) return type === "image/png";
+  if (path.endsWith(".webmanifest")) return type === "application/manifest+json" || type === "application/json";
+  if (path.endsWith(".json")) return type === "application/json";
+  if (path.endsWith(".wasm")) return type === "application/wasm";
+  if (path.endsWith(".woff2")) return type === "font/woff2" || type === "application/octet-stream";
+  if (path.endsWith(".woff")) return type === "font/woff" || type === "application/font-woff" || type === "application/octet-stream";
+  return Boolean(type) && type !== "text/html" && type !== "application/xhtml+xml";
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE)),
-  );
+  event.waitUntil((async () => {
+    // Fetch the whole graph before writing. An incomplete deploy must not
+    // install a worker that promises a usable offline shell.
+    const entries = await Promise.all(PRECACHE.map(async (path) => {
+      const response = await fetch(path, { cache: "reload" });
+      if (!validResponse(path, response)) throw new Error(`Precache failed: ${path}`);
+      return [path, response];
+    }));
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.all(entries.map(([path, response]) => cache.put(path, response)));
+  })());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(
-          names
-            .filter((name) => name.startsWith("windowverse-") && name !== CACHE_NAME)
-            .map((name) => caches.delete(name)),
-        ),
-      ),
-  );
+  event.waitUntil(caches.keys().then((names) => Promise.all(names
+    .filter((name) => name.startsWith("windowverse-") && name !== CACHE_NAME)
+    .map((name) => caches.delete(name)))));
 });
+
+const unavailable = () => new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } });
+
+async function update(cache, request, path) {
+  const response = await fetch(request);
+  if (validResponse(path, response)) {
+    // A storage quota error must not turn a successful network request into a failure.
+    try { await cache.put(request, response.clone()); } catch { /* best effort */ }
+  }
+  return response;
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -40,46 +64,33 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   const strategy = route(url, request.mode);
+  const cache = caches.open(CACHE_NAME);
 
   if (strategy === "network-first") {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("/index.html", copy));
-          return response;
-        })
-        .catch(() => caches.match("/index.html", { ignoreSearch: true })),
-    );
+    // Serve the latest deployed shell online, but keep the installed,
+    // fully precached shell for offline use (never mix deployment graphs).
+    event.respondWith(fetch(request).catch(async () => (await (await cache).match("/index.html")) ?? unavailable()));
     return;
   }
 
   if (strategy === "cache-first") {
-    event.respondWith(
-      caches.match(request, { ignoreSearch: true }).then(
-        (hit) =>
-          hit ??
-          fetch(request).then((response) => {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            return response;
-          }),
-      ),
-    );
+    event.respondWith((async () => {
+      const store = await cache;
+      const hit = await store.match(request);
+      if (validResponse(url.pathname, hit)) return hit;
+      try { return await update(store, request, url.pathname); }
+      catch { return unavailable(); }
+    })());
     return;
   }
 
-  // stale-while-revalidate for other same-origin statics
-  event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((hit) => {
-      const network = fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          return response;
-        })
-        .catch(() => hit);
-      return hit ?? network;
-    }),
-  );
+  // A stale hit can be returned before the refresh, but waitUntil must be
+  // registered synchronously and cover the fetch AND the cache write.
+  const network = cache.then((store) => update(store, request, url.pathname)).catch(() => undefined);
+  event.waitUntil(network.then(() => undefined));
+  event.respondWith(cache.then(async (store) => {
+    const hit = await store.match(request);
+    if (validResponse(url.pathname, hit)) return hit;
+    return (await network) ?? unavailable();
+  }));
 });

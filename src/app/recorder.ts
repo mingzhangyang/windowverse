@@ -1,19 +1,7 @@
-// Video export (§14, M6): record the live show to WebM via
-// canvas.captureStream + MediaRecorder. The recorder is a small explicit
-// state machine — idle → arming → recording → finalizing → idle — with
-// every browser capability injected, so the full lifecycle (mime
-// negotiation, chunk assembly, cancel-discards) is unit-testable with
-// fakes and the DOM wiring stays a thin shell.
-//
-// Honest support contract: where MediaRecorder or captureStream is
-// missing (older Safari), the UI disables recording with a note instead
-// of failing mid-flow. When no WebM mime candidate is accepted we let
-// the browser pick its default (newer Safari records MP4) and name the
-// file from the recorder's actual mimeType.
-
+// Video export (§14, M6). Own the recorder and capture tracks for the
+// entire session; late native events must never affect a later recording.
 export type RecorderState = "idle" | "arming" | "recording" | "finalizing";
 
-/** Minimal structural slice of MediaRecorder this module relies on. */
 export interface MediaRecorderLike {
   readonly state: string;
   readonly mimeType: string;
@@ -24,46 +12,42 @@ export interface MediaRecorderLike {
   onerror: ((e: unknown) => void) | null;
 }
 
+export interface CaptureStreamLike {
+  getTracks?: () => { stop(): void }[];
+}
+
 export interface RecorderDeps {
-  /** canvas.captureStream(fps) — injected so tests never touch a canvas. */
-  getStream: () => unknown;
-  createRecorder: (stream: unknown, mimeType: string | undefined) => MediaRecorderLike;
+  getStream: () => CaptureStreamLike;
+  createRecorder: (stream: CaptureStreamLike, mimeType: string | undefined) => MediaRecorderLike;
   isTypeSupported: (mimeType: string) => boolean;
-  /** Called once with the assembled video when a recording finalizes. */
   onFinalize?: (blob: Blob, mimeType: string) => void;
   onStateChange?: (state: RecorderState) => void;
   onError?: (error: unknown) => void;
 }
 
-/** WebM mime preference order: best codec first, plain WebM last. */
 export const MIME_CANDIDATES: readonly string[] = [
   "video/webm;codecs=vp9",
   "video/webm;codecs=vp8",
   "video/webm",
 ];
 
-/** First supported candidate, or undefined → let the browser default. */
 export function pickMimeType(isTypeSupported: (mimeType: string) => boolean): string | undefined {
   for (const candidate of MIME_CANDIDATES) {
     try {
       if (isTypeSupported(candidate)) return candidate;
-    } catch {
-      /* a throwing probe counts as unsupported */
-    }
+    } catch { /* a throwing probe counts as unsupported */ }
   }
   return undefined;
 }
 
-/** Download extension for a recorder mime type (parameters stripped). */
 export function fileExtensionForMime(mimeType: string): string {
-  const base = mimeType.split(";")[0]!.trim().toLowerCase();
-  if (base === "video/mp4") return "mp4";
-  return "webm";
+  return mimeType.split(";")[0]!.trim().toLowerCase() === "video/mp4" ? "mp4" : "webm";
 }
 
 export class ShowRecorder {
   state: RecorderState = "idle";
   private recorder: MediaRecorderLike | null = null;
+  private stream: CaptureStreamLike | null = null;
   private chunks: Blob[] = [];
   private discarding = false;
 
@@ -78,83 +62,91 @@ export class ShowRecorder {
     this.deps.onStateChange?.(next);
   }
 
-  /** idle → arming → recording. No-op (false) unless idle. */
   start(): boolean {
     if (this.state !== "idle") return false;
     this.setState("arming");
     this.chunks = [];
     this.discarding = false;
     try {
-      const stream = this.deps.getStream();
-      const mimeType = pickMimeType(this.deps.isTypeSupported);
-      const recorder = this.deps.createRecorder(stream, mimeType);
+      this.stream = this.deps.getStream();
+      const recorder = this.deps.createRecorder(this.stream, pickMimeType(this.deps.isTypeSupported));
       this.recorder = recorder;
       recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) this.chunks.push(e.data);
+        if (this.recorder === recorder && !this.discarding && e.data.size > 0) this.chunks.push(e.data);
       };
-      recorder.onstop = () => this.handleStop();
+      recorder.onstop = () => {
+        if (this.recorder === recorder) this.finish();
+      };
       recorder.onerror = (e) => {
-        this.discarding = true;
-        this.deps.onError?.(e);
-        if (recorder.state !== "inactive") {
-          try { recorder.stop(); } catch { /* handleStop still runs */ }
-        } else {
-          this.handleStop();
-        }
+        if (this.recorder === recorder) this.fail(e);
       };
       recorder.start(250);
+      if (this.recorder !== recorder) return false;
     } catch (e) {
-      this.recorder = null;
-      this.setState("idle");
-      this.deps.onError?.(e);
+      if (this.recorder || this.stream || (this.state as RecorderState) !== "idle") this.fail(e);
       return false;
     }
     this.setState("recording");
     return true;
   }
 
-  /** recording → finalizing; the blob arrives via onFinalize on stop. */
   stop(): boolean {
     if (this.state !== "recording" || !this.recorder) return false;
-    this.setState("finalizing");
-    try {
-      this.recorder.stop();
-    } catch (e) {
-      this.discarding = true;
-      this.deps.onError?.(e);
-      this.handleStop();
-    }
-    return true;
-  }
-
-  /** Discard the in-progress recording; no blob is produced. */
-  cancel(): boolean {
-    if (this.state !== "recording" && this.state !== "arming") return false;
-    this.discarding = true;
-    if (this.recorder && this.recorder.state !== "inactive") {
-      this.setState("finalizing");
-      try {
-        this.recorder.stop();
-      } catch {
-        this.handleStop();
-      }
-    } else {
-      this.handleStop();
-    }
-    return true;
-  }
-
-  private handleStop(): void {
     const recorder = this.recorder;
-    this.recorder = null;
-    const chunks = this.chunks;
-    this.chunks = [];
-    const discard = this.discarding;
-    this.discarding = false;
-    this.setState("idle");
-    if (!discard && recorder && chunks.length > 0) {
-      const mimeType = recorder.mimeType || "video/webm";
-      this.deps.onFinalize?.(new Blob(chunks, { type: mimeType }), mimeType);
+    this.setState("finalizing");
+    try { recorder.stop(); }
+    catch (e) { if (this.recorder === recorder) this.fail(e); }
+    return true;
+  }
+
+  /** Cancellation is terminal even while native stop events are queued. */
+  cancel(): boolean {
+    if (this.state === "idle") return false;
+    const recorder = this.recorder;
+    this.discarding = true;
+    if (this.state !== "finalizing") {
+      this.setState("finalizing");
+      try { if (recorder && recorder.state !== "inactive") recorder.stop(); }
+      catch { /* discard still completes */ }
     }
+    if (this.recorder === recorder && this.state === "finalizing") this.finish();
+    return true;
+  }
+
+  private fail(error: unknown): void {
+    const recorder = this.recorder;
+    this.discarding = true;
+    // Detach callbacks and release tracks before publishing the terminal error.
+    this.finish();
+    try { if (recorder && recorder.state !== "inactive") recorder.stop(); }
+    catch { /* the owned capture tracks have already been released */ }
+    this.deps.onError?.(error);
+  }
+
+  private finish(): void {
+    const recorder = this.recorder;
+    const chunks = this.chunks;
+    const discard = this.discarding;
+    this.recorder = null;
+    this.chunks = [];
+    this.discarding = false;
+    if (recorder) {
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      recorder.onerror = null;
+    }
+    const stream = this.stream;
+    this.stream = null;
+    for (const track of new Set(stream?.getTracks?.() ?? [])) {
+      try { track.stop(); } catch { /* release the remaining tracks */ }
+    }
+    this.setState("idle");
+    if (discard) return;
+    if (!recorder || chunks.length === 0) {
+      this.deps.onError?.(new Error("Recording produced no video data"));
+      return;
+    }
+    const mimeType = recorder.mimeType || "video/webm";
+    this.deps.onFinalize?.(new Blob(chunks, { type: mimeType }), mimeType);
   }
 }

@@ -34,12 +34,13 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
 - [ ] DevTools → Application → Manifest：名称「天际来信 · WindowVerse」、图标可加载（icon.svg 至少应 200）。
 - [ ] Application → Service Workers：`sw.js` 已 activated；刷新页面后 Network 中 `/assets/*` 出现 `(ServiceWorker)` / 磁盘缓存命中。
 - [ ] 响应头：`curl -sI https://<域名>/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
+- [ ] 首次访问后等待 SW 安装及激活，关闭页面、禁用网络后重新打开（确认页面和 JS 均来自 Service Worker）。
 - [ ] 手机安装（添加到主屏幕）：以独立窗口打开，无浏览器地址栏。
 
 ## Service Worker 更新策略
 
-- 缓存名版本化（`windowverse-shell-v1`，见 `src/app/swLogic.ts`）；激活时删除旧版本缓存。
-- 导航请求 network-first：在线时永远拿新 index，**不会被旧壳卡住**；离线才回退缓存壳。
+- 缓存名含版本与构建指纹（`windowverse-shell-v2-<build>`）；Vite 生成 `sw-build.js`，安装时验证并预缓存实际构建资产图。激活时删除旧版本缓存。
+- 导航请求 network-first：在线返回部署的响应；网络不可达时回退已安装且完整预缓存的壳，不用新部署的 HTML 覆盖旧离线资产图。首次安装成功后即可离线打开。失败响应、错误 MIME 的 JS/CSS 不进入缓存。
 - 新 worker **不** `skipWaiting`：等所有旧页面关闭后自然接管，不做强制刷新。改版后用户最多多留一个旧版本会话。
 - 若需紧急失效：把 `SW_VERSION` +1 并同步 `public/sw.js` 的缓存名（单测有漂移钉），重新部署。
 

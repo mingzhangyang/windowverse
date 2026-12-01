@@ -462,9 +462,10 @@ function isCurrentShare(revision: number): boolean {
 }
 
 function setShareActionsReady(ready: boolean): void {
-  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame", "shareRecord"]) {
+  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame"]) {
     ($(id) as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled = !ready;
   }
+  setRecordUi();
 }
 
 function clearShareData(): void {
@@ -562,8 +563,6 @@ async function openShareSheet(): Promise<void> {
   // MediaRecorder/captureStream (older Safari) — note instead of a
   // dead button; image/poster export remains available there.
   $("recordNote").hidden = recordSupported;
-  ($("shareRecord") as HTMLButtonElement).disabled = !recordSupported;
-  setRecordUi();
 }
 
 function closeShareSheet(): void {
@@ -676,6 +675,7 @@ async function saveFrameImage(): Promise<void> {
       canvas.width,
       canvas.height,
       scale === 2 ? 2 : 1,
+      { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion },
     );
     const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
     if (!isCurrentShare(revision)) return;
@@ -694,8 +694,8 @@ let recorder: ShowRecorder | null = null;
 let recordTimer: number | undefined;
 
 function setRecordUi(): void {
-  const active = recorder?.isRecording ?? false;
-  ($("shareRecord") as HTMLButtonElement).disabled = active || !shareLinks;
+  const active = recorder !== null; // includes replay preparation and finalization
+  ($("shareRecord") as HTMLButtonElement).disabled = !recordSupported || active || !shareLinks;
   $("recordCancel").hidden = !active;
   if (!active) $("recordProgress").textContent = "";
 }
@@ -705,7 +705,12 @@ function stopRecordTimer(): void {
   recordTimer = undefined;
 }
 
-function finishRecordingUi(msg: string): void {
+function isCurrentRecording(session: ShowRecorder, revision: number): boolean {
+  return recorder === session && isCurrentShare(revision);
+}
+
+function finishRecordingUi(session: ShowRecorder, revision: number, msg: string): void {
+  if (!isCurrentRecording(session, revision)) return;
   stopRecordTimer();
   recorder = null;
   setRecordUi();
@@ -713,45 +718,62 @@ function finishRecordingUi(msg: string): void {
 }
 
 async function startRecording(): Promise<void> {
-  if (!recordSupported || !shareLinks || recorder) return;
+  if (!recordSupported || !shareLinks || recorder || !isCurrentShare(shareRevision)) return;
+  const revision = shareRevision;
   const shareConfig = shareLinks.config;
-  recorder = new ShowRecorder({
+  const text = state.text;
+  const session = new ShowRecorder({
     getStream: () => (canvas as any).captureStream(30),
     createRecorder: (stream, mimeType) =>
       new (globalThis as any).MediaRecorder(stream, mimeType ? { mimeType } : undefined),
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
     onFinalize: (blob, mimeType) => {
-      const name = exportFileName(state.text, shareConfig.theme, "png").replace(
+      if (!isCurrentRecording(session, revision)) return;
+      const name = exportFileName(text, shareConfig.theme, "png").replace(
         /\.png$/,
         `.${fileExtensionForMime(mimeType)}`,
       );
-      downloadBlob(blob, name);
-      finishRecordingUi("录像已保存");
+      try {
+        downloadBlob(blob, name);
+        finishRecordingUi(session, revision, "录像已保存");
+      } catch {
+        finishRecordingUi(session, revision, "录像保存失败，请重试");
+      }
     },
-    onError: () => finishRecordingUi("录制失败，请重试"),
+    onError: () => finishRecordingUi(session, revision, "录制失败，请重试"),
   });
+  recorder = session;
+  setRecordUi();
+  $("recordProgress").textContent = "正在准备录制…";
   // Restart the show from zero, then record it live (§14 flow).
   await applyConfig("replay");
-  if (!recorder) return; // the sheet was closed while the show reloaded
-  if (!recorder.start()) {
-    finishRecordingUi("录制启动失败");
+  if (!isCurrentRecording(session, revision)) return;
+  if (!loaded || !session.start()) {
+    finishRecordingUi(session, revision, "录制启动失败");
     return;
   }
-  setRecordUi();
+  if (!isCurrentRecording(session, revision)) return;
   $("shareStatus").textContent = "";
   const duration = player.engine.durationMs;
   recordTimer = window.setInterval(() => {
+    if (!isCurrentRecording(session, revision)) return;
     const elapsed = player.engine.elapsedMs;
     $("recordProgress").textContent =
       `录制中 ${(elapsed / 1000).toFixed(1)}s / ${(duration / 1000).toFixed(1)}s`;
-    if (duration > 0 && elapsed >= duration) recorder?.stop();
+    if (duration > 0 && elapsed >= duration) {
+      stopRecordTimer();
+      $("recordProgress").textContent = "正在生成录像…";
+      session.stop();
+    }
   }, 200);
 }
 
 function cancelRecording(): void {
-  if (!recorder) return;
-  recorder.cancel();
-  finishRecordingUi("已取消录制");
+  const session = recorder;
+  if (!session) return;
+  const revision = shareRevision;
+  session.cancel();
+  finishRecordingUi(session, revision, "已取消录制");
 }
 
 // ---------------------------------------------------------------------------
@@ -1023,6 +1045,6 @@ void init();
 // best-effort; the app is fully functional without it.
 if ((import.meta as any).env?.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js").catch(() => {});
+    void navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
   });
 }

@@ -14,10 +14,11 @@
 // The worker never calls skipWaiting: an updated worker waits until all
 // old clients are gone (conservative update flow, no forced reloads).
 
-export const SW_VERSION = 1;
+export const SW_VERSION = 2;
+// Prefix; production appends the build fingerprint to isolate waiting workers.
 export const SW_CACHE_NAME = `windowverse-shell-v${SW_VERSION}`;
 
-/** Files precached on install: the app shell + installability assets. */
+/** Static precache entries; the production worker also includes the emitted build graph. */
 export const SW_PRECACHE: readonly string[] = [
   "/",
   "/index.html",
