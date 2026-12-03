@@ -49,6 +49,47 @@ test("play link with a corrupt config shows the friendly error, never a blank pa
   await expect(page.locator("#playError")).toBeVisible();
   await expect(page.locator("#playErrorBtn")).toBeVisible();
   await expect(page.locator("#panel")).toBeHidden();
+  // Decoder internals (JSON errors, garbled bytes) never reach the recipient.
+  const friendly = "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。";
+  await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
+  await page.goto("/#c=garbage&play=1");
+  await page.reload();
+  await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
+});
+
+test("editor with a corrupt link explains it without decoder internals", async ({ page }) => {
+  await page.goto("/#c=not-a-real-config");
+  // The fallback show has loaded, and the warning is still on screen.
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/);
+  await expect(page.locator("#unitLine")).not.toHaveText("");
+  const warning = page.locator("#stageError");
+  await expect(warning).toBeVisible();
+  await expect(warning).toHaveText("分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。");
+  // Later successful loads (edits) do not dismiss it; only the user does.
+  await page.locator("#btnReplay").click();
+  await expect(page.locator("#unitLine")).not.toHaveText("");
+  await expect(warning).toBeVisible();
+  await warning.click();
+  await expect(warning).toBeHidden();
+});
+
+test("share sheet export controls keep their labels on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareCopy")).toBeEnabled();
+  for (const id of ["#sharePoster", "#shareFrame", "#shareCopy"]) {
+    const box = await page.locator(id).boundingBox();
+    expect(box, id).not.toBeNull();
+    // One text line: the button is wider than it is tall.
+    expect(box!.width, id).toBeGreaterThan(box!.height);
+  }
+  await page.setViewportSize({ width: 360, height: 640 });
+  for (const id of ["#sharePoster", "#shareFrame"]) {
+    const box = (await page.locator(id).boundingBox())!;
+    expect(box.width, id).toBeGreaterThan(box.height);
+    expect(box.x + box.width, id).toBeLessThanOrEqual(360);
+  }
 });
 
 
@@ -134,7 +175,8 @@ test("share dialog contains keyboard focus, blocks editor shortcuts and restores
   await expect(page.locator("#shareClose")).toBeFocused();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.locator("#sharePoster")).toBeFocused();
+  // Focus wraps to the last control in the dialog (the recorder, M6).
+  await expect(page.locator("#shareRecord")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator("#shareClose")).toBeFocused();
   for (const key of ["r", "f", "h", "ArrowLeft", "ArrowRight"]) await page.keyboard.press(key);

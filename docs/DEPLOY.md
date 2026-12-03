@@ -13,18 +13,20 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
 3. **自定义域名**（可选）：Pages 项目 → Custom domains，按向导添加；DNS 在 Cloudflare 时自动完成。
 4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
-## 待上传的二进制资产（重要）
+## 二进制资产
 
-推送通道只支持文本文件，以下 PNG 在本地仓库已生成并提交，但**需要经 GitHub 网页手动上传**到仓库对应路径（与 og-image.png 在 M5 的处理相同）：
+以下 PNG 已提交在仓库中（`public/`），构建时原样复制进 `dist/`；CI 会检查它们存在于构建产物里：
 
-| 文件 | 用途 |
-| --- | --- |
-| `public/og-image.png` | 社交分享预览图（M5 已交付，确认是否已上传） |
-| `public/icon-192.png` | PWA 图标 192 |
-| `public/icon-512.png` | PWA 图标 512 |
-| `public/icon-maskable-512.png` | PWA maskable 图标 |
+| 文件 | 用途 | 重新生成 |
+| --- | --- | --- |
+| `public/og-image.png` | 社交分享预览图（1200×630） | `node scripts/render-m5.mjs` |
+| `public/icon-192.png` | PWA 图标 192 / apple-touch-icon | `node scripts/render-m6.mjs` |
+| `public/icon-512.png` | PWA 图标 512 | `node scripts/render-m6.mjs` |
+| `public/icon-maskable-512.png` | PWA maskable 图标 | `node scripts/render-m6.mjs` |
 
-未上传时的影响（优雅降级）：OG 预览无图、PWA 安装图标回退到矢量 `icon.svg`（manifest 中列为首选）。功能不受影响。重新生成：`node scripts/render-m5.mjs`（og）、`node scripts/render-m6.mjs`（图标）。
+## 持续集成
+
+`.github/workflows/ci.yml` 在每个 PR 与 main 推送上运行：`npm run typecheck`、`npm test`、`npm run build`（与 Pages 相同的构建命令）、构建产物清单检查，以及 Playwright 端到端测试（`npx playwright test`，配置会自动启动 Vite 开发服务器）。
 
 ## 部署后核对
 

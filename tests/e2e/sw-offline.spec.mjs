@@ -16,7 +16,12 @@ test("first offline launch works on a host redirecting /index.html to /", async 
     ["/icon.svg", ["image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg"/>']],
   ]);
   const server = createServer((req, res) => {
-    res.setHeader("Cache-Control", "no-store");
+    // no-cache (as public/_headers serves the shell) forces revalidation, so
+    // the offline pass cannot be satisfied by the HTTP cache. Not no-store:
+    // Chromium stalls a SW install fetch of a no-store script the page has
+    // just loaded, so the worker never installs (production assets are
+    // immutable, never no-store).
+    res.setHeader("Cache-Control", "no-cache");
     if (req.url === "/index.html") { res.writeHead(308, { Location: "/" }); res.end(); return; }
     const file = files.get(req.url);
     if (!file) { res.writeHead(404); res.end(); return; }
