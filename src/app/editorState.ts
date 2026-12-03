@@ -10,7 +10,7 @@
 // validated with user-facing Chinese messages before anything reaches the
 // engine (the running show is never torn down by a bad edit).
 
-import { t } from "./i18n";
+import { t, getLang, type Lang } from "./i18n";
 import {
   createDefaultShowConfig,
   validateShowConfig,
@@ -180,6 +180,26 @@ export function stateFromConfig(cfg: ShowConfig): EditorState {
 
 export function defaultEditorState(): EditorState {
   return stateFromConfig(createDefaultShowConfig());
+}
+
+/**
+ * The show a new visitor starts with (and 「恢复默认」/ Reset returns to),
+ * in their interface language. Chinese is the engine default; English
+ * lights "Miss you ♡" letter by letter (the spaces become short pauses).
+ * Letter by letter keeps every glyph on a single display building: words
+ * spanning several buildings are mapped by row-from-top, which misaligns
+ * letters across buildings of different heights (known mapper issue).
+ * Share-link encoding is unaffected: it diffs against the engine default.
+ */
+export function starterShowConfig(lang: Lang = getLang()): ShowConfig {
+  const cfg = createDefaultShowConfig();
+  if (lang !== "en") return cfg;
+  const text = "Miss you ♡";
+  return { ...cfg, title: text, scenes: [{ text }] };
+}
+
+export function starterEditorState(lang: Lang = getLang()): EditorState {
+  return stateFromConfig(starterShowConfig(lang));
 }
 
 // ---------------------------------------------------------------------------

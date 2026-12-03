@@ -52,3 +52,20 @@ describe("copy tables", () => {
     for (const [zh, en] of Object.entries(HTML_EN)) expect(CJK.test(en), zh).toBe(false);
   });
 });
+
+describe("starter show per language", () => {
+  it("Chinese keeps the engine default; English lights 'Miss you ♡' letter by letter", async () => {
+    const { starterShowConfig, starterEditorState } = await import("../../src/app/editorState");
+    const { createDefaultShowConfig, validateShowConfig } = await import("../../src/engine/config/showConfig");
+    const { segmentSceneText } = await import("../../src/engine/animation/schedule");
+    const { encodeShowConfig } = await import("../../src/sharing/codec/codec");
+    expect(starterShowConfig("zh")).toEqual(createDefaultShowConfig());
+    const en = starterShowConfig("en");
+    expect(validateShowConfig(en).ok).toBe(true);
+    expect(en.title).toBe("Miss you ♡");
+    expect(en.playback.mode).toBe("per-char");
+    expect(segmentSceneText(en.scenes[0]!.text, en.playback.mode)).toEqual([..."Miss you ♡"]);
+    expect(starterEditorState("en").text).toBe("Miss you ♡");
+    expect((await encodeShowConfig(en)).length).toBeLessThan(30);
+  });
+});

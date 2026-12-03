@@ -14,7 +14,8 @@ import {
   LEGACY_DRAFT_KEY,
   aspectValue,
   configFromState,
-  defaultEditorState,
+  starterEditorState,
+  starterShowConfig,
   initialQualityLevel,
   parseDraft,
   qualityLevel,
@@ -37,7 +38,6 @@ import {
 import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
 import { setWebmDuration } from "./app/webmDuration";
 import {
-  createDefaultShowConfig,
   type PlaybackMode,
   type ShowConfig,
   type ThemeId,
@@ -68,8 +68,8 @@ const PHASE_KEYS: Record<string, MessageKey> = { enter: "phaseEnter", hold: "pha
 const ASPECT_KEYS: Record<string, MessageKey> = { "16:9": "aspect169", "9:16": "aspect916", "1:1": "aspect11", "4:5": "aspect45" };
 const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"];
 
-let state: EditorState = defaultEditorState();
-let cfg: ShowConfig = createDefaultShowConfig();
+let state: EditorState = starterEditorState();
+let cfg: ShowConfig = starterShowConfig();
 let loaded = false;
 let hasLoadedOnce = false;
 let loadRevision = 0;
@@ -357,6 +357,9 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
 }
 
 let applyTimer: number | undefined;
+// True once the stage shows a show opened from a share link: a language
+// switch must then never swap its text for the other language's starter.
+let showFromLink = false;
 function scheduleApply(delayMs: number): void {
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
@@ -925,18 +928,19 @@ function wireControls(): void {
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
+    showFromLink = false;
     input("shareUrlFallback").hidden = true;
     try {
       localStorage.removeItem(DRAFT_KEY);
       localStorage.removeItem(LEGACY_DRAFT_KEY);
     } catch { /* ignore */ }
-    state = defaultEditorState();
+    state = starterEditorState();
     syncDomFromState();
     player.setQualityOverride(null);
     applyLayout();
     history.replaceState(null, "", location.pathname);
     knownHash = location.hash;
-    void applyConfig("play", createDefaultShowConfig());
+    void applyConfig("play", starterShowConfig());
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1067,6 +1071,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   hideStageError();
   const quality = state.quality;
   state = { ...stateFromConfig(next), quality };
+  showFromLink = true;
   syncDomFromState();
   applyLayout();
   await applyConfig("play", next);
@@ -1099,8 +1104,17 @@ async function init(): Promise<void> {
   }
   relocalizeEditor();
   $("langToggle").addEventListener("click", () => {
-    setLang(getLang() === "en" ? "zh" : "en");
+    // An untouched starter show follows the language (我想你了♡ <-> Miss you ♡);
+    // anything the user wrote or loaded from a link stays as it is.
+    const before = getLang();
+    const untouched = !showFromLink && JSON.stringify({ ...state, quality: "auto" }) === JSON.stringify(starterEditorState(before));
+    setLang(before === "en" ? "zh" : "en");
     relocalizeEditor();
+    if (untouched) {
+      state = { ...starterEditorState(), quality: state.quality };
+      window.clearTimeout(applyTimer);
+      void applyConfig(undefined, starterShowConfig());
+    }
     syncDomFromState();
     player.emitStatus();
     showStatus("");
@@ -1127,6 +1141,7 @@ async function init(): Promise<void> {
   const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
   const shareError = !!route.encoded && !shared;
   if (shared) {
+    showFromLink = true;
     cfg = shared;
     state = stateFromConfig(cfg);
     // Shared show content wins; rendering quality is a local preference.

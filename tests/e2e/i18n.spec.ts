@@ -26,6 +26,11 @@ test.describe("English browser", () => {
     await expect(page.locator("#unitLine")).toContainText("Lighting:");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("Midnight Gold");
     await expect(page.locator("#text")).toHaveAttribute("placeholder", "e.g. Miss you");
+    // English visitors start with an English show, lit letter by letter.
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    await expect(page.locator("#pbMode")).toHaveValue("per-char");
+    await expect(page.locator("#unitLine")).toContainText(/Lighting: [Misyou♡ ]/);
+    await expect(page.locator("#noteLine")).toHaveText("");
     expect(await panelCopy(page)).not.toMatch(CJK);
 
     const toggle = page.locator("#langToggle");
@@ -37,6 +42,9 @@ test.describe("English browser", () => {
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("午夜鎏金");
     await expect(page.locator("#unitLine")).toContainText("正在点亮");
     await expect(toggle).toHaveText("EN");
+    // The untouched starter show follows the language.
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await expect(page.locator("#pbMode")).toHaveValue("per-char");
 
     // The choice sticks across reloads, then switches back cleanly.
     await page.reload();
@@ -44,7 +52,32 @@ test.describe("English browser", () => {
     await expect(page.locator("#btnShare")).toHaveText("分享");
     await toggle.click();
     await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     expect(await panelCopy(page)).not.toMatch(CJK);
+  });
+
+  test("text the user wrote, or a show from a link, survives a language switch; Reset uses the current language", async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await page.locator("#text").fill("Happy birthday");
+    await page.waitForTimeout(600);
+    await page.locator("#langToggle").click();
+    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#text")).toHaveValue("Happy birthday");
+    await page.locator("#btnReset").click();
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await page.locator("#langToggle").click();
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    await page.locator("#btnReset").click();
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+
+    // A Chinese sender's default show, opened in English, stays Chinese.
+    await page.goto("about:blank");
+    await page.goto("/#c=b.AAA");
+    await editorReady(page);
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await page.locator("#langToggle").click();
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
   });
 
   test("a play link opens in the recipient's language", async ({ page, browser }) => {

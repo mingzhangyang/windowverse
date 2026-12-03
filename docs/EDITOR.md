@@ -131,6 +131,15 @@ after, it spans ~91px with correct proportions.
   index.html gains Chinese copy without a translation or the tables drift.
 - The `EN` / `中文` button in the panel header switches in place (static copy,
   selects, theme cards, aspect buttons, status lines) and remembers the choice.
+- Starter show (first visit, and Reset): Chinese gets the engine default
+  「我想你了♡」; English gets "Miss you ♡" letter by letter
+  (`starterShowConfig` in editorState.ts). Switching language swaps an
+  untouched starter show for the other language's; edited text and shows
+  opened from a link are never replaced.
+- Known issue: words that span several display buildings (per-word /
+  whole modes) are placed by row-from-top, so letters shift vertically
+  across buildings of different heights. The English starter avoids it by
+  lighting one letter per building.
 - Play links carry no UI language: the recipient's browser decides. The
   poster uses the sender's UI language. Share links and the show itself are
   unchanged by the language.
