@@ -59,8 +59,18 @@ test("play link with a corrupt config shows the friendly error, never a blank pa
 
 test("editor with a corrupt link explains it without decoder internals", async ({ page }) => {
   await page.goto("/#c=not-a-real-config");
-  await expect(page.locator("#stageError")).toContainText("分享链接已损坏或不完整");
-  await expect(page.locator("#stageError")).not.toContainText(/JSON|token|encoding/i);
+  // The fallback show has loaded, and the warning is still on screen.
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/);
+  await expect(page.locator("#unitLine")).not.toHaveText("");
+  const warning = page.locator("#stageError");
+  await expect(warning).toBeVisible();
+  await expect(warning).toHaveText("分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。");
+  // Later successful loads (edits) do not dismiss it; only the user does.
+  await page.locator("#btnReplay").click();
+  await expect(page.locator("#unitLine")).not.toHaveText("");
+  await expect(warning).toBeVisible();
+  await warning.click();
+  await expect(warning).toBeHidden();
 });
 
 test("share sheet export controls keep their labels on one line", async ({ page }) => {

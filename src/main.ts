@@ -343,7 +343,8 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
       loaded = true;
       hasLoadedOnce = true;
       endLoadingVisual();
-      hideStageError();
+      // #stageError only carries the startup corrupt-link warning; it stays
+      // until the user dismisses it (load failures use the status line).
       persistSoon();
     }
   } catch (e) {
