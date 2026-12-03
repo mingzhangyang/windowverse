@@ -52,11 +52,28 @@ export function absolutizeSocialMeta(html: string, siteUrl: string | undefined):
     .replace(/(<link rel="manifest"[^>]*\/>)/, `<link rel="canonical" href="${site}/"/>\n$1`);
 }
 
-export default defineConfig(({ mode }) => ({
+/** robots.txt for `origin` (a value from resolveSiteUrl). */
+export function robotsTxt(origin: string): string {
+  return `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
+}
+
+/** The one-URL sitemap for `origin` (a value from resolveSiteUrl). */
+export function sitemapXml(origin: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc></url>\n</urlset>\n`;
+}
+
+export default defineConfig(({ mode }) => {
+  // One origin for canonical, og:url/og:image, robots.txt and sitemap.xml.
+  const site = resolveSiteUrl(loadEnv(mode, ".", "SITE_"));
+  return {
   build: { target: "es2022" },
   plugins: [{
     name: "skyletter-social-meta",
-    transformIndexHtml: (html) => absolutizeSocialMeta(html, resolveSiteUrl(loadEnv(mode, ".", "SITE_"))),
+    transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(site) });
+      this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml(site) });
+    },
   }, {
     name: "skyletter-offline-build",
     apply: "build",
@@ -78,4 +95,5 @@ export default defineConfig(({ mode }) => ({
       });
     } },
   }],
-}));
+};
+});

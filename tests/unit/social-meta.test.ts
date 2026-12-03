@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { PRODUCTION_ORIGIN, absolutizeSocialMeta, resolveSiteUrl } from "../../vite.config";
+import { PRODUCTION_ORIGIN, absolutizeSocialMeta, resolveSiteUrl, robotsTxt, sitemapXml } from "../../vite.config";
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -69,9 +69,9 @@ describe("pages.dev host (release)", () => {
     expect(headers).toMatch(/^https:\/\/:project\.pages\.dev\/\*\n {2}X-Robots-Tag: noindex$/m);
     expect(headers).not.toMatch(/^\/\*[^\n]*\n(?: {2}[^\n]*\n)*? {2}X-Robots-Tag/m);
   });
-  it("ships a real robots.txt instead of the HTML fallback", () => {
-    const robots = readFileSync(new URL("../../public/robots.txt", import.meta.url), "utf8");
-    expect(robots).toMatch(/^User-agent: \*$/m);
-    expect(robots).toContain("Sitemap: https://skyletter.orangely.xyz/sitemap.xml");
+  it("generates robots.txt and sitemap.xml for the resolved origin", () => {
+    expect(robotsTxt(PRODUCTION_ORIGIN)).toMatch(/^User-agent: \*$/m);
+    expect(robotsTxt(PRODUCTION_ORIGIN)).toContain("Sitemap: https://skyletter.orangely.xyz/sitemap.xml");
+    expect(sitemapXml("https://staging.example.dev")).toContain("<loc>https://staging.example.dev/</loc>");
   });
 });

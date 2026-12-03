@@ -61,7 +61,7 @@
 - [ ] `curl -sI https://skyletter.orangely.xyz/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
 - [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`，并有 `<link rel="canonical" href="https://skyletter.orangely.xyz/">`。
 - [ ] 控制台 CSP 报错只允许一类：Bot Fight Mode 注入的 `/cdn-cgi/challenge-platform` 内联脚本被拦截（预期，见 [DEPLOY.md](DEPLOY.md#cloudflare-区域设置orangelyxyz)）；`static.cloudflareinsights.com` 的统计脚本能加载，Web Analytics 面板有访问数据。不要为消除该报错放宽 `script-src`。
-- [ ] `node scripts/check-analytics-privacy.mjs` 输出 `no letter content in any analytics payload`（检查统计上报的完整内容不含信件内容）。
+- [ ] 部署后对正式域名运行 `node scripts/check-analytics-privacy.mjs`，以退出码 0 结束并输出 `RESULT: PASS`：统计脚本在线上 CSP 下能加载，编辑器、粘贴分享链接、播放页三个场景各有上报，且所有上报都不含信件内容。`--bypass-csp` 是诊断模式，不算验收。
 - [ ] `curl -sI https://skyletter-7pq.pages.dev/` 返回 `301` 跳到 `https://skyletter.orangely.xyz/`（若暂未配置跳转，至少应带 `x-robots-tag: noindex`）；`curl -sI https://skyletter.orangely.xyz/` 不带 `x-robots-tag`；`/robots.txt` 与 `/sitemap.xml` 返回文本而不是首页 HTML。
 - [ ] `curl -sI https://skyletter.orangely.xyz/sw.js` 应为 `cache-control: no-cache`；若是 `max-age=14400`，把区域的浏览器缓存 TTL 改为遵循现有标头。
 - [ ] 用各平台的分享调试工具（Facebook Sharing Debugger、X Card Validator）及微信内发送链接，预览图与标题正确。

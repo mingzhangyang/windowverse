@@ -1,70 +1,178 @@
 // Post-deploy privacy check for Cloudflare Web Analytics (docs/RELEASE.md).
-// Loads the live site with a unique marker as the letter, in the editor, after
-// a hash-only link paste, and in the play view; captures every analytics
-// report (never forwarded) and fails if any part of one — URL, body or
-// headers — contains the marker, the encoded #c= payload, "#c=" or "play=1".
-// The page's CSP is stripped in this browser only, so the edge-injected
-// beacon runs exactly as the production CSP allows it to.
-// Usage: node scripts/check-analytics-privacy.mjs [origin]
+//
+// Release acceptance (default): load the deployed site with its real CSP and
+//   1. require the edge-injected beacon (static.cloudflareinsights.com) to
+//      load and run under that CSP (no violation for it);
+//   2. exercise three scenarios with unique marker letters, each a valid share
+//      link: the editor, a hash-only paste of another share link into an open
+//      editor (flushed only after the paste), and the recipient play view;
+//   3. capture every analytics report (never forwarded) per scenario, require
+//      at least one report from each, and fail if any report's URL, body or
+//      headers contain a marker, an encoded #c= payload, "#c=" or "play=1".
+// --bypass-csp: diagnostic only (e.g. before the CSP allows the beacon);
+//   strips the CSP in this browser and can never count as release acceptance.
+//
+// Cloudflare injects the beacon on the custom domain only (not on *.pages.dev
+// previews), so acceptance runs against production after a deploy.
+//
+// Usage: node scripts/check-analytics-privacy.mjs [origin] [--bypass-csp]
 //   CHROMIUM_PATH=/path/to/chromium   optional browser binary
-//   HTTPS_PROXY=http://proxy:port     optional proxy
+//   HTTPS_PROXY=http://proxy:port     optional proxy (TLS-intercepting proxies
+//                                     need certificate errors ignored)
 import { chromium } from "@playwright/test";
-const B = (process.argv[2] || "https://skyletter.orangely.xyz").replace(/\/+$/, "");
-const MARK = "QZXMARK" + Date.now().toString(36).toUpperCase();
+
+const args = process.argv.slice(2);
+const BYPASS = args.includes("--bypass-csp");
+const B = (args.find((a) => !a.startsWith("--")) || "https://skyletter.orangely.xyz").replace(/\/+$/, "");
+const stamp = Date.now().toString(36).toUpperCase();
+const MARK_A = "QZXA" + stamp;
+const MARK_B = "QZXB" + stamp;
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-const b = await chromium.launch({
+
+const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
   ...(proxy ? { proxy: { server: proxy } } : {}),
 });
-// A TLS-intercepting proxy needs its CA trusted; skip that only behind one.
-const ctx = await b.newContext({ ignoreHTTPSErrors: !!proxy, serviceWorkers: "block" });
-const sent = [];
-const capture = async (route) => {
+const ctx = await browser.newContext({ ignoreHTTPSErrors: !!proxy, serviceWorkers: "block" });
+
+const reports = []; // { scenario, url, body, headers }
+const violations = []; // CSP violations seen by pages
+const scenarioOf = new Map(); // Page -> current scenario label
+let beaconLoaded = 0;
+
+await ctx.addInitScript(() => {
+  document.addEventListener("securitypolicyviolation", (e) =>
+    console.log(`__csp__ ${e.violatedDirective} ${e.blockedURI}`));
+});
+ctx.on("console", (m) => { if (m.text().startsWith("__csp__ ")) violations.push(m.text().slice(8)); });
+ctx.on("response", (r) => {
+  if (/^https:\/\/static\.cloudflareinsights\.com\/beacon/.test(r.url()) && r.ok()) beaconLoaded++;
+});
+
+async function capture(route) {
   const r = route.request();
-  sent.push({ url: r.url(), body: r.postData() || "", headers: JSON.stringify(await r.allHeaders()) });
-  await route.fulfill({ status: 204, body: "" });
-};
-await ctx.route(/cloudflareinsights\.com\/cdn-cgi\/rum/, capture); // never forwarded
+  let page = null;
+  try { page = r.frame().page(); } catch { /* sendBeacon after unload */ }
+  reports.push({
+    scenario: (page && scenarioOf.get(page)) || "after-unload",
+    url: r.url(),
+    body: r.postData() || "",
+    headers: JSON.stringify(await r.allHeaders()),
+  });
+  await route.fulfill({ status: 204, body: "" }); // never forwarded
+}
+await ctx.route(/cloudflareinsights\.com\/cdn-cgi\/rum/, capture);
 await ctx.route(B + "/**", async (route) => {
   const r = route.request();
   if (r.url().includes("/cdn-cgi/rum")) return capture(route);
-  if (r.resourceType() !== "document") return route.continue();
-  const res = await route.fetch(); // drop CSP so the injected beacon runs as if allowed (as PR #10 allows it)
-  const headers = { ...res.headers() }; delete headers["content-security-policy"];
+  if (!BYPASS || r.resourceType() !== "document") return route.continue();
+  const res = await route.fetch();
+  const headers = { ...res.headers() };
+  delete headers["content-security-policy"];
   await route.fulfill({ response: res, headers });
 });
-// 1) editor: type the marker so it lands in the URL hash and the local draft
-const p = await ctx.newPage();
-await p.goto(B + "/");
-await p.waitForFunction(() => document.getElementById("unitLine").textContent !== "", null, { timeout: 30000 });
-await p.fill("#text", MARK);
-await p.waitForFunction(() => location.hash.length > 10 && localStorage.getItem("skyletter.draft.v1")?.includes("QZX"), null, { timeout: 15000 });
-const hashA = await p.evaluate(() => location.hash);
-// 2) paste another link into the open tab (hashchange), then 3) open a play link
-await p.evaluate(() => { location.hash = "#c=raw.eyJ4IjoxfQ"; });
-await p.waitForTimeout(1500);
-await p.evaluate((h) => { location.hash = h; }, hashA);
-await p.waitForTimeout(2500);
-const q = await ctx.newPage();
-await q.goto(B + "/" + hashA + "&play=1");
-await q.waitForTimeout(4000);
-for (const pg of [q, p]) { await pg.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }); await pg.close({ runBeforeUnload: true }); }
-await new Promise((r) => setTimeout(r, 2000));
-const fragment = decodeURIComponent(hashA.slice(3));
-const needles = { marker: MARK, encodedFragment: fragment.slice(3, 40), hashKey: "#c=", hashKeyEnc: "%23c%3D", play: "play=1" };
-console.log("payloads captured:", sent.length, "| marker:", MARK);
-let leaks = 0;
-for (const s of sent) {
-  const all = s.url + "\n" + s.body + "\n" + s.headers;
-  const hits = Object.entries(needles).filter(([, v]) => all.includes(v)).map(([k]) => k);
-  leaks += hits.length;
-  let loc = ""; try { loc = JSON.parse(s.body).location ?? ""; } catch {}
-  console.log(`- ${s.body.length}B location=${loc} hits=${JSON.stringify(hits)}`);
+
+const editorReady = (page) => page.waitForFunction(
+  () => document.getElementById("unitLine")?.textContent !== "", null, { timeout: 30000 });
+async function hide(page) {
+  // Ask the beacon to flush, as a backgrounded tab would.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }).catch(() => {});
+  await page.waitForTimeout(1500);
 }
-await b.close();
-if (sent.length === 0) {
-  console.log("RESULT: no analytics reports captured (beacon not injected?) — nothing verified");
-  process.exit(2);
+async function typeLetter(page, text) {
+  await page.fill("#text", text);
+  await page.waitForFunction((t) => {
+    const d = localStorage.getItem("skyletter.draft.v1");
+    return d && d.includes(t) && location.hash.startsWith("#c=");
+  }, text, { timeout: 20000 });
+  await page.waitForTimeout(800); // let the URL mirror settle on this letter
+  return page.evaluate(() => location.hash);
 }
-console.log(leaks === 0 ? "RESULT: no letter content in any analytics payload" : "RESULT: LEAK FOUND");
-process.exit(leaks === 0 ? 0 : 1);
+
+// Scenario 1: editor. Create two valid share links (letters A and B).
+const editor = await ctx.newPage();
+scenarioOf.set(editor, "setup");
+await editor.goto(B + "/");
+await editorReady(editor);
+const hashB = await typeLetter(editor, MARK_B);
+const hashA = await typeLetter(editor, MARK_A);
+await editor.goto("about:blank");
+
+const p1 = await ctx.newPage();
+scenarioOf.set(p1, "editor");
+await p1.goto(B + "/" + hashA);
+await editorReady(p1);
+await p1.waitForTimeout(2500);
+await hide(p1); // flush: reported while the editor shows link A
+await p1.close({ runBeforeUnload: true });
+
+// Scenario 2: a fresh editor on link A, then paste share link B into the open
+// tab (hash-only navigation). The beacon flushes once per page load, so the
+// flush happens only after the paste: that report is made with link B in the
+// address bar, i.e. exactly when a fragment leak would show up.
+const p2 = await ctx.newPage();
+scenarioOf.set(p2, "hash-paste:before");
+await p2.goto(B + "/" + hashA);
+await editorReady(p2);
+await p2.waitForTimeout(1500);
+await p2.evaluate((h) => { location.hash = h; }, hashB);
+scenarioOf.set(p2, "hash-paste");
+await p2.waitForFunction((t) => document.getElementById("text").value === t, MARK_B, { timeout: 20000 });
+await p2.waitForTimeout(2500);
+await hide(p2);
+await p2.close({ runBeforeUnload: true });
+
+// Scenario 3: the recipient play view for link A.
+const p3 = await ctx.newPage();
+scenarioOf.set(p3, "play");
+await p3.goto(B + "/" + hashA + "&play=1");
+await p3.waitForSelector("#playChrome:not([hidden])", { timeout: 30000 });
+await p3.waitForTimeout(2500);
+await hide(p3);
+await p3.close({ runBeforeUnload: true });
+await new Promise((r) => setTimeout(r, 1500));
+await browser.close();
+
+// ---- verdict ---------------------------------------------------------------
+const needles = {
+  markerA: MARK_A,
+  markerB: MARK_B,
+  payloadA: decodeURIComponent(hashA.slice(3)).slice(3, 40),
+  payloadB: decodeURIComponent(hashB.slice(3)).slice(3, 40),
+  "#c=": "#c=",
+  "%23c%3D": "%23c%3D",
+  "play=1": "play=1",
+};
+let failed = false;
+const fail = (msg) => { failed = true; console.log("FAIL: " + msg); };
+
+console.log(`origin ${B}${BYPASS ? "  [--bypass-csp DIAGNOSTIC: not release acceptance]" : ""}`);
+console.log(`beacon script loaded: ${beaconLoaded}`);
+const beaconBlocked = violations.filter((v) => v.includes("cloudflareinsights"));
+const otherViolations = violations.filter((v) => !v.includes("cloudflareinsights") && !/inline$/.test(v));
+if (!beaconLoaded) fail("the analytics beacon script never loaded");
+if (beaconBlocked.length) fail(`CSP blocks the analytics beacon: ${beaconBlocked[0]}`);
+if (otherViolations.length) fail(`unexpected CSP violations: ${otherViolations.join(" | ")}`);
+
+for (const scenario of ["editor", "hash-paste", "play"]) {
+  const mine = reports.filter((r) => r.scenario === scenario);
+  if (!mine.length) fail(`no analytics report observed for scenario "${scenario}"`);
+  console.log(`scenario ${scenario}: ${mine.length} report(s)`);
+}
+for (const r of reports) {
+  const all = `${r.url}\n${r.body}\n${r.headers}`;
+  const hits = Object.entries(needles).filter(([, v]) => v && all.includes(v)).map(([k]) => k);
+  let loc = "";
+  try { loc = JSON.parse(r.body).location ?? ""; } catch { /* not JSON */ }
+  console.log(`  [${r.scenario}] ${r.body.length}B location=${loc} hits=${JSON.stringify(hits)}`);
+  if (hits.length) fail(`letter content in a "${r.scenario}" report: ${hits.join(", ")}`);
+}
+if (BYPASS) {
+  console.log(failed ? "RESULT: FAIL (diagnostic)" : "RESULT: diagnostic passed (CSP bypassed; NOT release acceptance)");
+  process.exit(failed ? 1 : 3);
+}
+console.log(failed ? "RESULT: FAIL" : "RESULT: PASS: beacon allowed by the production CSP; no letter content in any report across all three scenarios");
+process.exit(failed ? 1 : 0);

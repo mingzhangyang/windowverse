@@ -21,9 +21,11 @@
 # links, the service worker and the manifest. The one exception is Cloudflare
 # Web Analytics (cookieless): its beacon script loads from
 # static.cloudflareinsights.com and reports to /cdn-cgi/rum (same origin, or
-# cloudflareinsights.com for a manual snippet). Verified on the live site: it
-# reports the page URL without the #c= fragment, so letters never leave the
-# browser. Inline scripts stay blocked (e.g. Bot Fight Mode JS detections).
+# cloudflareinsights.com for a manual snippet). The CSP only limits where it
+# loads from, not what it reports: the beacon runs in-page and could read the
+# #c= fragment. Observed reports carry the URL without it; each deploy is
+# checked with scripts/check-analytics-privacy.mjs (docs/RELEASE.md).
+# Inline scripts stay blocked (e.g. Bot Fight Mode JS detections).
 /*
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff

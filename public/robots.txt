@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://skyletter.orangely.xyz/sitemap.xml

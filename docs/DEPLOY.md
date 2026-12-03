@@ -56,7 +56,7 @@
 
 上线后实测发现两处区域级设置会影响本站，需在 orangely.xyz 区域里调整：
 
-- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。统计脚本在页面里运行，技术上能读到 `#` 片段，CSP 只能限制它的来源、管不了它上报什么；所以每次部署后跑 `node scripts/check-analytics-privacy.mjs`，用独特标记作信件内容，检查编辑器、粘贴新链接和播放页三种场景下全部上报的 URL、正文和请求头都不含信件内容（目前实测上报的 `location` 只有 `https://skyletter.orangely.xyz/`）。Bot Fight Mode 是整个 orangely.xyz 区域的设置，**保留开启**：它的「JavaScript 检测」注入的是每次请求都不同的内联脚本，CSP 无法按哈希放行，静态站点也无法生成 nonce，所以在本站会被拦截——控制台出现 `/cdn-cgi/challenge-platform` 相关的 CSP 报错属于预期，不影响站点功能、访问统计和 Bot Fight Mode 的其他判断，也不影响区域内其他站点。不要为此在 `script-src` 里加 `'unsafe-inline'`：那会关掉 CSP 对内联脚本注入的防护。
+- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。统计脚本在页面里运行，技术上能读到 `#` 片段，CSP 只能限制它的来源、管不了它上报什么；所以每次部署后对正式域名跑 `node scripts/check-analytics-privacy.mjs`：它保留线上真实 CSP，要求统计脚本能在该 CSP 下加载运行，用两封带独特标记的有效分享链接分别覆盖编辑器、在已打开页面里粘贴另一条分享链接、播放页三个场景，每个场景都必须观察到上报，且全部上报（URL、正文、请求头）里不得出现标记、编码后的 `#c=` 内容、`#c=` 或 `play=1`。统计脚本只注入在正式域名上，`*.pages.dev` 预览上无法验收。`--bypass-csp` 只用于诊断（例如合并 CSP 改动前），去掉 CSP 运行，退出码固定非 0，不能算验收。目前实测上报的 `location` 只有不带 `#` 的地址。不要为此在 `script-src` 里加 `'unsafe-inline'`：那会关掉 CSP 对内联脚本注入的防护。
 - **浏览器缓存 TTL 改为「遵循现有标头」**：Caching → Configuration → Browser Cache TTL 若是固定值（例如 4 小时），会把 `.js/.png/.svg/.jpg/.ico` 的 `Cache-Control` 改写成 `max-age=14400`，包括本应 `no-cache` 的 `/sw.js` 和 `/sw-build.js`。Service Worker 注册时用了 `updateViaCache: "none"`，更新检查不受影响，但图标、预览图改版要等最多 4 小时才会在已访问过的浏览器里刷新。也可以只对 `skyletter.orangely.xyz` 建一条 Cache Rule，把 Browser TTL 设为遵循源站。
 
 ## Service Worker 更新策略
