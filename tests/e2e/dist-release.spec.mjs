@@ -60,7 +60,9 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     const page = await context.newPage();
     const res = await page.goto(`${origin}/`);
     const h = res.headers();
-    expect(h["content-security-policy"]).toContain("script-src 'self'");
+    expect(h["content-security-policy"]).toContain("script-src 'self' https://static.cloudflareinsights.com;");
+    const scriptSrc = h["content-security-policy"].split(";").find((d) => d.trim().startsWith("script-src"));
+    expect(scriptSrc).not.toMatch(/unsafe-inline|unsafe-eval|\*/); // no inline or wildcard scripts
     expect(h["content-security-policy"]).toContain("object-src 'none'");
     expect(h["x-content-type-options"]).toBe("nosniff");
     expect(h["cache-control"]).toBe("no-cache");

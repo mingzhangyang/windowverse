@@ -61,7 +61,7 @@
 - [ ] `curl -sI https://skyletter.orangely.xyz/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
 - [ ] 浏览器 Console 无 CSP 报错（Pages 可能注入的分析脚本若被 CSP 拦截，应在 Pages 里关闭该功能而不是放宽 CSP）。
 - [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`，并有 `<link rel="canonical" href="https://skyletter.orangely.xyz/">`。
-- [ ] 浏览器控制台无 CSP 报错：若出现 `cdn-cgi/challenge-platform` 或 `cloudflareinsights` 被拦截，按 [DEPLOY.md](DEPLOY.md#cloudflare-区域设置orangelyxyz) 关闭对应的注入功能。
+- [ ] 浏览器控制台无 CSP 报错：若出现 `cdn-cgi/challenge-platform`（Bot Fight Mode JS 检测）被拦截，按 [DEPLOY.md](DEPLOY.md#cloudflare-区域设置orangelyxyz) 关闭对应的注入功能。
 - [ ] `curl -sI https://skyletter.orangely.xyz/sw.js` 应为 `cache-control: no-cache`；若是 `max-age=14400`，把区域的浏览器缓存 TTL 改为遵循现有标头。
 - [ ] 用各平台的分享调试工具（Facebook Sharing Debugger、X Card Validator）及微信内发送链接，预览图与标题正确。
 

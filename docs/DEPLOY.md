@@ -53,7 +53,7 @@
 
 上线后实测发现两处区域级设置会影响本站，需在 orangely.xyz 区域里调整：
 
-- **不要往页面里注入脚本**：`_headers` 的 CSP 只允许同源脚本（零第三方请求是本产品的隐私承诺）。Cloudflare 的 Bot Fight Mode「JavaScript 检测」会注入一段每次都不同的内联脚本（`/cdn-cgi/challenge-platform/…`），Web Analytics 自动注入会加载 `static.cloudflareinsights.com` 的统计脚本——两者都会被 CSP 拦截并在控制台报错，实际也不起作用。请关闭：Security → Bots 里的 JavaScript 检测（或 Bot Fight Mode），以及 Pages 项目 / 区域 Web Analytics 的自动注入。
+- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。线上实测：统计上报的 `location` 是 `https://skyletter.orangely.xyz/`，不含 `#c=…`，信件内容不会离开浏览器。Bot Fight Mode 的「JavaScript 检测」注入的是每次请求都不同的内联脚本，CSP 无法放行（会在控制台报错且不起作用），请在 Security → Bots 关闭 JavaScript 检测（或整个 Bot Fight Mode）；它与访问统计无关。
 - **浏览器缓存 TTL 改为「遵循现有标头」**：Caching → Configuration → Browser Cache TTL 若是固定值（例如 4 小时），会把 `.js/.png/.svg/.jpg/.ico` 的 `Cache-Control` 改写成 `max-age=14400`，包括本应 `no-cache` 的 `/sw.js` 和 `/sw-build.js`。Service Worker 注册时用了 `updateViaCache: "none"`，更新检查不受影响，但图标、预览图改版要等最多 4 小时才会在已访问过的浏览器里刷新。也可以只对 `skyletter.orangely.xyz` 建一条 Cache Rule，把 Browser TTL 设为遵循源站。
 
 ## Service Worker 更新策略
