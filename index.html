@@ -141,6 +141,8 @@ body.play-mode #btnExitImmersive{display:none}
   #app{flex-direction:column}
   #panel{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:82dvh;border-left:none;border-top:1px solid var(--line);border-radius:16px 16px 0 0;transform:translateY(calc(100% - var(--peek)));transition:transform .3s ease;z-index:20;box-shadow:0 -12px 40px rgba(0,0,0,.5)}
   #panel.sheet-open{transform:none}
+  /* keep the whole stage (portrait aspects included) above the sheet's peek */
+  body:not(.immersive):not(.play-mode) #stageWrap{padding-bottom:var(--peek)}
   #sheetHandle{display:flex;height:44px;align-items:center;justify-content:center;cursor:pointer;flex:none}
   #sheetHandle::before{content:"";width:42px;height:4px;border-radius:2px;background:var(--line)}
   button,select{min-height:44px}

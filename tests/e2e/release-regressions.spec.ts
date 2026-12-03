@@ -181,3 +181,25 @@ test("no console errors or warnings across editor, share sheet and play view", a
   await page.waitForTimeout(1000);
   expect(messages).toEqual([]);
 });
+
+for (const aspect of ["9:16", "4:5"]) test(`phone ${aspect} stage sits fully above the collapsed sheet`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await editorReady(page);
+  await page.locator("#sheetHandle").click();
+  await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
+  await page.locator(`#aspectSeg button[data-aspect="${aspect}"]`).click();
+  await page.locator("#sheetHandle").click();
+  await expect(page.locator("#panel")).not.toHaveClass(/sheet-open/);
+  await page.waitForTimeout(400); // sheet transition
+  await expect.poll(async () => {
+    const stage = (await page.locator("#stage").boundingBox())!;
+    const sheet = (await page.locator("#panel").boundingBox())!;
+    return stage.y + stage.height <= sheet.y + 1 && stage.y >= 0;
+  }).toBe(true);
+  // Immersive mode hides the sheet, so a height-bound 9:16 stage grows back.
+  if (aspect !== "9:16") return; // 4:5 at 390px wide is width-bound either way
+  const before = (await page.locator("#stage").boundingBox())!.height;
+  await page.locator("#btnImmersive").click();
+  await expect.poll(async () => (await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(before);
+});

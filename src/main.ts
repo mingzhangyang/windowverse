@@ -399,7 +399,11 @@ async function syncUrl(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 function applyLayout(): void {
-  const box = stageBox(stageWrap.clientWidth, stageWrap.clientHeight, state.aspectRatio);
+  // Content box: on phones the wrap is padded so the stage clears the sheet.
+  const cs = getComputedStyle(stageWrap);
+  const availW = stageWrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const availH = stageWrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const box = stageBox(availW, availH, state.aspectRatio);
   canvas.style.width = `${box.width}px`;
   canvas.style.height = `${box.height}px`;
   player.aspectRatio = aspectValue(state.aspectRatio);
