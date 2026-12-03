@@ -42,4 +42,36 @@ describe("social meta (release)", () => {
     expect(resolveSiteUrl({ SITE_URL: "" })).toBe(PRODUCTION_ORIGIN);
     expect(resolveSiteUrl({ SITE_URL: "https://staging.example.dev" })).toBe("https://staging.example.dev");
   });
+
+  it("rejects SITE_URL values that are not a bare http(s) origin", () => {
+    for (const bad of [
+      "https://staging.example.dev?preview=1",
+      "https://staging.example.dev#c=example",
+      "https://staging.example.dev:invalid",
+      "https://staging.example.dev/sub",
+      "https://user:pw@staging.example.dev",
+      "ftp://staging.example.dev",
+      "staging.example.dev",
+    ]) {
+      expect(() => resolveSiteUrl({ SITE_URL: bad }), bad).toThrow(/SITE_URL/);
+      expect(absolutizeSocialMeta(html, bad), bad).toBe(html);
+    }
+    // A trailing slash and an explicit default port normalize to the origin.
+    expect(resolveSiteUrl({ SITE_URL: "https://staging.example.dev/" })).toBe("https://staging.example.dev");
+    expect(resolveSiteUrl({ SITE_URL: "https://staging.example.dev:443" })).toBe("https://staging.example.dev");
+    expect(resolveSiteUrl({ SITE_URL: "http://localhost:8080" })).toBe("http://localhost:8080");
+  });
+});
+
+describe("pages.dev host (release)", () => {
+  const headers = readFileSync(new URL("../../public/_headers", import.meta.url), "utf8");
+  it("marks the project's pages.dev host noindex; the custom domain stays indexable", () => {
+    expect(headers).toMatch(/^https:\/\/:project\.pages\.dev\/\*\n {2}X-Robots-Tag: noindex$/m);
+    expect(headers).not.toMatch(/^\/\*[^\n]*\n(?: {2}[^\n]*\n)*? {2}X-Robots-Tag/m);
+  });
+  it("ships a real robots.txt instead of the HTML fallback", () => {
+    const robots = readFileSync(new URL("../../public/robots.txt", import.meta.url), "utf8");
+    expect(robots).toMatch(/^User-agent: \*$/m);
+    expect(robots).toContain("Sitemap: https://skyletter.orangely.xyz/sitemap.xml");
+  });
 });

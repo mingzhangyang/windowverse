@@ -30,3 +30,10 @@
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Keep the project's own pages.dev host out of search results; the custom
+# domain is canonical. (Preview deployments already get noindex from Pages.)
+# A 301 from this host to the custom domain is set up in the dashboard,
+# see docs/DEPLOY.md.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex

@@ -10,9 +10,12 @@
    - Build command：`npm run build`
    - Build output directory：`dist`
    - Node 版本：20+（仓库 `wrangler.toml` 已声明 `pages_build_output_dir = "dist"` 与兼容日期）
-   - 环境变量：`NODE_VERSION=22`（与 CI 一致）。`SITE_URL` 可不设：构建默认以 `https://skyletter.orangely.xyz` 为站点地址，把 `og:image` / `twitter:image` 改写为绝对地址（微信、Facebook、X 等爬虫要求），并加上 `og:url` 和 `<link rel="canonical">`，让搜索引擎只收录正式域名（不收录 `*.pages.dev` 和预览部署）。换域名或做独立的预发站点时才设 `SITE_URL`。
+   - 环境变量：`NODE_VERSION=22`（与 CI 一致）。`SITE_URL` 可不设：构建默认以 `https://skyletter.orangely.xyz` 为站点地址，把 `og:image` / `twitter:image` 改写为绝对地址（微信、Facebook、X 等爬虫要求），并加上 `og:url` 和 `<link rel="canonical">`。若设置，必须是不带路径、查询和片段的 http(s) 源（如 `https://staging.example.dev`），否则构建直接失败。
 3. **自定义域名**：正式地址是 `skyletter.orangely.xyz`。Pages 项目 → Custom domains → 添加 `skyletter.orangely.xyz`；`orangely.xyz` 的 DNS 在 Cloudflare 时会自动建 CNAME，否则在 DNS 服务商处添加 `skyletter` → `<项目名>.pages.dev` 的 CNAME。项目名建议用 `skyletter`（与 `wrangler.toml` 一致）；GitHub 仓库名仍是 `windowverse`，不影响部署。
-4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
+4. **只让正式域名被收录**：canonical 只是给搜索引擎的偏好信号，不能保证别的主机不被收录，所以另外做两件事：
+   - `public/_headers` 对项目自己的 `*.pages.dev` 主机（`https://:project.pages.dev/*`）下发 `X-Robots-Tag: noindex`；预览部署 Pages 本身已带 noindex。
+   - 在账户的 **Bulk Redirects** 里把 `skyletter-7pq.pages.dev`（项目实际的 pages.dev 主机）301 到 `https://skyletter.orangely.xyz`，勾选 Preserve query string / Subpath matching / Preserve path suffix；不要勾 Include subdomains，否则预览部署也会被跳走。见 Cloudflare 文档《Redirecting \*.pages.dev to a custom domain》。跳转不影响分享链接：`#` 片段由浏览器在 301 后自动带上。
+5. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
 ## 二进制资产
 
@@ -44,7 +47,7 @@
 - [ ] 海报与当前帧导出各下载一次，检查文件名与画面。
 - [ ] DevTools → Application → Manifest：名称「天际来信 · SkyLetter」、图标可加载（icon.svg 至少应 200）。
 - [ ] Application → Service Workers：`sw.js` 已 activated；刷新页面后 Network 中 `/assets/*` 出现 `(ServiceWorker)` / 磁盘缓存命中。
-- [ ] 安全头：`curl -sI https://skyletter.orangely.xyz/` 应含 `content-security-policy`（仅同源脚本，`object-src 'none'`、`frame-ancestors 'none'`）、`x-content-type-options: nosniff`、`x-frame-options: DENY`；DevTools Console 无 CSP 报错。
+- [ ] 安全头：`curl -sI https://skyletter.orangely.xyz/` 应含 `content-security-policy`（脚本只允许同源和 `https://static.cloudflareinsights.com`，`object-src 'none'`、`frame-ancestors 'none'`）、`x-content-type-options: nosniff`、`x-frame-options: DENY`。控制台里唯一允许出现的 CSP 报错是 Bot Fight Mode 注入的 `/cdn-cgi/challenge-platform` 内联脚本被拦截（见下文「Cloudflare 区域设置」）。
 - [ ] 响应头：`curl -sI https://skyletter.orangely.xyz/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
 - [ ] 首次访问后等待 SW 安装及激活，关闭页面、禁用网络后重新打开（确认页面和 JS 均来自 Service Worker）。
 - [ ] 手机安装（添加到主屏幕）：以独立窗口打开，无浏览器地址栏。
@@ -53,7 +56,7 @@
 
 上线后实测发现两处区域级设置会影响本站，需在 orangely.xyz 区域里调整：
 
-- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。线上实测：统计上报的 `location` 是 `https://skyletter.orangely.xyz/`，不含 `#c=…`，信件内容不会离开浏览器。Bot Fight Mode 是整个 orangely.xyz 区域的设置，**保留开启**：它的「JavaScript 检测」注入的是每次请求都不同的内联脚本，CSP 无法按哈希放行，静态站点也无法生成 nonce，所以在本站会被拦截——控制台出现 `/cdn-cgi/challenge-platform` 相关的 CSP 报错属于预期，不影响站点功能、访问统计和 Bot Fight Mode 的其他判断，也不影响区域内其他站点。不要为此在 `script-src` 里加 `'unsafe-inline'`：那会关掉 CSP 对内联脚本注入的防护。
+- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。统计脚本在页面里运行，技术上能读到 `#` 片段，CSP 只能限制它的来源、管不了它上报什么；所以每次部署后跑 `node scripts/check-analytics-privacy.mjs`，用独特标记作信件内容，检查编辑器、粘贴新链接和播放页三种场景下全部上报的 URL、正文和请求头都不含信件内容（目前实测上报的 `location` 只有 `https://skyletter.orangely.xyz/`）。Bot Fight Mode 是整个 orangely.xyz 区域的设置，**保留开启**：它的「JavaScript 检测」注入的是每次请求都不同的内联脚本，CSP 无法按哈希放行，静态站点也无法生成 nonce，所以在本站会被拦截——控制台出现 `/cdn-cgi/challenge-platform` 相关的 CSP 报错属于预期，不影响站点功能、访问统计和 Bot Fight Mode 的其他判断，也不影响区域内其他站点。不要为此在 `script-src` 里加 `'unsafe-inline'`：那会关掉 CSP 对内联脚本注入的防护。
 - **浏览器缓存 TTL 改为「遵循现有标头」**：Caching → Configuration → Browser Cache TTL 若是固定值（例如 4 小时），会把 `.js/.png/.svg/.jpg/.ico` 的 `Cache-Control` 改写成 `max-age=14400`，包括本应 `no-cache` 的 `/sw.js` 和 `/sw-build.js`。Service Worker 注册时用了 `updateViaCache: "none"`，更新检查不受影响，但图标、预览图改版要等最多 4 小时才会在已访问过的浏览器里刷新。也可以只对 `skyletter.orangely.xyz` 建一条 Cache Rule，把 Browser TTL 设为遵循源站。
 
 ## Service Worker 更新策略
