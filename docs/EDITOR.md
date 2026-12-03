@@ -17,8 +17,13 @@ state layer `src/app/editorState.ts`.
   (≤760px) it becomes a bottom sheet: collapsed it shows only the drag
   handle + the transport bar (`--peek` is sized to exactly that), tapping
   the handle expands it; editor groups are `<details>` accordions (first
-  group open on mobile, all open on desktop). Touch targets are ≥44px,
-  safe-area insets are padded, and nothing scrolls horizontally at 360px.
+  group open on mobile, all open on desktop). Every visible control —
+  handle, sliders, checkbox rows (the label is the hit area), group
+  headers, colour well, share-sheet buttons — is ≥44×44 CSS px (asserted
+  by `tests/e2e/release-regressions.spec.ts` at 390×844). The stage area is
+  padded by `--peek` so portrait stages (9:16, 4:5) sit fully above the
+  collapsed sheet (not in immersive or play mode). Safe-area insets are
+  padded, and nothing scrolls horizontally at 360px.
 
 ## State flow
 
@@ -78,8 +83,18 @@ after, it spans ~91px with correct proportions.
   `history.replaceState` as `#c=...` (a sequence guard drops stale
   encodes). Refreshing or copying the address bar restores the exact show.
 - Load priority: share link (`#c=`, legacy `#s=` also accepted) > draft >
-  defaults. A link that fails to decode shows an error chip over the stage
-  and falls back to draft/defaults. Full share page is M5.
+  defaults. A link that fails to decode shows a dismissible warning
+  (`role="alert"`, click or Enter/Space/Escape) over the stage and falls
+  back to draft/defaults.
+- Links pasted into an already-open tab (hash-only navigation, also
+  Back/Forward between them) are handled by `hashchange`: pending
+  apply/draft/URL writes and any in-flight load are retired first (so a
+  stale debounce can never rewrite the hash back), then the new show is
+  decoded and applied in place, keeping the local quality choice. A
+  corrupt pasted link warns and leaves the current show alone. Switching
+  to or between play links (`&play=1`) reloads the page, since the
+  recipient view is a separate boot path. Our own URL mirroring uses
+  `replaceState`, which never fires `hashchange`.
 
 ## Playback polish
 

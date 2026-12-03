@@ -15,6 +15,7 @@ M6 的导出都从分享面板进入，分三类：海报（M5）、当前帧图
 - 状态机（`src/app/recorder.ts`）：`idle → arming → recording → finalizing → idle`，全部浏览器能力以依赖注入，单测用 fake 覆盖 MIME 协商、chunk 拼装、取消丢弃与失败回滚。
 - MIME 偏好：`video/webm;codecs=vp9` → `vp8` → `video/webm` → 浏览器默认；文件扩展名按录制器实际 `mimeType` 决定（webm / mp4）。
 - 时长与体积：录像是实时录制，一场 30 秒的演出就录 30 秒；体积取决于画布尺寸与码率（浏览器默认），1080p 级舞台一分钟约数 MB 到数十 MB。
+- 时长元数据：`MediaRecorder` 边录边写 WebM，Segment›Info 里没有 Duration，许多播放器因此不显示总时长、无法拖动，部分上传通道会拒收。录制结束后 `src/app/webmDuration.ts` 把实测的录制时长写进 Info（已有则覆盖；结构不认识时原样返回，不会因此丢文件）。MP4（Safari）不经过这一步。实测：Chromium 录 15 秒演出 → 450 帧 VP9，ffprobe 时长 15.05s。
 
 ### 浏览器支持矩阵
 

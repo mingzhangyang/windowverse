@@ -49,7 +49,7 @@ EMA of frame render time with streak hysteresis:
 `fitCanvasSize()`: DPR capped at 2 and total pixels capped at 2,073,600 (≈1920×1080) so high-DPR devices cannot blow up memory.
 
 ## Perf budgets
-Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in M3-PR-NOTES.md, including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
+Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in [milestones/M3-PR-NOTES.md](milestones/M3-PR-NOTES.md), including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
 
 ## Headless verification
 `node scripts/render-frame.mjs [seed]` (M1/M2 frames) and `node scripts/render-m3.mjs [seed]` (M3: one hold frame per theme + winter snowfall + neon heavy rain) bundle the real engine with esbuild, inject `@napi-rs/canvas` via `setCanvasFactory()`, and export 1280×720 PNG frames. The engine itself has no DOM dependency (spec §13) — the browser is just one canvas host.

@@ -27,9 +27,14 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
 
 ## 持续集成
 
-`.github/workflows/ci.yml` 在每个 PR 与 main 推送上运行：`npm run typecheck`、`npm test`、`npm run build`（与 Pages 相同的构建命令）、构建产物清单检查，以及 Playwright 端到端测试（`npx playwright test`，配置会自动启动 Vite 开发服务器）。
+`.github/workflows/ci.yml` 在每个 PR 与 main 推送上运行：
+
+- **check**：`npm run typecheck`、`npm test`、`npm run build`（与 Pages 相同的构建命令）；产物清单检查（`index.html`、`sw.js`、`sw-build.js`、`_headers`、manifest、全部图标、`og-image.jpg`）；`og-image.jpg` ≤200 KiB 且被 `og:image` 引用；首屏包体（HTML + JS + CSS）gzip ≤150 KiB。
+- **e2e**：先 `npm run build`，再 `npx playwright test`。多数用例跑在 Vite 开发服务器上；`dist-release.spec.mjs` 用 Node 起静态服务器按 `_headers` 下发真实 `dist/`（含 Pages 的 `/index.html` → `/` 308），检查安全/缓存头、无控制台错误与 CSP 违规、分享与导出可用，并在 Service Worker 接管后断网重开编辑器与播放页。
 
 ## 部署后核对
+
+> 完整的发布检查清单（区分 CI 已自动覆盖的项与只能在真机 / 线上确认的项）见 [RELEASE.md](RELEASE.md)。下面是每次部署后的快速核对。
 
 - [ ] 打开站点：默认演出自动播放（午夜鎏金，我想你了♡）。
 - [ ] 分享一篇：复制播放链接 → 无痕窗口打开 → 进入播放页且字形一致。
