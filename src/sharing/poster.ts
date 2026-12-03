@@ -5,6 +5,7 @@
 // Canvas2D-like context so the same code runs in the browser (download)
 // and headlessly (visual verification).
 
+import { t } from "../app/i18n";
 import type { CanvasLike } from "../engine/renderer/canvasFactory";
 import { segmentGraphemes } from "../engine/glyph/glyph";
 import { drawQr, type QrCode } from "./qr/qr";
@@ -106,11 +107,11 @@ export function drawPoster(ctx: any, opts: PosterOptions): void {
   // tagline, letterspaced by hand
   ctx.font = `30px ${SANS}`;
   ctx.fillStyle = "rgba(245,239,221,0.72)";
-  ctx.fillText("有 些 话 ， 值 得 点 亮 一 座 城", layout.tagline.x, layout.tagline.y + layout.tagline.h / 2, layout.tagline.w);
+  ctx.fillText(t("posterTagline"), layout.tagline.x, layout.tagline.y + layout.tagline.h / 2, layout.tagline.w);
   // brand
   ctx.font = `600 34px ${SANS}`;
   ctx.fillStyle = "rgba(245,239,221,0.9)";
-  ctx.fillText("天际来信 · SkyLetter", layout.brand.x, layout.brand.y + layout.brand.h / 2, layout.brand.w);
+  ctx.fillText(t("brand"), layout.brand.x, layout.brand.y + layout.brand.h / 2, layout.brand.w);
 
   if (opts.qr) {
     // white card + QR + caption
@@ -129,7 +130,7 @@ export function drawPoster(ctx: any, opts: PosterOptions): void {
     ctx.fillStyle = "#1a2334";
     ctx.font = `26px ${SANS}`;
     ctx.textAlign = "center";
-    ctx.fillText("扫码看灯光秀", layout.qrCaption.x + layout.qrCaption.w / 2, layout.qrCaption.y + layout.qrCaption.h / 2, layout.qrCaption.w);
+    ctx.fillText(t("posterQrCaption"), layout.qrCaption.x + layout.qrCaption.w / 2, layout.qrCaption.y + layout.qrCaption.h / 2, layout.qrCaption.w);
     ctx.textAlign = "left";
   }
 }

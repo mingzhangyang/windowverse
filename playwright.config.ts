@@ -9,7 +9,10 @@ export default defineConfig({
   forbidOnly: CI,
   retries: CI ? 1 : 0,
   reporter: CI ? [["list"], ["html", { open: "never" }]] : "list",
-  use: { baseURL: "http://localhost:5173", trace: "retain-on-failure" },
+  // The UI follows the browser language (src/app/i18n.ts). Most specs assert
+  // the Chinese copy, so they run in a zh-CN browser; English specs opt in
+  // with test.use({ locale: "en-US" }).
+  use: { baseURL: "http://localhost:5173", trace: "retain-on-failure", locale: "zh-CN" },
   webServer: {
     command: "npx vite --port 5173 --strictPort",
     url: "http://localhost:5173",

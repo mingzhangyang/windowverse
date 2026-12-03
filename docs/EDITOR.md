@@ -117,3 +117,22 @@ after, it spans ~91px with correct proportions.
   and whenever a rebuild takes >180ms.
 - OS `prefers-reduced-motion` is OR-ed into the engine's reduced-motion
   flag alongside the config's low-motion toggle.
+
+## Interface language (中文 / English)
+- `src/app/i18n.ts` picks the language: a saved choice (`localStorage`
+  `skyletter.lang`) wins, otherwise the browser's first preferred language
+  (`zh`/`zh-*` → Chinese, anything else → English). Without a DOM (unit tests,
+  render scripts) it is Chinese.
+- `index.html` stays the Chinese source; `HTML_EN` in `src/app/strings.ts`
+  maps each Chinese text node / `aria-label` / `title` / `placeholder` to
+  English, and `applyStaticCopy` swaps them (keeping the originals, so
+  switching back is exact). Copy built in TypeScript goes through
+  `t(key, vars)` with the `MESSAGES` table. `tests/unit/i18n.test.ts` fails if
+  index.html gains Chinese copy without a translation or the tables drift.
+- The `EN` / `中文` button in the panel header switches in place (static copy,
+  selects, theme cards, aspect buttons, status lines) and remembers the choice.
+- Play links carry no UI language: the recipient's browser decides. The
+  poster uses the sender's UI language. Share links and the show itself are
+  unchanged by the language.
+- E2E specs run in a `zh-CN` browser by default (playwright.config.ts);
+  `tests/e2e/i18n.spec.ts` covers the English UI with `locale: "en-US"`.

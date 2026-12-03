@@ -1,0 +1,83 @@
+import { test, expect, type Page } from "@playwright/test";
+import { editorReady } from "./helpers";
+
+const CJK = /[㐀-鿿！-～　-〿]/;
+
+/** Visible panel copy, minus places that echo the show's own (Chinese) text and the language toggle (which names the other language). */
+async function panelCopy(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const panel = document.querySelector("#panel")!.cloneNode(true) as HTMLElement;
+    panel.querySelectorAll("#unitLine, #noteLine, #langToggle, textarea, [hidden]").forEach((el) => el.remove());
+    return panel.innerText;
+  });
+}
+
+test.describe("English browser", () => {
+  test.use({ locale: "en-US" });
+
+  test("the editor speaks English and can switch to Chinese and back", async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page).toHaveTitle(/^SkyLetter/);
+    await expect(page.locator("details.group > summary").first()).toHaveText("Text");
+    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#btnPlayPause")).toHaveText(/Pause|Play/);
+    await expect(page.locator("#unitLine")).toContainText("Lighting:");
+    await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("Midnight Gold");
+    await expect(page.locator("#text")).toHaveAttribute("placeholder", "e.g. Miss you");
+    expect(await panelCopy(page)).not.toMatch(CJK);
+
+    const toggle = page.locator("#langToggle");
+    await expect(toggle).toHaveText("中文");
+    await toggle.click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    await expect(page.locator("details.group > summary").first()).toHaveText("文字");
+    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("午夜鎏金");
+    await expect(page.locator("#unitLine")).toContainText("正在点亮");
+    await expect(toggle).toHaveText("EN");
+
+    // The choice sticks across reloads, then switches back cleanly.
+    await page.reload();
+    await editorReady(page);
+    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await toggle.click();
+    await expect(page.locator("#btnShare")).toHaveText("Share");
+    expect(await panelCopy(page)).not.toMatch(CJK);
+  });
+
+  test("a play link opens in the recipient's language", async ({ page, browser }) => {
+    // The sender uses Chinese...
+    const zh = await browser.newContext({ locale: "zh-CN" });
+    const sender = await zh.newPage();
+    await sender.goto("/");
+    await editorReady(sender);
+    await sender.locator("#btnShare").click();
+    await expect(sender.locator("#shareCopy")).toBeEnabled();
+    const playUrl = await sender.locator("#shareLinkText").inputValue();
+    await zh.close();
+    // ...the recipient's browser is English.
+    await page.goto(playUrl);
+    await expect(page.locator("#playChrome")).toBeVisible();
+    await expect(page.locator("#playCta")).toHaveText("Make your own ✦");
+    await expect(page.locator("#playFs")).toHaveText("Fullscreen");
+    await expect(page).toHaveTitle(/· SkyLetter$/);
+  });
+
+  test("a broken link explains itself in English", async ({ page }) => {
+    await page.goto("/#p=garbage");
+    await expect(page.locator("#playError")).toBeVisible();
+    await expect(page.locator("#playErrorMsg")).toContainText("can't be opened");
+    await expect(page.locator("#playErrorBtn")).toHaveText("Open the editor and light up a city");
+  });
+
+  test("share sheet copy is English", async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await page.locator("#btnShare").click();
+    await expect(page.locator("#shareSheet h2")).toHaveText("Share this light show");
+    await expect(page.locator("#shareCopy")).toHaveText("Copy link");
+    await expect(page.locator("#sharePoster")).toHaveText("Save poster");
+  });
+});

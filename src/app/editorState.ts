@@ -10,6 +10,7 @@
 // validated with user-facing Chinese messages before anything reaches the
 // engine (the running show is never torn down by a bad edit).
 
+import { t } from "./i18n";
 import {
   createDefaultShowConfig,
   validateShowConfig,
@@ -91,11 +92,11 @@ export type ConfigFromStateResult =
  */
 export function configFromState(state: EditorState, base: ShowConfig): ConfigFromStateResult {
   const text = state.text;
-  if (text.trim().length === 0) return { ok: false, errors: ["请输入要显示的文字"] };
+  if (text.trim().length === 0) return { ok: false, errors: [t("textEmpty")] };
   if (text.length > LIMITS.textLength) {
-    return { ok: false, errors: [`文字太长了，最多 ${LIMITS.textLength} 个字符（当前 ${text.length} 个）`] };
+    return { ok: false, errors: [t("textTooLong", { max: LIMITS.textLength, count: text.length })] };
   }
-  if (/<script|javascript:/i.test(text)) return { ok: false, errors: ["文字包含不被允许的内容，请修改后重试"] };
+  if (/<script|javascript:/i.test(text)) return { ok: false, errors: [t("textUnsafe")] };
 
   const sameText = text === base.scenes.map((s) => s.text).join("");
   const regroup =
@@ -139,7 +140,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
 
   const result = validateShowConfig(candidate);
   if (!result.ok) {
-    return { ok: false, errors: ["当前设置无法应用，请调整后重试"], detail: result.errors };
+    return { ok: false, errors: [t("settingsInvalid")], detail: result.errors };
   }
   return { ok: true, config: result.config };
 }
