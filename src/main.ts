@@ -34,6 +34,7 @@ import {
   type FrameExportScale,
 } from "./app/frameExport";
 import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
+import { setWebmDuration } from "./app/webmDuration";
 import {
   createDefaultShowConfig,
   type PlaybackMode,
@@ -737,24 +738,30 @@ async function startRecording(): Promise<void> {
   const revision = shareRevision;
   const shareConfig = shareLinks.config;
   const text = state.text;
+  let startedAt = 0;
   const session = new ShowRecorder({
     getStream: () => (canvas as any).captureStream(30),
     createRecorder: (stream, mimeType) =>
       new (globalThis as any).MediaRecorder(stream, mimeType ? { mimeType } : undefined),
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
-    onFinalize: (blob, mimeType) => {
+    onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;
-      const name = exportFileName(text, shareConfig.theme, "png").replace(
-        /\.png$/,
-        `.${fileExtensionForMime(mimeType)}`,
-      );
+      const ext = fileExtensionForMime(mimeType);
+      const name = exportFileName(text, shareConfig.theme, "png").replace(/\.png$/, `.${ext}`);
       try {
-        downloadBlob(blob, name);
+        let file = blob;
+        if (ext === "webm" && startedAt > 0) {
+          // Live WebM carries no duration; stamp the recorded length in.
+          const fixed = setWebmDuration(new Uint8Array(await blob.arrayBuffer()), performance.now() - startedAt);
+          file = new Blob([fixed as Uint8Array<ArrayBuffer>], { type: blob.type || mimeType });
+        }
+        if (!isCurrentRecording(session, revision)) return;
+        downloadBlob(file, name);
         finishRecordingUi(session, revision, "录像已保存");
       } catch {
         finishRecordingUi(session, revision, "录像保存失败，请重试");
       }
-    },
+    })(),
     onError: () => finishRecordingUi(session, revision, "录制失败，请重试"),
   });
   recorder = session;
@@ -767,6 +774,7 @@ async function startRecording(): Promise<void> {
     finishRecordingUi(session, revision, "录制启动失败");
     return;
   }
+  startedAt = performance.now();
   if (!isCurrentRecording(session, revision)) return;
   $("shareStatus").textContent = "";
   const duration = player.engine.durationMs;

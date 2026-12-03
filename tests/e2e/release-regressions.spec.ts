@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
@@ -202,4 +203,31 @@ for (const aspect of ["9:16", "4:5"]) test(`phone ${aspect} stage sits fully abo
   const before = (await page.locator("#stage").boundingBox())!.height;
   await page.locator("#btnImmersive").click();
   await expect.poll(async () => (await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(before);
+});
+
+test("recorded WebM carries its duration", async ({ page }) => {
+  test.setTimeout(60_000);
+  const base = createDefaultShowConfig();
+  await page.goto("/" + (await linkHash("A", {
+    playback: { ...base.playback, loop: false, enterMs: 300, holdMs: 300, exitMs: 300, speed: 1 },
+  })));
+  await editorReady(page);
+  const supported = await page.evaluate(() => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/webm"));
+  test.skip(!supported, "this browser build cannot record WebM");
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareRecord")).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#shareRecord").click()]);
+  await expect(page.locator("#shareStatus")).toHaveText("录像已保存");
+  const path = await download.path();
+  const file = new Uint8Array(readFileSync(path));
+  let ticks = -1;
+  for (let i = 0; i + 11 <= Math.min(file.length, 4096); i++) {
+    if (file[i] === 0x44 && file[i + 1] === 0x89 && file[i + 2] === 0x88) {
+      ticks = new DataView(file.buffer, file.byteOffset + i + 3, 8).getFloat64(0);
+      break;
+    }
+  }
+  // Default TimecodeScale is 1ms; the show runs ~0.9s.
+  expect(ticks).toBeGreaterThan(500);
+  expect(ticks).toBeLessThan(10_000);
 });
