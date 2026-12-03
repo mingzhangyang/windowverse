@@ -28,10 +28,10 @@ test("share sheet offers link variants, QR and poster export", async ({ page }) 
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareSheet")).toBeVisible();
   await expect(page.locator("#shareLinkText")).not.toHaveValue("");
-  await expect(page.locator("#shareLinkText")).toHaveValue(/&play=1$/);
+  await expect(page.locator("#shareLinkText")).toHaveValue(/\/#p=z\./);
   await expect(page.locator("#shareQr")).toBeVisible();
   await page.locator("#shareVariantEdit").click();
-  await expect(page.locator("#shareLinkText")).not.toHaveValue(/&play=1$/);
+  await expect(page.locator("#shareLinkText")).toHaveValue(/\/#c=z\./);
   await expect(page.locator("#posterSize")).toBeVisible();
   await expect(page.locator("#sharePoster")).toBeVisible();
   // M6 export controls: frame image (scale/format) + recording
@@ -96,7 +96,7 @@ test("share sheet export controls keep their labels on one line", async ({ page 
 test("recipient controls fit narrow viewports on a valid play route", async ({ page }) => {
   await page.goto("/");
   await page.locator("#btnShare").click();
-  await expect(page.locator("#shareLinkText")).toHaveValue(/&play=1$/);
+  await expect(page.locator("#shareLinkText")).toHaveValue(/#p=/);
   const url = await page.locator("#shareLinkText").inputValue();
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 640 });
@@ -147,7 +147,8 @@ test("share session rejects delayed results from a closed session", async ({ pag
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
-  const payload = new URLSearchParams(new URL(url).hash.slice(1)).get("c")!;
+  const params = new URLSearchParams(new URL(url).hash.slice(1));
+  const payload = (params.get("p") ?? params.get("c"))!;
   const decoded = await decodeShowConfig(payload);
   expect(decoded.scenes.map((s) => s.text).join("")).toBe("NEW");
   await page.evaluate(async () => {
@@ -214,7 +215,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   const play = page.locator("#shareVariantPlay");
   await expect(copy).toBeEnabled();
   const playUrl = await link.inputValue();
-  expect(playUrl).toMatch(/&play=1$/);
+  expect(playUrl).toMatch(/#p=/);
 
   const write = async (index: number, expectedUrl: string) => {
     await copy.click();
@@ -239,7 +240,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   await expect(fallback).toHaveValue(playUrl);
   await edit.click();
   const editUrl = await link.inputValue();
-  expect(editUrl).toBe(playUrl.replace(/&play=1$/, ""));
+  expect(editUrl).toBe(playUrl.replace("#p=", "#c="));
   await expectCleared();
 
   // Switching away and back still invalidates the old write (not just URL equality).

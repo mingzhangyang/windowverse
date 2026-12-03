@@ -93,7 +93,7 @@ after, it spans ~91px with correct proportions.
   stale debounce can never rewrite the hash back), then the new show is
   decoded and applied in place, keeping the local quality choice. A
   corrupt pasted link warns and leaves the current show alone. Switching
-  to or between play links (`&play=1`) reloads the page, since the
+  to or between play links (`#p=`, legacy `&play=1`) reloads the page, since the
   recipient view is a separate boot path. Our own URL mirroring uses
   `replaceState`, which never fires `hashchange`, and it only commits while
   the address bar still shows the fragment the editor last wrote or

@@ -152,7 +152,7 @@ for (const mode of ["denied", "unavailable", "success"] as const) {
       await expect(page.locator("#shareStatus")).toContainText("无法自动复制");
       await expect(fallback).toBeVisible();
       const url = new URL(await fallback.inputValue());
-      const encoded = /[#&]c=([^&]+)/.exec(url.hash)?.[1];
+      const encoded = /[#&][cp]=([^&]+)/.exec(url.hash)?.[1];
       expect(encoded).toBeTruthy();
       // Share links additionally carry glyph snapshots (M5); the show itself must match.
       const { glyphSnapshots: _snapshots, ...shown } = await decodeShowConfig(decodeURIComponent(encoded!));

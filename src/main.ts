@@ -1077,7 +1077,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
 }
 
 async function init(): Promise<void> {
-  // Recipient play links (#c=...&play=1) boot the minimal play view and
+  // Recipient play links (#p=..., or legacy #c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {

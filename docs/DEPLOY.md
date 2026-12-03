@@ -12,7 +12,7 @@
    - Node 版本：20+（仓库 `wrangler.toml` 已声明 `pages_build_output_dir = "dist"` 与兼容日期）
    - 环境变量（Production）：`SITE_URL=https://skyletter.orangely.xyz`。构建时把 `og:image` / `twitter:image` 改写为绝对地址并补上 `og:url`——微信、Facebook、X 等爬虫要求绝对地址。未设置时保持根相对路径（预览部署可不设）。
 3. **自定义域名**：正式地址是 `skyletter.orangely.xyz`。Pages 项目 → Custom domains → 添加 `skyletter.orangely.xyz`；`orangely.xyz` 的 DNS 在 Cloudflare 时会自动建 CNAME，否则在 DNS 服务商处添加 `skyletter` → `<项目名>.pages.dev` 的 CNAME。项目名建议用 `skyletter`（与 `wrangler.toml` 一致）；GitHub 仓库名仍是 `windowverse`，不影响部署。
-4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
+4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` 编辑链接 / `#p=` 播放链接），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
 ## 二进制资产
 

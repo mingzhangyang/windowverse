@@ -21,8 +21,8 @@ export async function editorShareLink(page: Page): Promise<string> {
 }
 
 export async function decodeLink(url: string) {
-  const m = /[#&]c=([^&]+)/.exec(new URL(url).hash);
-  if (!m) throw new Error("no #c= payload in " + url);
+  const m = /[#&][cp]=([^&]+)/.exec(new URL(url).hash);
+  if (!m) throw new Error("no #c= / #p= payload in " + url);
   return decodeShowConfig(decodeURIComponent(m[1]!));
 }
 
