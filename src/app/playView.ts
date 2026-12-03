@@ -54,6 +54,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   document.title = `${cfg.title} · 天际来信`;
   ($("playCta") as HTMLAnchorElement).href = `#c=${encoded}`;
   $("playTitle").textContent = cfg.title;
+  canvas.setAttribute("aria-label", `灯光秀：${cfg.scenes.map((s) => s.text).join("")}`);
 
   const player = new Player(canvas, {
     onStatus: (s) => {

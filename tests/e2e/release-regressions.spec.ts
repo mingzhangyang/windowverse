@@ -107,3 +107,53 @@ test("hash navigation switches between editor and play view", async ({ page }) =
   await expect(page.locator("#panel")).toBeVisible();
   await expect(page.locator("#text")).toHaveValue("另一封播放的信");
 });
+
+test("editor controls are labelled, landmarked and keyboard operable", async ({ page }) => {
+  await page.goto("/");
+  await editorReady(page);
+  await expect(page.getByRole("main")).toHaveCount(1);
+  await expect(page.getByRole("img", { name: /我想你了/ })).toBeVisible();
+  // The faded-out loading mask is gone for assistive tech too.
+  await expect(page.locator("#loadingOverlay")).toBeHidden();
+  for (const name of ["入场时长", "停留时长", "退场时长", "建筑数量", "天气强度"]) {
+    await expect(page.getByRole("slider", { name: new RegExp(`^${name}`) })).toHaveCount(1);
+  }
+  await expect(page.getByLabel("文字颜色")).toHaveCount(1);
+  await expect(page.getByRole("group", { name: "画幅" })).toHaveCount(1);
+  // Toggle-style choices expose which one is selected.
+  const winter = page.locator('#themeGrid .theme-card[data-theme="winter-letter"]');
+  await expect(winter).toHaveAttribute("aria-pressed", "false");
+  await winter.click();
+  await expect(winter).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('#themeGrid .theme-card[aria-pressed="true"]')).toHaveCount(1);
+  await expect(page.locator('#aspectSeg button[aria-pressed="true"]')).toHaveCount(1);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareVariantPlay")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#shareVariantEdit").click();
+  await expect(page.locator("#shareVariantEdit")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#shareVariantPlay")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("mobile sheet handle and the corrupt-link warning work from the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#c=not-a-real-config");
+  await editorReady(page);
+  const handle = page.getByRole("button", { name: "展开或收起编辑面板" });
+  await expect(handle).toHaveAttribute("aria-expanded", "false");
+  await handle.focus();
+  await page.keyboard.press("Enter");
+  await expect(handle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#panel")).toHaveClass(/\bsheet-open\b/);
+  const warning = page.getByRole("alert");
+  await expect(warning).toContainText("分享链接已损坏");
+  await warning.focus();
+  await page.keyboard.press("Escape");
+  await expect(warning).toBeHidden();
+});
+
+test("play view has a page heading and a named stage", async ({ page }) => {
+  await page.goto("/" + (await linkHash("给你的信", {}, true)));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("天际来信 · WindowVerse");
+  await expect(page.getByRole("main")).toHaveCount(1);
+  await expect(page.getByRole("img", { name: /给你的信/ })).toBeVisible();
+});

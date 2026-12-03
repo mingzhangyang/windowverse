@@ -230,10 +230,14 @@ function updateCharCount(): void {
 function syncDomFromState(): void {
   ($("text") as HTMLTextAreaElement).value = state.text;
   document.querySelectorAll<HTMLElement>("#themeGrid .theme-card").forEach((el) => {
-    el.classList.toggle("active", el.dataset.theme === state.theme);
+    const on = el.dataset.theme === state.theme;
+    el.classList.toggle("active", on);
+    el.setAttribute("aria-pressed", String(on));
   });
   document.querySelectorAll<HTMLElement>("#aspectSeg button").forEach((el) => {
-    el.classList.toggle("active", el.dataset.aspect === state.aspectRatio);
+    const on = el.dataset.aspect === state.aspectRatio;
+    el.classList.toggle("active", on);
+    el.setAttribute("aria-pressed", String(on));
   });
   select("pbMode").value = state.mode;
   select("preset").value = state.preset;
@@ -341,6 +345,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
     if (revision === loadRevision) {
       cfg = next;
       loaded = true;
+      canvas.setAttribute("aria-label", `灯光秀：${next.scenes.map((s) => s.text).join("")}`);
       hasLoadedOnce = true;
       endLoadingVisual();
       // #stageError only carries the startup corrupt-link warning; it stays
@@ -444,7 +449,10 @@ function showStageError(msg: string): void {
   el.hidden = false;
 }
 function hideStageError(): void {
-  $("stageError").hidden = true;
+  const el = $("stageError");
+  const hadFocus = document.activeElement === el;
+  el.hidden = true;
+  if (hadFocus) $("btnPlayPause").focus(); // never strand keyboard focus on <body>
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +513,8 @@ function setShareVariant(v: "play" | "edit"): void {
   shareVariant = v;
   $("shareVariantPlay").classList.toggle("active", v === "play");
   $("shareVariantEdit").classList.toggle("active", v === "edit");
+  $("shareVariantPlay").setAttribute("aria-pressed", String(v === "play"));
+  $("shareVariantEdit").setAttribute("aria-pressed", String(v === "edit"));
   input("shareLinkText").value = currentShareUrl();
 }
 
@@ -858,7 +868,16 @@ function wireControls(): void {
   $("btnExitImmersive").addEventListener("click", toggleImmersive);
   canvas.addEventListener("dblclick", toggleFullscreen);
   $("stageError").addEventListener("click", hideStageError);
-  $("sheetHandle").addEventListener("click", () => panel.classList.toggle("sheet-open"));
+  $("stageError").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+      e.preventDefault();
+      hideStageError();
+    }
+  });
+  $("sheetHandle").addEventListener("click", () => {
+    const open = panel.classList.toggle("sheet-open");
+    $("sheetHandle").setAttribute("aria-expanded", String(open));
+  });
 
   const seek = input("seek");
   seek.addEventListener("pointerdown", () => { scrubbing = true; });
