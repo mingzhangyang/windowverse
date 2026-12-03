@@ -22,6 +22,7 @@ npm install
 npm run dev        # 开发服务器
 npm test           # 单元测试（含引擎确定性、分享编解码、天气不遮字等断言）
 npm run build      # 类型检查 + 生产构建（dist/）
+npx playwright test  # 端到端测试（自动启动开发服务器；首次需 npx playwright install chromium）
 npm run preview    # 预览生产构建
 node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench.test.ts）
 ```
@@ -30,7 +31,7 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 
 ## 部署（Cloudflare Pages）
 
-仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`。完整清单（自定义域名、待手动上传的图标/OG 二进制文件、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`。完整清单（自定义域名、图标/OG 资产、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 ## 文档
 
