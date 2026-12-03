@@ -107,7 +107,12 @@ describe("scroll mode (§6.5)", () => {
   const logicalSet = (offset: number) => {
     const res = scrollPlacements(city, strip, offset, "rtl");
     const order = new Map(city.buildings.filter((b) => b.isDisplay).map((b) => [b.id, offsets[city.buildings.filter((x) => x.isDisplay).indexOf(b)]!] as const));
-    return new Set(res.placements.map((p) => `${order.get(p.buildingId)! + p.col}:${p.row}`));
+    // Rows are compared by world height (building top minus row pitch), the
+    // frame in which a scroll must be a pure horizontal shift: row indexes
+    // count from each building's own top and differ between buildings.
+    const byId = new Map(city.buildings.map((b) => [b.id, b] as const));
+    const level = (id: string, row: number) => { const b = byId.get(id)!; return b.height - row * (b.windowHeight + b.windowGapY); };
+    return new Set(res.placements.map((p) => `${order.get(p.buildingId)! + p.col}:${level(p.buildingId, p.row)}`));
   };
   it("placements shift by exactly Δ logical columns", () => {
     const a = logicalSet(10);

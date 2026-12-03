@@ -186,9 +186,9 @@ export function defaultEditorState(): EditorState {
  * The show a new visitor starts with (and 「恢复默认」/ Reset returns to),
  * in their interface language. Chinese is the engine default; English
  * lights "Miss you ♡" letter by letter (the spaces become short pauses).
- * Letter by letter keeps every glyph on a single display building: words
- * spanning several buildings are mapped by row-from-top, which misaligns
- * letters across buildings of different heights (known mapper issue).
+ * Letter by letter keeps every glyph whole on a single display building:
+ * a word spanning several buildings can have a letter cut by the street
+ * gap between two of them (see docs/EDITOR.md).
  * Share-link encoding is unaffected: it diffs against the engine default.
  */
 export function starterShowConfig(lang: Lang = getLang()): ShowConfig {

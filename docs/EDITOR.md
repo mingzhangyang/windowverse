@@ -136,10 +136,14 @@ after, it spans ~91px with correct proportions.
   (`starterShowConfig` in editorState.ts). Switching language swaps an
   untouched starter show for the other language's; edited text and shows
   opened from a link are never replaced.
-- Known issue: words that span several display buildings (per-word /
-  whole modes) are placed by row-from-top, so letters shift vertically
-  across buildings of different heights. The English starter avoids it by
-  lighting one letter per building.
+- Text spanning several display buildings (per-word / whole / per-line,
+  horizontal scroll) sits at one world height on every building
+  (`src/engine/mapping/rows.ts`): rows count from each building's own top,
+  so each building gets the row at the same height as the shortest one's
+  centred row, and display heights are trimmed to whole row pitches so the
+  rows line up exactly. Known limitation: a letter that straddles two
+  buildings is still split by the street gap between them; the English
+  starter lights one letter per building to stay clear of it.
 - Play links carry no UI language: the recipient's browser decides. The
   poster uses the sender's UI language. Share links and the show itself are
   unchanged by the language.

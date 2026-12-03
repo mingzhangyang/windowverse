@@ -1,5 +1,6 @@
 
 import type {City} from "../city/city"; import type {BrightnessMatrix} from "../glyph/glyph";
+import {alignedRowStarts} from "./rows";
 export type Fallback="none"|"paginate"|"per-char"|"scroll";
 export interface MapResult{placements:{buildingId:string;row:number;col:number;brightness:number}[];fallback:Fallback;reason:string;usedCols:number;usedRows:number}
 export class FacadeMapper{
@@ -24,8 +25,9 @@ export class FacadeMapper{
   let skip=Math.floor((availCols-totalCols)/2);
   const colOffsets:number[]=[]; let acc=0; for(const b of display){colOffsets.push(acc); acc+=b.windowCols;}
   function locate(logical:number){ let rem=logical; for(let i=0;i<display.length;i++){ if(rem<display[i]!.windowCols) return{building:display[i]!,col:rem}; rem-=display[i]!.windowCols;} return null;}
-  const rowOffset=Math.floor((availRows-gh)/2);
-  glyphs.forEach((m,gi)=>{ const base=skip+gi*(gw+opts.letterSpacing); for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const loc=locate(base+x); if(!loc)continue; placements.push({buildingId:loc.building.id,row:rowOffset+y,col:loc.col,brightness:v}); }});
+  // Same world height on every building, not the same row index (rows.ts).
+  const rowStart=alignedRowStarts(display,gh);
+  glyphs.forEach((m,gi)=>{ const base=skip+gi*(gw+opts.letterSpacing); for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const loc=locate(base+x); if(!loc)continue; const row=rowStart.get(loc.building.id)!+y; if(row<0||row>=loc.building.windowRows)continue; placements.push({buildingId:loc.building.id,row,col:loc.col,brightness:v}); }});
   return{placements,fallback:"none",reason:"ok",usedCols:totalCols,usedRows:gh};
  }
 }
