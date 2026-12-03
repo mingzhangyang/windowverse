@@ -80,6 +80,42 @@ test.describe("English browser", () => {
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
   });
 
+  test("the starter still follows the language after the tab reloads its own mirrored link", async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    // The editor mirrors even the untouched starter into the address bar.
+    await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#c=/);
+    const enHash = await page.evaluate(() => location.hash);
+    await page.reload();
+    await editorReady(page);
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    const toggle = page.locator("#langToggle");
+    await toggle.click();
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    // ...and again from the Chinese mirror, the other way round.
+    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe(enHash);
+    await page.reload();
+    await editorReady(page);
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await toggle.click();
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+  });
+
+  test("a show opened from a link stays put after a reload too", async ({ page }) => {
+    await page.goto("about:blank");
+    await page.goto("/#c=b.AAA");
+    await editorReady(page);
+    await page.waitForTimeout(800); // let the editor mirror the link back
+    await page.reload();
+    await editorReady(page);
+    await page.locator("#langToggle").click();
+    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await page.locator("#langToggle").click();
+    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+  });
+
   test("a play link opens in the recipient's language", async ({ page, browser }) => {
     // The sender uses Chinese...
     const zh = await browser.newContext({ locale: "zh-CN" });

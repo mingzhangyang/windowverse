@@ -47,7 +47,6 @@ import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
-import { bundledGlyphReady } from "./engine/glyph/bundledFont";
 import { bootPlayView } from "./app/playView";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
 import { encodeQr, drawQr } from "./sharing/qr/qr";
@@ -383,6 +382,11 @@ function persistSoon(): void {
   }, 350);
 }
 
+interface MirrorMark { skyletterMirror: string; fromLink: boolean }
+function isMirrorOf(st: unknown, hash: string): st is MirrorMark {
+  return !!st && typeof st === "object" && (st as MirrorMark).skyletterMirror === hash;
+}
+
 async function syncUrl(): Promise<void> {
   const seq = ++urlSeq;
   const r = configFromState(state, cfg);
@@ -393,7 +397,11 @@ async function syncUrl(): Promise<void> {
     if (location.hash !== knownHash) return; // an unprocessed navigation wins
     if (decodingNav) return; // a pasted link is still decoding; it wins too
     const url = `#c=${encodeURIComponent(enc)}`;
-    if (location.hash !== url) history.replaceState(null, "", url);
+    // Tag the entry so a reload can tell this self-mirrored fragment from a
+    // link someone opened (history state survives reloads, not copies).
+    const mark: MirrorMark = { skyletterMirror: url, fromLink: showFromLink };
+    const st: unknown = history.state;
+    if (location.hash !== url || !isMirrorOf(st, url) || st.fromLink !== showFromLink) history.replaceState(mark, "", url);
     knownHash = location.hash;
   } catch {
     /* encoding is best-effort; the show itself is unaffected */
@@ -549,9 +557,10 @@ async function openShareSheet(): Promise<void> {
     if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) await applyConfig();
     if (!isCurrentShare(revision)) return;
     if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) throw new Error(t("shareNotLoaded"));
-    // Glyphs drawn with the loaded bundled font look the same on every
-    // device, so only the others travel as snapshots in the link.
-    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}), (g) => !bundledGlyphReady(g));
+    // The link carries the glyphs the stage actually drew (so recipients,
+    // the poster and frame exports match it), minus those drawn from the
+    // loaded bundled font, which every device draws the same way.
+    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}), (g) => player.engine.drawnGlyph(g));
     if (!isCurrentShare(revision)) return;
     shareLinks = links;
   } catch (e) {
@@ -1141,7 +1150,11 @@ async function init(): Promise<void> {
   const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
   const shareError = !!route.encoded && !shared;
   if (shared) {
-    showFromLink = true;
+    // A fragment this tab mirrored itself (then reloaded) keeps the show's
+    // provenance: an untouched starter is still the starter. Any other
+    // fragment came from a link.
+    const st: unknown = history.state;
+    showFromLink = isMirrorOf(st, location.hash) ? st.fromLink : true;
     cfg = shared;
     state = stateFromConfig(cfg);
     // Shared show content wins; rendering quality is a local preference.
