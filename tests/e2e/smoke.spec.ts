@@ -134,7 +134,8 @@ test("share dialog contains keyboard focus, blocks editor shortcuts and restores
   await expect(page.locator("#shareClose")).toBeFocused();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   await page.keyboard.press("Shift+Tab");
-  await expect(page.locator("#sharePoster")).toBeFocused();
+  // Focus wraps to the last control in the dialog (the recorder, M6).
+  await expect(page.locator("#shareRecord")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator("#shareClose")).toBeFocused();
   for (const key of ["r", "f", "h", "ArrowLeft", "ArrowRight"]) await page.keyboard.press(key);

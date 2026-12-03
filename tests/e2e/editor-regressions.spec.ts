@@ -113,7 +113,7 @@ test("restore defaults resets the live clock after a speed-only edit", async ({ 
       get: () => ({ speed: engine?.playbackSpeed ?? null, rebuilds }),
     });
   });
-  const probe = () => page.evaluate(() => (window as Window & {
+  const probe = () => page.evaluate(() => (window as unknown as Window & {
     __editorSpeedProbe: { speed: number | null; rebuilds: number };
   }).__editorSpeedProbe);
 
@@ -142,17 +142,21 @@ for (const mode of ["denied", "unavailable", "success"] as const) {
     await page.goto("/");
     await ready(page);
     await page.locator("#btnShare").click();
+    await expect(page.locator("#shareCopy")).toBeEnabled();
+    await page.locator("#shareCopy").click();
     const fallback = page.locator("#shareUrlFallback");
     if (mode === "success") {
-      await expect(page.locator("#statusLine")).toHaveText("分享链接已复制");
+      await expect(page.locator("#shareStatus")).toHaveText("已复制");
       await expect(fallback).toBeHidden();
     } else {
-      await expect(page.locator("#statusLine")).toContainText("无法自动复制");
+      await expect(page.locator("#shareStatus")).toContainText("无法自动复制");
       await expect(fallback).toBeVisible();
       const url = new URL(await fallback.inputValue());
-      const encoded = /^#c=(.+)$/.exec(url.hash)?.[1];
+      const encoded = /[#&]c=([^&]+)/.exec(url.hash)?.[1];
       expect(encoded).toBeTruthy();
-      expect(await decodeShowConfig(decodeURIComponent(encoded!))).toEqual(await sharedConfig(page));
+      // Share links additionally carry glyph snapshots (M5); the show itself must match.
+      const { glyphSnapshots: _snapshots, ...shown } = await decodeShowConfig(decodeURIComponent(encoded!));
+      expect(shown).toEqual(await sharedConfig(page));
       await expect(fallback).toBeFocused();
       expect(await fallback.evaluate((el: HTMLInputElement) => el.readOnly)).toBe(true);
     }

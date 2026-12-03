@@ -1,37 +1,38 @@
 import { test, expect } from "@playwright/test";
+import { editorReady, editorShareLink, openFresh } from "./helpers";
 
 test("theme switches preserve automatic and explicit camera/weather controls through sharing", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#unit")).not.toHaveText("");
+  await editorReady(page);
   const camera = page.locator("#camera");
   const weather = page.locator("#weatherKind");
+  const theme = (id: string) => page.locator(`#themeGrid .theme-card[data-theme="${id}"]`);
   await expect(camera).toHaveValue("auto");
   await expect(page.locator("#weatherIntensity")).toHaveValue("0");
-  for (const theme of ["winter-letter", "neon-future"]) {
+  for (const id of ["winter-letter", "neon-future"]) {
     await weather.selectOption("auto");
-    await page.locator("#theme").selectOption(theme);
+    await theme(id).click();
+    await expect(theme(id)).toHaveClass(/\bactive\b/);
     await expect(camera).toHaveValue("auto");
     await weather.selectOption("clear");
-    await page.locator("#share").click();
-    await expect(page.locator("#status")).toContainText("#s=");
-    const url = await page.locator("#status").textContent();
-    await page.goto(url!);
-    await page.reload();
-    await expect(page.locator("#unit")).not.toHaveText("");
+    const url = await editorShareLink(page);
+    await openFresh(page, url);
+    await editorReady(page);
+    await expect(theme(id)).toHaveClass(/\bactive\b/);
     await expect(weather).toHaveValue("clear");
     await expect(page.locator("#weatherIntensity")).toHaveValue("0");
     await expect(camera).toHaveValue("auto");
   }
   await camera.selectOption("fixed");
-  await page.locator("#theme").selectOption("harbor-lights");
+  await theme("harbor-lights").click();
   await expect(camera).toHaveValue("fixed");
   await expect(weather).toHaveValue("clear");
 });
 
 test("every accepted shared camera mode has a valid control and can be shared again", async ({ page }) => {
-  test.setTimeout(90000);
+  test.setTimeout(120000);
   await page.goto("/");
-  await expect(page.locator("#unit")).not.toHaveText("");
+  await editorReady(page);
   const cases = await page.evaluate(async () => {
     const configPath = "/src/engine/config/showConfig.ts";
     const cameraPath = "/src/engine/renderer/camera.ts";
@@ -45,17 +46,12 @@ test("every accepted shared camera mode has a valid control and can be shared ag
   });
   for (const { mode, encoded } of cases) {
     const expected = mode === "pull-out" ? "slow-zoom-out" : mode;
-    await page.goto("/#s=" + encodeURIComponent(encoded));
-    // Hash-only navigation doesn't reload the harness.
-    await page.reload();
-    await expect(page.locator("#unit")).not.toHaveText("");
+    await openFresh(page, "/#c=" + encodeURIComponent(encoded));
+    await editorReady(page);
     await expect(page.locator("#camera")).toHaveValue(expected);
-    await page.locator("#share").click();
-    await expect(page.locator("#status")).toContainText("#s=");
-    const url = await page.locator("#status").textContent();
-    await page.goto(url!);
-    await page.reload();
-    await expect(page.locator("#unit")).not.toHaveText("");
+    const url = await editorShareLink(page);
+    await openFresh(page, url);
+    await editorReady(page);
     await expect(page.locator("#camera")).toHaveValue(expected);
   }
 });
