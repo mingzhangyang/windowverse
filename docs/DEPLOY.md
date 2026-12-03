@@ -36,6 +36,7 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
 - [ ] 海报与当前帧导出各下载一次，检查文件名与画面。
 - [ ] DevTools → Application → Manifest：名称「天际来信 · WindowVerse」、图标可加载（icon.svg 至少应 200）。
 - [ ] Application → Service Workers：`sw.js` 已 activated；刷新页面后 Network 中 `/assets/*` 出现 `(ServiceWorker)` / 磁盘缓存命中。
+- [ ] 安全头：`curl -sI https://<域名>/` 应含 `content-security-policy`（仅同源脚本，`object-src 'none'`、`frame-ancestors 'none'`）、`x-content-type-options: nosniff`、`x-frame-options: DENY`；DevTools Console 无 CSP 报错。
 - [ ] 响应头：`curl -sI https://<域名>/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
 - [ ] 首次访问后等待 SW 安装及激活，关闭页面、禁用网络后重新打开（确认页面和 JS 均来自 Service Worker）。
 - [ ] 手机安装（添加到主屏幕）：以独立窗口打开，无浏览器地址栏。
