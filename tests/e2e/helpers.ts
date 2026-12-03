@@ -26,8 +26,12 @@ export async function decodeLink(url: string) {
   return decodeShowConfig(decodeURIComponent(m[1]!));
 }
 
-/** Hash-only navigation does not reload the app; force a fresh boot. */
+/**
+ * Boot the app fresh on `url`. A hash-only goto keeps the running editor,
+ * whose debounced URL sync can rewrite the hash back before a reload; leave
+ * the document first so the new link is the one that loads.
+ */
 export async function openFresh(page: Page, url: string): Promise<void> {
+  await page.goto("about:blank");
   await page.goto(url);
-  await page.reload();
 }
