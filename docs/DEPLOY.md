@@ -10,7 +10,7 @@
    - Build command：`npm run build`
    - Build output directory：`dist`
    - Node 版本：20+（仓库 `wrangler.toml` 已声明 `pages_build_output_dir = "dist"` 与兼容日期）
-   - 环境变量（Production）：`SITE_URL=https://skyletter.orangely.xyz`。构建时把 `og:image` / `twitter:image` 改写为绝对地址并补上 `og:url`——微信、Facebook、X 等爬虫要求绝对地址。未设置时保持根相对路径（预览部署可不设）。
+   - 环境变量：`NODE_VERSION=22`（与 CI 一致）。`SITE_URL` 可不设：构建默认以 `https://skyletter.orangely.xyz` 为站点地址，把 `og:image` / `twitter:image` 改写为绝对地址（微信、Facebook、X 等爬虫要求），并加上 `og:url` 和 `<link rel="canonical">`，让搜索引擎只收录正式域名（不收录 `*.pages.dev` 和预览部署）。换域名或做独立的预发站点时才设 `SITE_URL`。
 3. **自定义域名**：正式地址是 `skyletter.orangely.xyz`。Pages 项目 → Custom domains → 添加 `skyletter.orangely.xyz`；`orangely.xyz` 的 DNS 在 Cloudflare 时会自动建 CNAME，否则在 DNS 服务商处添加 `skyletter` → `<项目名>.pages.dev` 的 CNAME。项目名建议用 `skyletter`（与 `wrangler.toml` 一致）；GitHub 仓库名仍是 `windowverse`，不影响部署。
 4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
@@ -48,6 +48,13 @@
 - [ ] 响应头：`curl -sI https://skyletter.orangely.xyz/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
 - [ ] 首次访问后等待 SW 安装及激活，关闭页面、禁用网络后重新打开（确认页面和 JS 均来自 Service Worker）。
 - [ ] 手机安装（添加到主屏幕）：以独立窗口打开，无浏览器地址栏。
+
+## Cloudflare 区域设置（orangely.xyz）
+
+上线后实测发现两处区域级设置会影响本站，需在 orangely.xyz 区域里调整：
+
+- **不要往页面里注入脚本**：`_headers` 的 CSP 只允许同源脚本（零第三方请求是本产品的隐私承诺）。Cloudflare 的 Bot Fight Mode「JavaScript 检测」会注入一段每次都不同的内联脚本（`/cdn-cgi/challenge-platform/…`），Web Analytics 自动注入会加载 `static.cloudflareinsights.com` 的统计脚本——两者都会被 CSP 拦截并在控制台报错，实际也不起作用。请关闭：Security → Bots 里的 JavaScript 检测（或 Bot Fight Mode），以及 Pages 项目 / 区域 Web Analytics 的自动注入。
+- **浏览器缓存 TTL 改为「遵循现有标头」**：Caching → Configuration → Browser Cache TTL 若是固定值（例如 4 小时），会把 `.js/.png/.svg/.jpg/.ico` 的 `Cache-Control` 改写成 `max-age=14400`，包括本应 `no-cache` 的 `/sw.js` 和 `/sw-build.js`。Service Worker 注册时用了 `updateViaCache: "none"`，更新检查不受影响，但图标、预览图改版要等最多 4 小时才会在已访问过的浏览器里刷新。也可以只对 `skyletter.orangely.xyz` 建一条 Cache Rule，把 Browser TTL 设为遵循源站。
 
 ## Service Worker 更新策略
 

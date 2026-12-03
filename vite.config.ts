@@ -1,25 +1,38 @@
 import { defineConfig, loadEnv } from "vite";
 
+/** Where the production site lives (Cloudflare Pages custom domain). */
+export const PRODUCTION_ORIGIN = "https://skyletter.orangely.xyz";
+
 /**
- * Social crawlers want absolute og:image / og:url values, but the
- * production origin is a deploy setting, not a repo constant. With
- * SITE_URL set at build time (e.g. https://skyletter.orangely.xyz) the
- * root-relative image paths become absolute and og:url is added; without
- * it the build keeps root-relative paths (fine for previews and tests).
+ * The origin baked into social/canonical meta. SITE_URL overrides it (e.g.
+ * a staging host); unset or empty means production. Builds never depend on
+ * a dashboard variable being present.
+ */
+export function resolveSiteUrl(env: Record<string, string | undefined>): string {
+  const v = (env.SITE_URL ?? "").trim();
+  return v || PRODUCTION_ORIGIN;
+}
+
+/**
+ * Social crawlers want absolute og:image / og:url values, and search engines
+ * should index one host only (not *.pages.dev or a preview). Make the image
+ * paths absolute and add og:url and <link rel="canonical"> for `siteUrl`.
+ * An invalid origin leaves the HTML untouched.
  */
 export function absolutizeSocialMeta(html: string, siteUrl: string | undefined): string {
   const site = (siteUrl ?? "").trim().replace(/\/+$/, "");
   if (!/^https?:\/\/[^/\s"]+$/i.test(site)) return html;
   return html
     .replace(/(<meta (?:property="og:image"|name="twitter:image") content=")(\/[^"]*)"/g, `$1${site}$2"`)
-    .replace(/(<meta property="og:type"[^>]*\/>)/, `$1\n<meta property="og:url" content="${site}/"/>`);
+    .replace(/(<meta property="og:type"[^>]*\/>)/, `$1\n<meta property="og:url" content="${site}/"/>`)
+    .replace(/(<link rel="manifest"[^>]*\/>)/, `<link rel="canonical" href="${site}/"/>\n$1`);
 }
 
 export default defineConfig(({ mode }) => ({
   build: { target: "es2022" },
   plugins: [{
     name: "skyletter-social-meta",
-    transformIndexHtml: (html) => absolutizeSocialMeta(html, loadEnv(mode, ".", "SITE_").SITE_URL),
+    transformIndexHtml: (html) => absolutizeSocialMeta(html, resolveSiteUrl(loadEnv(mode, ".", "SITE_"))),
   }, {
     name: "skyletter-offline-build",
     apply: "build",

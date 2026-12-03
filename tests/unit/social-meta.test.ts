@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { absolutizeSocialMeta } from "../../vite.config";
+import { PRODUCTION_ORIGIN, absolutizeSocialMeta, resolveSiteUrl } from "../../vite.config";
 
 const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
 
@@ -30,7 +30,16 @@ describe("social meta (release)", () => {
     expect(out).toContain('<meta name="twitter:image" content="https://skyletter.orangely.xyz/og-image.jpg"/>');
     expect(out).toContain('<meta property="og:url" content="https://skyletter.orangely.xyz/"/>');
     expect(out.match(/og:url/g)).toHaveLength(1);
+    expect(out).toContain('<link rel="canonical" href="https://skyletter.orangely.xyz/"/>');
+    expect(out.match(/rel="canonical"/g)).toHaveLength(1);
     // Icons and the manifest stay root-relative (same-origin by definition).
     expect(out).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');
+  });
+
+  it("defaults the build's site URL to the production origin", () => {
+    expect(PRODUCTION_ORIGIN).toBe("https://skyletter.orangely.xyz");
+    expect(resolveSiteUrl({})).toBe(PRODUCTION_ORIGIN);
+    expect(resolveSiteUrl({ SITE_URL: "" })).toBe(PRODUCTION_ORIGIN);
+    expect(resolveSiteUrl({ SITE_URL: "https://staging.example.dev" })).toBe("https://staging.example.dev");
   });
 });

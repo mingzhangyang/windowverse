@@ -33,7 +33,7 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 
 ## 部署（Cloudflare Pages）
 
-仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`，生产环境变量 `SITE_URL=https://skyletter.orangely.xyz`（社交预览图需要绝对地址）。完整清单（自定义域名、图标/OG 资产、安全头、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)；发布前逐项核对 [docs/RELEASE.md](docs/RELEASE.md)。
+仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`，构建默认把分享预览图和 canonical 指向 `https://skyletter.orangely.xyz`（换域名时设 `SITE_URL`）。完整清单（自定义域名、图标/OG 资产、安全头、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)；发布前逐项核对 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 文档
 
