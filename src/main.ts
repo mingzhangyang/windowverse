@@ -969,12 +969,62 @@ function wireControls(): void {
 // Init: share link (#c=, legacy #s=) > local draft > defaults
 // ---------------------------------------------------------------------------
 
+async function decodeSharedHash(encoded: string): Promise<ShowConfig | null> {
+  try {
+    return await decodeShowConfig(decodeURIComponent(encoded));
+  } catch (e) {
+    console.warn("WindowVerse: share link could not be decoded:", e);
+    return null;
+  }
+}
+
+let hashNavSeq = 0;
+const CORRUPT_LINK_MSG = "分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。";
+
+/**
+ * A link pasted into an already-open tab only changes the hash, which does
+ * not reload the document. Load the new show in place, and first cancel
+ * every debounced apply/draft/URL write still pending for the previous
+ * show so none of them can rewrite the hash back. (Our own URL mirroring
+ * uses history.replaceState, which never fires hashchange.)
+ */
+async function onEditorHashChange(): Promise<void> {
+  const route = parseShareRoute(location.hash);
+  if (route.play) {
+    location.reload(); // the recipient view is a separate boot path
+    return;
+  }
+  if (!route.encoded) return; // bare URL / unrelated fragment: keep the show
+  const nav = ++hashNavSeq;
+  window.clearTimeout(applyTimer);
+  window.clearTimeout(persistTimer);
+  ++urlSeq;
+  // An in-flight load of the previous state would persist (and rewrite the
+  // URL) when it lands; retire it now.
+  ++loadRevision;
+  const next = await decodeSharedHash(route.encoded);
+  if (nav !== hashNavSeq) return; // superseded by a later navigation
+  if (!next) {
+    showStageError("分享链接已损坏或不完整，当前演出保持不变。点此关闭。");
+    scheduleApply(0); // finish whatever edit the retired load was applying
+    return;
+  }
+  if (!$("shareSheet").hidden) closeShareSheet();
+  hideStageError();
+  const quality = state.quality;
+  state = { ...stateFromConfig(next), quality };
+  syncDomFromState();
+  applyLayout();
+  await applyConfig("play", next);
+}
+
 async function init(): Promise<void> {
   // Recipient play links (#c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
-  const route = parseShareRoute(location.hash);
-  if (route.play) {
-    await bootPlayView(route.encoded);
+  const bootRoute = parseShareRoute(location.hash);
+  if (bootRoute.play) {
+    window.addEventListener("hashchange", () => location.reload());
+    await bootPlayView(bootRoute.encoded);
     return;
   }
   fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
@@ -990,21 +1040,17 @@ async function init(): Promise<void> {
     draft = parseDraft(localStorage.getItem(DRAFT_KEY));
   } catch { /* storage unavailable */ }
 
-  let shareError = "";
-  const hash = location.hash;
-  const m = /[#&]c=([^&]+)/.exec(hash) ?? /[#&]s=([^&]+)/.exec(hash);
-  if (m) {
-    try {
-      cfg = await decodeShowConfig(decodeURIComponent(m[1]!));
-      state = stateFromConfig(cfg);
-      // Shared show content wins; rendering quality is a local preference.
-      if (draft) state.quality = draft.quality;
-    } catch (e) {
-      shareError = (e as Error).message || "invalid";
-      console.warn("WindowVerse: share link could not be decoded:", e);
-    }
+  const route = parseShareRoute(location.hash);
+  const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
+  const shareError = !!route.encoded && !shared;
+  if (shared) {
+    cfg = shared;
+    state = stateFromConfig(cfg);
+    // Shared show content wins; rendering quality is a local preference.
+    if (draft) state.quality = draft.quality;
+  } else if (draft) {
+    state = draft;
   }
-  if ((!m || shareError) && draft) state = draft;
 
   syncDomFromState();
   const mq = window.matchMedia("(max-width: 760px)");
@@ -1035,8 +1081,9 @@ async function init(): Promise<void> {
     }
   }
   wireControls();
+  window.addEventListener("hashchange", () => void onEditorHashChange());
   applyLayout();
-  if (shareError) showStageError("分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。");
+  if (shareError) showStageError(CORRUPT_LINK_MSG);
   await applyConfig("play");
 }
 

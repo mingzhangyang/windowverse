@@ -1,5 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
-import { editorReady } from "./helpers";
+import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
+import { encodeShowConfig } from "../../src/sharing/codec/codec";
+import { decodeLink, editorReady } from "./helpers";
+
+async function linkHash(title: string, extra: Partial<ShowConfig> = {}, play = false): Promise<string> {
+  const cfg = { ...createDefaultShowConfig(), title, scenes: [{ text: title }], ...extra };
+  return "#c=" + encodeURIComponent(await encodeShowConfig(cfg)) + (play ? "&play=1" : "");
+}
 
 const MIN_TARGET = 44; // §13: every touch target is at least 44×44 CSS px
 
@@ -50,4 +57,53 @@ test("phone viewport: every visible editor and share control is a 44px touch tar
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareStatus")).toHaveText("");
   expect(await undersizedTargets(page, "#shareSheet")).toEqual([]);
+});
+
+// 0ms: the edit's apply is still debounced; 450ms: its load is in flight;
+// 800ms: its draft/URL persist is pending or encoding.
+for (const delay of [0, 450, 800]) test(`pasting a new editor link into an open tab loads it and keeps it in the URL (edit ${delay}ms before)`, async ({ page }) => {
+  await page.goto("/" + (await linkHash("第一封信")));
+  await editorReady(page);
+  await expect(page.locator("#text")).toHaveValue("第一封信");
+  await page.locator("#text").fill("还没同步的修改");
+  if (delay) await page.waitForTimeout(delay);
+  const next = await linkHash("第二封信", { seed: 7, theme: "winter-letter" });
+  await page.goto("/" + next); // same document: hash-only navigation
+  await expect(page.locator("#text")).toHaveValue("第二封信");
+  await expect(page.locator("#seed")).toHaveValue("7");
+  await expect(page.locator('#themeGrid .theme-card[data-theme="winter-letter"]')).toHaveClass(/\bactive\b/);
+  await editorReady(page);
+  // Outlast every debounce (apply 400ms + persist 350ms + encode): the
+  // stale edit must not rewrite the hash back.
+  await page.waitForTimeout(1500);
+  expect((await decodeLink(page.url())).scenes.map((s) => s.text).join("")).toBe("第二封信");
+  await expect(page.locator("#text")).toHaveValue("第二封信");
+  // Back returns to the previous entry: the first link, or the edit made on
+  // it if that edit had already been mirrored into the URL.
+  await page.goBack();
+  await expect(page.locator("#text")).toHaveValue(/^(第一封信|还没同步的修改)$/);
+});
+
+test("a corrupt link pasted into an open editor warns and keeps the current show", async ({ page }) => {
+  await page.goto("/" + (await linkHash("留下来的信")));
+  await editorReady(page);
+  await page.goto("/#c=definitely-not-a-config");
+  await expect(page.locator("#stageError")).toBeVisible();
+  await expect(page.locator("#text")).toHaveValue("留下来的信");
+});
+
+test("hash navigation switches between editor and play view", async ({ page }) => {
+  await page.goto("/" + (await linkHash("编辑器里的信")));
+  await editorReady(page);
+  await page.goto("/" + (await linkHash("播放页的信", {}, true)));
+  await expect(page.locator("#playChrome")).toBeVisible();
+  await expect(page.locator("#playTitle")).toHaveText("播放页的信");
+  await expect(page.locator("#panel")).toBeHidden();
+  // Another play link in the same tab replaces the show.
+  await page.goto("/" + (await linkHash("另一封播放的信", {}, true)));
+  await expect(page.locator("#playTitle")).toHaveText("另一封播放的信");
+  // The CTA reopens the same show in the editor.
+  await page.locator("#playCta").click();
+  await expect(page.locator("#panel")).toBeVisible();
+  await expect(page.locator("#text")).toHaveValue("另一封播放的信");
 });
