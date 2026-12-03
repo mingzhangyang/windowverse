@@ -37,13 +37,19 @@ describe("setWebmDuration (MediaRecorder output)", () => {
     expect(readDuration(setWebmDuration(input, 2_000))).toBe(2_000_000);
   });
 
-  it("overwrites an existing Duration in place", () => {
-    const children = bytes(timecodeScale(1_000_000), 0x44, 0x89, 0x88, f64(1), muxingApp);
+  it("keeps a valid Duration the muxer already wrote", () => {
+    const children = bytes(timecodeScale(1_000_000), 0x44, 0x89, 0x88, f64(4_321), muxingApp);
+    const input = bytes(header, 0x18, 0x53, 0x80, 0x67, UNKNOWN, info(children), cluster);
+    expect(setWebmDuration(input, 9_500)).toBe(input);
+  });
+
+  it("overwrites a zero Duration in place", () => {
+    const children = bytes(timecodeScale(1_000_000), 0x44, 0x89, 0x88, f64(0), muxingApp);
     const input = bytes(header, 0x18, 0x53, 0x80, 0x67, UNKNOWN, info(children), cluster);
     const out = setWebmDuration(input, 9_500);
     expect(out.length).toBe(input.length);
     expect(readDuration(out)).toBe(9_500);
-    expect(readDuration(input)).toBe(1); // the input is not mutated
+    expect(readDuration(input)).toBe(0); // the input is not mutated
   });
 
   it("grows a known Segment size along with Info", () => {

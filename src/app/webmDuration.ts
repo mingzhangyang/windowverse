@@ -74,9 +74,11 @@ function readUint(b: Uint8Array, pos: number, len: number): number {
 }
 
 /**
- * Return `bytes` with Segment›Info›Duration set to `durationMs`. An
- * existing Duration is overwritten in place; otherwise one is appended to
- * Info. Unrecognised input is returned unchanged.
+ * Return `bytes` with Segment›Info›Duration set to `durationMs`. A valid
+ * (positive) Duration the muxer already wrote is kept — it comes from the
+ * media timestamps, which beat a wall-clock estimate; a zero/invalid one is
+ * overwritten in place; a missing one is appended to Info. Unrecognised
+ * input is returned unchanged.
  */
 export function setWebmDuration(bytes: Uint8Array, durationMs: number): Uint8Array {
   if (!(durationMs > 0) || !Number.isFinite(durationMs)) return bytes;
@@ -145,6 +147,9 @@ function patchInfo(
 
   if (durationAt >= 0) {
     if (durationLen !== 4 && durationLen !== 8) return bytes;
+    const current = new DataView(bytes.buffer, bytes.byteOffset + durationAt, durationLen);
+    const existing = durationLen === 8 ? current.getFloat64(0) : current.getFloat32(0);
+    if (Number.isFinite(existing) && existing > 0) return bytes;
     const out = bytes.slice();
     const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
     if (durationLen === 8) view.setFloat64(durationAt, ticks);

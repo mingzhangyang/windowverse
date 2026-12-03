@@ -252,3 +252,124 @@ test("a draft saved under the pre-rename key is restored and migrated", async ({
   expect(await page.evaluate(() => localStorage.getItem("windowverse.draft.v1"))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem("skyletter.draft.v1"))).toContain("改名前的草稿");
 });
+
+// --- review follow-ups (PR #9) -----------------------------------------------
+
+test("phone fullscreen drops the bottom-sheet padding and restores it on exit", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await editorReady(page);
+  await page.locator("#sheetHandle").click();
+  await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
+  await page.locator('#aspectSeg button[data-aspect="9:16"]').click();
+  await page.locator("#sheetHandle").click();
+  await page.waitForTimeout(400);
+  const stageHeight = async () => (await page.locator("#stage").boundingBox())!.height;
+  const before = await stageHeight();
+  await page.locator("#btnFullscreen").click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe("stageWrap");
+  expect(await page.locator("#stageWrap").evaluate((el) => getComputedStyle(el).paddingBottom)).toBe("0px");
+  await expect.poll(stageHeight).toBeGreaterThan(before);
+  await page.evaluate(() => document.exitFullscreen());
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await expect.poll(stageHeight).toBe(before);
+});
+
+test("a URL sync that lands between the fragment change and hashchange cannot overwrite the pasted link", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    // Hold the app's hashchange until the test re-dispatches it.
+    w.__holdHash = false;
+    w.__heldHash = null;
+    window.addEventListener("hashchange", (e) => {
+      if (!w.__holdHash || e.isTrusted === false) return;
+      e.stopImmediatePropagation();
+      w.__heldHash = { oldURL: e.oldURL, newURL: e.newURL };
+    }, true);
+    // Gate the codec's gzip read so a URL encode can be left pending.
+    w.__gate = null;
+    w.__gatePending = 0;
+    const real = Response.prototype.arrayBuffer;
+    Response.prototype.arrayBuffer = async function (this: Response) {
+      if (w.__gate) { w.__gatePending++; await w.__gate; }
+      return real.call(this);
+    };
+  });
+  await page.goto("/" + (await linkHash("第一封信")));
+  await editorReady(page);
+  await page.waitForTimeout(1000); // let the initial load's URL sync finish
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__gate = new Promise<void>((resolve) => { w.__releaseGate = resolve; });
+  });
+  await page.locator("#text").fill("旧的编辑");
+  await expect.poll(() => page.evaluate(() => (window as any).__gatePending)).toBeGreaterThan(0);
+  const next = await linkHash("粘贴的新信");
+  await page.evaluate((hash) => { (window as any).__holdHash = true; location.hash = hash; }, next);
+  await expect.poll(() => page.evaluate(() => !!(window as any).__heldHash)).toBe(true);
+  // The pending encode lands now, before the app has seen the navigation.
+  await page.evaluate(async () => {
+    const w = window as any;
+    w.__gate = null;
+    w.__releaseGate();
+    await new Promise((r) => setTimeout(r, 300));
+  });
+  expect(await page.evaluate(() => location.hash)).toBe(next);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__holdHash = false;
+    window.dispatchEvent(new HashChangeEvent("hashchange", w.__heldHash));
+  });
+  await expect(page.locator("#text")).toHaveValue("粘贴的新信");
+  await page.waitForTimeout(1200);
+  expect((await decodeLink(page.url())).scenes.map((s) => s.text).join("")).toBe("粘贴的新信");
+});
+
+test("recording duration is frozen at stop, not after slow finalization", async ({ page }) => {
+  test.setTimeout(60_000);
+  const base = createDefaultShowConfig();
+  await page.goto("/" + (await linkHash("A", {
+    playback: { ...base.playback, loop: false, enterMs: 300, holdMs: 300, exitMs: 300, speed: 1 },
+  })));
+  await editorReady(page);
+  const supported = await page.evaluate(() => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/webm"));
+  test.skip(!supported, "this browser build cannot record WebM");
+  // Slow Blob I/O during finalization (large recording / slow device).
+  await page.evaluate(() => {
+    const real = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function (this: Blob) {
+      await new Promise((r) => setTimeout(r, 2000));
+      return real.call(this);
+    };
+  });
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareRecord")).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#shareRecord").click()]);
+  const showMs = await page.evaluate(() => {
+    const t = document.getElementById("clock")!.textContent!; // "x.xs / y.ys"
+    return Number(t.split("/")[1]!.trim().replace("s", "")) * 1000;
+  });
+  const file = new Uint8Array(readFileSync((await download.path())!));
+  let ticks = -1;
+  for (let i = 0; i + 11 <= Math.min(file.length, 4096); i++) {
+    if (file[i] === 0x44 && file[i + 1] === 0x89 && file[i + 2] === 0x88) {
+      ticks = new DataView(file.buffer, file.byteOffset + i + 3, 8).getFloat64(0);
+      break;
+    }
+  }
+  // Stop is polled every 200ms after the show ends; never the 2s of finalization.
+  expect(ticks).toBeGreaterThanOrEqual(showMs - 100);
+  expect(ticks).toBeLessThan(showMs + 600);
+});
+
+test("Space dismisses the corrupt-link warning without toggling playback", async ({ page }) => {
+  await page.goto("/#c=not-a-real-config");
+  await editorReady(page);
+  const label = await page.locator("#btnPlayPause").textContent();
+  const warning = page.getByRole("alert");
+  await warning.focus();
+  await page.keyboard.press("Space");
+  await expect(warning).toBeHidden();
+  await page.waitForTimeout(300);
+  await expect(page.locator("#btnPlayPause")).toHaveText(label!);
+});

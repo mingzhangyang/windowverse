@@ -370,6 +370,10 @@ function scheduleApply(delayMs: number): void {
 
 let persistTimer: number | undefined;
 let urlSeq = 0;
+// The fragment the editor last wrote or processed. If the address bar
+// differs, a navigation (a pasted link) happened that the hashchange
+// handler has not processed yet, and no stale state may overwrite it.
+let knownHash = location.hash;
 function persistSoon(): void {
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
@@ -389,8 +393,10 @@ async function syncUrl(): Promise<void> {
   try {
     const enc = await encodeShowConfig(r.config);
     if (seq !== urlSeq) return; // a newer edit superseded this encode
+    if (location.hash !== knownHash) return; // an unprocessed navigation wins
     const url = `#c=${encodeURIComponent(enc)}`;
     if (location.hash !== url) history.replaceState(null, "", url);
+    knownHash = location.hash;
   } catch {
     /* encoding is best-effort; the show itself is unaffected */
   }
@@ -740,6 +746,7 @@ async function startRecording(): Promise<void> {
   const shareConfig = shareLinks.config;
   const text = state.text;
   let startedAt = 0;
+  let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
   const session = new ShowRecorder({
     getStream: () => (canvas as any).captureStream(30),
     createRecorder: (stream, mimeType) =>
@@ -751,9 +758,9 @@ async function startRecording(): Promise<void> {
       const name = exportFileName(text, shareConfig.theme, "png").replace(/\.png$/, `.${ext}`);
       try {
         let file = blob;
-        if (ext === "webm" && startedAt > 0) {
+        if (ext === "webm" && recordedMs > 0) {
           // Live WebM carries no duration; stamp the recorded length in.
-          const fixed = setWebmDuration(new Uint8Array(await blob.arrayBuffer()), performance.now() - startedAt);
+          const fixed = setWebmDuration(new Uint8Array(await blob.arrayBuffer()), recordedMs);
           file = new Blob([fixed as Uint8Array<ArrayBuffer>], { type: blob.type || mimeType });
         }
         if (!isCurrentRecording(session, revision)) return;
@@ -787,6 +794,7 @@ async function startRecording(): Promise<void> {
     if (duration > 0 && elapsed >= duration) {
       stopRecordTimer();
       $("recordProgress").textContent = "正在生成录像…";
+      recordedMs = performance.now() - startedAt;
       session.stop();
     }
   }, 200);
@@ -884,6 +892,7 @@ function wireControls(): void {
   $("stageError").addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation(); // handled here: never also a transport shortcut
       hideStageError();
     }
   });
@@ -929,10 +938,12 @@ function wireControls(): void {
     player.setQualityOverride(null);
     applyLayout();
     history.replaceState(null, "", location.pathname);
+    knownHash = location.hash;
     void applyConfig("play", createDefaultShowConfig());
   });
 
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return; // a focused control already handled it
     const sheet = $("shareSheet");
     if (!sheet.hidden) {
       if (e.key === "Escape") {
@@ -1021,8 +1032,13 @@ const CORRUPT_LINK_MSG = "分享链接已损坏或不完整，已载入本地草
  * show so none of them can rewrite the hash back. (Our own URL mirroring
  * uses history.replaceState, which never fires hashchange.)
  */
-async function onEditorHashChange(): Promise<void> {
-  const route = parseShareRoute(location.hash);
+async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
+  // Act on the navigation's own destination, not whatever the URL says by
+  // the time this task runs.
+  let destination = location.hash;
+  try { destination = new URL(e.newURL).hash; } catch { /* keep location.hash */ }
+  knownHash = destination;
+  const route = parseShareRoute(destination);
   if (route.play) {
     location.reload(); // the recipient view is a separate boot path
     return;
@@ -1123,7 +1139,7 @@ async function init(): Promise<void> {
     }
   }
   wireControls();
-  window.addEventListener("hashchange", () => void onEditorHashChange());
+  window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
   if (shareError) showStageError(CORRUPT_LINK_MSG);
   await applyConfig("play");

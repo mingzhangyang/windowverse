@@ -22,7 +22,8 @@ state layer `src/app/editorState.ts`.
   headers, colour well, share-sheet buttons — is ≥44×44 CSS px (asserted
   by `tests/e2e/release-regressions.spec.ts` at 390×844). The stage area is
   padded by `--peek` so portrait stages (9:16, 4:5) sit fully above the
-  collapsed sheet (not in immersive or play mode). Safe-area insets are
+  collapsed sheet (not in immersive, play or native fullscreen mode; the
+  wrap has `min-height:0` so a tall stage cannot hold it open afterwards). Safe-area insets are
   padded, and nothing scrolls horizontally at 360px.
 
 ## State flow
@@ -94,7 +95,10 @@ after, it spans ~91px with correct proportions.
   corrupt pasted link warns and leaves the current show alone. Switching
   to or between play links (`&play=1`) reloads the page, since the
   recipient view is a separate boot path. Our own URL mirroring uses
-  `replaceState`, which never fires `hashchange`.
+  `replaceState`, which never fires `hashchange`, and it only commits while
+  the address bar still shows the fragment the editor last wrote or
+  processed — so an encode that lands after a paste changed the fragment
+  but before its `hashchange` ran cannot overwrite the pasted link.
 
 ## Playback polish
 
