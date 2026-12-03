@@ -16,7 +16,12 @@
 /sw-build.js
   Cache-Control: no-cache
 
+# Everything is same-origin: one module script, one inline <style> (plus a
+# few style attributes), canvas-generated data:/blob: images, blob: download
+# links, the service worker and the manifest. Nothing else may load.
 /*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()

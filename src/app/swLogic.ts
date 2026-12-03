@@ -8,15 +8,15 @@
 //   while online, so a fresh deploy takes effect on the next load.
 // - Hashed build assets (/assets/*): cache-first — Vite fingerprints
 //   them, so a cached copy is immutable by construction.
-// - Other same-origin statics (icons, manifest, og-image): cache-first
+// - Other same-origin statics (icons, manifest, og-image.jpg): cache-first
 //   with background revalidation (stale-while-revalidate).
 // - Everything else (cross-origin, non-GET): network-only, untouched.
 // The worker never calls skipWaiting: an updated worker waits until all
 // old clients are gone (conservative update flow, no forced reloads).
 
-export const SW_VERSION = 3;
+export const SW_VERSION = 4;
 // Prefix; production appends the build fingerprint to isolate waiting workers.
-export const SW_CACHE_NAME = `windowverse-shell-v${SW_VERSION}`;
+export const SW_CACHE_NAME = `skyletter-shell-v${SW_VERSION}`;
 
 /** Static precache entries; the production worker also includes the emitted build graph. */
 export const SW_PRECACHE: readonly string[] = [
@@ -50,7 +50,8 @@ export function routeRequest(req: SwRequestInfo): SwRoute {
   return "stale-while-revalidate";
 }
 
-/** Old windowverse caches to drop on activate (current name survives). */
+/** Old app caches to drop on activate (current name survives), including
+ *  those from before the WindowVerse → SkyLetter rename. */
 export function cachesToDelete(existing: readonly string[], current = SW_CACHE_NAME): string[] {
-  return existing.filter((name) => name.startsWith("windowverse-") && name !== current);
+  return existing.filter((name) => (name.startsWith("skyletter-") || name.startsWith("windowverse-")) && name !== current);
 }

@@ -1,0 +1,78 @@
+# 发布检查清单（Release）
+
+天际来信 · SkyLetter 是纯静态站点，部署在 Cloudflare Pages（设置见 [DEPLOY.md](DEPLOY.md)）。本清单分三部分：
+
+1. **CI 已自动覆盖** —— 每个 PR 都会跑，合并前必须全绿，发布时无需手动重复。
+2. **只能在真机 / 线上确认** —— 容器与无头浏览器无法替代，发布前或上线当天由人逐项勾选。
+3. **发布操作步骤**。
+
+## 1. CI 已自动覆盖（`.github/workflows/ci.yml`）
+
+| 范围 | 怎么验证的 |
+| --- | --- |
+| 类型检查、单元测试（178 项 + 7 项 SW 回归） | `npm run typecheck` / `npm test` |
+| 生产构建与产物清单 | `npm run build`；检查 `dist/` 里 index / sw / sw-build / `_headers` / manifest / 全部图标 / `og-image.jpg` |
+| 包体预算 | HTML + JS + CSS gzip ≤150 KiB（当前约 47 KiB） |
+| 社交预览图 | `og-image.jpg` ≤200 KiB（当前 76 KB）且被 `og:image` 引用；`SITE_URL` 改写为绝对地址有单测 |
+| 编辑器、主题、播放模式、画幅、草稿与 URL 同步 | Playwright e2e（44 项） |
+| 粘贴新链接到已打开的标签页（hashchange）、前进/后退 | `release-regressions.spec.ts`（编辑后 0 / 450 / 800 ms 三种时机） |
+| 手机 390×844：所有可见控件 ≥44×44 px，竖屏画幅不被底部抽屉遮挡 | `release-regressions.spec.ts` |
+| 可访问性：控件名称、地标、h1、`aria-pressed`、键盘可操作的抽屉把手与坏链接提示 | `release-regressions.spec.ts`；发布前另用 axe-core 扫过五个视图，零违规 |
+| 控制台零错误 / 零警告（编辑器、分享面板、播放页） | `release-regressions.spec.ts` |
+| 分享链接、二维码、海报、帧图、录制（含 WebM 时长元数据）、坏链接友好报错 | `smoke.spec.ts`、`m6-regressions.spec.ts`、`release-regressions.spec.ts` |
+| 真实构建 + `_headers`：安全头与缓存头、CSP 零违规、SW 注册后**断网**重开编辑器与播放页 | `dist-release.spec.mjs` |
+| SW 在 `/index.html` → `/` 重定向的主机上首次离线启动 | `sw-offline.spec.mjs` |
+
+## 2. 只能在真机 / 线上确认
+
+这些项依赖真实 GPU、真实编码器、真实 CDN 或第三方爬虫，CI 无法证明。每项写下设备 / 浏览器版本和结果。
+
+### 2.1 真机渲染与帧率
+
+容器内的无头 Chromium 用软件光栅：1280×800 / 390×844 稳定 60 fps、零长任务，1920×1080 大雨约 53 fps。真机 GPU 的结果需要人确认。
+
+- [ ] 中端 Android（Chrome）：默认演出、「海港灯火」+ 大雨，开 DevTools 远程调试看 Performance，帧率 ≥30 fps（§14 移动端目标），画质自动降档后不再掉帧。
+- [ ] iPhone（Safari，近两个大版本）：同上；竖屏 9:16 画幅完整显示在底部抽屉上方；旋转屏幕后舞台重新排版。
+- [ ] 桌面 Chrome / Safari / Firefox：1080p 及 4K 外接屏全屏 60 fps；`F` 全屏、`H` 沉浸模式、空闲隐藏光标。
+- [ ] 开启系统「减少动态效果」：编辑器自动降低动态，播放页停在大播放按钮后。
+- [ ] 真机触控：抽屉把手、滑块、复选框好点中，无误触；横竖屏切换不出现横向滚动。
+
+### 2.2 录制成片
+
+容器内已验证：Chromium 录 15 秒演出得到 450 帧 VP9 WebM，ffprobe 时长 15.05 s，可完整解码。
+
+- [ ] Chrome 桌面：录完的 `.webm` 用 VLC / 系统播放器 / Chrome 打开，显示总时长、可拖动；画面与舞台一致、无黑帧。
+- [ ] Firefox 桌面：同上。
+- [ ] Safari 16+（macOS 与 iOS）：得到 `.mp4`，能在「照片」/ QuickTime 播放。
+- [ ] 老版 Safari（无 MediaRecorder）：「录制演出」按钮禁用并显示说明，帧图 / 海报照常可用。
+- [ ] 上传到常用渠道（微信、微博、X 等）一次，确认能被接收且有时长。
+
+### 2.3 线上 Service Worker 与离线
+
+- [ ] 首次访问后 DevTools → Application → Service Workers 显示 `sw.js` activated；刷新后 `/assets/*` 来自 ServiceWorker。
+- [ ] 关闭标签页 → 断网 → 重新打开站点：编辑器与一条播放链接都能离线打开。
+- [ ] 再发布一个新版本：旧标签页不被强制刷新；关闭所有旧标签页后再打开得到新版本（无 `skipWaiting`，见 [DEPLOY.md](DEPLOY.md)）。
+- [ ] 浏览器标签页、书签显示「窗户拼成的心」favicon（Chrome / Safari / Firefox 各看一次）；iOS「添加到主屏幕」用的是 180×180 满版图标，四角没有黑边。
+- [ ] 手机「添加到主屏幕」：图标正确（maskable 不被裁切），以独立窗口打开，无地址栏；断网后从主屏幕打开可用。
+
+### 2.4 线上响应头与社交预览
+
+- [ ] `curl -sI https://skyletter.orangely.xyz/`：`cache-control: no-cache`、`content-security-policy`、`x-content-type-options: nosniff`、`x-frame-options: DENY`。
+- [ ] `curl -sI https://skyletter.orangely.xyz/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
+- [ ] 浏览器 Console 无 CSP 报错（Pages 可能注入的分析脚本若被 CSP 拦截，应在 Pages 里关闭该功能而不是放宽 CSP）。
+- [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`（确认 Pages 生产环境设置了 `SITE_URL`）。
+- [ ] 用各平台的分享调试工具（Facebook Sharing Debugger、X Card Validator）及微信内发送链接，预览图与标题正确。
+
+### 2.5 跨设备分享
+
+- [ ] 在 A 设备生成播放链接，B 设备（不同系统、未装相同字体）打开：字形与 A 一致（字形快照生效）。
+- [ ] 长文本（接近 500 字）：分享面板提示「链接过长，已省略字形快照」，二维码不可用时有说明。
+- [ ] 扫描海报上的二维码能打开播放页。
+
+## 3. 发布步骤
+
+1. 确认 main 上最新提交 CI 全绿。
+2. Pages 生产环境变量设置 `SITE_URL=https://skyletter.orangely.xyz`（只需一次）。
+3. 合并到 main → Pages 自动构建并部署。
+4. 部署完成后按第 2 节逐项核对，记录设备与结果。
+5. 出问题：Pages → Deployments → 上一个成功部署 → Rollback（见 [DEPLOY.md](DEPLOY.md#回滚)）。

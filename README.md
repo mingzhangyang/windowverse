@@ -1,4 +1,4 @@
-# WindowVerse · 天际来信
+# 天际来信 · SkyLetter
 
 **有些话，值得点亮一座城。**
 
@@ -11,7 +11,8 @@
 - **真实的城市**：种子生成的建筑群（材质、屋顶、天线航空障碍灯）、八层视差、月亮与星空、雨雪雾天气、水面倒影与楼面同帧同步；镜头推拉平移永不裁切正在显示的文字。
 - **确定性引擎**：同一配置在任何时刻的画面可精确复现（seek 到哪一帧就是哪一帧）；分享链接内嵌字形快照，对方设备缺字体也能看到一模一样的字。
 - **编辑器**：文字 / 主题 / 动画 / 城市 / 画面全可视化调节，实时预览；草稿自动保存，链接随编辑实时更新。移动端底部抽屉 + 竖屏（9:16 / 4:5）构图专门适配。
-- **分享与导出**：收件人播放页（打开即演）、二维码（本地生成，零外部服务）、海报（1080×1350 / 1080×1080）、当前帧图片（PNG/JPG，×1/×2，离屏精确重绘）、演出录像（WebM）。
+- **分享与导出**：收件人播放页（打开即演）、二维码（本地生成，零外部服务）、海报（1080×1350 / 1080×1080）、当前帧图片（PNG/JPG，×1/×2，离屏精确重绘）、演出录像（WebM，写入时长元数据；Safari 为 MP4）。把新链接粘贴进已打开的标签页也会直接载入。
+- **无障碍与移动端**：所有控件有可读名称，键盘可完成全部操作（含底部抽屉与分享面板焦点管理），尊重系统「减少动态效果」；手机上每个可见控件 ≥44px。
 - **PWA**：可安装到主屏幕独立运行；离线壳缓存（导航 network-first，永不卡旧版）。
 - **隐私**：零后端、零账号、零运行时第三方请求；演出内容只存在于链接的 `#` 片段里，不经过任何服务器。
 
@@ -23,6 +24,7 @@ npm run dev        # 开发服务器
 npm test           # 单元测试（含引擎确定性、分享编解码、天气不遮字等断言）
 npm run build      # 类型检查 + 生产构建（dist/）
 npx playwright test  # 端到端测试（自动启动开发服务器；首次需 npx playwright install chromium）
+                     # dist-release.spec.mjs 针对真实构建运行，需先 npm run build，否则自动跳过
 npm run preview    # 预览生产构建
 node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench.test.ts）
 ```
@@ -31,7 +33,7 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 
 ## 部署（Cloudflare Pages）
 
-仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`。完整清单（自定义域名、图标/OG 资产、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`，生产环境变量 `SITE_URL=https://skyletter.orangely.xyz`（社交预览图需要绝对地址）。完整清单（自定义域名、图标/OG 资产、安全头、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)；发布前逐项核对 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 文档
 
@@ -43,7 +45,8 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 - [docs/SHARING.md](docs/SHARING.md) — 分享链接、播放页、二维码与海报
 - [docs/EXPORT.md](docs/EXPORT.md) — 帧图与录像导出、浏览器支持矩阵
 - [docs/DEPLOY.md](docs/DEPLOY.md) — Pages 部署清单
-- [docs/ROADMAP.md](docs/ROADMAP.md) — M0–M6 里程碑（已完成）与 M7 展望
+- [docs/RELEASE.md](docs/RELEASE.md) — 发布检查清单（CI 自动覆盖 / 需真机或线上确认）
+- [docs/ROADMAP.md](docs/ROADMAP.md) — M0–M6.1 里程碑（已完成）与 M7 展望；各里程碑验收记录在 [docs/milestones/](docs/milestones/)
 
 ## 默认演出
 

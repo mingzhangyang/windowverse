@@ -38,7 +38,8 @@ export class CanvasGlyphSource{
    try {
      const scale=this.opts.supersample??4;
      const cv=createCanvas(size*scale,size*scale);
-     const ctx=cv.getContext("2d"); if(!ctx) return embedded.rasterize(g,size);
+     // Two CPU readbacks per glyph: keep this scratch canvas in CPU memory.
+     const ctx=cv.getContext("2d",{willReadFrequently:true}); if(!ctx) return embedded.rasterize(g,size);
      const fontId=this.opts.fontId??DEFAULT_FONT_ID;
      ctx.font=`700 ${Math.floor(size*scale*0.82)}px ${fontStackFor(fontId)}`;
      ctx.textAlign="center"; ctx.textBaseline="middle";

@@ -11,6 +11,7 @@ import { Player } from "./app/player";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
+  LEGACY_DRAFT_KEY,
   aspectValue,
   configFromState,
   defaultEditorState,
@@ -34,6 +35,7 @@ import {
   type FrameExportScale,
 } from "./app/frameExport";
 import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
+import { setWebmDuration } from "./app/webmDuration";
 import {
   createDefaultShowConfig,
   type PlaybackMode,
@@ -230,10 +232,14 @@ function updateCharCount(): void {
 function syncDomFromState(): void {
   ($("text") as HTMLTextAreaElement).value = state.text;
   document.querySelectorAll<HTMLElement>("#themeGrid .theme-card").forEach((el) => {
-    el.classList.toggle("active", el.dataset.theme === state.theme);
+    const on = el.dataset.theme === state.theme;
+    el.classList.toggle("active", on);
+    el.setAttribute("aria-pressed", String(on));
   });
   document.querySelectorAll<HTMLElement>("#aspectSeg button").forEach((el) => {
-    el.classList.toggle("active", el.dataset.aspect === state.aspectRatio);
+    const on = el.dataset.aspect === state.aspectRatio;
+    el.classList.toggle("active", on);
+    el.setAttribute("aria-pressed", String(on));
   });
   select("pbMode").value = state.mode;
   select("preset").value = state.preset;
@@ -341,6 +347,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
     if (revision === loadRevision) {
       cfg = next;
       loaded = true;
+      canvas.setAttribute("aria-label", `灯光秀：${next.scenes.map((s) => s.text).join("")}`);
       hasLoadedOnce = true;
       endLoadingVisual();
       // #stageError only carries the startup corrupt-link warning; it stays
@@ -363,6 +370,10 @@ function scheduleApply(delayMs: number): void {
 
 let persistTimer: number | undefined;
 let urlSeq = 0;
+// The fragment the editor last wrote or processed. If the address bar
+// differs, a navigation (a pasted link) happened that the hashchange
+// handler has not processed yet, and no stale state may overwrite it.
+let knownHash = location.hash;
 function persistSoon(): void {
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
@@ -382,8 +393,11 @@ async function syncUrl(): Promise<void> {
   try {
     const enc = await encodeShowConfig(r.config);
     if (seq !== urlSeq) return; // a newer edit superseded this encode
+    if (location.hash !== knownHash) return; // an unprocessed navigation wins
+    if (decodingNav) return; // a pasted link is still decoding; it wins too
     const url = `#c=${encodeURIComponent(enc)}`;
     if (location.hash !== url) history.replaceState(null, "", url);
+    knownHash = location.hash;
   } catch {
     /* encoding is best-effort; the show itself is unaffected */
   }
@@ -394,7 +408,11 @@ async function syncUrl(): Promise<void> {
 // ---------------------------------------------------------------------------
 
 function applyLayout(): void {
-  const box = stageBox(stageWrap.clientWidth, stageWrap.clientHeight, state.aspectRatio);
+  // Content box: on phones the wrap is padded so the stage clears the sheet.
+  const cs = getComputedStyle(stageWrap);
+  const availW = stageWrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const availH = stageWrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const box = stageBox(availW, availH, state.aspectRatio);
   canvas.style.width = `${box.width}px`;
   canvas.style.height = `${box.height}px`;
   player.aspectRatio = aspectValue(state.aspectRatio);
@@ -444,7 +462,10 @@ function showStageError(msg: string): void {
   el.hidden = false;
 }
 function hideStageError(): void {
-  $("stageError").hidden = true;
+  const el = $("stageError");
+  const hadFocus = document.activeElement === el;
+  el.hidden = true;
+  if (hadFocus) $("btnPlayPause").focus(); // never strand keyboard focus on <body>
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +526,8 @@ function setShareVariant(v: "play" | "edit"): void {
   shareVariant = v;
   $("shareVariantPlay").classList.toggle("active", v === "play");
   $("shareVariantEdit").classList.toggle("active", v === "edit");
+  $("shareVariantPlay").setAttribute("aria-pressed", String(v === "play"));
+  $("shareVariantEdit").setAttribute("aria-pressed", String(v === "edit"));
   input("shareLinkText").value = currentShareUrl();
 }
 
@@ -606,7 +629,7 @@ async function nativeShare(): Promise<void> {
   if (!shareLinks || !isCurrentShare(shareRevision) || typeof navigator.share !== "function") return;
   try {
     await navigator.share({
-      title: "天际来信 · WindowVerse",
+      title: "天际来信 · SkyLetter",
       text: "有些话，值得点亮一座城",
       url: currentShareUrl(),
     });
@@ -650,7 +673,7 @@ async function savePoster(): Promise<void> {
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `windowverse-poster-${sizeId.replace(":", "x")}.png`;
+    a.download = `skyletter-poster-${sizeId.replace(":", "x")}.png`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     $("shareStatus").textContent = "海报已保存";
@@ -723,24 +746,31 @@ async function startRecording(): Promise<void> {
   const revision = shareRevision;
   const shareConfig = shareLinks.config;
   const text = state.text;
+  let startedAt = 0;
+  let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
   const session = new ShowRecorder({
     getStream: () => (canvas as any).captureStream(30),
     createRecorder: (stream, mimeType) =>
       new (globalThis as any).MediaRecorder(stream, mimeType ? { mimeType } : undefined),
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
-    onFinalize: (blob, mimeType) => {
+    onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;
-      const name = exportFileName(text, shareConfig.theme, "png").replace(
-        /\.png$/,
-        `.${fileExtensionForMime(mimeType)}`,
-      );
+      const ext = fileExtensionForMime(mimeType);
+      const name = exportFileName(text, shareConfig.theme, "png").replace(/\.png$/, `.${ext}`);
       try {
-        downloadBlob(blob, name);
+        let file = blob;
+        if (ext === "webm" && recordedMs > 0) {
+          // Live WebM carries no duration; stamp the recorded length in.
+          const fixed = setWebmDuration(new Uint8Array(await blob.arrayBuffer()), recordedMs);
+          file = new Blob([fixed as Uint8Array<ArrayBuffer>], { type: blob.type || mimeType });
+        }
+        if (!isCurrentRecording(session, revision)) return;
+        downloadBlob(file, name);
         finishRecordingUi(session, revision, "录像已保存");
       } catch {
         finishRecordingUi(session, revision, "录像保存失败，请重试");
       }
-    },
+    })(),
     onError: () => finishRecordingUi(session, revision, "录制失败，请重试"),
   });
   recorder = session;
@@ -753,6 +783,7 @@ async function startRecording(): Promise<void> {
     finishRecordingUi(session, revision, "录制启动失败");
     return;
   }
+  startedAt = performance.now();
   if (!isCurrentRecording(session, revision)) return;
   $("shareStatus").textContent = "";
   const duration = player.engine.durationMs;
@@ -764,6 +795,7 @@ async function startRecording(): Promise<void> {
     if (duration > 0 && elapsed >= duration) {
       stopRecordTimer();
       $("recordProgress").textContent = "正在生成录像…";
+      recordedMs = performance.now() - startedAt;
       session.stop();
     }
   }, 200);
@@ -858,7 +890,17 @@ function wireControls(): void {
   $("btnExitImmersive").addEventListener("click", toggleImmersive);
   canvas.addEventListener("dblclick", toggleFullscreen);
   $("stageError").addEventListener("click", hideStageError);
-  $("sheetHandle").addEventListener("click", () => panel.classList.toggle("sheet-open"));
+  $("stageError").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation(); // handled here: never also a transport shortcut
+      hideStageError();
+    }
+  });
+  $("sheetHandle").addEventListener("click", () => {
+    const open = panel.classList.toggle("sheet-open");
+    $("sheetHandle").setAttribute("aria-expanded", String(open));
+  });
 
   const seek = input("seek");
   seek.addEventListener("pointerdown", () => { scrubbing = true; });
@@ -890,16 +932,19 @@ function wireControls(): void {
     input("shareUrlFallback").hidden = true;
     try {
       localStorage.removeItem(DRAFT_KEY);
+      localStorage.removeItem(LEGACY_DRAFT_KEY);
     } catch { /* ignore */ }
     state = defaultEditorState();
     syncDomFromState();
     player.setQualityOverride(null);
     applyLayout();
     history.replaceState(null, "", location.pathname);
+    knownHash = location.hash;
     void applyConfig("play", createDefaultShowConfig());
   });
 
   document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return; // a focused control already handled it
     const sheet = $("shareSheet");
     if (!sheet.hidden) {
       if (e.key === "Escape") {
@@ -969,12 +1014,75 @@ function wireControls(): void {
 // Init: share link (#c=, legacy #s=) > local draft > defaults
 // ---------------------------------------------------------------------------
 
+async function decodeSharedHash(encoded: string): Promise<ShowConfig | null> {
+  try {
+    return await decodeShowConfig(decodeURIComponent(encoded));
+  } catch (e) {
+    console.warn("SkyLetter: share link could not be decoded:", e);
+    return null;
+  }
+}
+
+let hashNavSeq = 0;
+/** hashNavSeq of a link still being decoded (0: none). */
+let decodingNav = 0;
+const CORRUPT_LINK_MSG = "分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。";
+
+/**
+ * A link pasted into an already-open tab only changes the hash, which does
+ * not reload the document. Load the new show in place, and first cancel
+ * every debounced apply/draft/URL write still pending for the previous
+ * show so none of them can rewrite the hash back. (Our own URL mirroring
+ * uses history.replaceState, which never fires hashchange.)
+ */
+async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
+  // Act on the navigation's own destination, not whatever the URL says by
+  // the time this task runs.
+  let destination = location.hash;
+  try { destination = new URL(e.newURL).hash; } catch { /* keep location.hash */ }
+  // Every navigation, whatever it points at, supersedes a link still decoding.
+  const nav = ++hashNavSeq;
+  knownHash = destination;
+  decodingNav = 0;
+  const route = parseShareRoute(destination);
+  if (route.play) {
+    location.reload(); // the recipient view is a separate boot path
+    return;
+  }
+  if (!route.encoded) return; // bare URL / unrelated fragment: keep the show
+  // Until the link is decoded, nothing may mirror the old show into the URL
+  // (syncUrl checks this); the old show itself keeps running meanwhile.
+  decodingNav = nav;
+  const next = await decodeSharedHash(route.encoded);
+  // Superseded by a later navigation, or the URL no longer names this link.
+  if (nav !== hashNavSeq || location.hash !== destination) return;
+  decodingNav = 0;
+  if (!next) {
+    showStageError("分享链接已损坏或不完整，当前演出保持不变。点此关闭。");
+    persistSoon(); // the current show stays; mirror it back into the URL
+    return;
+  }
+  // Retire the old show's pending apply/draft/URL writes; applyConfig below
+  // also retires any of its loads still in flight.
+  window.clearTimeout(applyTimer);
+  window.clearTimeout(persistTimer);
+  ++urlSeq;
+  if (!$("shareSheet").hidden) closeShareSheet();
+  hideStageError();
+  const quality = state.quality;
+  state = { ...stateFromConfig(next), quality };
+  syncDomFromState();
+  applyLayout();
+  await applyConfig("play", next);
+}
+
 async function init(): Promise<void> {
   // Recipient play links (#c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
-  const route = parseShareRoute(location.hash);
-  if (route.play) {
-    await bootPlayView(route.encoded);
+  const bootRoute = parseShareRoute(location.hash);
+  if (bootRoute.play) {
+    window.addEventListener("hashchange", () => location.reload());
+    await bootPlayView(bootRoute.encoded);
     return;
   }
   fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
@@ -988,23 +1096,28 @@ async function init(): Promise<void> {
   let draft: EditorState | null = null;
   try {
     draft = parseDraft(localStorage.getItem(DRAFT_KEY));
+    // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
+    const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
+    if (legacy !== null) {
+      if (!draft) {
+        draft = parseDraft(legacy);
+        if (draft) localStorage.setItem(DRAFT_KEY, legacy);
+      }
+      localStorage.removeItem(LEGACY_DRAFT_KEY);
+    }
   } catch { /* storage unavailable */ }
 
-  let shareError = "";
-  const hash = location.hash;
-  const m = /[#&]c=([^&]+)/.exec(hash) ?? /[#&]s=([^&]+)/.exec(hash);
-  if (m) {
-    try {
-      cfg = await decodeShowConfig(decodeURIComponent(m[1]!));
-      state = stateFromConfig(cfg);
-      // Shared show content wins; rendering quality is a local preference.
-      if (draft) state.quality = draft.quality;
-    } catch (e) {
-      shareError = (e as Error).message || "invalid";
-      console.warn("WindowVerse: share link could not be decoded:", e);
-    }
+  const route = parseShareRoute(location.hash);
+  const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
+  const shareError = !!route.encoded && !shared;
+  if (shared) {
+    cfg = shared;
+    state = stateFromConfig(cfg);
+    // Shared show content wins; rendering quality is a local preference.
+    if (draft) state.quality = draft.quality;
+  } else if (draft) {
+    state = draft;
   }
-  if ((!m || shareError) && draft) state = draft;
 
   syncDomFromState();
   const mq = window.matchMedia("(max-width: 760px)");
@@ -1035,8 +1148,9 @@ async function init(): Promise<void> {
     }
   }
   wireControls();
+  window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
-  if (shareError) showStageError("分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。");
+  if (shareError) showStageError(CORRUPT_LINK_MSG);
   await applyConfig("play");
 }
 

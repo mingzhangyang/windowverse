@@ -27,9 +27,10 @@ export async function decodeLink(url: string) {
 }
 
 /**
- * Boot the app fresh on `url`. A hash-only goto keeps the running editor,
- * whose debounced URL sync can rewrite the hash back before a reload; leave
- * the document first so the new link is the one that loads.
+ * Boot the app fresh on `url` in a new document. A hash-only goto is
+ * handled in place by the running editor (hashchange); tests that need a
+ * cold init (draft vs link precedence, startup paths) leave the document
+ * first.
  */
 export async function openFresh(page: Page, url: string): Promise<void> {
   await page.goto("about:blank");

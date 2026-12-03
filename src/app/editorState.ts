@@ -187,7 +187,9 @@ export function defaultEditorState(): EditorState {
 // schema-invalid draft parses to null and the caller falls back to defaults.
 // ---------------------------------------------------------------------------
 
-export const DRAFT_KEY = "windowverse.draft.v1";
+export const DRAFT_KEY = "skyletter.draft.v1";
+/** Draft key used before the WindowVerse → SkyLetter rename; read once and migrated. */
+export const LEGACY_DRAFT_KEY = "windowverse.draft.v1";
 export const DRAFT_VERSION = 1;
 
 export function serializeDraft(state: EditorState): string {

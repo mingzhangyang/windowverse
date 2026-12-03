@@ -21,7 +21,7 @@ export interface FrameRenderSettings {
 
 export const FRAME_EXPORT_SCALES: readonly FrameExportScale[] = [1, 2];
 
-/** `windowverse-<first graphemes of text>-<theme>.<ext>`, filesystem-safe:
+/** `skyletter-<first graphemes of text>-<theme>.<ext>`, filesystem-safe:
  *  only letters/numbers (any script) survive; anything else collapses to
  *  a dash. Falls back to "show" when the text has no safe characters. */
 export function exportFileName(text: string, theme: string, format: FrameExportFormat): string {
@@ -31,7 +31,7 @@ export function exportFileName(text: string, theme: string, format: FrameExportF
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
   const ext = format === "jpeg" ? "jpg" : "png";
-  return `windowverse-${slug || "show"}-${theme}.${ext}`;
+  return `skyletter-${slug || "show"}-${theme}.${ext}`;
 }
 
 /**

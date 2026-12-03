@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const origin = "https://windowverse.test";
+const origin = "https://skyletter.test";
 const asset = "/assets/index-a.js";
 const worker = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 const response = (body, type, status = 200) => new Response(body, { status, headers: { "content-type": type } });
@@ -23,7 +23,7 @@ function harness() {
     }, async keys() { return [...stores.keys()]; }, async delete(name) { return stores.delete(name); },
   };
   runInNewContext(worker, { self, caches, URL, Response,
-    importScripts: () => Object.assign(self, { WINDOWVERSE_BUILD_ID: "test", WINDOWVERSE_BUILD_ASSETS: [asset] }),
+    importScripts: () => Object.assign(self, { SKYLETTER_BUILD_ID: "test", SKYLETTER_BUILD_ASSETS: [asset] }),
     fetch: async (req) => { const fn = network.get(new URL(path(req)).pathname); if (!fn) throw Error("offline"); return fn(); },
   });
   function fire(name, request) {

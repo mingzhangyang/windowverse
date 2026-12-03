@@ -10,7 +10,7 @@ test("first offline launch works on a host redirecting /index.html to /", async 
   const files = new Map([
     ["/", ["text/html", '<!doctype html><div id="app">loading</div><script src="/assets/index-a.js"></script>']],
     ["/sw.js", ["text/javascript", worker]],
-    ["/sw-build.js", ["text/javascript", 'self.WINDOWVERSE_BUILD_ID="test";self.WINDOWVERSE_BUILD_ASSETS=["/assets/index-a.js"];']],
+    ["/sw-build.js", ["text/javascript", 'self.SKYLETTER_BUILD_ID="test";self.SKYLETTER_BUILD_ASSETS=["/assets/index-a.js"];']],
     ["/assets/index-a.js", ["text/javascript", 'document.getElementById("app").textContent="booted";']],
     ["/manifest.webmanifest", ["application/manifest+json", "{}"]],
     ["/icon.svg", ["image/svg+xml", '<svg xmlns="http://www.w3.org/2000/svg"/>']],

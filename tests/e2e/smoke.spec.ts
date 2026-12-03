@@ -52,8 +52,8 @@ test("play link with a corrupt config shows the friendly error, never a blank pa
   // Decoder internals (JSON errors, garbled bytes) never reach the recipient.
   const friendly = "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。";
   await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
-  await page.goto("/#c=garbage&play=1");
-  await page.reload();
+  // A hash-only navigation to another link reloads the play view itself.
+  await Promise.all([page.waitForEvent("load"), page.goto("/#c=garbage&play=1")]);
   await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
 });
 
