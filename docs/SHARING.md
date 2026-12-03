@@ -34,7 +34,17 @@ Boots when the route carries the play flag (`src/app/playView.ts`):
 - A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
 
 ## Cross-device glyph determinism
-Share links created in the editor embed **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts.
+### Bundled font (primary)
+The site ships its own glyph font — **Noto Sans SC Bold** (SIL OFL 1.1, from `@fontsource/noto-sans-sc`), registered as `"SkyLetter Sans"` and first in the canvas font stack (`src/engine/glyph/bundledFont.ts`). Sender and recipient rasterize the same outlines, so glyphs it covers need **no snapshot** in the link.
+- 101 unicode-range slices (~15.6k code points: common/GB2312 CJK, Latin, punctuation, ♡★☺…; ~24 KB per slice, 2.5 MB in all) under `dist/fonts/noto-sans-sc-700-<version>/`, with the OFL text as `LICENSE.txt`. A show downloads only the slices its text needs (`loadBundledGlyphs`, awaited in `engine.load` before rasterizing; bounded at 4 s).
+- Outside `/assets/` on purpose: the service worker does not precache them at install; they are runtime-cached (stale-while-revalidate) once used, so a show seen online also plays offline. `_headers` marks `/fonts/*` immutable (the directory name carries the package version).
+- The coverage table is generated: `node scripts/gen-bundled-font.mjs` writes `src/engine/glyph/bundledFontData.ts` (~11 KB gzip in the bundle). `vite.config.ts` copies the slices from `node_modules` and fails the build if the package version and the table disagree — rerun the script after bumping the package.
+- The share sheet skips a snapshot only when `bundledGlyphReady(g)`: the grapheme is one code point the font covers **and** `document.fonts.check` says its slice is loaded. If the slice failed to load (offline, slow network), the sender is seeing a system font, so the snapshot is still included.
+- Privacy note: the show text still never leaves the device, but the *slice* requests do reach the (same-origin) server, so its logs could show which ~100–200-character slices a show needed — a coarse hint, not the text.
+- Caveat: browsers anti-alias the same outline slightly differently; after 4× supersampling and the threshold curve this can at most flip a faint edge cell. Snapshots remain the exact mechanism for everything else.
+
+### Glyph snapshots (fallback)
+Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice did not load — travel as **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts. Snapshots an incoming link already carries are kept when re-sharing.
 
 Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
@@ -49,7 +59,15 @@ Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, 
 | default show, no snapshots | 664 | 42 | 39 |
 | 生日快乐 + ten changed settings, no snapshots | — | ~430 | 100 |
 
-Glyph snapshots are now most of a link's length.
+With the bundled font (browser, Chromium), links carry snapshots only for uncovered characters:
+
+| show | play URL |
+| --- | --- |
+| default 我想你了♡ | 39 (`…/#p=b.AAA`) |
+| 生日快乐 | 60 |
+| "Happy birthday to you" | 72 |
+| 27-character CN text | 172 |
+| 祝你生日快乐😀 (one emoji snapshot) | 227 |
 
 ## QR code
 `src/sharing/qr/qr.ts` is a vendored, dependency-free QR encoder (byte mode, ECC level M, automatic version 1–40, penalty-scored mask selection). The level-M RS block table and alignment positions are QR-spec data transcribed from qrcode-generator 1.4.4 (MIT, Kazuhiko Arase) with attribution in the file header. Verification: structural tests (finder/timing/format-info BCH/version-info BCH), zero-syndrome checks on every RS block, and an authoring-time independent decode of rendered codes with jsQR — including the full-length 1707-char default play link (version 34), which decoded byte-exact. If a link ever exceeds V40-M capacity, the share sheet hides the QR and says so (「链接过长，二维码不可用，请复制链接分享」).

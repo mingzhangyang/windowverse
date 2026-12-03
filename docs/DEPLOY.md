@@ -1,6 +1,6 @@
 # Deploy（部署到 Cloudflare Pages）
 
-天际来信 · SkyLetter 是纯静态站点：无后端、无数据库、无运行时网络依赖。分享链接是 URL fragment（`#c=...`），服务器永远看不到演出内容。
+天际来信 · SkyLetter 是纯静态站点：无后端、无数据库、无第三方运行时依赖（运行时只从本站按需加载字体分片）。分享链接是 URL fragment（`#c=...` / `#p=...`），服务器看不到演出内容；按需加载的字体分片请求最多透露粗略的字符范围（详见 docs/SHARING.md）。
 
 ## Pages 设置清单
 
@@ -27,6 +27,8 @@
 | `public/icon-192.png` | PWA 图标 192 | `node scripts/render-m6.mjs` |
 | `public/icon-512.png` | PWA 图标 512 | `node scripts/render-m6.mjs` |
 | `public/icon-maskable-512.png` | PWA maskable 图标 | `node scripts/render-m6.mjs` |
+
+自带字形字体不进仓库：构建时 `vite.config.ts` 从 `node_modules/@fontsource/noto-sans-sc` 把思源黑体粗体的 101 个分片（约 2.5 MB，按需加载）和 OFL 授权文本复制到 `dist/fonts/noto-sans-sc-700-<版本>/`。升级该包后运行 `node scripts/gen-bundled-font.mjs` 重新生成字符覆盖表，否则构建会报错提示。
 
 ## 持续集成
 

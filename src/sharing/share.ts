@@ -16,6 +16,7 @@ import {
   createGlyphSnapshot,
   segmentGraphemes,
   DEFAULT_FONT_ID,
+  PATTERNS,
   type GlyphSnapshot,
 } from "../engine/glyph/glyph";
 import { encodeShowConfig } from "./codec/codec";
@@ -61,10 +62,14 @@ export function shareUrls(origin: string, pathname: string, encoded: string): { 
  * (whitespace excluded — every source rasterizes it to zeros anyway).
  * The source decides whose rasterization is frozen: the editor passes the
  * same CanvasGlyphSource the engine prefers, tests pass the embedded one.
+ * `needsSnapshot` lets the editor skip glyphs every device draws the same
+ * way (the loaded bundled font, see engine/glyph/bundledFont.ts); snapshots
+ * the config already carries (from an incoming link) are always kept.
  */
 export function collectSnapshots(
   cfg: ShowConfig,
   source: { rasterize(g: string, size: number): number[][] },
+  needsSnapshot: (g: string) => boolean = () => true,
 ): GlyphSnapshot[] {
   // Match the engine's first size-compatible snapshot for each grapheme.
   const provided = new Map<string, GlyphSnapshot>();
@@ -76,7 +81,7 @@ export function collectSnapshots(
   for (const scene of cfg.scenes) {
     for (const g of segmentGraphemes(scene.text)) {
       const existing = provided.get(g);
-      if (seen.has(g) || (!existing && /^\s+$/u.test(g))) continue;
+      if (seen.has(g) || (!existing && (/^\s+$/u.test(g) || !needsSnapshot(PATTERNS[g] ?? g)))) continue;
       seen.add(g);
       out.push(existing ?? createGlyphSnapshot(source, g, cfg.typography.matrixSize, DEFAULT_FONT_ID, cfg.glyphVersion));
     }
@@ -104,8 +109,9 @@ export async function buildShareLinks(
   origin: string,
   pathname: string,
   source: { rasterize(g: string, size: number): number[][] },
+  needsSnapshot?: (g: string) => boolean,
 ): Promise<ShareLinks> {
-  const snapshots = collectSnapshots(cfg, source);
+  const snapshots = collectSnapshots(cfg, source, needsSnapshot);
   if (snapshots.length) {
     try {
       const withSnap: ShowConfig = { ...cfg, glyphSnapshots: snapshots };

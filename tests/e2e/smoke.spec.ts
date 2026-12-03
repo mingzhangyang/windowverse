@@ -272,3 +272,22 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   await expect(status).toContainText("无法自动复制");
   await expect(fallback).toHaveValue(playUrl);
 });
+
+test("bundled font: covered text shares without glyph snapshots, slices load from /fonts/", async ({ page }) => {
+  const slices: number[] = [];
+  page.on("response", (r) => { if (r.url().includes("/fonts/")) slices.push(r.status()); });
+  await page.goto("/");
+  await page.locator("#text").fill("生日快乐");
+  await page.waitForTimeout(1500);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareCopy")).toBeEnabled();
+  const url = await page.locator("#shareLinkText").inputValue();
+  expect(url).toMatch(/#p=b\./);
+  expect(url.length).toBeLessThan(80);
+  await expect(page.locator("#shareSnapshotNote")).toBeHidden();
+  const params = new URLSearchParams(new URL(url).hash.slice(1));
+  expect((await decodeShowConfig(params.get("p")!)).glyphSnapshots).toBeUndefined();
+  expect(slices.length).toBeGreaterThan(0);
+  expect(slices.every((s) => s === 200)).toBe(true);
+  expect(await page.evaluate(() => document.fonts.check('700 32px "SkyLetter Sans"', "生日快乐"))).toBe(true);
+});

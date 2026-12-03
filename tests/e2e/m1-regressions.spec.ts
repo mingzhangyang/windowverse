@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import type { ShowConfig } from "../../src/engine/config/showConfig";
 import { decodeLink, editorReady, editorShareLink, openFresh } from "./helpers";
 
-test("system fonts render arbitrary Latin glyphs without CSS font faces", async ({ page }) => {
+test("canvas glyph source renders arbitrary Latin glyphs; only the bundled font is registered", async ({ page }) => {
   await page.goto("/");
   const result = await page.evaluate(async () => {
     const path = "/src/engine/glyph/glyph.ts";
@@ -13,11 +13,14 @@ test("system fonts render arbitrary Latin glyphs without CSS font faces", async 
     return {
       status: status.status,
       faceCount: document.fonts.size,
+      families: [...new Set([...document.fonts].map((f) => f.family.replace(/"/g, "")))],
       distinct: new Set(matrices).size,
       allEmbeddedA: matrices.every((m) => m === JSON.stringify(new EmbeddedGlyphSource().rasterize("A", 16))),
     };
   });
-  expect(result.faceCount).toBe(0);
+  // The bundled glyph font's unicode-range slices (bundledFont.ts), nothing else.
+  expect(result.faceCount).toBe(101);
+  expect(result.families).toEqual(["SkyLetter Sans"]);
   expect(result.status).toBe("loaded");
   expect(result.distinct).toBe(4);
   expect(result.allEmbeddedA).toBe(false);

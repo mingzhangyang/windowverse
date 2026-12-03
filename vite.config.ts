@@ -1,4 +1,44 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
+import { readFileSync, existsSync } from "node:fs";
+import { BUNDLED_FONT_DIR, BUNDLED_FONT_FILE, BUNDLED_FONT_SLICES } from "./src/engine/glyph/bundledFontData";
+
+/**
+ * Ships the bundled glyph font (src/engine/glyph/bundledFont.ts): the
+ * Noto Sans SC Bold slices listed in bundledFontData.ts, copied from
+ * node_modules/@fontsource/noto-sans-sc to fonts/<dir>/ with the OFL
+ * license. Outside /assets/ on purpose: the service worker precaches
+ * /assets/ at install, while font slices are fetched (and runtime-cached)
+ * only when a show's text needs them.
+ */
+function bundledFont(): Plugin {
+  const src = "node_modules/@fontsource/noto-sans-sc";
+  const files = BUNDLED_FONT_SLICES.split(";").map((e) => BUNDLED_FONT_FILE(e.slice(0, e.indexOf(":"))));
+  const prefix = `/fonts/${BUNDLED_FONT_DIR}/`;
+  const version = BUNDLED_FONT_DIR.slice(BUNDLED_FONT_DIR.lastIndexOf("-") + 1);
+  const check = () => {
+    const pkg = JSON.parse(readFileSync(`${src}/package.json`, "utf8")) as { version: string };
+    if (pkg.version !== version) throw new Error(`@fontsource/noto-sans-sc is ${pkg.version}, bundledFontData.ts expects ${version}: run node scripts/gen-bundled-font.mjs`);
+    for (const f of files) if (!existsSync(`${src}/files/${f}`)) throw new Error(`missing font slice ${f}`);
+  };
+  return {
+    name: "skyletter-bundled-font",
+    configureServer(server) {
+      check();
+      server.middlewares.use((req, res, next) => {
+        const path = ((req as { url?: string }).url ?? "").split("?")[0]!;
+        const file = path.startsWith(prefix) ? path.slice(prefix.length) : "";
+        if (!files.includes(file)) return next();
+        res.setHeader("Content-Type", "font/woff2");
+        res.end(readFileSync(`${src}/files/${file}`));
+      });
+    },
+    generateBundle() {
+      check();
+      for (const f of files) this.emitFile({ type: "asset", fileName: `fonts/${BUNDLED_FONT_DIR}/${f}`, source: readFileSync(`${src}/files/${f}`) });
+      this.emitFile({ type: "asset", fileName: `fonts/${BUNDLED_FONT_DIR}/LICENSE.txt`, source: readFileSync(`${src}/LICENSE`) });
+    },
+  };
+}
 
 /**
  * Social crawlers want absolute og:image / og:url values, but the
@@ -17,7 +57,7 @@ export function absolutizeSocialMeta(html: string, siteUrl: string | undefined):
 
 export default defineConfig(({ mode }) => ({
   build: { target: "es2022" },
-  plugins: [{
+  plugins: [bundledFont(), {
     name: "skyletter-social-meta",
     transformIndexHtml: (html) => absolutizeSocialMeta(html, loadEnv(mode, ".", "SITE_").SITE_URL),
   }, {

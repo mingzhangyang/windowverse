@@ -47,6 +47,7 @@ import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
+import { bundledGlyphReady } from "./engine/glyph/bundledFont";
 import { bootPlayView } from "./app/playView";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
 import { encodeQr, drawQr } from "./sharing/qr/qr";
@@ -552,7 +553,9 @@ async function openShareSheet(): Promise<void> {
     if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) await applyConfig();
     if (!isCurrentShare(revision)) return;
     if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) throw new Error("当前演出尚未加载");
-    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}));
+    // Glyphs drawn with the loaded bundled font look the same on every
+    // device, so only the others travel as snapshots in the link.
+    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}), (g) => !bundledGlyphReady(g));
     if (!isCurrentShare(revision)) return;
     shareLinks = links;
   } catch (e) {

@@ -172,7 +172,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     if (!v.ok) throw new Error(`invalid ShowConfig: ${v.errors.join("; ")}`);
     const cfg = v.config;
     const revision = ++this.loadRevision;
-    const fontStatus = await detectFont(DEFAULT_FONT_ID);
+    const fontStatus = await detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? ""));
     if (revision !== this.loadRevision) return;
     this.config = cfg;
     this.autoFallbackNote = "";
