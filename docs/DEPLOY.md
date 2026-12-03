@@ -21,7 +21,10 @@
 | 文件 | 用途 | 重新生成 |
 | --- | --- | --- |
 | `public/og-image.jpg` | 社交分享预览图（1200×630，JPEG q85，约 76 KB；CI 限制 ≤200 KiB） | `node scripts/render-m5.mjs`（需要 Noto CJK 字体：系统已装即可；否则用 `CJK_SANS_FONT=… CJK_SERIF_FONT=…` 指定字体文件，不然标题会变成豆腐块） |
-| `public/icon-192.png` | PWA 图标 192 / apple-touch-icon | `node scripts/render-m6.mjs` |
+| `public/favicon.svg` / `public/favicon.ico` | 浏览器标签页图标：只保留「窗户拼成的心」，16/32/48 px 也清晰（`.ico` 给不支持 SVG favicon 的浏览器和默认的 `/favicon.ico` 请求） | `favicon.svg` 手写；`.ico` 由 `node scripts/render-m6.mjs` 生成 |
+| `public/apple-touch-icon.png` | iOS 主屏幕图标（180×180，满版不透明，圆角由 iOS 处理） | `node scripts/render-m6.mjs` |
+| `public/icon.svg` | 完整图标（夜空 + 亮出心形窗户的高楼），manifest 的矢量图标 | 手写 |
+| `public/icon-192.png` | PWA 图标 192 | `node scripts/render-m6.mjs` |
 | `public/icon-512.png` | PWA 图标 512 | `node scripts/render-m6.mjs` |
 | `public/icon-maskable-512.png` | PWA maskable 图标 | `node scripts/render-m6.mjs` |
 

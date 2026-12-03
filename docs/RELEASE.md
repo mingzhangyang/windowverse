@@ -52,6 +52,7 @@
 - [ ] 首次访问后 DevTools → Application → Service Workers 显示 `sw.js` activated；刷新后 `/assets/*` 来自 ServiceWorker。
 - [ ] 关闭标签页 → 断网 → 重新打开站点：编辑器与一条播放链接都能离线打开。
 - [ ] 再发布一个新版本：旧标签页不被强制刷新；关闭所有旧标签页后再打开得到新版本（无 `skipWaiting`，见 [DEPLOY.md](DEPLOY.md)）。
+- [ ] 浏览器标签页、书签显示「窗户拼成的心」favicon（Chrome / Safari / Firefox 各看一次）；iOS「添加到主屏幕」用的是 180×180 满版图标，四角没有黑边。
 - [ ] 手机「添加到主屏幕」：图标正确（maskable 不被裁切），以独立窗口打开，无地址栏；断网后从主屏幕打开可用。
 
 ### 2.4 线上响应头与社交预览

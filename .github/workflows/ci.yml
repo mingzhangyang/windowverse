@@ -28,7 +28,8 @@ jobs:
       - name: Check deploy artifacts referenced by manifest and meta tags
         run: |
           for f in index.html sw.js sw-build.js _headers manifest.webmanifest icon.svg \
-                   icon-192.png icon-512.png icon-maskable-512.png og-image.jpg; do
+                   icon-192.png icon-512.png icon-maskable-512.png og-image.jpg \
+                   favicon.ico favicon.svg apple-touch-icon.png; do
             test -s "dist/$f" || { echo "::error::missing dist/$f"; exit 1; }
           done
           # Social preview image: crawlers truncate or skip large images.

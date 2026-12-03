@@ -66,6 +66,9 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     expect(h["cache-control"]).toBe("no-cache");
     await editorReady(page);
     const asset = await page.evaluate(() => document.querySelector('script[type="module"]').getAttribute("src"));
+    for (const icon of ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og-image.jpg"]) {
+      expect((await page.request.get(origin + icon)).status(), icon).toBe(200);
+    }
     const assetRes = await page.request.get(origin + asset);
     expect(assetRes.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
 

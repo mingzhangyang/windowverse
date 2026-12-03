@@ -11,6 +11,12 @@ describe("social meta (release)", () => {
     expect(html).toContain('<meta property="og:image:type" content="image/jpeg"/>');
   });
 
+  it("links every icon the release ships", () => {
+    expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"/>');
+    expect(html).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml"/>');
+    expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>');
+  });
+
   it("leaves paths root-relative without a valid SITE_URL", () => {
     expect(absolutizeSocialMeta(html, undefined)).toBe(html);
     expect(absolutizeSocialMeta(html, "")).toBe(html);

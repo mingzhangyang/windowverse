@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<!-- Small-size mark: the lit heart of windows from icon.svg (scripts/render-m6.mjs draws the same grid). -->
+<rect width="32" height="32" rx="6" fill="#0a1834"/>
+<rect x="3" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="8.4" y="3" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="13.8" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="19.2" y="3" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="24.6" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="3" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="8.4" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="13.8" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="19.2" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="24.6" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="3" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="8.4" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="13.8" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="19.2" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="24.6" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="3" y="19.2" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="8.4" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="13.8" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="19.2" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="24.6" y="19.2" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="3" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="8.4" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="13.8" y="24.6" width="4.2" height="4.2" fill="#ffd98a"/>
+<rect x="19.2" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+<rect x="24.6" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/>
+</svg>
