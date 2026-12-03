@@ -1,8 +1,26 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 
-export default defineConfig({
+/**
+ * Social crawlers want absolute og:image / og:url values, but the
+ * production origin is a deploy setting, not a repo constant. With
+ * SITE_URL set at build time (e.g. https://windowverse.pages.dev) the
+ * root-relative image paths become absolute and og:url is added; without
+ * it the build keeps root-relative paths (fine for previews and tests).
+ */
+export function absolutizeSocialMeta(html: string, siteUrl: string | undefined): string {
+  const site = (siteUrl ?? "").trim().replace(/\/+$/, "");
+  if (!/^https?:\/\/[^/\s"]+$/i.test(site)) return html;
+  return html
+    .replace(/(<meta (?:property="og:image"|name="twitter:image") content=")(\/[^"]*)"/g, `$1${site}$2"`)
+    .replace(/(<meta property="og:type"[^>]*\/>)/, `$1\n<meta property="og:url" content="${site}/"/>`);
+}
+
+export default defineConfig(({ mode }) => ({
   build: { target: "es2022" },
   plugins: [{
+    name: "windowverse-social-meta",
+    transformIndexHtml: (html) => absolutizeSocialMeta(html, loadEnv(mode, ".", "SITE_").SITE_URL),
+  }, {
     name: "windowverse-offline-build",
     apply: "build",
     enforce: "post",
@@ -23,4 +41,4 @@ export default defineConfig({
       });
     } },
   }],
-});
+}));

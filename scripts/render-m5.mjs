@@ -1,6 +1,7 @@
 // Headless visual verification (M5): poster (1080x1350) composed from a real
 // engine frame + a real play-link QR, a standalone QR PNG (decode-checked
-// separately with jsQR), and the OG image (public/og-image.png, 1200x630).
+// separately with jsQR), and the OG image (public/og-image.jpg, 1200x630, JPEG q85 — social
+// previews should stay well under ~200 KB; the PNG was ~560 KB).
 // Usage: node scripts/render-m5.mjs [seed]
 import { execFileSync } from "node:child_process";
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -81,8 +82,8 @@ octx.font = "30px 'Noto Sans CJK SC','Noto Sans SC',sans-serif";
 octx.fillStyle = "rgba(245,239,221,0.78)";
 octx.fillText("有些话，值得点亮一座城", 58, 592);
 mkdirSync(join(root, "public"), { recursive: true });
-const ogBuf = og.toBuffer("image/png");
-writeFileSync(join(root, "public", "og-image.png"), ogBuf);
-console.log(`wrote public/og-image.png (${ogBuf.length} bytes)`);
+const ogBuf = og.toBuffer("image/jpeg", 85);
+writeFileSync(join(root, "public", "og-image.jpg"), ogBuf);
+console.log(`wrote public/og-image.jpg (${ogBuf.length} bytes)`);
 eng.destroy();
 ogEng.destroy();

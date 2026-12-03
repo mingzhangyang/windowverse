@@ -28,9 +28,19 @@ jobs:
       - name: Check deploy artifacts referenced by manifest and meta tags
         run: |
           for f in index.html sw.js sw-build.js _headers manifest.webmanifest icon.svg \
-                   icon-192.png icon-512.png icon-maskable-512.png og-image.png; do
+                   icon-192.png icon-512.png icon-maskable-512.png og-image.jpg; do
             test -s "dist/$f" || { echo "::error::missing dist/$f"; exit 1; }
           done
+          # Social preview image: crawlers truncate or skip large images.
+          og=$(stat -c %s dist/og-image.jpg)
+          test "$og" -le 204800 || { echo "::error::dist/og-image.jpg is $og bytes (limit 200 KiB)"; exit 1; }
+          grep -q 'property="og:image" content="[^"]*/og-image.jpg"' dist/index.html \
+            || { echo "::error::og:image does not point at og-image.jpg"; exit 1; }
+      - name: Check bundle budget (≤150 KiB gzip, JS + CSS + HTML)
+        run: |
+          total=$(cat dist/index.html dist/assets/*.js $(ls dist/assets/*.css 2>/dev/null) | gzip -9 | wc -c)
+          echo "gzip total: $total bytes"
+          test "$total" -le 153600 || { echo "::error::bundle is $total bytes gzip (budget 150 KiB)"; exit 1; }
 
   e2e:
     name: Playwright e2e

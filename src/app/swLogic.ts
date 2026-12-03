@@ -8,7 +8,7 @@
 //   while online, so a fresh deploy takes effect on the next load.
 // - Hashed build assets (/assets/*): cache-first — Vite fingerprints
 //   them, so a cached copy is immutable by construction.
-// - Other same-origin statics (icons, manifest, og-image): cache-first
+// - Other same-origin statics (icons, manifest, og-image.jpg): cache-first
 //   with background revalidation (stale-while-revalidate).
 // - Everything else (cross-origin, non-GET): network-only, untouched.
 // The worker never calls skipWaiting: an updated worker waits until all

@@ -1,7 +1,7 @@
 // Headless asset generation (M6): PWA icon PNGs drawn with the same
 // design as public/icon.svg (midnight-gold sky, tower whose lit windows
 // form a heart). The PNGs are committed under public/, like
-// public/og-image.png (scripts/render-m5.mjs).
+// public/og-image.jpg (scripts/render-m5.mjs).
 // Usage: node scripts/render-m6.mjs
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

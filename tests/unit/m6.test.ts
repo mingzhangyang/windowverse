@@ -220,7 +220,7 @@ describe("M6 service worker logic", () => {
   it("hashed assets are cache-first; other statics revalidate in background", () => {
     expect(routeRequest(req(`${origin}/assets/index-abc123.js`))).toBe("cache-first");
     expect(routeRequest(req(`${origin}/icon-512.png`))).toBe("stale-while-revalidate");
-    expect(routeRequest(req(`${origin}/og-image.png`))).toBe("stale-while-revalidate");
+    expect(routeRequest(req(`${origin}/og-image.jpg`))).toBe("stale-while-revalidate");
   });
   it("cross-origin and non-GET requests are left alone", () => {
     expect(routeRequest(req("https://example.com/x.js"))).toBe("network-only");

@@ -10,16 +10,17 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
    - Build command：`npm run build`
    - Build output directory：`dist`
    - Node 版本：20+（仓库 `wrangler.toml` 已声明 `pages_build_output_dir = "dist"` 与兼容日期）
+   - 环境变量（Production）：`SITE_URL=https://<正式域名>`。构建时把 `og:image` / `twitter:image` 改写为绝对地址并补上 `og:url`——微信、Facebook、X 等爬虫要求绝对地址。未设置时保持根相对路径（预览部署可不设）。
 3. **自定义域名**（可选）：Pages 项目 → Custom domains，按向导添加；DNS 在 Cloudflare 时自动完成。
 4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
 ## 二进制资产
 
-以下 PNG 已提交在仓库中（`public/`），构建时原样复制进 `dist/`；CI 会检查它们存在于构建产物里：
+以下图片已提交在仓库中（`public/`），构建时原样复制进 `dist/`；CI 会检查它们存在于构建产物里：
 
 | 文件 | 用途 | 重新生成 |
 | --- | --- | --- |
-| `public/og-image.png` | 社交分享预览图（1200×630） | `node scripts/render-m5.mjs` |
+| `public/og-image.jpg` | 社交分享预览图（1200×630，JPEG q85，约 76 KB；CI 限制 ≤200 KiB） | `node scripts/render-m5.mjs`（需要系统装有 Noto CJK 字体，否则标题会变成豆腐块） |
 | `public/icon-192.png` | PWA 图标 192 / apple-touch-icon | `node scripts/render-m6.mjs` |
 | `public/icon-512.png` | PWA 图标 512 | `node scripts/render-m6.mjs` |
 | `public/icon-maskable-512.png` | PWA maskable 图标 | `node scripts/render-m6.mjs` |
