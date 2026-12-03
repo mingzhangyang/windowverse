@@ -155,6 +155,10 @@ test("mobile sheet handle and the corrupt-link warning work from the keyboard", 
 test("play view has a page heading and a named stage", async ({ page }) => {
   await page.goto("/" + (await linkHash("给你的信", {}, true)));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("天际来信 · SkyLetter");
+  // The brand mark renders beside the name but stays out of its accessible text.
+  const mark = (await page.locator("#playBrand .mark").boundingBox())!;
+  expect(mark.width).toBeGreaterThan(10);
+  await expect(page.locator("#playBrand .mark")).toHaveAttribute("aria-hidden", "true");
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.getByRole("img", { name: /给你的信/ })).toBeVisible();
 });
