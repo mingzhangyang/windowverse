@@ -98,7 +98,11 @@ after, it spans ~91px with correct proportions.
   `replaceState`, which never fires `hashchange`, and it only commits while
   the address bar still shows the fragment the editor last wrote or
   processed — so an encode that lands after a paste changed the fragment
-  but before its `hashchange` ran cannot overwrite the pasted link.
+  but before its `hashchange` ran cannot overwrite the pasted link. Every
+  `hashchange` (a bare or unrelated fragment included) supersedes a link
+  still decoding, URL mirroring pauses while one decodes, and a decoded
+  link is applied only if it is still the latest navigation and still in
+  the address bar.
 
 ## Playback polish
 

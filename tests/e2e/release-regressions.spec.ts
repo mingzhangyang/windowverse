@@ -373,3 +373,40 @@ test("Space dismisses the corrupt-link warning without toggling playback", async
   await page.waitForTimeout(300);
   await expect(page.locator("#btnPlayPause")).toHaveText(label!);
 });
+
+test("navigating to a bare fragment retires a link that is still decoding", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__decodeGate = null;
+    w.__decodePending = 0;
+    const Real = DecompressionStream;
+    (window as any).DecompressionStream = function (format: CompressionFormat) {
+      const real = new Real(format);
+      const gate = w.__decodeGate;
+      if (!gate) return real;
+      w.__decodePending++;
+      const hold = new TransformStream({
+        async transform(chunk, ctl) { await gate; ctl.enqueue(chunk); },
+        async flush() { await gate; },
+      });
+      return { writable: real.writable, readable: real.readable.pipeThrough(hold) };
+    };
+  });
+  await page.goto("/" + (await linkHash("留在台上的信")));
+  await editorReady(page);
+  await page.waitForTimeout(1000); // initial URL sync settles
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__decodeGate = new Promise<void>((resolve) => { w.__releaseDecode = resolve; });
+  });
+  const pending = await linkHash("还在解码的信");
+  await page.evaluate((hash) => { location.hash = hash; }, pending);
+  await expect.poll(() => page.evaluate(() => (window as any).__decodePending)).toBeGreaterThan(0);
+  await page.evaluate(() => { location.hash = "#about"; }); // e.g. Back to an unrelated fragment
+  await page.waitForTimeout(200);
+  await page.evaluate(() => { const w = window as any; w.__decodeGate = null; w.__releaseDecode(); });
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#text")).toHaveValue("留在台上的信");
+  expect(await page.evaluate(() => location.hash)).toBe("#about");
+  await expect(page.locator("#unitLine")).not.toHaveText(""); // the show is still playing
+});

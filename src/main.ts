@@ -394,6 +394,7 @@ async function syncUrl(): Promise<void> {
     const enc = await encodeShowConfig(r.config);
     if (seq !== urlSeq) return; // a newer edit superseded this encode
     if (location.hash !== knownHash) return; // an unprocessed navigation wins
+    if (decodingNav) return; // a pasted link is still decoding; it wins too
     const url = `#c=${encodeURIComponent(enc)}`;
     if (location.hash !== url) history.replaceState(null, "", url);
     knownHash = location.hash;
@@ -1023,6 +1024,8 @@ async function decodeSharedHash(encoded: string): Promise<ShowConfig | null> {
 }
 
 let hashNavSeq = 0;
+/** hashNavSeq of a link still being decoded (0: none). */
+let decodingNav = 0;
 const CORRUPT_LINK_MSG = "分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。";
 
 /**
@@ -1037,27 +1040,33 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   // the time this task runs.
   let destination = location.hash;
   try { destination = new URL(e.newURL).hash; } catch { /* keep location.hash */ }
+  // Every navigation, whatever it points at, supersedes a link still decoding.
+  const nav = ++hashNavSeq;
   knownHash = destination;
+  decodingNav = 0;
   const route = parseShareRoute(destination);
   if (route.play) {
     location.reload(); // the recipient view is a separate boot path
     return;
   }
   if (!route.encoded) return; // bare URL / unrelated fragment: keep the show
-  const nav = ++hashNavSeq;
+  // Until the link is decoded, nothing may mirror the old show into the URL
+  // (syncUrl checks this); the old show itself keeps running meanwhile.
+  decodingNav = nav;
+  const next = await decodeSharedHash(route.encoded);
+  // Superseded by a later navigation, or the URL no longer names this link.
+  if (nav !== hashNavSeq || location.hash !== destination) return;
+  decodingNav = 0;
+  if (!next) {
+    showStageError("分享链接已损坏或不完整，当前演出保持不变。点此关闭。");
+    persistSoon(); // the current show stays; mirror it back into the URL
+    return;
+  }
+  // Retire the old show's pending apply/draft/URL writes; applyConfig below
+  // also retires any of its loads still in flight.
   window.clearTimeout(applyTimer);
   window.clearTimeout(persistTimer);
   ++urlSeq;
-  // An in-flight load of the previous state would persist (and rewrite the
-  // URL) when it lands; retire it now.
-  ++loadRevision;
-  const next = await decodeSharedHash(route.encoded);
-  if (nav !== hashNavSeq) return; // superseded by a later navigation
-  if (!next) {
-    showStageError("分享链接已损坏或不完整，当前演出保持不变。点此关闭。");
-    scheduleApply(0); // finish whatever edit the retired load was applying
-    return;
-  }
   if (!$("shareSheet").hidden) closeShareSheet();
   hideStageError();
   const quality = state.quality;
