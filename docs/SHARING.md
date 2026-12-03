@@ -6,14 +6,24 @@ Everything travels in the URL fragment (nothing is sent to a server):
 - **Play link**: `<origin><path>#p=<codec>` — opens the recipient play view.
 - Older forms are still accepted on read: `#c=<codec>&play=1` (play view) and the legacy `#s=<codec>` fragment.
 
-### Codec (`src/sharing/codec/codec.ts`)
-New links use the compact **`z.`** format, built so links stay short enough not to look suspicious:
-1. **Diff against a frozen base** (`V2_BASE`, a copy of the v1 default show — never edit it, old links would change meaning). Only keys that differ travel; `null` removes a base key; plain objects recurse, arrays/primitives are replaced. The default show encodes to `z.q64FAA`.
-2. Scenes that are only `{text}` travel as bare strings.
-3. **Glyph snapshots leave the JSON**: metadata becomes a short `$g` list (just the character when size/font/version are the defaults), and the cells go to a **binary tail** after a NUL byte, one byte per cell quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30.
-4. **deflate-raw** + base64url (no gzip header/trailer).
+### Codec (`src/sharing/codec/codec.ts`, `src/sharing/codec/binary.ts`)
+Links are kept short so they don't look suspicious. The encoder builds every candidate below and ships the **shortest**; the decoder accepts all of them.
 
-Decoding rebuilds a canonical ShowConfig and runs the normal validation (plus strict checks that the binary tail matches the snapshot list). Earlier `gz.` (gzip JSON) and `raw.` links decode exactly as before; the encoder falls back to them only if `deflate-raw` compression is unavailable.
+**v3 numeric byte stream — `b.` (plain) / `d.` (deflate-raw)** — `binary.ts`
+- Every setting is a number: a fixed, append-only field table; enumerated settings (theme, effects, preset, camera, weather, aspect…) are an index into a **frozen** list (unknown values fall back to a literal string); integers are varints; unit values are thousandths, speed hundredths; `textColor` is one 24-bit number.
+- Header: a varint bitmask of fields that differ from the frozen base show, and one of base fields that are absent. The default show is `b.AAA`.
+- Scenes: one string split by code point when every scene is a single character; otherwise a list. The title costs one byte when it equals the scene text (what the editor produces).
+- Glyph snapshots: each char is an (offset, length) reference into the scene text; default metadata is one flag; cells are one byte each (16 levels, see below) at the end of the stream.
+- The encoder decodes its own output and compares it with the expected config; anything it cannot represent exactly (e.g. a non-integer seed, an unknown key) makes it fall back to v2.
+- Base64url is used rather than hex: it carries 6 bits per character, hex only 4 (hex would make links 1.5× longer).
+
+**v2 JSON diff — `z.`**: JSON diff against the frozen base (`null` removes a key), bare-string scenes, glyph cells in a binary tail after a NUL byte, deflate-raw.
+
+**v1 — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced if nothing newer works; still decoded.
+
+**Never edit the frozen base or reorder the field/enum tables** — old links would change meaning. Append only.
+
+Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
 ## Recipient play view
 Boots when the route carries the play flag (`src/app/playView.ts`):
@@ -26,18 +36,20 @@ Boots when the route carries the play flag (`src/app/playView.ts`):
 ## Cross-device glyph determinism
 Share links created in the editor embed **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts.
 
-Wire packing (codec layer): in `z.` links, snapshot cells are a binary tail quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
+Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
 ### Length guard (never silent)
-`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz`, `z.` format vs the previous `gz.` + `&play=1` format (Node canvas glyph source; Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
+`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
 
-| show | before | now | snapshot |
+| show | v1 `gz.` + `&play=1` | v2 `z.` | v3 `b.`/`d.` |
 | --- | --- | --- | --- |
-| default 我想你了♡ (5 unique) | 1715 | 571 | included |
-| 生日快乐 (4 unique) | 1426 | 492 | included |
-| "Happy birthday to you" (12 unique) | 1894 | 670 | included |
-| default show, no snapshots | 664 | 42 | — |
-| 27-unique-char CN scroll text | 883 | 246 | omitted by the guard |
+| default 我想你了♡, with snapshots | 1715 | 571 | 495 |
+| 生日快乐, with snapshots | 1426 | 492 | 420 |
+| "Happy birthday to you", with snapshots | 1894 | 670 | 582 |
+| default show, no snapshots | 664 | 42 | 39 |
+| 生日快乐 + ten changed settings, no snapshots | — | ~430 | 100 |
+
+Glyph snapshots are now most of a link's length.
 
 ## QR code
 `src/sharing/qr/qr.ts` is a vendored, dependency-free QR encoder (byte mode, ECC level M, automatic version 1–40, penalty-scored mask selection). The level-M RS block table and alignment positions are QR-spec data transcribed from qrcode-generator 1.4.4 (MIT, Kazuhiko Arase) with attribution in the file header. Verification: structural tests (finder/timing/format-info BCH/version-info BCH), zero-syndrome checks on every RS block, and an authoring-time independent decode of rendered codes with jsQR — including the full-length 1707-char default play link (version 34), which decoded byte-exact. If a link ever exceeds V40-M capacity, the share sheet hides the QR and says so (「链接过长，二维码不可用，请复制链接分享」).

@@ -1,5 +1,6 @@
 import {validateShowConfig,type ShowConfig} from "../../engine/config/showConfig";
 import type {GlyphSnapshot} from "../../engine/glyph/glyph";
+import {packBinary,unpackBinary} from "./binary";
 const MAX_DECODED=20000;
 const MAX_ENCODED=30000;
 function b64urlEncode(bytes:Uint8Array){let s=""; bytes.forEach(b=>s+=String.fromCharCode(b)); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
@@ -141,23 +142,33 @@ function unpackV2(bytes:Uint8Array):unknown{
 async function pipeBytes(bytes:Uint8Array,stream:CompressionStream|DecompressionStream):Promise<Uint8Array>{
  return new Uint8Array(await new Response(new Blob([bytes as any]).stream().pipeThrough(stream)).arrayBuffer());
 }
+// Prefixes, newest first: "b." / "d." = v3 numeric byte stream (binary.ts),
+// raw or deflate-raw; "z." = v2 JSON diff; "gz." / "raw." = v1 JSON.
+// The encoder builds every v3/v2 candidate and ships the shortest.
 export async function encodeShowConfig(cfg:ShowConfig):Promise<string>{
  const v=validateShowConfig(cfg); if(!v.ok)throw new Error(v.errors.join("; "));
  const legacy=new TextEncoder().encode(JSON.stringify(packSnapshots(v.config)));
  if(legacy.length>MAX_DECODED)throw new Error("decoded too large");
- if(typeof CompressionStream!=="undefined"){
-  try{ const body=packV2(v.config); if(body.length<=MAX_DECODED){ const encoded="z."+b64urlEncode(await pipeBytes(body,new CompressionStream("deflate-raw"))); if(encoded.length<=MAX_ENCODED)return encoded; } }catch{}
-  try{ const encoded="gz."+b64urlEncode(await pipeBytes(legacy,new CompressionStream("gzip"))); if(encoded.length<=MAX_ENCODED)return encoded; }catch{}
+ const candidates:string[]=[];
+ const bin=packBinary(v.config);
+ if(bin&&bin.length<=MAX_DECODED){
+  candidates.push("b."+b64urlEncode(bin));
+  if(typeof CompressionStream!=="undefined"){ try{ candidates.push("d."+b64urlEncode(await pipeBytes(bin,new CompressionStream("deflate-raw")))); }catch{} }
  }
- return "raw."+b64urlEncode(legacy);
+ if(typeof CompressionStream!=="undefined"){
+  try{ const body=packV2(v.config); if(body.length<=MAX_DECODED)candidates.push("z."+b64urlEncode(await pipeBytes(body,new CompressionStream("deflate-raw")))); }catch{}
+  if(!candidates.length){ try{ candidates.push("gz."+b64urlEncode(await pipeBytes(legacy,new CompressionStream("gzip")))); }catch{} }
+ }
+ const best=candidates.filter(c=>c.length<=MAX_ENCODED).sort((a,b)=>a.length-b.length)[0];
+ return best??"raw."+b64urlEncode(legacy);
 }
 export async function decodeShowConfig(str:string):Promise<ShowConfig>{
  if(str.length>MAX_ENCODED) throw new Error("encoded too large");
  const [prefix,payload]=str.includes(".")?[str.slice(0,str.indexOf(".")),str.slice(str.indexOf(".")+1)]:["raw",str];
- if(prefix!=="gz"&&prefix!=="raw"&&prefix!=="z")throw new Error("unsupported encoding");
+ if(!["gz","raw","z","b","d"].includes(prefix!))throw new Error("unsupported encoding");
  let bytes=b64urlDecode(payload!);
- if(prefix==="gz"||prefix==="z"){ if(typeof DecompressionStream==="undefined") throw new Error("compression unsupported"); const ds=new DecompressionStream(prefix==="z"?"deflate-raw":"gzip"); bytes=await readBounded(new Blob([bytes as any]).stream().pipeThrough(ds)); }
+ if(prefix==="gz"||prefix==="z"||prefix==="d"){ if(typeof DecompressionStream==="undefined") throw new Error("compression unsupported"); const ds=new DecompressionStream(prefix==="gz"?"gzip":"deflate-raw"); bytes=await readBounded(new Blob([bytes as any]).stream().pipeThrough(ds)); }
  if(bytes.length>MAX_DECODED) throw new Error("decoded too large");
- const obj=prefix==="z"?unpackV2(bytes):unpackSnapshots(JSON.parse(new TextDecoder().decode(bytes)));
+ const obj=prefix==="b"||prefix==="d"?unpackBinary(bytes):prefix==="z"?unpackV2(bytes):unpackSnapshots(JSON.parse(new TextDecoder().decode(bytes)));
  const v=validateShowConfig(obj); if(!v.ok) throw new Error(v.errors.join("; ")); return v.config;
 }
