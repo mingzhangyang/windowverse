@@ -2,7 +2,7 @@
 // window rows count from each building's own top, and display buildings
 // differ in height.
 import { describe, it, expect } from "vitest";
-import { CityGenerator, type City } from "../../src/engine/city/city";
+import { CityGenerator, LAYOUT_MODES, type City } from "../../src/engine/city/city";
 import { FacadeMapper, type MapResult } from "../../src/engine/mapping/mapper";
 import { buildStrip, scrollPlacements } from "../../src/engine/mapping/scroll";
 import { EmbeddedGlyphSource, GlyphRasterizer } from "../../src/engine/glyph/glyph";
@@ -68,5 +68,40 @@ describe("multi-building text keeps its rows level", () => {
         for (const heights of rowHeights(city, res).values()) expect(heights.size).toBe(1);
       }
     }
+  });
+});
+
+describe("static text never puts a glyph across a street", () => {
+  /** Glyph index of each placement, from its column within the text. */
+  function glyphBuildings(res: MapResult, glyphs: number[][][]): Set<string>[] {
+    // Placements are emitted glyph by glyph; split them by lit-cell counts.
+    const out: Set<string>[] = [];
+    let i = 0;
+    for (const m of glyphs) {
+      const lit = m.flat().filter((v) => v > 0.05).length;
+      out.push(new Set(res.placements.slice(i, i + lit).map((p) => p.buildingId)));
+      i += lit;
+    }
+    expect(i).toBe(res.placements.length);
+    return out;
+  }
+
+  it("every glyph of a multi-glyph segment stays on one building, in order, at one height", () => {
+    const gen = new CityGenerator();
+    let checked = 0;
+    for (const layout of LAYOUT_MODES) for (const seed of [1, 42, 20261129]) for (const aspect of [16 / 9, 9 / 16]) for (const text of ["you", "生日快乐", "Love"]) {
+      const city = gen.generate(seed, 18, layout, 16, aspect);
+      const glyphs = raster.rasterize(text, 16);
+      const res = new FacadeMapper().map(city, glyphs, { letterSpacing: 2 });
+      if (res.fallback !== "none") continue;
+      checked++;
+      const per = glyphBuildings(res, glyphs);
+      for (const set of per) expect(set.size, `${layout}/${seed}/${text}`).toBe(1);
+      const display = city.buildings.filter((b) => b.isDisplay).map((b) => b.id);
+      const order = per.map((set) => display.indexOf([...set][0]!));
+      for (let k = 1; k < order.length; k++) expect(order[k]!).toBeGreaterThanOrEqual(order[k - 1]!);
+      for (const heights of rowHeights(city, res).values()) expect(heights.size).toBe(1);
+    }
+    expect(checked).toBeGreaterThan(10);
   });
 });

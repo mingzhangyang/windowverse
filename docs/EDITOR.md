@@ -141,9 +141,16 @@ after, it spans ~91px with correct proportions.
   (`src/engine/mapping/rows.ts`): rows count from each building's own top,
   so each building gets the row at the same height as the shortest one's
   centred row, and display heights are trimmed to whole row pitches so the
-  rows line up exactly. Known limitation: a letter that straddles two
-  buildings is still split by the street gap between them; the English
-  starter lights one letter per building to stay clear of it.
+  rows line up exactly.
+- Static text never puts a glyph across a street (`packWhole` in
+  `src/engine/mapping/mapper.ts`): each display building takes as many
+  whole glyphs as fit, over the run of neighbouring buildings closest to the
+  facade centre; only text that cannot be packed that way flows across
+  buildings as before. Horizontal scroll still passes glyphs through the
+  gaps while they move.
+- An untouched starter keeps following the language after a reload: the
+  editor tags the `#c=` it mirrors into the address bar in `history.state`,
+  so a reload can tell its own fragment from an opened link.
 - Play links carry no UI language: the recipient's browser decides. The
   poster uses the sender's UI language. Share links and the show itself are
   unchanged by the language.
