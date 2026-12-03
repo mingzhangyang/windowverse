@@ -18,10 +18,24 @@
 
 # Everything is same-origin: one module script, one inline <style> (plus a
 # few style attributes), canvas-generated data:/blob: images, blob: download
-# links, the service worker and the manifest. Nothing else may load.
+# links, the service worker and the manifest. The one exception is Cloudflare
+# Web Analytics (cookieless): its beacon script loads from
+# static.cloudflareinsights.com and reports to /cdn-cgi/rum (same origin, or
+# cloudflareinsights.com for a manual snippet). The CSP only limits where it
+# loads from, not what it reports: the beacon runs in-page and could read the
+# #c= fragment. Observed reports carry the URL without it; each deploy is
+# checked with scripts/check-analytics-privacy.mjs (docs/RELEASE.md).
+# Inline scripts stay blocked (e.g. Bot Fight Mode JS detections).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Keep the project's own pages.dev host out of search results; the custom
+# domain is canonical. (Preview deployments already get noindex from Pages.)
+# A 301 from this host to the custom domain is set up in the dashboard,
+# see docs/DEPLOY.md.
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex

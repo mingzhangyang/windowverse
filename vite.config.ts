@@ -1,25 +1,79 @@
 import { defineConfig, loadEnv } from "vite";
 
+/** Where the production site lives (Cloudflare Pages custom domain). */
+export const PRODUCTION_ORIGIN = "https://skyletter.orangely.xyz";
+
 /**
- * Social crawlers want absolute og:image / og:url values, but the
- * production origin is a deploy setting, not a repo constant. With
- * SITE_URL set at build time (e.g. https://skyletter.orangely.xyz) the
- * root-relative image paths become absolute and og:url is added; without
- * it the build keeps root-relative paths (fine for previews and tests).
+ * `value` as a bare http(s) origin ("https://host[:port]"), or null when it
+ * carries anything else: credentials, a path, a query or a fragment, an
+ * invalid port, another scheme. A trailing "/" is fine.
  */
-export function absolutizeSocialMeta(html: string, siteUrl: string | undefined): string {
-  const site = (siteUrl ?? "").trim().replace(/\/+$/, "");
-  if (!/^https?:\/\/[^/\s"]+$/i.test(site)) return html;
-  return html
-    .replace(/(<meta (?:property="og:image"|name="twitter:image") content=")(\/[^"]*)"/g, `$1${site}$2"`)
-    .replace(/(<meta property="og:type"[^>]*\/>)/, `$1\n<meta property="og:url" content="${site}/"/>`);
+export function parseOrigin(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username || url.password || url.pathname !== "/" || url.search || url.hash) return null;
+  // `new URL` drops a bare "?" or "#"; reject those spellings too.
+  if (/[?#]/.test(value)) return null;
+  return url.origin;
 }
 
-export default defineConfig(({ mode }) => ({
+/**
+ * The origin baked into social/canonical meta. SITE_URL overrides it (e.g.
+ * a staging host); unset or empty means production, so builds never depend
+ * on a dashboard variable. An invalid explicit override fails the build
+ * rather than silently shipping broken URLs.
+ */
+export function resolveSiteUrl(env: Record<string, string | undefined>): string {
+  const raw = (env.SITE_URL ?? "").trim();
+  if (!raw) return PRODUCTION_ORIGIN;
+  const origin = parseOrigin(raw);
+  if (!origin) throw new Error(`SITE_URL must be a bare http(s) origin such as ${PRODUCTION_ORIGIN}, got ${JSON.stringify(raw)}`);
+  return origin;
+}
+
+/**
+ * Social crawlers want absolute og:image / og:url values. Make the image
+ * paths absolute and add og:url and <link rel="canonical"> for `siteUrl`.
+ * Canonical is a preference signal for search engines, not an exclusion:
+ * the pages.dev host is kept out by public/_headers (noindex) and a
+ * redirect (docs/DEPLOY.md). An invalid origin leaves the HTML untouched.
+ */
+export function absolutizeSocialMeta(html: string, siteUrl: string | undefined): string {
+  const site = siteUrl === undefined ? null : parseOrigin(siteUrl);
+  if (!site) return html;
+  return html
+    .replace(/(<meta (?:property="og:image"|name="twitter:image") content=")(\/[^"]*)"/g, `$1${site}$2"`)
+    .replace(/(<meta property="og:type"[^>]*\/>)/, `$1\n<meta property="og:url" content="${site}/"/>`)
+    .replace(/(<link rel="manifest"[^>]*\/>)/, `<link rel="canonical" href="${site}/"/>\n$1`);
+}
+
+/** robots.txt for `origin` (a value from resolveSiteUrl). */
+export function robotsTxt(origin: string): string {
+  return `User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`;
+}
+
+/** The one-URL sitemap for `origin` (a value from resolveSiteUrl). */
+export function sitemapXml(origin: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc></url>\n</urlset>\n`;
+}
+
+export default defineConfig(({ mode }) => {
+  // One origin for canonical, og:url/og:image, robots.txt and sitemap.xml.
+  const site = resolveSiteUrl(loadEnv(mode, ".", "SITE_"));
+  return {
   build: { target: "es2022" },
   plugins: [{
     name: "skyletter-social-meta",
-    transformIndexHtml: (html) => absolutizeSocialMeta(html, loadEnv(mode, ".", "SITE_").SITE_URL),
+    transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(site) });
+      this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml(site) });
+    },
   }, {
     name: "skyletter-offline-build",
     apply: "build",
@@ -41,4 +95,5 @@ export default defineConfig(({ mode }) => ({
       });
     } },
   }],
-}));
+};
+});
