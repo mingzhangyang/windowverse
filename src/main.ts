@@ -999,7 +999,8 @@ async function init(): Promise<void> {
       // Shared show content wins; rendering quality is a local preference.
       if (draft) state.quality = draft.quality;
     } catch (e) {
-      shareError = (e as Error).message;
+      shareError = (e as Error).message || "invalid";
+      console.warn("WindowVerse: share link could not be decoded:", e);
     }
   }
   if ((!m || shareError) && draft) state = draft;
@@ -1034,7 +1035,7 @@ async function init(): Promise<void> {
   }
   wireControls();
   applyLayout();
-  if (shareError) showStageError(`分享链接无效（${shareError}），已载入本地草稿或默认配置。点此关闭。`);
+  if (shareError) showStageError("分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。");
   await applyConfig("play");
 }
 

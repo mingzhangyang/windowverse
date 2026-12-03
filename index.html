@@ -111,6 +111,8 @@ body.play-mode #btnExitImmersive{display:none}
 #shareSheet{position:fixed;inset:0;z-index:40;display:grid;place-items:center;background:rgba(3,5,10,.66);padding:16px}
 #shareSheet[hidden]{display:none}
 #shareSheet button:disabled,#shareSheet select:disabled{opacity:.5;cursor:default}
+#shareSheet .tRow select{flex:1 1 0;min-width:0}
+#shareSheet .tRow button{flex:none;white-space:nowrap}
 .sheetCard{width:min(94vw,430px);max-height:88dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
 .sheetHead{display:flex;align-items:center;justify-content:space-between}
 .sheetHead h2{font-size:16px;margin:0;letter-spacing:.06em}

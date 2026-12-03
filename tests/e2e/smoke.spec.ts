@@ -49,6 +49,37 @@ test("play link with a corrupt config shows the friendly error, never a blank pa
   await expect(page.locator("#playError")).toBeVisible();
   await expect(page.locator("#playErrorBtn")).toBeVisible();
   await expect(page.locator("#panel")).toBeHidden();
+  // Decoder internals (JSON errors, garbled bytes) never reach the recipient.
+  const friendly = "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。";
+  await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
+  await page.goto("/#c=garbage&play=1");
+  await page.reload();
+  await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
+});
+
+test("editor with a corrupt link explains it without decoder internals", async ({ page }) => {
+  await page.goto("/#c=not-a-real-config");
+  await expect(page.locator("#stageError")).toContainText("分享链接已损坏或不完整");
+  await expect(page.locator("#stageError")).not.toContainText(/JSON|token|encoding/i);
+});
+
+test("share sheet export controls keep their labels on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareCopy")).toBeEnabled();
+  for (const id of ["#sharePoster", "#shareFrame", "#shareCopy"]) {
+    const box = await page.locator(id).boundingBox();
+    expect(box, id).not.toBeNull();
+    // One text line: the button is wider than it is tall.
+    expect(box!.width, id).toBeGreaterThan(box!.height);
+  }
+  await page.setViewportSize({ width: 360, height: 640 });
+  for (const id of ["#sharePoster", "#shareFrame"]) {
+    const box = (await page.locator(id).boundingBox())!;
+    expect(box.width, id).toBeGreaterThan(box.height);
+    expect(box.x + box.width, id).toBeLessThanOrEqual(360);
+  }
 });
 
 
