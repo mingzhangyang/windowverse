@@ -157,3 +157,27 @@ test("play view has a page heading and a named stage", async ({ page }) => {
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.getByRole("img", { name: /给你的信/ })).toBeVisible();
 });
+
+test("no console errors or warnings across editor, share sheet and play view", async ({ page }) => {
+  const messages: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") messages.push(`${m.type()}: ${m.text()}`);
+  });
+  page.on("pageerror", (e) => messages.push(`pageerror: ${e.message}`));
+  await page.goto("/");
+  await editorReady(page);
+  await page.locator("#text").fill("天际来信 Hello 123");
+  await expect(page.locator("#unitLine")).toContainText("天");
+  await page.locator('#themeGrid .theme-card[data-theme="neon-future"]').click();
+  await page.locator("#pbMode").selectOption("scroll");
+  await editorReady(page);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareStatus")).toHaveText("");
+  const play = await page.locator("#shareLinkText").inputValue();
+  await page.locator("#shareClose").click();
+  await page.goto("about:blank");
+  await page.goto(play);
+  await expect(page.locator("#playChrome")).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(messages).toEqual([]);
+});

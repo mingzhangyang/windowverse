@@ -6,7 +6,7 @@
 export interface CanvasLike {
   width: number;
   height: number;
-  getContext: (type: "2d") => any;
+  getContext: (type: "2d", options?: { willReadFrequently?: boolean }) => any;
 }
 export type CanvasFactory = (width: number, height: number) => CanvasLike;
 
