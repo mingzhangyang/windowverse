@@ -11,6 +11,7 @@ import { Player } from "./app/player";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
+  LEGACY_DRAFT_KEY,
   aspectValue,
   configFromState,
   defaultEditorState,
@@ -621,7 +622,7 @@ async function nativeShare(): Promise<void> {
   if (!shareLinks || !isCurrentShare(shareRevision) || typeof navigator.share !== "function") return;
   try {
     await navigator.share({
-      title: "天际来信 · WindowVerse",
+      title: "天际来信 · SkyLetter",
       text: "有些话，值得点亮一座城",
       url: currentShareUrl(),
     });
@@ -665,7 +666,7 @@ async function savePoster(): Promise<void> {
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `windowverse-poster-${sizeId.replace(":", "x")}.png`;
+    a.download = `skyletter-poster-${sizeId.replace(":", "x")}.png`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     $("shareStatus").textContent = "海报已保存";
@@ -921,6 +922,7 @@ function wireControls(): void {
     input("shareUrlFallback").hidden = true;
     try {
       localStorage.removeItem(DRAFT_KEY);
+      localStorage.removeItem(LEGACY_DRAFT_KEY);
     } catch { /* ignore */ }
     state = defaultEditorState();
     syncDomFromState();
@@ -1004,7 +1006,7 @@ async function decodeSharedHash(encoded: string): Promise<ShowConfig | null> {
   try {
     return await decodeShowConfig(decodeURIComponent(encoded));
   } catch (e) {
-    console.warn("WindowVerse: share link could not be decoded:", e);
+    console.warn("SkyLetter: share link could not be decoded:", e);
     return null;
   }
 }
@@ -1069,6 +1071,15 @@ async function init(): Promise<void> {
   let draft: EditorState | null = null;
   try {
     draft = parseDraft(localStorage.getItem(DRAFT_KEY));
+    // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
+    const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
+    if (legacy !== null) {
+      if (!draft) {
+        draft = parseDraft(legacy);
+        if (draft) localStorage.setItem(DRAFT_KEY, legacy);
+      }
+      localStorage.removeItem(LEGACY_DRAFT_KEY);
+    }
   } catch { /* storage unavailable */ }
 
   const route = parseShareRoute(location.hash);

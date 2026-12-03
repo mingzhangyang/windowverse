@@ -1,6 +1,6 @@
 # Cloudflare Pages (M6). The repo is git-connected to Pages; the build
 # output is the Vite dist/ directory. See docs/DEPLOY.md for the full
 # setup checklist.
-name = "windowverse"
+name = "skyletter"
 compatibility_date = "2024-11-01"
 pages_build_output_dir = "dist"

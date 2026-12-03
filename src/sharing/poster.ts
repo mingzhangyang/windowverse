@@ -110,7 +110,7 @@ export function drawPoster(ctx: any, opts: PosterOptions): void {
   // brand
   ctx.font = `600 34px ${SANS}`;
   ctx.fillStyle = "rgba(245,239,221,0.9)";
-  ctx.fillText("天际来信 · WindowVerse", layout.brand.x, layout.brand.y + layout.brand.h / 2, layout.brand.w);
+  ctx.fillText("天际来信 · SkyLetter", layout.brand.x, layout.brand.y + layout.brand.h / 2, layout.brand.w);
 
   if (opts.qr) {
     // white card + QR + caption

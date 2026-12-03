@@ -14,15 +14,15 @@ describe("social meta (release)", () => {
   it("leaves paths root-relative without a valid SITE_URL", () => {
     expect(absolutizeSocialMeta(html, undefined)).toBe(html);
     expect(absolutizeSocialMeta(html, "")).toBe(html);
-    expect(absolutizeSocialMeta(html, "windowverse.pages.dev")).toBe(html);
+    expect(absolutizeSocialMeta(html, "skyletter.orangely.xyz")).toBe(html);
     expect(absolutizeSocialMeta(html, 'https://x.dev/"><script>')).toBe(html);
   });
 
   it("absolutizes image URLs and adds og:url with SITE_URL", () => {
-    const out = absolutizeSocialMeta(html, "https://windowverse.pages.dev/");
-    expect(out).toContain('<meta property="og:image" content="https://windowverse.pages.dev/og-image.jpg"/>');
-    expect(out).toContain('<meta name="twitter:image" content="https://windowverse.pages.dev/og-image.jpg"/>');
-    expect(out).toContain('<meta property="og:url" content="https://windowverse.pages.dev/"/>');
+    const out = absolutizeSocialMeta(html, "https://skyletter.orangely.xyz/");
+    expect(out).toContain('<meta property="og:image" content="https://skyletter.orangely.xyz/og-image.jpg"/>');
+    expect(out).toContain('<meta name="twitter:image" content="https://skyletter.orangely.xyz/og-image.jpg"/>');
+    expect(out).toContain('<meta property="og:url" content="https://skyletter.orangely.xyz/"/>');
     expect(out.match(/og:url/g)).toHaveLength(1);
     // Icons and the manifest stay root-relative (same-origin by definition).
     expect(out).toContain('<link rel="manifest" href="/manifest.webmanifest"/>');

@@ -19,13 +19,20 @@ execFileSync(
 );
 
 const napi = await import("@napi-rs/canvas");
+// Hosts without system CJK fonts can supply font files explicitly, e.g.
+//   CJK_SANS_FONT=/path/NotoSansSC.ttf CJK_SERIF_FONT=/path/NotoSerifSC.ttf node scripts/render-m5.mjs
+// (registered under the family names the engine and the OG band ask for).
+for (const [env, family] of [["CJK_SANS_FONT", "Noto Sans CJK SC"], ["CJK_SERIF_FONT", "Noto Serif CJK SC"]]) {
+  const file = process.env[env];
+  if (file && !napi.GlobalFonts.registerFromPath(file, family)) throw new Error(`could not load ${env}=${file}`);
+}
 const engine = await import(bundlePath);
 engine.setCanvasFactory((w, h) => napi.createCanvas(w, h));
 
 // --- a real play link for the default show (canvas glyph source, like the
 // browser editor would produce) ---
 const cfg = { ...engine.createDefaultShowConfig(), seed };
-const links = await engine.buildShareLinks(cfg, "https://windowverse.pages.dev", "/", new engine.CanvasGlyphSource({}));
+const links = await engine.buildShareLinks(cfg, "https://skyletter.orangely.xyz", "/", new engine.CanvasGlyphSource({}));
 console.log(`play URL: ${links.playUrl.length} chars, snapshot included: ${links.snapshotIncluded}`);
 writeFileSync(join(root, "m5-preview-playurl.txt"), links.playUrl);
 
@@ -77,7 +84,7 @@ octx.fillStyle = grad;
 octx.fillRect(0, 400, 1200, 230);
 octx.fillStyle = "#f5efdd";
 octx.font = "600 64px 'Noto Serif CJK SC','Noto Serif SC',serif";
-octx.fillText("天际来信 · WindowVerse", 56, 545);
+octx.fillText("天际来信 · SkyLetter", 56, 545);
 octx.font = "30px 'Noto Sans CJK SC','Noto Sans SC',sans-serif";
 octx.fillStyle = "rgba(245,239,221,0.78)";
 octx.fillText("有些话，值得点亮一座城", 58, 592);

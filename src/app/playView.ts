@@ -23,7 +23,7 @@ export interface PlayViewHandle {
  */
 export async function bootPlayView(encoded: string | null): Promise<PlayViewHandle> {
   document.body.classList.add("play-mode");
-  document.title = "天际来信 · WindowVerse";
+  document.title = "天际来信 · SkyLetter";
   const canvas = $("stage") as unknown as HTMLCanvasElement;
   const stageWrap = $("stageWrap");
   const chrome = $("playChrome");
@@ -40,7 +40,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     bigPlay.hidden = true;
     // Decoder/JSON errors are developer detail (and can echo garbled bytes);
     // recipients get a plain explanation, the console keeps the cause.
-    console.warn("WindowVerse: share link could not be opened:", e);
+    console.warn("SkyLetter: share link could not be opened:", e);
     $("playErrorMsg").textContent = encoded
       ? "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。"
       : "这封天际来信打不开：链接里没有演出内容。";

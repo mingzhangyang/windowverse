@@ -1,6 +1,6 @@
 # 发布检查清单（Release）
 
-天际来信 · WindowVerse 是纯静态站点，部署在 Cloudflare Pages（设置见 [DEPLOY.md](DEPLOY.md)）。本清单分三部分：
+天际来信 · SkyLetter 是纯静态站点，部署在 Cloudflare Pages（设置见 [DEPLOY.md](DEPLOY.md)）。本清单分三部分：
 
 1. **CI 已自动覆盖** —— 每个 PR 都会跑，合并前必须全绿，发布时无需手动重复。
 2. **只能在真机 / 线上确认** —— 容器与无头浏览器无法替代，发布前或上线当天由人逐项勾选。
@@ -56,10 +56,10 @@
 
 ### 2.4 线上响应头与社交预览
 
-- [ ] `curl -sI https://<域名>/`：`cache-control: no-cache`、`content-security-policy`、`x-content-type-options: nosniff`、`x-frame-options: DENY`。
-- [ ] `curl -sI https://<域名>/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
+- [ ] `curl -sI https://skyletter.orangely.xyz/`：`cache-control: no-cache`、`content-security-policy`、`x-content-type-options: nosniff`、`x-frame-options: DENY`。
+- [ ] `curl -sI https://skyletter.orangely.xyz/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
 - [ ] 浏览器 Console 无 CSP 报错（Pages 可能注入的分析脚本若被 CSP 拦截，应在 Pages 里关闭该功能而不是放宽 CSP）。
-- [ ] 页面源代码里 `og:image` 是 `https://<域名>/og-image.jpg`（确认 Pages 生产环境设置了 `SITE_URL`）。
+- [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`（确认 Pages 生产环境设置了 `SITE_URL`）。
 - [ ] 用各平台的分享调试工具（Facebook Sharing Debugger、X Card Validator）及微信内发送链接，预览图与标题正确。
 
 ### 2.5 跨设备分享
@@ -71,7 +71,7 @@
 ## 3. 发布步骤
 
 1. 确认 main 上最新提交 CI 全绿。
-2. Pages 生产环境变量设置 `SITE_URL=https://<正式域名>`（只需一次）。
+2. Pages 生产环境变量设置 `SITE_URL=https://skyletter.orangely.xyz`（只需一次）。
 3. 合并到 main → Pages 自动构建并部署。
 4. 部署完成后按第 2 节逐项核对，记录设备与结果。
 5. 出问题：Pages → Deployments → 上一个成功部署 → Rollback（见 [DEPLOY.md](DEPLOY.md#回滚)）。

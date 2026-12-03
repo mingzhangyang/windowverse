@@ -22,7 +22,7 @@ Share links created in the editor embed **serialized glyph snapshots** (`ShowCon
 Wire packing (codec layer): snapshot cell data is quantized to one byte per cell (max error 1/510) and base64url-packed as `data64`; decoding restores the canonical `data: number[]` before validation. A raw `data` array is also accepted on decode. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
 ### Length guard (never silent)
-`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Measured on `https://windowverse.pages.dev` (canvas glyph source, the browser path):
+`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Measured on `https://windowverse.pages.dev` — the pre-rename origin; production `https://skyletter.orangely.xyz` is one character longer — with the canvas glyph source (the browser path):
 
 | show | play URL | snapshot |
 | --- | --- | --- |

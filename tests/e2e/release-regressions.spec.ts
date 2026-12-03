@@ -154,7 +154,7 @@ test("mobile sheet handle and the corrupt-link warning work from the keyboard", 
 
 test("play view has a page heading and a named stage", async ({ page }) => {
   await page.goto("/" + (await linkHash("给你的信", {}, true)));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("天际来信 · WindowVerse");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("天际来信 · SkyLetter");
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.getByRole("img", { name: /给你的信/ })).toBeVisible();
 });
@@ -230,4 +230,21 @@ test("recorded WebM carries its duration", async ({ page }) => {
   // Default TimecodeScale is 1ms; the show runs ~0.9s.
   expect(ticks).toBeGreaterThan(500);
   expect(ticks).toBeLessThan(10_000);
+});
+
+test("a draft saved under the pre-rename key is restored and migrated", async ({ page }) => {
+  await page.goto("/");
+  await editorReady(page);
+  await page.locator("#text").fill("改名前的草稿");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("skyletter.draft.v1"))).toContain("改名前的草稿");
+  await page.evaluate(() => {
+    localStorage.setItem("windowverse.draft.v1", localStorage.getItem("skyletter.draft.v1")!);
+    localStorage.removeItem("skyletter.draft.v1");
+  });
+  await page.goto("about:blank");
+  await page.goto("/");
+  await editorReady(page);
+  await expect(page.locator("#text")).toHaveValue("改名前的草稿");
+  expect(await page.evaluate(() => localStorage.getItem("windowverse.draft.v1"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("skyletter.draft.v1"))).toContain("改名前的草稿");
 });

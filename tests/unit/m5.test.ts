@@ -12,7 +12,7 @@ import { POSTER_SIZES, posterLayout, posterHeadline, coverCrop } from "../../src
 
 setCanvasFactory((w, h) => createCanvas(w, h));
 
-const ORIGIN = "https://windowverse.pages.dev";
+const ORIGIN = "https://skyletter.orangely.xyz";
 const embedded = new EmbeddedGlyphSource();
 
 function withSnapshots(cfg: ShowConfig): ShowConfig {
@@ -192,7 +192,7 @@ describe("QR encoder (M5 §11)", () => {
     expect(a.size).toBe(21);
     const b = encodeQr("HELLO");
     expect(b.modules).toEqual(a.modules);
-    const url = "https://windowverse.pages.dev/#c=gz.abc&play=1";
+    const url = "https://skyletter.orangely.xyz/#c=gz.abc&play=1";
     const q = encodeQr(url);
     expect(q.size).toBe(q.version * 4 + 17);
     expect(new TextEncoder().encode(url).length).toBeLessThanOrEqual(byteCapacity(q.version));
@@ -200,7 +200,7 @@ describe("QR encoder (M5 §11)", () => {
   });
 
   it("every RS block has zero syndromes", () => {
-    for (const sample of ["HELLO", "https://windowverse.pages.dev/#c=gz.H4sIAAAAAAAAAw&play=1", "x".repeat(500), "天际来信".repeat(30)]) {
+    for (const sample of ["HELLO", "https://skyletter.orangely.xyz/#c=gz.H4sIAAAAAAAAAw&play=1", "x".repeat(500), "天际来信".repeat(30)]) {
       const { blocks } = buildBlocks(sample);
       for (const b of blocks) expect(rsCheck([...b.data, ...b.ecc], b.ecc.length)).toBe(true);
     }

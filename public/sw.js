@@ -1,10 +1,10 @@
-// WindowVerse service worker (M6). The Vite build emits a versioned asset
+// SkyLetter service worker (M6). The Vite build emits a versioned asset
 // graph; import changes also cause the browser to install a new worker.
 // No forced activation: a new worker waits for old clients to close.
 importScripts("/sw-build.js");
-const CACHE_NAME = `windowverse-shell-v3-${self.WINDOWVERSE_BUILD_ID}`;
+const CACHE_NAME = `skyletter-shell-v4-${self.SKYLETTER_BUILD_ID}`;
 // Pages redirects /index.html to /. Cache only the canonical, direct HTML.
-const PRECACHE = ["/", "/manifest.webmanifest", "/icon.svg", ...self.WINDOWVERSE_BUILD_ASSETS];
+const PRECACHE = ["/", "/manifest.webmanifest", "/icon.svg", ...self.SKYLETTER_BUILD_ASSETS];
 
 function route(url, mode) {
   if (mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html") return "network-first";
@@ -44,7 +44,7 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(caches.keys().then((names) => Promise.all(names
-    .filter((name) => name.startsWith("windowverse-") && name !== CACHE_NAME)
+    .filter((name) => (name.startsWith("skyletter-") || name.startsWith("windowverse-")) && name !== CACHE_NAME)
     .map((name) => caches.delete(name)))));
 });
 

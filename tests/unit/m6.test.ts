@@ -66,14 +66,14 @@ describe("M6 frame export", () => {
 
   it("file names are sanitized and carry text + theme", () => {
     expect(exportFileName("我想你了♡", "midnight-gold", "png")).toBe(
-      "windowverse-我想你了-midnight-gold.png",
+      "skyletter-我想你了-midnight-gold.png",
     );
     // slug = first 6 graphemes, sanitized ("Happy birthday!" → "Happy")
     expect(exportFileName("Happy birthday!", "neon-future", "jpeg")).toBe(
-      "windowverse-Happy-neon-future.jpg",
+      "skyletter-Happy-neon-future.jpg",
     );
-    expect(exportFileName("!!!", "minimal-noir", "png")).toBe("windowverse-show-minimal-noir.png");
-    expect(exportFileName("a/b\\c:d", "harbor-lights", "png")).toBe("windowverse-a-b-c-harbor-lights.png");
+    expect(exportFileName("!!!", "minimal-noir", "png")).toBe("skyletter-show-minimal-noir.png");
+    expect(exportFileName("a/b\\c:d", "harbor-lights", "png")).toBe("skyletter-a-b-c-harbor-lights.png");
   });
 });
 
@@ -211,7 +211,7 @@ describe("M6 initial quality heuristic", () => {
 // ---------------------------------------------------------------------------
 
 describe("M6 service worker logic", () => {
-  const origin = "https://windowverse.pages.dev";
+  const origin = "https://skyletter.orangely.xyz";
   const req = (url: string, mode = "cors", method = "GET") => ({ url, method, mode, origin });
   it("navigations are network-first (never a stale shell while online)", () => {
     expect(routeRequest(req(`${origin}/`, "navigate"))).toBe("network-first");
@@ -229,12 +229,12 @@ describe("M6 service worker logic", () => {
   });
   it("old caches are selected for deletion, the current one survives", () => {
     expect(
-      cachesToDelete(["windowverse-shell-v0", SW_CACHE_NAME, "other-app-v1"]),
-    ).toEqual(["windowverse-shell-v0"]);
+      cachesToDelete(["windowverse-shell-v3", "skyletter-shell-v0", SW_CACHE_NAME, "other-app-v1"]),
+    ).toEqual(["windowverse-shell-v3", "skyletter-shell-v0"]);
   });
   it("public/sw.js carries the same cache name (drift pin)", () => {
     const sw = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
-    expect(sw).toContain(`windowverse-shell-v${SW_VERSION}`);
+    expect(sw).toContain(`skyletter-shell-v${SW_VERSION}`);
     // conservative updates: the worker must never CALL skipWaiting/claim
     expect(sw).not.toContain(".skipWaiting(");
     expect(sw).not.toContain("clients.claim(");

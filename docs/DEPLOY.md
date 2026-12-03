@@ -1,6 +1,6 @@
 # Deploy（部署到 Cloudflare Pages）
 
-WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络依赖。分享链接是 URL fragment（`#c=...`），服务器永远看不到演出内容。
+天际来信 · SkyLetter 是纯静态站点：无后端、无数据库、无运行时网络依赖。分享链接是 URL fragment（`#c=...`），服务器永远看不到演出内容。
 
 ## Pages 设置清单
 
@@ -10,8 +10,8 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
    - Build command：`npm run build`
    - Build output directory：`dist`
    - Node 版本：20+（仓库 `wrangler.toml` 已声明 `pages_build_output_dir = "dist"` 与兼容日期）
-   - 环境变量（Production）：`SITE_URL=https://<正式域名>`。构建时把 `og:image` / `twitter:image` 改写为绝对地址并补上 `og:url`——微信、Facebook、X 等爬虫要求绝对地址。未设置时保持根相对路径（预览部署可不设）。
-3. **自定义域名**（可选）：Pages 项目 → Custom domains，按向导添加；DNS 在 Cloudflare 时自动完成。
+   - 环境变量（Production）：`SITE_URL=https://skyletter.orangely.xyz`。构建时把 `og:image` / `twitter:image` 改写为绝对地址并补上 `og:url`——微信、Facebook、X 等爬虫要求绝对地址。未设置时保持根相对路径（预览部署可不设）。
+3. **自定义域名**：正式地址是 `skyletter.orangely.xyz`。Pages 项目 → Custom domains → 添加 `skyletter.orangely.xyz`；`orangely.xyz` 的 DNS 在 Cloudflare 时会自动建 CNAME，否则在 DNS 服务商处添加 `skyletter` → `<项目名>.pages.dev` 的 CNAME。项目名建议用 `skyletter`（与 `wrangler.toml` 一致）；GitHub 仓库名仍是 `windowverse`，不影响部署。
 4. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
 ## 二进制资产
@@ -20,7 +20,7 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
 
 | 文件 | 用途 | 重新生成 |
 | --- | --- | --- |
-| `public/og-image.jpg` | 社交分享预览图（1200×630，JPEG q85，约 76 KB；CI 限制 ≤200 KiB） | `node scripts/render-m5.mjs`（需要系统装有 Noto CJK 字体，否则标题会变成豆腐块） |
+| `public/og-image.jpg` | 社交分享预览图（1200×630，JPEG q85，约 76 KB；CI 限制 ≤200 KiB） | `node scripts/render-m5.mjs`（需要 Noto CJK 字体：系统已装即可；否则用 `CJK_SANS_FONT=… CJK_SERIF_FONT=…` 指定字体文件，不然标题会变成豆腐块） |
 | `public/icon-192.png` | PWA 图标 192 / apple-touch-icon | `node scripts/render-m6.mjs` |
 | `public/icon-512.png` | PWA 图标 512 | `node scripts/render-m6.mjs` |
 | `public/icon-maskable-512.png` | PWA maskable 图标 | `node scripts/render-m6.mjs` |
@@ -39,18 +39,19 @@ WindowVerse 是纯静态站点：无后端、无数据库、无运行时网络�
 - [ ] 打开站点：默认演出自动播放（午夜鎏金，我想你了♡）。
 - [ ] 分享一篇：复制播放链接 → 无痕窗口打开 → 进入播放页且字形一致。
 - [ ] 海报与当前帧导出各下载一次，检查文件名与画面。
-- [ ] DevTools → Application → Manifest：名称「天际来信 · WindowVerse」、图标可加载（icon.svg 至少应 200）。
+- [ ] DevTools → Application → Manifest：名称「天际来信 · SkyLetter」、图标可加载（icon.svg 至少应 200）。
 - [ ] Application → Service Workers：`sw.js` 已 activated；刷新页面后 Network 中 `/assets/*` 出现 `(ServiceWorker)` / 磁盘缓存命中。
-- [ ] 安全头：`curl -sI https://<域名>/` 应含 `content-security-policy`（仅同源脚本，`object-src 'none'`、`frame-ancestors 'none'`）、`x-content-type-options: nosniff`、`x-frame-options: DENY`；DevTools Console 无 CSP 报错。
-- [ ] 响应头：`curl -sI https://<域名>/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
+- [ ] 安全头：`curl -sI https://skyletter.orangely.xyz/` 应含 `content-security-policy`（仅同源脚本，`object-src 'none'`、`frame-ancestors 'none'`）、`x-content-type-options: nosniff`、`x-frame-options: DENY`；DevTools Console 无 CSP 报错。
+- [ ] 响应头：`curl -sI https://skyletter.orangely.xyz/assets/<任一文件>` 应有 `cache-control: public, max-age=31536000, immutable`；`/` 应为 `no-cache`（来自 `public/_headers`，已随构建进入 dist）。
 - [ ] 首次访问后等待 SW 安装及激活，关闭页面、禁用网络后重新打开（确认页面和 JS 均来自 Service Worker）。
 - [ ] 手机安装（添加到主屏幕）：以独立窗口打开，无浏览器地址栏。
 
 ## Service Worker 更新策略
 
-- 缓存名含版本与构建指纹（`windowverse-shell-v3-<build>`）；Vite 生成 `sw-build.js`，安装时验证并预缓存实际构建资产图。激活时删除旧版本缓存。
+- 缓存名含版本与构建指纹（`skyletter-shell-v4-<build>`）；Vite 生成 `sw-build.js`，安装时验证并预缓存实际构建资产图。激活时删除旧版本缓存。
 - 导航请求 network-first：在线返回部署的响应；网络不可达时回退已安装且完整预缓存的壳，不用新部署的 HTML 覆盖旧离线资产图。只预缓存无重定向的规范路径 `/`，避免 Pages 将 `/index.html` 重定向后产生不能用于离线导航的响应。首次安装成功后即可离线打开。失败响应、错误 MIME 的 JS/CSS 不进入缓存。
 - 新 worker **不** `skipWaiting`：等所有旧页面关闭后自然接管，不做强制刷新。改版后用户最多多留一个旧版本会话。
+- 改名迁移：缓存名从 `windowverse-shell-*` 改为 `skyletter-shell-*`（`SW_VERSION` 4），激活时两种前缀的旧缓存都会删除；编辑器草稿从 `windowverse.draft.v1` 一次性迁移到 `skyletter.draft.v1`。
 - 若需紧急失效：把 `SW_VERSION` +1 并同步 `public/sw.js` 的缓存名（单测有漂移钉），重新部署。
 
 ## 回滚

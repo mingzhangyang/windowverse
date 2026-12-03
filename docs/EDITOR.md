@@ -74,7 +74,7 @@ after, it spans ~91px with correct proportions.
 ## Draft autosave & URL sync
 
 - Every applied change debounces (350ms) into both sinks.
-- Draft: `localStorage["windowverse.draft.v1"]` = `{version: 1, savedAt,
+- Draft: `localStorage["skyletter.draft.v1"]` (a draft under the pre-rename key `windowverse.draft.v1` is read once and moved) = `{version: 1, savedAt,
   state}` via `serializeDraft` / `parseDraft`. Parsing sanitizes field by
   field (unknown keys and wrong types dropped) and requires the result to
   still produce a valid config; anything corrupt parses to null and the

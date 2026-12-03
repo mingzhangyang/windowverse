@@ -3,7 +3,7 @@ import { defineConfig, loadEnv } from "vite";
 /**
  * Social crawlers want absolute og:image / og:url values, but the
  * production origin is a deploy setting, not a repo constant. With
- * SITE_URL set at build time (e.g. https://windowverse.pages.dev) the
+ * SITE_URL set at build time (e.g. https://skyletter.orangely.xyz) the
  * root-relative image paths become absolute and og:url is added; without
  * it the build keeps root-relative paths (fine for previews and tests).
  */
@@ -18,10 +18,10 @@ export function absolutizeSocialMeta(html: string, siteUrl: string | undefined):
 export default defineConfig(({ mode }) => ({
   build: { target: "es2022" },
   plugins: [{
-    name: "windowverse-social-meta",
+    name: "skyletter-social-meta",
     transformIndexHtml: (html) => absolutizeSocialMeta(html, loadEnv(mode, ".", "SITE_").SITE_URL),
   }, {
-    name: "windowverse-offline-build",
+    name: "skyletter-offline-build",
     apply: "build",
     enforce: "post",
     generateBundle: { order: "post", handler(_options, bundle) {
@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => ({
       this.emitFile({
         type: "asset",
         fileName: "sw-build.js",
-        source: `self.WINDOWVERSE_BUILD_ID=${JSON.stringify((hash >>> 0).toString(16))};\nself.WINDOWVERSE_BUILD_ASSETS=${JSON.stringify(assets)};\n`,
+        source: `self.SKYLETTER_BUILD_ID=${JSON.stringify((hash >>> 0).toString(16))};\nself.SKYLETTER_BUILD_ASSETS=${JSON.stringify(assets)};\n`,
       });
     } },
   }],
