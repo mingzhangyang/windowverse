@@ -291,3 +291,25 @@ test("bundled font: covered text shares without glyph snapshots, slices load fro
   expect(slices.every((s) => s === 200)).toBe(true);
   expect(await page.evaluate(() => document.fonts.check('700 32px "SkyLetter Sans"', "生日快乐"))).toBe(true);
 });
+
+test("bundled font arriving after the stage fell back: the link carries what the stage drew", async ({ page }) => {
+  // Hold every font slice past the 4 s bundled-font timeout, so the stage
+  // draws 我想你了♡ with system fonts; the slices then finish loading
+  // before the user shares.
+  await page.route("**/fonts/**", async (route) => {
+    await new Promise((r) => setTimeout(r, 5500));
+    await route.continue();
+  });
+  await page.goto("/");
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/, { timeout: 15_000 });
+  await expect.poll(
+    () => page.evaluate(() => document.fonts.check('700 32px "SkyLetter Sans"', "我想你了")),
+    { timeout: 15_000 },
+  ).toBe(true);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareCopy")).toBeEnabled();
+  const url = await page.locator("#shareLinkText").inputValue();
+  const params = new URLSearchParams(new URL(url).hash.slice(1));
+  const snaps = (await decodeShowConfig(params.get("p")!)).glyphSnapshots ?? [];
+  expect(snaps.map((s) => s.char)).toEqual(["我", "想", "你", "了", "♡"]);
+});

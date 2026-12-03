@@ -13,8 +13,11 @@ import {
   segmentGraphemes,
   snapshotToMatrix,
   DEFAULT_FONT_ID,
+  PATTERNS,
   type FontStatus,
+  type GlyphSnapshot,
 } from "./glyph/glyph";
+import { bundledGlyphReady } from "./glyph/bundledFont";
 import { FacadeMapper, type MapResult } from "./mapping/mapper";
 import {
   buildStrip,
@@ -81,6 +84,12 @@ export class CityLightEngineImpl implements CityLightEngine {
   autoFallbackNote = "";
   fontStatus: FontStatus = { status: "unavailable", fontId: DEFAULT_FONT_ID, reason: "not loaded yet" };
   readonly glyphCache = new GlyphSnapshotCache();
+  /** Every glyph the current show was drawn with, by grapheme, and whether
+   *  it came from the loaded bundled font (the same outlines on every
+   *  device). Recorded when the glyph was rasterized, not looked up later:
+   *  a font slice can finish downloading after the stage already fell back
+   *  to a system font for that load. */
+  private drawnGlyphs = new Map<string, { snapshot: GlyphSnapshot; portable: boolean }>();
   readonly quality = new QualityScaler();
   stats = { cityGenerations: 0, glyphRasterizations: 0, mappings: 0, framesRendered: 0 };
   lastFrame: FrameResult | null = null;
@@ -167,6 +176,13 @@ export class CityLightEngineImpl implements CityLightEngine {
     return cameraAt(mode, progress, theme.camera.amount);
   }
 
+  /** The glyph the loaded show drew for `grapheme` (undefined if it drew
+   *  none), and whether every device would draw the same one from the
+   *  bundled font. Share links reuse these so recipients see the stage. */
+  drawnGlyph(grapheme: string): { snapshot: GlyphSnapshot; portable: boolean } | undefined {
+    return this.drawnGlyphs.get(grapheme);
+  }
+
   async load(config: unknown): Promise<void> {
     const v = validateShowConfig(config);
     if (!v.ok) throw new Error(`invalid ShowConfig: ${v.errors.join("; ")}`);
@@ -177,6 +193,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.config = cfg;
     this.autoFallbackNote = "";
     this.glyphCache.clear();
+    this.drawnGlyphs.clear();
     this.stats = { cityGenerations: 0, glyphRasterizations: 0, mappings: 0, framesRendered: 0 };
     this.quality.reset();
     this.pausedElapsed = 0;
@@ -217,12 +234,19 @@ export class CityLightEngineImpl implements CityLightEngine {
       if (s.size === size && !providedSnapshots.has(s.char)) providedSnapshots.set(s.char, s);
     }
     const snapshotFor = (g: string) => {
+      const drawn = this.drawnGlyphs.get(g);
+      if (drawn) return drawn.snapshot;
       const provided = providedSnapshots.get(g);
-      if (provided) return provided;
-      const hit = this.glyphCache.get(g, size, fontIdForCache, cfg.glyphVersion);
-      if (hit) return hit;
+      if (provided) {
+        this.drawnGlyphs.set(g, { snapshot: provided, portable: false });
+        return provided;
+      }
+      // Font state at rasterization time decides portability.
+      const portable = useCanvas && bundledGlyphReady(PATTERNS[g] ?? g);
       this.stats.glyphRasterizations++;
-      return this.glyphCache.getOrCreate(source, g, size, fontIdForCache, cfg.glyphVersion);
+      const snapshot = this.glyphCache.getOrCreate(source, g, size, fontIdForCache, cfg.glyphVersion);
+      this.drawnGlyphs.set(g, { snapshot, portable });
+      return snapshot;
     };
     const matricesFor = (graphemes: string[]) => graphemes.map((g) => snapshotToMatrix(snapshotFor(g)));
     const mapGlyphs = (graphemes: string[]): MapResult => {
