@@ -14,7 +14,8 @@ test("editor loads with stage, transport and all control groups", async ({ page 
   await openEditorPane(page, "scene");
   await expect(page.locator("#weatherKind")).toBeVisible();
   await openEditorPane(page, "motion");
-  await expect(page.locator("#preset")).toBeVisible();
+  await expect(page.locator("#presetGrid .preset-card")).toHaveCount(8);
+  await expect(page.locator("#presetGrid .preset-card[aria-pressed=true]")).toHaveCount(1);
   await expect(page.locator("#camera")).toBeVisible();
 });
 

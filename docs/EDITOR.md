@@ -155,3 +155,28 @@ after, it spans ~91px with correct proportions.
   unchanged by the language.
 - E2E specs run in a `zh-CN` browser by default (playwright.config.ts);
   `tests/e2e/i18n.spec.ts` covers the English UI with `locale: "en-US"`.
+
+
+## U2 creative choices
+
+Theme buttons use six genuine engine-rendered 384×216 JPEG covers with
+bilingual mood captions. `build/themeCovers.ts` renders them from a fixed
+seed and embedded heart snapshot, serves the same generated covers in Vite
+development, and emits fingerprinted assets in production. No image
+generation, external URLs, user text, or runtime native dependency is needed.
+All covers are included in the existing service-worker asset graph; each JPEG
+is capped at 40 KiB.
+
+Motion offers eight selectable preset cards; the original hidden preset
+select remains the canonical control behind the existing state change event.
+Custom effect triples are indicated without altering the base preset, and
+reselecting a preset restores its default triple. One optional sample canvas
+renders the selected triple with a standard heart, fixed scene, normalized
+durations and the current theme; this is not a preview of the entire user's
+show. It runs once at at most 15 fps, respects reduced motion (a still),
+and cancels on hidden/offscreen pane, modal, tab visibility, immersive mode,
+fullscreen, selection change, or explicit stop. The main player's position
+and all persisted show data remain independent.
+
+Scroll direction and segment separator appear only in the modes that use
+them. Their values remain in EditorState when the controls are hidden.

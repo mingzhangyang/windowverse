@@ -59,6 +59,13 @@ jobs:
       - run: npm run build
       - run: npx playwright test
       - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: u2-visual-review
+          path: test-results/**/u2-*.png
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report

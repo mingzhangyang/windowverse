@@ -308,6 +308,39 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
   #transport #clock { font-size: 9px; }
 }
 
+
+/* U2: actual city covers and a single, opt-in sample preview. */
+#themeGrid, #presetGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 12px 0 20px; }
+#themeGrid .theme-card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  gap: 0; padding: 0; overflow: hidden; text-shadow: none; background: #121720; border: 1px solid #ffffff16;
+  border-radius: 10px; min-width: 0; min-height: 44px; }
+.theme-cover-wrap { display: block; position: relative; aspect-ratio: 16/9; overflow: hidden; background: #0b101a; }
+.theme-cover-wrap img, .motion-preview-stage img, .motion-preview-stage canvas {
+  display: block; width: 100%; height: 100%; object-fit: contain; }
+.theme-copy { display: flex; flex: 1; flex-direction: column; gap: 4px; padding: 9px 9px 10px; color: var(--text); text-align: left; }
+.theme-name, .preset-name { font-weight: 550; font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.theme-mood, .preset-mood { font-weight: 400; color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+#themeGrid .theme-card.active, #presetGrid .preset-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+#themeGrid .theme-card.active .theme-name, #presetGrid .preset-card.active .preset-name { color: var(--accent); }
+#themeGrid .theme-card.active .theme-cover-wrap::after { content: "✓"; position: absolute; top: 5px; right: 5px;
+  background: var(--accent); color: #241b10; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+#presetGrid .preset-card { min-height: 66px; min-width: 0; text-align: left; display: flex; flex-direction: column;
+  justify-content: center; align-items: flex-start; gap: 4px; padding: 9px 10px; border-radius: 9px; background: #151923; border-color: #ffffff16; }
+#presetGrid .preset-card:hover, #themeGrid .theme-card:hover { border-color: var(--accent); }
+#presetCustom { margin: -9px 0 12px; color: var(--accent); }
+#motionPreview { border: 1px solid #ffffff16; border-radius: 10px; overflow: hidden; margin: 0 0 20px; background: #10141c; }
+.motion-preview-stage { aspect-ratio: 16/9; width: 100%; background: #080b12; overflow: hidden; }
+#motionPreviewPoster.cover-unavailable { visibility: hidden; }
+.preview-actions { display: flex; align-items: center; gap: 10px; padding: 10px; }
+.preview-copy { flex: 1; min-width: 0; }
+.preview-heading { font-size: 12px; color: var(--text); font-weight: 550; }
+#motionPreviewStatus { margin: 4px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
+#previewMotion { flex: none; min-width: 44px; min-height: 44px; font-size: 12px; padding: 7px 9px; color: var(--accent); background: #1a1d24; }
+@media (max-width: 760px) {
+  #themeGrid .theme-card { min-height: 60px; }
+  #presetGrid .preset-card { min-height: 66px; }
+}
+
 </style>
 </head>
 <body>
@@ -390,16 +423,16 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
           <option value="per-line">逐句</option>
           <option value="scroll">滚动</option>
         </select>
-        <details class="group advanced" id="writeAdvanced">
+        <details class="group advanced" id="writeAdvanced" hidden>
           <summary>更多设置</summary>
-          <label class="flabel" for="scrollDir">滚动方向</label>
+          <div id="scrollSettings"><label class="flabel" for="scrollDir">滚动方向</label>
             <select id="scrollDir">
               <option value="rtl">右 → 左</option>
               <option value="ltr">左 → 右</option>
               <option value="btt">下 → 上</option>
               <option value="ttb">上 → 下</option>
-            </select>
-          <label class="flabel" for="separator">分段分隔符</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/>
+            </select></div>
+          <div id="separatorSettings"><label class="flabel" for="separator">分段分隔符</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/></div>
         </details>
         <p class="hint">快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式<br/>草稿会自动保存在这台设备上；链接会随编辑实时更新，复制地址栏即可分享。</p>
       </section>
@@ -455,8 +488,23 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
       </section>
       <section id="pane-motion" data-editor-pane="motion" aria-labelledby="motionHeading" hidden>
         <h2 id="motionHeading" class="paneHeading">演绎</h2>
-        <label class="flabel" for="preset">动画预设</label>
-        <select id="preset"></select>
+        <div id="motionPreview" data-preview-state="idle">
+          <div class="motion-preview-stage">
+            <img id="motionPreviewPoster" alt="" width="384" height="216" loading="lazy" decoding="async"/>
+            <canvas id="motionPreviewCanvas" width="384" height="216" aria-hidden="true" hidden></canvas>
+          </div>
+          <div class="preview-actions">
+            <div class="preview-copy">
+              <div class="preview-heading">示例演绎</div>
+              <p id="motionPreviewStatus" role="status"></p>
+            </div>
+            <button id="previewMotion" type="button">预览动画</button>
+          </div>
+        </div>
+        <h3 class="fieldHeading" id="presetLabel">动画预设</h3>
+        <div id="presetGrid" role="group" aria-labelledby="presetLabel"></div>
+        <select id="preset" aria-label="动画预设" hidden></select>
+        <p id="presetCustom" class="hint" hidden>已自定义动画效果</p>
         <label class="flabel" for="speed">播放速度</label>
             <select id="speed">
               <option value="0.5">0.5×</option>

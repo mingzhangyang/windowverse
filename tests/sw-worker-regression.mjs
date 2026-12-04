@@ -93,3 +93,13 @@ test("a redirected canonical shell cannot be installed", async () => {
   });
   await assert.rejects(Promise.all(h.fire("install").waits), /Precache failed/);
 });
+
+test("fingerprinted JPEG covers never cache an incorrect media type", async () => {
+  const h = harness(), p = "/assets/skyletter-theme-winter-letter-hash.jpg";
+  h.network.set(p, () => response("wrong", "text/plain"));
+  await h.request(p).result;
+  h.network.set(p, () => response("cover", "image/jpeg"));
+  assert.equal(await (await h.request(p).result).text(), "cover");
+  h.network.delete(p);
+  assert.equal(await (await h.request(p).result).text(), "cover");
+});
