@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
-import { decodeLink, editorReady } from "./helpers";
+import { decodeLink, editorReady, openEditorPane } from "./helpers";
 
 async function linkHash(title: string, extra: Partial<ShowConfig> = {}, play = false): Promise<string> {
   const cfg = { ...createDefaultShowConfig(), title, scenes: [{ text: title }], ...extra };
@@ -49,20 +49,18 @@ test("phone viewport: every visible editor and share control is a 44px touch tar
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await editorReady(page);
-  expect(await undersizedTargets(page, "#panel")).toEqual([]);
-  // The collapsed sheet's peek still shows the whole transport bar.
-  await page.waitForTimeout(400); // sheet transform transition
+  expect(await undersizedTargets(page, "#app")).toEqual([]);
+  await expect(page.locator("#panelScroll")).toBeHidden();
   for (const id of ["#btnPlayPause", "#seek", "#unitLine"]) {
     const box = (await page.locator(id).boundingBox())!;
     expect(box.y + box.height, id).toBeLessThanOrEqual(844);
   }
-  const brand = (await page.locator(".brand h1").boundingBox())!;
-  expect(brand.y, "editor body stays tucked below the peek").toBeGreaterThanOrEqual(844 - 4);
-  await page.locator("#sheetHandle").click();
-  for (const d of await page.locator("details.group").all()) {
-    await d.evaluate((el) => { (el as HTMLDetailsElement).open = true; });
+  for (const pane of ["write", "scene", "motion"] as const) {
+    await openEditorPane(page, pane, true);
+    expect(await undersizedTargets(page, "#app"), pane).toEqual([]);
   }
-  expect(await undersizedTargets(page, "#panel")).toEqual([]);
+  await page.locator('[data-pane="motion"]').click();
+  await expect(page.locator("#panelScroll")).toBeHidden();
 
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareStatus")).toHaveText("");
@@ -125,7 +123,12 @@ test("editor controls are labelled, landmarked and keyboard operable", async ({ 
   await expect(page.getByRole("img", { name: /我想你了/ })).toBeVisible();
   // The faded-out loading mask is gone for assistive tech too.
   await expect(page.locator("#loadingOverlay")).toBeHidden();
-  for (const name of ["入场时长", "停留时长", "退场时长", "建筑数量", "天气强度"]) {
+  await openEditorPane(page, "motion", true);
+  for (const name of ["入场时长", "停留时长", "退场时长"]) {
+    await expect(page.getByRole("slider", { name: new RegExp(`^${name}`) })).toHaveCount(1);
+  }
+  await openEditorPane(page, "scene", true);
+  for (const name of ["建筑数量", "天气强度"]) {
     await expect(page.getByRole("slider", { name: new RegExp(`^${name}`) })).toHaveCount(1);
   }
   await expect(page.getByLabel("文字颜色")).toHaveCount(1);
@@ -148,7 +151,7 @@ test("mobile sheet handle and the corrupt-link warning work from the keyboard", 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#c=not-a-real-config");
   await editorReady(page);
-  const handle = page.getByRole("button", { name: "展开或收起编辑面板" });
+  const handle = page.locator('[data-pane="write"]');
   await expect(handle).toHaveAttribute("aria-expanded", "false");
   await handle.focus();
   await page.keyboard.press("Enter");
@@ -182,7 +185,9 @@ test("no console errors or warnings across editor, share sheet and play view", a
   await editorReady(page);
   await page.locator("#text").fill("天际来信 Hello 123");
   await expect(page.locator("#unitLine")).toContainText("天");
+  await openEditorPane(page, "scene");
   await page.locator('#themeGrid .theme-card[data-theme="neon-future"]').click();
+  await openEditorPane(page, "write");
   await page.locator("#pbMode").selectOption("scroll");
   await editorReady(page);
   await page.locator("#btnShare").click();
@@ -200,8 +205,7 @@ for (const aspect of ["9:16", "4:5"]) test(`phone ${aspect} stage sits fully abo
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await editorReady(page);
-  await page.locator("#sheetHandle").click();
-  await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
+  await openEditorPane(page, "scene");
   await page.locator(`#aspectSeg button[data-aspect="${aspect}"]`).click();
   await page.locator("#sheetHandle").click();
   await expect(page.locator("#panel")).not.toHaveClass(/sheet-open/);
@@ -268,8 +272,7 @@ test("phone fullscreen drops the bottom-sheet padding and restores it on exit", 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await editorReady(page);
-  await page.locator("#sheetHandle").click();
-  await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
+  await openEditorPane(page, "scene");
   await page.locator('#aspectSeg button[data-aspect="9:16"]').click();
   await page.locator("#sheetHandle").click();
   await page.waitForTimeout(400);

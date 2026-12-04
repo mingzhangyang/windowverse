@@ -8,6 +8,7 @@
 // restores exactly what is on stage. Full share page is M5.
 
 import { Player } from "./app/player";
+import { wireEditorChrome } from "./app/editorChrome";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
@@ -59,7 +60,6 @@ const input = (id: string) => $(id) as HTMLInputElement;
 const select = (id: string) => $(id) as HTMLSelectElement;
 const canvas = $("stage") as HTMLCanvasElement;
 const stageWrap = $("stageWrap");
-const panel = $("panel");
 
 const effectLabel = (id: string): string => (`fx.${id}` in MESSAGES ? t(`fx.${id}` as MessageKey) : id);
 const layoutLabel = (id: string): string => (`layout.${id}` in MESSAGES ? t(`layout.${id}` as MessageKey) : id);
@@ -80,7 +80,10 @@ let scrubbing = false;
 
 const player = new Player(canvas, {
   onStatus: (s) => {
-    $("btnPlayPause").textContent = player.isPlayingIntent ? t("pause") : t("play");
+    const playButton = $("btnPlayPause");
+    playButton.textContent = player.isPlayingIntent ? t("pause") : t("play");
+    playButton.dataset.playing = String(player.isPlayingIntent);
+    playButton.setAttribute("aria-label", playButton.textContent);
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
     $("unitLine").textContent = s.unit
       ? t("lighting", { unit: s.unit }) + (s.phase ? ` · ${PHASE_KEYS[s.phase] ? t(PHASE_KEYS[s.phase]!) : s.phase}` : "")
@@ -432,6 +435,8 @@ function togglePlay(): void {
   if (player.isPlayingIntent) {
     player.pause();
     $("btnPlayPause").textContent = t("play");
+    $("btnPlayPause").dataset.playing = "false";
+    $("btnPlayPause").setAttribute("aria-label", t("play"));
   } else {
     void applyConfig("play");
   }
@@ -905,10 +910,6 @@ function wireControls(): void {
       hideStageError();
     }
   });
-  $("sheetHandle").addEventListener("click", () => {
-    const open = panel.classList.toggle("sheet-open");
-    $("sheetHandle").setAttribute("aria-expanded", String(open));
-  });
 
   const seek = input("seek");
   seek.addEventListener("pointerdown", () => { scrubbing = true; });
@@ -1168,14 +1169,7 @@ async function init(): Promise<void> {
   }
 
   syncDomFromState();
-  const mq = window.matchMedia("(max-width: 760px)");
-  const applyDetailsMode = () => {
-    document.querySelectorAll<HTMLDetailsElement>("details.group").forEach((d, i) => {
-      d.open = !mq.matches || i === 0;
-    });
-  };
-  mq.addEventListener("change", applyDetailsMode);
-  applyDetailsMode();
+  wireEditorChrome();
 
   // OS-level reduced motion is OR-ed with the config flag by the engine.
   const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");

@@ -36,3 +36,16 @@ export async function openFresh(page: Page, url: string): Promise<void> {
   await page.goto("about:blank");
   await page.goto(url);
 }
+
+/** Open an editor pane through the same button a user would use. */
+export async function openEditorPane(page: Page, pane: "write" | "scene" | "motion", advanced = false): Promise<void> {
+  await expect(page.locator("body")).toHaveClass(/\beditor-chrome-ready\b/);
+  const button = page.locator(`[data-pane="${pane}"]`);
+  const content = page.locator(`#pane-${pane}`);
+  if (!(await content.isVisible())) await button.click();
+  await expect(content).toBeVisible();
+  if (advanced) {
+    const details = content.locator("details.advanced");
+    if (!(await details.evaluate((el: HTMLDetailsElement) => el.open))) await details.locator("summary").click();
+  }
+}

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { editorReady } from "./helpers";
+import { editorReady, openEditorPane } from "./helpers";
 
 test("edited text is applied on Replay and Play; empty segmentation cannot share", async ({ page }) => {
   await page.goto("/");
@@ -14,6 +14,7 @@ test("edited text is applied on Replay and Play; empty segmentation cannot share
   await expect(page.locator("#unitLine")).toContainText("B");
 
   await page.locator("#pbMode").selectOption("per-word");
+  await openEditorPane(page, "write", true);
   await page.locator("#separator").fill("|");
   await page.locator("#separator").dispatchEvent("change");
   await page.locator("#text").fill("|");
@@ -52,8 +53,11 @@ test("failed loads stop partial playback and retry unchanged controls", async ({
 test("non-loop completion stops at 100 percent", async ({ page }) => {
   await page.goto("/");
   await editorReady(page);
+  await openEditorPane(page, "motion");
   await page.locator("#loop").uncheck();
+  await openEditorPane(page, "write");
   await page.locator("#text").fill("A");
+  await openEditorPane(page, "motion");
   await page.locator("#speed").selectOption("2");
   await page.locator("#btnReplay").click();
   await expect(page.locator("#seek")).toHaveValue("1000", { timeout: 15000 });

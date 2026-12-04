@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import type { ShowConfig } from "../../src/engine/config/showConfig";
-import { decodeLink, editorReady, editorShareLink, openFresh } from "./helpers";
+import { decodeLink, editorReady, editorShareLink, openFresh, openEditorPane } from "./helpers";
 
 test("canvas glyph source renders arbitrary Latin glyphs; only the bundled font is registered", async ({ page }) => {
   await page.goto("/");
@@ -45,6 +45,7 @@ test("replay and city edits keep shared scenes and paused resize repaints", asyn
   await expect(page.locator("#metaLine")).toContainText("连续楼群");
 
   await page.locator("#btnReplay").click();
+  await openEditorPane(page, "scene", true);
   await page.locator("#layout").selectOption("twin-towers");
   await expect(page.locator("#metaLine")).toContainText("双子塔");
 

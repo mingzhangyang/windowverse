@@ -5,26 +5,24 @@ CSS, no framework. `index.html` carries the markup and the whole stylesheet;
 `src/main.ts` is thin DOM wiring; everything testable lives in the DOM-free
 state layer `src/app/editorState.ts`.
 
-## Layout
+## Layout (U1)
 
-- **Stage** (`#stageWrap`): full-viewport area beside/behind the panel. The
-  canvas is sized by the pure `stageBox(availW, availH, aspect)` function —
-  the largest box of the chosen aspect (16:9 / 9:16 / 1:1 / 4:5) that fits —
-  and centered by CSS grid; the page background (near-black radial) is the
-  letterbox. `Player.fit()` then applies the existing DPR logic to the
-  canvas CSS size.
-- **Panel** (`#panel`): right sidebar (348px) on desktop. On narrow screens
-  (≤760px) it becomes a bottom sheet: collapsed it shows only the drag
-  handle + the transport bar (`--peek` is sized to exactly that), tapping
-  the handle expands it; editor groups are `<details>` accordions (first
-  group open on mobile, all open on desktop). Every visible control —
-  handle, sliders, checkbox rows (the label is the hit area), group
-  headers, colour well, share-sheet buttons — is ≥44×44 CSS px (asserted
-  by `tests/e2e/release-regressions.spec.ts` at 390×844). The stage area is
-  padded by `--peek` so portrait stages (9:16, 4:5) sit fully above the
-  collapsed sheet (not in immersive, play or native fullscreen mode; the
-  wrap has `min-height:0` so a tall stage cannot hold it open afterwards). Safe-area insets are
-  padded, and nothing scrolls horizontally at 360px.
+- **Stage** (`#stageWrap`): centered aspect-preserving canvas, sized by
+  `stageBox` from the available content box; the compact transport now lives
+  below the stage. Immersive mode, fullscreen and the recipient view have no
+  editor chrome reservation.
+- **Header** (`#editorHeader`): brand, language, reset and share on desktop.
+- **Panel** (`#panel`): 328px desktop sidebar with three exclusive panes
+  (Write, Scene, Motion). Each contains a few primary controls and a closed
+  advanced section. Original control IDs and state mapping are retained.
+- **Mobile** (≤760px): four-entry dock (Write, Scene, Motion, Share), collapsed
+  by default; opening a pane uses normal grid flow and one scrollable panel,
+  rather than placing hidden controls offscreen. Re-tap the active entry,
+  use the close handle or press Escape to collapse. The one share button is
+  reparented at the breakpoint, never duplicated.
+- `src/app/editorChrome.ts` owns pane visibility, focus return, responsive
+  reparenting and ARIA state, without mutating EditorState or ShowConfig.
+- Safe-area bottom padding and at least 44px touch targets remain requirements.
 
 ## State flow
 

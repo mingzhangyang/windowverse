@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { editorReady, editorShareLink, openFresh } from "./helpers";
+import { editorReady, editorShareLink, openFresh, openEditorPane } from "./helpers";
 
 test("theme switches preserve automatic and explicit camera/weather controls through sharing", async ({ page }) => {
   await page.goto("/");
@@ -10,6 +10,7 @@ test("theme switches preserve automatic and explicit camera/weather controls thr
   await expect(camera).toHaveValue("auto");
   await expect(page.locator("#weatherIntensity")).toHaveValue("0");
   for (const id of ["winter-letter", "neon-future"]) {
+    await openEditorPane(page, "scene");
     await weather.selectOption("auto");
     await theme(id).click();
     await expect(theme(id)).toHaveClass(/\bactive\b/);
@@ -23,7 +24,9 @@ test("theme switches preserve automatic and explicit camera/weather controls thr
     await expect(page.locator("#weatherIntensity")).toHaveValue("0");
     await expect(camera).toHaveValue("auto");
   }
+  await openEditorPane(page, "motion");
   await camera.selectOption("fixed");
+  await openEditorPane(page, "scene");
   await theme("harbor-lights").click();
   await expect(camera).toHaveValue("fixed");
   await expect(weather).toHaveValue("clear");

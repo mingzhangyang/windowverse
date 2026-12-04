@@ -1,3 +1,4 @@
+import { openEditorPane } from "./helpers";
 import { test, expect, type Page } from "@playwright/test";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
@@ -48,6 +49,7 @@ test("weather intensity accepts zero and survives unrelated edits", async ({ pag
   });
   await expect(page.locator("#weatherIntensityVal")).toHaveText("0%");
   await expect.poll(async () => (await sharedConfig(page))?.weather.intensity).toBe(0);
+  await openEditorPane(page, "scene", true);
   await page.locator("#seed").fill("42");
   await page.locator("#seed").dispatchEvent("change");
   await expect.poll(async () => (await sharedConfig(page))?.seed).toBe(42);
@@ -57,6 +59,7 @@ test("weather intensity accepts zero and survives unrelated edits", async ({ pag
 test("quality survives autosynced URL reload without overriding shared content", async ({ page }) => {
   await page.goto("/");
   await ready(page);
+  await openEditorPane(page, "scene", true);
   await page.locator("#quality").selectOption("low");
   await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}").state?.quality, DRAFT_KEY)).toBe("low");
   await page.reload();
@@ -117,6 +120,7 @@ test("restore defaults resets the live clock after a speed-only edit", async ({ 
     __editorSpeedProbe: { speed: number | null; rebuilds: number };
   }).__editorSpeedProbe);
 
+  await openEditorPane(page, "motion");
   await page.locator("#speed").selectOption("2");
   await expect.poll(probe).toEqual({ speed: 2, rebuilds: 0 });
   await expect.poll(async () => (await sharedConfig(page))?.playback.speed).toBe(2);
@@ -187,6 +191,7 @@ test("subsequent fast rebuilds skip the mask; slow rebuilds show it and clear it
       }
     };
   });
+  await openEditorPane(page, "scene", true);
   await page.locator("#seed").fill("42");
   await page.locator("#seed").dispatchEvent("change");
   await expect(overlay).toHaveAttribute("data-rebuilds", "1");
