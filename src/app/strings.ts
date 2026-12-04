@@ -18,7 +18,6 @@ export const HTML_EN: Record<string, string> = {
   "播放或暂停": "Play or pause",
   "重播": "Replay",
   "全屏": "Fullscreen",
-  "我也来点亮一座城 ✦": "Make your own ✦",
   "播放": "Play",
   "打开编辑器，点亮一座城": "Open the editor and light up a city",
   "正在点亮城市": "Lighting up the city",
@@ -113,8 +112,15 @@ export const HTML_EN: Record<string, string> = {
   // footer
   "分享": "Share",
   "恢复默认": "Reset",
-  "快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式": "Shortcuts: Space play / pause · ← → back / forward 5 s · R replay · F fullscreen · H focus mode",
   "草稿自动保存在此设备。完成后，点击「寄出」分享。": "Drafts are saved on this device. When you're ready, choose Send.",
+  // U6
+  "键盘快捷键": "Keyboard shortcuts",
+  "空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式": "Space play / pause · ← → back / forward 5 s · R replay · F fullscreen · H focus mode",
+  "恢复默认（可撤销）": "Reset to defaults (undoable)",
+  "已恢复默认": "Restored defaults",
+  "撤销": "Undo",
+  "显示二维码": "Show QR code",
+  "回一封信 ✦": "Write one back ✦",
   // U4 letter presentation
   "寄出": "Send",
   "一封来自城市的信": "A letter from the city",
@@ -271,6 +277,12 @@ export const MESSAGES = {
   "layout.twin-towers": { zh: "双子塔", en: "twin towers" },
   "layout.continuous-group": { zh: "连续楼群", en: "continuous block" },
   "layout.skyline": { zh: "天际线", en: "skyline" },
+
+  // U6
+  qrShow: { zh: "显示二维码", en: "Show QR code" },
+  qrHide: { zh: "收起二维码", en: "Hide QR code" },
+  resetDone: { zh: "已恢复默认", en: "Restored defaults" },
+  resetUndone: { zh: "已撤销，草稿已恢复", en: "Undone — your draft is back" },
 } as const satisfies Record<string, { zh: string; en: string }>;
 
 export type MessageKey = keyof typeof MESSAGES;

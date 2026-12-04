@@ -92,9 +92,11 @@ const player = new Player(canvas, {
     if (playButton.dataset.playing !== playing) playButton.dataset.playing = playing;
     if (playButton.getAttribute("aria-label") !== playLabel) playButton.setAttribute("aria-label", playLabel);
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
-    $("unitLine").textContent = s.unit
+    const unitLine = $("unitLine");
+    const lighting = s.unit
       ? t("lighting", { unit: s.unit }) + (s.phase ? ` · ${PHASE_KEYS[s.phase] ? t(PHASE_KEYS[s.phase]!) : s.phase}` : "")
       : "";
+    if (unitLine.textContent !== lighting) unitLine.textContent = lighting;
     $("metaLine").textContent =
       t("metaLine", { quality: t(QUALITY_KEYS[s.quality] ?? "qualityHigh"), layout: layoutLabel(s.layout), font: s.font });
     $("noteLine").textContent = s.note;
@@ -243,6 +245,7 @@ function readRange(id: string, current: number): number {
 
 /** Read every control into the editor state (single write path). */
 function readDomIntoState(): void {
+  hideUndo();
   const activeTheme = document.querySelector<HTMLElement>("#themeGrid .theme-card.active")?.dataset.theme;
   const activeAspect = document.querySelector<HTMLElement>("#aspectSeg button.active")?.dataset.aspect;
   state = {
@@ -290,7 +293,8 @@ function updateRangeLabels(): void {
 
 function updateCharCount(): void {
   const st = textStats(state.text);
-  $("charCount").textContent = t("charCount", { chars: st.graphemes, units: st.codeUnits });
+  // U6: the count is only useful near the 500 code-unit limit.
+  $("charCount").textContent = st.codeUnits >= 450 ? t("charCount", { chars: st.graphemes, units: st.codeUnits }) : "";
 }
 
 function syncDomFromState(): void {
@@ -376,19 +380,28 @@ function endLoadingVisual(): void {
   $("loadingOverlay").classList.add("hidden");
 }
 
-async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+function validatedEditorConfig(base: ShowConfig): ShowConfig | null {
   const r = configFromState(state, base);
+  clearTextError();
+  showStatus("");
   if (!r.ok) {
     // Text problems use the shared editor feedback, even if Write is hidden;
     // the running show is left untouched either way.
     const textProblem = state.text.trim().length === 0 || state.text.length > 500 || /<script|javascript:/i.test(state.text);
     if (textProblem) showTextError(r.errors[0]!);
     else showStatus(r.errors[0]!);
-    return;
+    return null;
   }
-  clearTextError();
-  showStatus("");
-  const next = r.config;
+  return r.config;
+}
+
+async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+  const next = validatedEditorConfig(base);
+  if (next) await loadAppliedConfig(next, intent);
+}
+
+// Restore an applied show independently of the current editor input.
+async function loadAppliedConfig(next: ShowConfig, intent?: "play" | "replay", persist = true): Promise<void> {
   // Speed is a live clock setting, not a structural scene change. Compare
   // with the requested speed so a speed-only reset does not rebuild the city.
   const comparable = { ...cfg, playback: { ...cfg.playback, speed: next.playback.speed } };
@@ -398,7 +411,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
     cfg = next;
     if (intent === "replay") player.replay();
     else if (intent === "play") player.play();
-    persistSoon();
+    if (persist) persistSoon();
     return;
   }
   const revision = ++loadRevision;
@@ -417,7 +430,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
       endLoadingVisual();
       // #stageError only carries the startup corrupt-link warning; it stays
       // until the user dismisses it (load failures use the status line).
-      persistSoon();
+      if (persist) persistSoon();
     }
   } catch (e) {
     if (revision === loadRevision) {
@@ -432,6 +445,7 @@ let applyTimer: number | undefined;
 // switch must then never swap its text for the other language's starter.
 let showFromLink = false;
 function scheduleApply(delayMs: number): void {
+  hideUndo();
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
 }
@@ -612,6 +626,8 @@ function clearShareData(): void {
   setShareVariant("play");
   $("shareSnapshotNote").hidden = true;
   $("qrBlock").hidden = true;
+  $("qrToggle").hidden = true;
+  $("shareSheet").classList.remove("native-first");
   $("qrUnavailable").hidden = true;
   $("shareNative").hidden = true;
   const qr = $("shareQr") as HTMLCanvasElement;
@@ -708,12 +724,31 @@ async function openShareSheet(): Promise<void> {
     $("qrBlock").hidden = true;
     $("qrUnavailable").hidden = false;
   }
-  $("shareNative").hidden = typeof navigator.share !== "function";
+  const canNativeShare = typeof navigator.share === "function";
+  $("shareNative").hidden = !canNativeShare;
+  // U6: on touch devices the phone that would scan the QR is this one, and
+  // the system share sheet is the natural way to send.
+  $("shareSheet").classList.toggle("native-first", canNativeShare && coarsePointer());
+  if (!$("qrBlock").hidden && coarsePointer()) {
+    $("qrBlock").hidden = true;
+    setQrToggle(false);
+    $("qrToggle").hidden = false;
+  }
   setShareActionsReady(true);
   // Recording (§14): honestly unavailable where the platform lacks
   // MediaRecorder/captureStream (older Safari) — note instead of a
   // dead button; image/poster export remains available there.
   $("recordNote").hidden = recordSupported;
+}
+
+function coarsePointer(): boolean {
+  return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+
+function setQrToggle(open: boolean): void {
+  const btn = $("qrToggle");
+  btn.setAttribute("aria-expanded", String(open));
+  btn.textContent = t(open ? "qrHide" : "qrShow");
 }
 
 function closeShareSheet(): void {
@@ -933,6 +968,15 @@ function cancelRecording(): void {
 // Wiring
 // ---------------------------------------------------------------------------
 
+// Each Reset owns one snapshot; subsequent editor edits/navigation retire it.
+let undoSnapshot: { state: EditorState; cfg: ShowConfig; hash: string; historyState: unknown; draft: string | null; fromLink: boolean } | null = null;
+let undoTimer: number | undefined;
+function hideUndo(): void {
+  window.clearTimeout(undoTimer);
+  undoSnapshot = null;
+  $("undoToast").hidden = true;
+}
+
 function wireControls(): void {
   const structural = () => {
     readDomIntoState();
@@ -1036,15 +1080,26 @@ function wireControls(): void {
   $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
   $("shareCopy").addEventListener("click", () => void copyShareLink());
   $("shareNative").addEventListener("click", () => void nativeShare());
+  $("qrToggle").addEventListener("click", () => {
+    const open = $("qrBlock").hidden;
+    $("qrBlock").hidden = !open;
+    setQrToggle(open);
+  });
   $("sharePoster").addEventListener("click", () => void savePoster());
   $("shareFrame").addEventListener("click", () => void saveFrameImage());
   $("shareRecord").addEventListener("click", () => void startRecording());
   $("recordCancel").addEventListener("click", cancelRecording);
 
+  // U6: Reset is undoable until a subsequent edit/navigation or timeout.
   $("btnReset").addEventListener("click", () => {
+    if (decodingNav || location.hash !== knownHash) return;
+    hideUndo();
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
+    let draft: string | null = null;
+    try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
+    undoSnapshot = { state: { ...state }, cfg, hash: location.hash, historyState: history.state, draft, fromLink: showFromLink };
     showFromLink = false;
     input("shareUrlFallback").hidden = true;
     try {
@@ -1058,6 +1113,45 @@ function wireControls(): void {
     history.replaceState(null, "", location.pathname);
     knownHash = location.hash;
     void applyConfig("play", starterShowConfig());
+    $("undoToastText").textContent = t("resetDone");
+    $("btnUndoReset").hidden = false;
+    $("undoToast").hidden = false;
+    window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(hideUndo, 6000);
+  });
+  $("btnUndoReset").addEventListener("click", () => {
+    const snap = undoSnapshot;
+    if (!snap) return;
+    // A hashchange may not have fired yet, or the new link may still be decoding.
+    if (decodingNav || location.hash !== knownHash) {
+      hideUndo();
+      return;
+    }
+    window.clearTimeout(applyTimer);
+    window.clearTimeout(persistTimer);
+    ++urlSeq;
+    try {
+      if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch { /* ignore */ }
+    state = { ...snap.state };
+    showFromLink = snap.fromLink;
+    syncDomFromState();
+    player.setQualityOverride(qualityLevel(state.quality));
+    applyLayout();
+    history.replaceState(snap.historyState, "", location.pathname + snap.hash);
+    knownHash = location.hash;
+    // Resume valid edits that Reset canceled before their debounce/load/save.
+    // Invalid input instead restores the last applied show and saved draft/hash.
+    const restored = validatedEditorConfig(snap.cfg);
+    if (restored) void loadAppliedConfig(restored, "play");
+    else void loadAppliedConfig(snap.cfg, "play", false);
+    undoSnapshot = null;
+    $("undoToastText").textContent = t("resetUndone");
+    $("btnUndoReset").hidden = true;
+    window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(hideUndo, 2500);
+    $("btnReset").focus();
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1182,6 +1276,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   }
   // Retire the old show's pending apply/draft/URL writes; applyConfig below
   // also retires any of its loads still in flight.
+  hideUndo();
   window.clearTimeout(applyTimer);
   window.clearTimeout(persistTimer);
   ++urlSeq;
@@ -1236,6 +1331,7 @@ async function init(): Promise<void> {
     setLang(before === "en" ? "zh" : "en");
     relocalizeEditor();
     if (untouched) {
+      hideUndo();
       state = { ...starterEditorState(), quality: state.quality };
       window.clearTimeout(applyTimer);
       void applyConfig(undefined, starterShowConfig());

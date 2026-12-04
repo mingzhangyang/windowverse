@@ -77,7 +77,7 @@ after, it spans ~91px with correct proportions.
   state}` via `serializeDraft` / `parseDraft`. Parsing sanitizes field by
   field (unknown keys and wrong types dropped) and requires the result to
   still produce a valid config; anything corrupt parses to null and the
-  caller falls back — never a crash. 「恢复默认」 clears the draft.
+  caller falls back — never a crash. 「恢复默认」 clears the draft; for 6 s an 「已恢复默认 · 撤销」 toast can restore the previous state, config, address and draft (U6).
 - URL: the applied config is encoded with the M0 codec and written with
   `history.replaceState` as `#c=...` (a sequence guard drops stale
   encodes). Refreshing or copying the address bar restores the exact show.
@@ -195,3 +195,10 @@ synchronously; brief entry and feedback transitions are disabled under system
 reduced motion, including the loading shimmer. Icons share a stroke family and
 retain the existing accessible labels. Aspect buttons display the ratio with
 a localized descriptive accessible name. See U5-PR-NOTES for acceptance gates.
+
+## U6 chrome notes
+
+- `#unitLine` (the lit unit and phase) is visually hidden: it stays in the DOM for tests and assistive tech, not as visible chrome. The transport is one 44 px row.
+- The character count appears only from 450 code units.
+- Keyboard shortcuts sit behind a 「键盘快捷键」 disclosure in Write, hidden on touch-only devices and phone widths.
+- Reset sits apart from Send in the header (before the language toggle) and is undoable.
