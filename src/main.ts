@@ -92,9 +92,11 @@ const player = new Player(canvas, {
     if (playButton.dataset.playing !== playing) playButton.dataset.playing = playing;
     if (playButton.getAttribute("aria-label") !== playLabel) playButton.setAttribute("aria-label", playLabel);
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
-    $("unitLine").textContent = s.unit
+    const unitLine = $("unitLine");
+    const lighting = s.unit
       ? t("lighting", { unit: s.unit }) + (s.phase ? ` · ${PHASE_KEYS[s.phase] ? t(PHASE_KEYS[s.phase]!) : s.phase}` : "")
       : "";
+    if (unitLine.textContent !== lighting) unitLine.textContent = lighting;
     $("metaLine").textContent =
       t("metaLine", { quality: t(QUALITY_KEYS[s.quality] ?? "qualityHigh"), layout: layoutLabel(s.layout), font: s.font });
     $("noteLine").textContent = s.note;
@@ -243,6 +245,7 @@ function readRange(id: string, current: number): number {
 
 /** Read every control into the editor state (single write path). */
 function readDomIntoState(): void {
+  hideUndo();
   const activeTheme = document.querySelector<HTMLElement>("#themeGrid .theme-card.active")?.dataset.theme;
   const activeAspect = document.querySelector<HTMLElement>("#aspectSeg button.active")?.dataset.aspect;
   state = {
@@ -377,19 +380,28 @@ function endLoadingVisual(): void {
   $("loadingOverlay").classList.add("hidden");
 }
 
-async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+function validatedEditorConfig(base: ShowConfig): ShowConfig | null {
   const r = configFromState(state, base);
+  clearTextError();
+  showStatus("");
   if (!r.ok) {
     // Text problems use the shared editor feedback, even if Write is hidden;
     // the running show is left untouched either way.
     const textProblem = state.text.trim().length === 0 || state.text.length > 500 || /<script|javascript:/i.test(state.text);
     if (textProblem) showTextError(r.errors[0]!);
     else showStatus(r.errors[0]!);
-    return;
+    return null;
   }
-  clearTextError();
-  showStatus("");
-  const next = r.config;
+  return r.config;
+}
+
+async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+  const next = validatedEditorConfig(base);
+  if (next) await loadAppliedConfig(next, intent);
+}
+
+// Restore an applied show independently of the current editor input.
+async function loadAppliedConfig(next: ShowConfig, intent?: "play" | "replay", persist = true): Promise<void> {
   // Speed is a live clock setting, not a structural scene change. Compare
   // with the requested speed so a speed-only reset does not rebuild the city.
   const comparable = { ...cfg, playback: { ...cfg.playback, speed: next.playback.speed } };
@@ -399,7 +411,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
     cfg = next;
     if (intent === "replay") player.replay();
     else if (intent === "play") player.play();
-    persistSoon();
+    if (persist) persistSoon();
     return;
   }
   const revision = ++loadRevision;
@@ -418,7 +430,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
       endLoadingVisual();
       // #stageError only carries the startup corrupt-link warning; it stays
       // until the user dismisses it (load failures use the status line).
-      persistSoon();
+      if (persist) persistSoon();
     }
   } catch (e) {
     if (revision === loadRevision) {
@@ -433,6 +445,7 @@ let applyTimer: number | undefined;
 // switch must then never swap its text for the other language's starter.
 let showFromLink = false;
 function scheduleApply(delayMs: number): void {
+  hideUndo();
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
 }
@@ -955,6 +968,15 @@ function cancelRecording(): void {
 // Wiring
 // ---------------------------------------------------------------------------
 
+// Each Reset owns one snapshot; subsequent editor edits/navigation retire it.
+let undoSnapshot: { state: EditorState; cfg: ShowConfig; hash: string; historyState: unknown; draft: string | null; fromLink: boolean } | null = null;
+let undoTimer: number | undefined;
+function hideUndo(): void {
+  window.clearTimeout(undoTimer);
+  undoSnapshot = null;
+  $("undoToast").hidden = true;
+}
+
 function wireControls(): void {
   const structural = () => {
     readDomIntoState();
@@ -1068,22 +1090,16 @@ function wireControls(): void {
   $("shareRecord").addEventListener("click", () => void startRecording());
   $("recordCancel").addEventListener("click", cancelRecording);
 
-  // U6: Reset is undoable. The previous state, config, address and draft
-  // are kept until the toast closes, so a mis-tap never loses a letter.
-  let undoSnapshot: { state: typeof state; cfg: ShowConfig; hash: string; draft: string | null; fromLink: boolean } | null = null;
-  let undoTimer: number | undefined;
-  const hideUndo = (): void => {
-    window.clearTimeout(undoTimer);
-    undoSnapshot = null;
-    $("undoToast").hidden = true;
-  };
+  // U6: Reset is undoable until a subsequent edit/navigation or timeout.
   $("btnReset").addEventListener("click", () => {
+    if (decodingNav || location.hash !== knownHash) return;
+    hideUndo();
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
     let draft: string | null = null;
     try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
-    undoSnapshot = { state: { ...state }, cfg, hash: location.hash, draft, fromLink: showFromLink };
+    undoSnapshot = { state: { ...state }, cfg, hash: location.hash, historyState: history.state, draft, fromLink: showFromLink };
     showFromLink = false;
     input("shareUrlFallback").hidden = true;
     try {
@@ -1106,20 +1122,29 @@ function wireControls(): void {
   $("btnUndoReset").addEventListener("click", () => {
     const snap = undoSnapshot;
     if (!snap) return;
+    // A hashchange may not have fired yet, or the new link may still be decoding.
+    if (decodingNav || location.hash !== knownHash) {
+      hideUndo();
+      return;
+    }
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
     try {
       if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
+      else localStorage.removeItem(DRAFT_KEY);
     } catch { /* ignore */ }
     state = { ...snap.state };
     showFromLink = snap.fromLink;
     syncDomFromState();
     player.setQualityOverride(qualityLevel(state.quality));
     applyLayout();
-    history.replaceState(null, "", location.pathname + snap.hash);
+    history.replaceState(snap.historyState, "", location.pathname + snap.hash);
     knownHash = location.hash;
-    void applyConfig("play", snap.cfg);
+    // Retire the pending Reset load even if the restored input is invalid.
+    // Restore validation feedback separately and do not rewrite the saved draft/hash.
+    validatedEditorConfig(snap.cfg);
+    void loadAppliedConfig(snap.cfg, "play", false);
     undoSnapshot = null;
     $("undoToastText").textContent = t("resetUndone");
     $("btnUndoReset").hidden = true;
@@ -1250,6 +1275,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   }
   // Retire the old show's pending apply/draft/URL writes; applyConfig below
   // also retires any of its loads still in flight.
+  hideUndo();
   window.clearTimeout(applyTimer);
   window.clearTimeout(persistTimer);
   ++urlSeq;
@@ -1304,6 +1330,7 @@ async function init(): Promise<void> {
     setLang(before === "en" ? "zh" : "en");
     relocalizeEditor();
     if (untouched) {
+      hideUndo();
       state = { ...starterEditorState(), quality: state.quality };
       window.clearTimeout(applyTimer);
       void applyConfig(undefined, starterShowConfig());

@@ -471,9 +471,14 @@ body.keyboard-editing #panelScroll{overscroll-behavior:auto}
 /* ---------- U6 ---------- */
 #headerActions #btnReset { margin-right: 2px; }
 #undoToast { position: absolute; z-index: 7; top: 10px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 20px); box-sizing: border-box;
   display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; font-size: 13px;
   background: #131722f2; border: 1px solid #ffffff22; border-radius: 12px; box-shadow: 0 8px 24px #0006;
-  animation: chrome-in var(--enter) var(--ease-out) both; }
+  animation: undo-toast-in var(--enter) var(--ease-out) both; }
+@keyframes undo-toast-in {
+  from { opacity: .55; transform: translate(-50%, 3px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
 #undoToast[hidden] { display: none; }
 #btnUndoReset { min-height: 40px; background: transparent; border-color: transparent; color: var(--accent); font-weight: 600; }
 body.immersive #undoToast, body.play-mode #undoToast { display: none; }
@@ -545,7 +550,7 @@ body.immersive #undoToast, body.play-mode #undoToast { display: none; }
       <span id="clock">0.0s / 0.0s</span>
       <button id="btnImmersive" title="沉浸模式 (H)" aria-label="沉浸" aria-pressed="false">沉浸</button>
       <button id="btnFullscreen" title="全屏 (F)" aria-label="全屏">全屏</button>
-      <div id="unitLine"></div>
+      <div id="unitLine" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
     <!-- U4: recipient artwork and chrome occupy separate grid rows. -->
     <header id="playLetterHeader" hidden>

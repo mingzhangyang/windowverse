@@ -13,7 +13,7 @@ async function shortPlayLink(title: string): Promise<string> {
   const base = createDefaultShowConfig();
   const cfg = {
     ...base, title, scenes: [{ text: "A" }],
-    playback: { ...base.playback, enterMs: 200, holdMs: 200, exitMs: 200, loop: true },
+    playback: { ...base.playback, enterMs: 200, holdMs: 1500, exitMs: 200, loop: true },
   };
   return "/#p=" + encodeURIComponent(await encodeShowConfig(cfg));
 }
@@ -25,10 +25,12 @@ test("U6 recipient: the message is named only after the city has shown it", asyn
   const title = page.locator("#playTitle");
   await expect(title).toHaveText("Only after"); // still in the accessible tree
   await expect(title).toHaveClass(/\bconcealed\b/);
+  await expect(page).toHaveTitle(/^(一封来自城市的信 · 天际来信|A letter from the city · SkyLetter)$/);
   await expect(page.locator("#playCta")).toHaveClass(/\bquiet\b/);
   expect(await title.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
   // The first full pass ends; the loop goes on, the title stays revealed.
   await expect(title).not.toHaveClass(/\bconcealed\b/, { timeout: 10_000 });
+  await expect(page).toHaveTitle(/^Only after · (天际来信|SkyLetter)$/);
   await expect(page.locator("#playCta")).toHaveClass(/\brevealed\b/);
   await page.locator("#playReplay").click();
   await expect(title).not.toHaveClass(/\bconcealed\b/);
@@ -39,12 +41,17 @@ test("U6 recipient: without autoplay (reduced motion) the message is named at on
   await page.goto(await shortPlayLink("Right away"));
   await expect(page.locator("#bigPlay")).toBeVisible();
   await expect(page.locator("#playTitle")).not.toHaveClass(/\bconcealed\b/);
+  await expect(page).toHaveTitle(/^Right away · (天际来信|SkyLetter)$/);
 });
 
 test("U6 editor: lighting status is for assistive tech only; char count appears near the limit", async ({ page }) => {
   await page.goto("/");
   await editorReady(page);
-  const box = (await page.locator("#unitLine").boundingBox())!;
+  const unit = page.locator("#unitLine");
+  await expect(unit).toHaveAttribute("role", "status");
+  await expect(unit).toHaveAttribute("aria-live", "polite");
+  await expect(unit).toHaveAttribute("aria-atomic", "true");
+  const box = (await unit.boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(1);
   expect(box.height).toBeLessThanOrEqual(1);
   await expect(page.locator("#charCount")).toHaveText("");
@@ -71,6 +78,75 @@ test("U6 editor: Reset can be undone — text, link and draft come back", async 
   await expect(page.locator("#text")).toHaveValue("别弄丢这封信");
 });
 
+for (const inFlight of [false, true]) {
+  test(`U6 Reset undo restores the last valid show with invalid text (inFlight=${inFlight})`, async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    const original = "别弄丢这封信";
+    await page.locator("#text").fill(original);
+    await expect.poll(() => linkText(page)).toBe(original);
+    const oldHash = new URL(page.url()).hash;
+    await page.locator("#text").fill("");
+    await expect(page.locator("#text")).toHaveAttribute("aria-invalid", "true");
+    if (inFlight) {
+      await page.evaluate(() => {
+        document.getElementById("btnReset")!.click();
+        document.getElementById("btnUndoReset")!.click();
+      });
+    } else {
+      await page.locator("#btnReset").click();
+      await expect.poll(() => linkText(page)).toBe("我想你了♡");
+      await page.locator("#btnUndoReset").click();
+    }
+    await expect(page.locator("#text")).toHaveValue("");
+    await expect(page.locator("#text")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#textError")).not.toHaveText("");
+    await expect(page.locator("#stage")).toHaveAttribute("aria-label", new RegExp(original));
+    // Allow stale load and persistence callbacks time to finish.
+    await page.waitForTimeout(800);
+    await expect(page.locator("#stage")).toHaveAttribute("aria-label", new RegExp(original));
+    expect(new URL(page.url()).hash).toBe(oldHash);
+    await openFresh(page, "/");
+    await editorReady(page);
+    await expect(page.locator("#text")).toHaveValue(original);
+  });
+}
+
+for (const pending of [false, true]) {
+  test(`U6 Reset undo cannot replace a newer editor link (pending=${pending})`, async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await page.locator("#text").fill("Letter A");
+    await expect.poll(() => linkText(page)).toBe("Letter A");
+    const cfg = createDefaultShowConfig();
+    const link = "#c=" + encodeURIComponent(await encodeShowConfig({ ...cfg, title: "Letter B", scenes: [{ text: "Letter B" }] }));
+    await page.locator("#btnReset").click();
+    await expect(page.locator("#undoToast")).toBeVisible();
+    await page.evaluate(({ hash, pending }) => {
+      location.hash = hash;
+      if (pending) document.getElementById("btnUndoReset")!.click();
+    }, { hash: link, pending });
+    await expect(page.locator("#text")).toHaveValue("Letter B");
+    await expect(page.locator("#undoToast")).toBeHidden();
+    await page.locator("#btnUndoReset").evaluate((el: HTMLButtonElement) => el.click());
+    await expect.poll(() => linkText(page)).toBe("Letter B");
+    await expect(page.locator("#text")).toHaveValue("Letter B");
+  });
+}
+
+test("U6 Reset undo cannot discard post-reset edits", async ({ page }) => {
+  await page.goto("/");
+  await editorReady(page);
+  await page.locator("#text").fill("Old letter");
+  await expect.poll(() => linkText(page)).toBe("Old letter");
+  await page.locator("#btnReset").click();
+  await expect(page.locator("#undoToast")).toBeVisible();
+  await page.locator("#text").fill("New letter");
+  await expect(page.locator("#undoToast")).toBeHidden();
+  await page.locator("#btnUndoReset").evaluate((el: HTMLButtonElement) => el.click());
+  await expect.poll(() => linkText(page)).toBe("New letter");
+});
+
 test("U6 send sheet on desktop keeps the QR open and Copy primary", async ({ page }) => {
   await page.goto("/");
   await editorReady(page);
@@ -83,6 +159,20 @@ test("U6 send sheet on desktop keeps the QR open and Copy primary", async ({ pag
 
 test.describe("U6 send sheet on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("Undo toast stays centered and inside the stage after animation", async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await page.locator("#btnReset").click();
+    const toast = page.locator("#undoToast");
+    await expect(toast).toBeVisible();
+    await toast.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+    const stage = (await page.locator("#stageWrap").boundingBox())!;
+    const box = (await toast.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - (stage.x + stage.width / 2))).toBeLessThan(2);
+    expect(box.x).toBeGreaterThanOrEqual(stage.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(stage.x + stage.width);
+  });
+
   test("QR is folded away and native share leads", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "share", { configurable: true, value: async () => {} });

@@ -30,6 +30,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   const reveal = (): void => {
     if (revealed) return;
     revealed = true;
+    document.title = t("showTitle", { title: cfg.title });
     title.classList.remove("concealed");
     cta.classList.remove("quiet");
     cta.classList.add("revealed");
@@ -53,7 +54,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     return { destroy: () => {} };
   }
 
-  document.title = t("showTitle", { title: cfg.title });
+  document.title = t("showTitle", { title: t("posterKicker") });
   cta.href = `#c=${encoded}`;
   title.textContent = cfg.title;
   title.classList.add("concealed");
