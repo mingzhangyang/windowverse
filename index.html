@@ -335,7 +335,23 @@ html[lang="en"] .letter-kicker { letter-spacing:.035em; }
 body.play-mode #loadingOverlay { z-index:8; }
 body.play-mode #playError { z-index:9; }
 body.play-mode #stageWrap:fullscreen { padding:0; background:#000; }
-body.play-mode #stageWrap:fullscreen #playLetterHeader { display:none; }
+/* U9: full bleed. The stage keeps the sender's frame; #playBleed continues
+   its sky upward and its water downward; header and controls float. */
+#playBleed { display:none; }
+body.play-mode.play-bleed #stageWrap { display:block; position:relative; padding:0; background:#000; }
+body.play-bleed #playStageSlot { position:absolute; inset:0; display:block; }
+body.play-bleed #playBleed { display:block; position:absolute; inset:0; width:100%; height:100%; }
+body.play-bleed #playStageSlot #stage { position:absolute; left:0; top:0; max-width:none; max-height:none; border-radius:0; }
+body.play-bleed #playStageSlot #bigPlay { z-index:3; }
+body.play-bleed #playLetterHeader { position:absolute; top:0; left:0; right:0; z-index:2; max-width:none;
+  padding:calc(14px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 18px max(14px,env(safe-area-inset-left));
+  background:linear-gradient(to bottom,#05080f8c,#05080f40 62%,#05080f00); text-shadow:0 1px 10px #000b; pointer-events:none; }
+body.play-bleed #playLetterHeader > * { max-width:900px; margin-inline:auto; }
+body.play-bleed #playChrome { position:absolute; z-index:2; left:50%; transform:translateX(-50%);
+  bottom:calc(8px + env(safe-area-inset-bottom)); width:min(calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)),620px);
+  padding:8px 10px 10px; border:1px solid #ffffff1c; border-radius:16px;
+  background:#090d17a6; -webkit-backdrop-filter:blur(14px) saturate(1.15); backdrop-filter:blur(14px) saturate(1.15); }
+body.play-bleed .playBtns button { background:#ffffff08; }
 @media (prefers-reduced-motion:reduce) { #playProgressFill { transition:none; } }
 
 /* U4: a send-first modal, with one scroll container and no extra dialogs. */
@@ -403,6 +419,9 @@ body.play-mode #stageWrap:fullscreen #playLetterHeader { display:none; }
   #playLetterHeader .letter-kicker { display:none; }
   #playTitle { margin-top:2px; font-size:13px; }
   #playChrome { padding-top:4px; padding-bottom:calc(4px + env(safe-area-inset-bottom)); }
+  body.play-bleed #playLetterHeader { padding-top:calc(6px + env(safe-area-inset-top)); padding-bottom:10px; }
+  body.play-bleed #playChrome { padding:4px 8px 6px; bottom:calc(4px + env(safe-area-inset-bottom)); }
+  body.play-bleed #playProgress { margin-bottom:4px; }
 }
 
 /* U5 optical states and one icon family. Native DOM text stays accessible. */
@@ -553,13 +572,16 @@ body.immersive #undoToast, body.play-mode #undoToast { display: none; }
       <button id="btnFullscreen" title="全屏 (F)" aria-label="全屏">全屏</button>
       <div id="unitLine" role="status" aria-live="polite" aria-atomic="true"></div>
     </div>
-    <!-- U4: recipient artwork and chrome occupy separate grid rows. -->
+    <!-- U4: recipient artwork and chrome occupy separate grid rows.
+         U9: on phones and in fullscreen the stage fills the screen
+         (body.play-bleed); header and controls float over sky and water. -->
     <header id="playLetterHeader" hidden>
       <h1 id="playBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
       <p class="letter-kicker">一封来自城市的信</p>
       <p id="playTitle" dir="auto"></p>
     </header>
     <div id="playStageSlot" hidden>
+      <canvas id="playBleed" aria-hidden="true"></canvas>
       <button id="bigPlay" hidden aria-label="播放">▶</button>
     </div>
     <div id="playChrome" hidden>

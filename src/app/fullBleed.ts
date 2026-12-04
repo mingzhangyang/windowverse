@@ -1,0 +1,271 @@
+// U9: the recipient letter fills a phone screen without touching the
+// sender's composition. The stage canvas keeps the show's aspect and is
+// rendered exactly as before; a second canvas behind it continues the
+// picture's own top edge upward (sky) and its bottom edge downward (water).
+// The header and the controls may float over those extensions, and over
+// the stage's own sky and water, but never over the band that carries text.
+
+export interface TextBand {
+  /** fraction of the stage height (0 = top edge) */
+  top: number;
+  bottom: number;
+}
+
+export interface StageRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Room kept between text and chrome, as a fraction of the stage height:
+ *  the camera's largest excursion (7% zoom about the centre, 3% rise) moves
+ *  text edges by about 3.5% of the frame. */
+export const TEXT_BAND_MARGIN = 0.04;
+
+/**
+ * Place the stage inside a full-bleed viewport. The stage keeps `ratio`
+ * (width / height) and is as large as possible such that
+ * - it lies entirely inside the viewport (nothing of the composition is cut),
+ * - the header (top `headerH` px) only overlaps stage rows above the text band,
+ * - the controls (bottom `chromeH` px) only overlap stage rows below it.
+ * It is centred horizontally and, vertically, centred in the space between
+ * header and controls as far as those rules allow. Pure and deterministic.
+ */
+export function fullBleedLayout(
+  viewW: number,
+  viewH: number,
+  ratio: number,
+  headerH: number,
+  chromeH: number,
+  text: TextBand | null,
+  margin = TEXT_BAND_MARGIN,
+): StageRect {
+  const vw = Math.max(1, viewW);
+  const vh = Math.max(1, viewH);
+  const r = ratio > 0 && Number.isFinite(ratio) ? ratio : 16 / 9;
+  const hh = Math.max(0, headerH);
+  const ch = Math.max(0, chromeH);
+  // Without a known text band the chrome must not cover the stage at all.
+  const tt = text ? Math.max(0, Math.min(1, text.top - margin)) : 0;
+  const tb = text ? Math.min(1, Math.max(tt, text.bottom + margin)) : 1;
+  const free = Math.max(1, vh - hh - ch);
+  let h = Math.min(vw / r, vh);
+  if (tb > 0) h = Math.min(h, Math.max(1, vh - ch) / tb);
+  if (tt < 1) h = Math.min(h, Math.max(1, vh - hh) / (1 - tt));
+  if (tb - tt > 0) h = Math.min(h, free / (tb - tt));
+  let width: number;
+  if (h * r >= vw - 0.5) {
+    // Width-bound (the usual phone case): span the screen exactly.
+    width = Math.max(1, Math.floor(vw));
+    h = Math.max(1, Math.min(Math.floor(h), Math.floor(width / r)));
+  } else {
+    h = Math.max(1, Math.floor(h));
+    width = Math.max(1, Math.min(Math.floor(vw), Math.round(h * r)));
+  }
+  const lo = Math.max(0, hh - tt * h);
+  const hi = Math.min(vh - h, vh - ch - tb * h);
+  const ideal = (hh + (vh - ch) - h) / 2;
+  const y = Math.round(hi >= lo ? Math.min(hi, Math.max(lo, ideal)) : lo);
+  return { x: Math.round((vw - width) / 2), y, width, height: h };
+}
+
+/** Sample strip resolution: the edge of the stage is averaged down to this
+ *  many columns (rows for the sides) before it is stretched outward, so a
+ *  star or a lit window on the edge never smears into a streak. */
+const SAMPLES = 24;
+
+interface Strip {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+}
+
+function strip(w: number, h: number): Strip {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  return { canvas, ctx };
+}
+
+/** Deterministic star field for the extended sky (seeded, never animated). */
+function stars(seed: number, count: number): { x: number; y: number; a: number; big: boolean }[] {
+  let a = (seed * 2654435761 + 0x9e3779b9) >>> 0;
+  const rnd = (): number => {
+    a = (Math.imul(a ^ (a >>> 15), 2246822519) ^ (a >>> 13)) >>> 0;
+    return a / 4294967296;
+  };
+  return Array.from({ length: count }, () => ({ x: rnd(), y: rnd(), a: 0.14 + rnd() * 0.8, big: rnd() < 0.09 }));
+}
+
+export interface BleedSky {
+  seed: number;
+  /** stars per unit of stage sky area (the theme's own density) */
+  starCount: number;
+  starAlpha: number;
+}
+
+/**
+ * Paints the extension canvas from the live stage. Called after each stage
+ * render; the work is a handful of tiny down-samples and large stretched
+ * blits — no pixel read-back, no per-pixel loops.
+ */
+export class StageBleed {
+  private top = strip(SAMPLES, 1);
+  private bottom = strip(SAMPLES, 1);
+  private left = strip(1, SAMPLES);
+  private right = strip(1, SAMPLES);
+  private topAvg = strip(1, 1);
+  private bottomAvg = strip(1, 1);
+  /** half-size intermediate so the edge average is a real box filter */
+  private mid = strip(SAMPLES * 8, 8);
+  private rect: StageRect | null = null;
+  private field: ReturnType<typeof stars> = [];
+
+  constructor(private canvas: HTMLCanvasElement, private sky: BleedSky) {
+    this.field = stars(sky.seed, 160);
+  }
+
+  /** Set the bleed canvas size (CSS px of the viewport) and the stage rect. */
+  layout(viewW: number, viewH: number, rect: StageRect | null): void {
+    // The extension is smooth colour; a 1× backing store is plenty.
+    const w = Math.max(1, Math.round(viewW));
+    const h = Math.max(1, Math.round(viewH));
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
+    this.rect = rect;
+  }
+
+  private sample(stage: HTMLCanvasElement, into: Strip, sx: number, sy: number, sw: number, sh: number): void {
+    const horizontal = into.canvas.width > 1;
+    // Two steps: edge band → SAMPLES·8 × 8 → SAMPLES × 1 (or the transposed
+    // shape for the sides), each a ≤ 8× reduction the browser filters well.
+    const mw = horizontal ? SAMPLES * 8 : 8;
+    const mh = horizontal ? 8 : SAMPLES * 8;
+    if (this.mid.canvas.width !== mw || this.mid.canvas.height !== mh) {
+      this.mid.canvas.width = mw;
+      this.mid.canvas.height = mh;
+      this.mid.ctx.imageSmoothingEnabled = true;
+      this.mid.ctx.imageSmoothingQuality = "high";
+    }
+    this.mid.ctx.clearRect(0, 0, mw, mh);
+    this.mid.ctx.drawImage(stage, sx, sy, sw, sh, 0, 0, mw, mh);
+    into.ctx.clearRect(0, 0, into.canvas.width, into.canvas.height);
+    into.ctx.drawImage(this.mid.canvas, 0, 0, mw, mh, 0, 0, into.canvas.width, into.canvas.height);
+  }
+
+  paint(stage: HTMLCanvasElement): void {
+    const r = this.rect;
+    const ctx = this.canvas.getContext("2d");
+    if (!ctx) return;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    if (!r || !stage.width || !stage.height) return;
+    const SW = stage.width;
+    const SH = stage.height;
+    // Edge bands: 1.5% of the stage, at least two device pixels.
+    const bandY = Math.max(2, Math.round(SH * 0.015));
+    const bandX = Math.max(2, Math.round(SW * 0.015));
+    this.sample(stage, this.top, 0, 0, SW, bandY);
+    this.sample(stage, this.bottom, 0, SH - bandY, SW, bandY);
+    this.sample(stage, this.left, 0, 0, bandX, SH);
+    this.sample(stage, this.right, SW - bandX, 0, bandX, SH);
+    for (const [from, to] of [[this.top, this.topAvg], [this.bottom, this.bottomAvg]] as const) {
+      to.ctx.clearRect(0, 0, 1, 1);
+      to.ctx.drawImage(from.canvas, 0, 0, SAMPLES, 1, 0, 0, 1, 1);
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    const x0 = r.x;
+    const x1 = r.x + r.width;
+    const y0 = r.y;
+    const y1 = r.y + r.height;
+    // Sides first (full height of the stage), then corners, then top/bottom.
+    if (x0 > 0) ctx.drawImage(this.left.canvas, 0, 0, 1, SAMPLES, 0, y0, x0, r.height);
+    if (x1 < W) ctx.drawImage(this.right.canvas, 0, 0, 1, SAMPLES, x1, y0, W - x1, r.height);
+    // Top and bottom: the edge colours right at the seam, melting within a
+    // short distance into one averaged colour, so that a star, a reflection
+    // or a lamp on the edge row never becomes a streak across the screen.
+    const blend = Math.max(32, r.height * 0.25);
+    if (y0 > 0) this.extend(ctx, this.top, this.topAvg, x0, r.width, y0, 0, -1, blend);
+    if (y1 < H) this.extend(ctx, this.bottom, this.bottomAvg, x0, r.width, y1, H - y1, 1, blend);
+    // The sky deepens upward, the water darkens toward the viewer, the sides
+    // fall into shadow: the seam stays exact, the far edges recede.
+    if (y0 > 0) {
+      const g = ctx.createLinearGradient(0, y0, 0, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, `rgba(0,0,0,${Math.min(0.42, 0.42 * y0 / Math.max(1, r.height * 0.5))})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, y0);
+      this.paintStars(ctx, r, y0);
+    }
+    if (y1 < H) {
+      const g = ctx.createLinearGradient(0, y1, 0, H);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, `rgba(0,0,0,${Math.min(0.38, 0.38 * (H - y1) / Math.max(1, r.height * 0.5))})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, y1, W, H - y1);
+    }
+    if (x0 > 0) {
+      const g = ctx.createLinearGradient(x0, 0, 0, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,0.45)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, x0, H);
+    }
+    if (x1 < W) {
+      const g = ctx.createLinearGradient(x1, 0, W, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,0.45)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x1, 0, W - x1, H);
+    }
+  }
+
+  /** Fill the band between the seam at `seamY` and the screen edge. For
+   *  the top, `dir` is −1 and the band is [0, seamY); for the bottom, +1 and
+   *  [seamY, seamY + extent). */
+  private extend(ctx: CanvasRenderingContext2D, edge: Strip, avg: Strip, x0: number, width: number,
+    seamY: number, extent: number, dir: -1 | 1, blend: number): void {
+    const W = this.canvas.width;
+    const y = dir < 0 ? 0 : seamY;
+    const h = dir < 0 ? seamY : extent;
+    ctx.drawImage(avg.canvas, 0, 0, 1, 1, 0, y, W, h);
+    const reach = Math.min(h, blend);
+    const steps = 16;
+    for (let i = 0; i < steps; i++) {
+      const a = 1 - i / steps;
+      const near = (reach * i) / steps;
+      const far = (reach * (i + 1)) / steps;
+      const top = dir < 0 ? seamY - far : seamY + near;
+      ctx.globalAlpha = a;
+      ctx.drawImage(edge.canvas, 0, 0, SAMPLES, 1, x0, Math.floor(top), width, Math.ceil(far - near) + 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Stars in the extended sky at the stage's own density, fading out near
+   *  the seam so they never meet the picture's top row. */
+  private paintStars(ctx: CanvasRenderingContext2D, r: StageRect, y0: number): void {
+    const { starCount, starAlpha } = this.sky;
+    if (starCount <= 0 || starAlpha <= 0 || y0 < 12) return;
+    // The stage scatters starCount stars over its top ~55% (0.7 × the sky).
+    const density = starCount / Math.max(1, r.width * r.height * 0.55);
+    const area = this.canvas.width * y0;
+    const n = Math.min(this.field.length, Math.round(density * area));
+    ctx.fillStyle = "#dfe8ff";
+    for (let i = 0; i < n; i++) {
+      const s = this.field[i]!;
+      const y = s.y * y0;
+      const fade = Math.min(1, (y0 - y) / Math.max(8, y0 * 0.3));
+      if (fade <= 0) continue;
+      ctx.globalAlpha = starAlpha * s.a * fade;
+      const size = Math.max(0.6, r.height * (s.big ? 0.0022 : 0.0011));
+      ctx.fillRect(s.x * this.canvas.width, y, size, size);
+    }
+    ctx.globalAlpha = 1;
+  }
+}

@@ -5,6 +5,12 @@ import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./ed
 import { decodeShowConfig } from "../sharing/codec/codec";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { t } from "./i18n";
+import { fullBleedLayout, StageBleed } from "./fullBleed";
+import { getTheme } from "../engine/themes/themes";
+
+/** U9: phones, tablets and short landscape screens get the full-bleed letter;
+ *  so does native fullscreen everywhere. Desktop windows keep the framed stage. */
+export const FULL_BLEED_QUERY = "(max-width: 760px), (max-height: 500px), (pointer: coarse)";
 
 const $ = (id: string) => document.getElementById(id)!;
 export interface PlayViewHandle { destroy(): void }
@@ -87,14 +93,45 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     player.engine.quality.level = hint;
   }
   player.engine.lowMotion = motion.matches;
+  const bleedCanvas = $("playBleed") as HTMLCanvasElement;
+  const theme = getTheme(cfg.theme);
+  const bleed = new StageBleed(bleedCanvas, { seed: cfg.seed, starCount: theme.stars.count, starAlpha: theme.stars.maxAlpha });
+  const bleedMq = window.matchMedia(FULL_BLEED_QUERY);
+  let bleeding = false;
+  player.engine.afterRender = () => { if (bleeding) bleed.paint(canvas); };
   const applyLayout = (): void => {
-    const box = stageBox(slot.clientWidth, slot.clientHeight, cfg.aspectRatio);
-    canvas.style.width = `${box.width}px`;
-    canvas.style.height = `${box.height}px`;
+    bleeding = bleedMq.matches || document.fullscreenElement === stageWrap;
+    document.body.classList.toggle("play-bleed", bleeding);
+    const band = ready ? player.engine.textExtent() : null;
+    // Where the text lives on the stage, for checks and debugging.
+    if (band) canvas.dataset.textBand = `${band.top.toFixed(4)},${band.bottom.toFixed(4)}`;
+    if (bleeding) {
+      const wrap = stageWrap.getBoundingClientRect();
+      const headerH = header.hidden ? 0 : Math.max(0, header.getBoundingClientRect().bottom - wrap.top);
+      const chromeH = chrome.hidden ? 0 : Math.max(0, wrap.bottom - chrome.getBoundingClientRect().top);
+      const rect = fullBleedLayout(wrap.width, wrap.height, aspectValue(cfg.aspectRatio), headerH, chromeH, band);
+      canvas.style.left = `${rect.x}px`;
+      canvas.style.top = `${rect.y}px`;
+      canvas.style.width = `${rect.width}px`;
+      canvas.style.height = `${rect.height}px`;
+      bigPlay.style.left = `${rect.x + rect.width / 2}px`;
+      bigPlay.style.top = `${rect.y + rect.height / 2}px`;
+      bleed.layout(wrap.width, wrap.height, rect);
+    } else {
+      const box = stageBox(slot.clientWidth, slot.clientHeight, cfg.aspectRatio);
+      canvas.style.left = canvas.style.top = bigPlay.style.left = bigPlay.style.top = "";
+      canvas.style.width = `${box.width}px`;
+      canvas.style.height = `${box.height}px`;
+      bleed.layout(1, 1, null);
+    }
     player.fit();
+    if (bleeding && ready) bleed.paint(canvas);
   };
   const ro = new ResizeObserver(applyLayout);
-  ro.observe(slot);
+  ro.observe(stageWrap);
+  ro.observe(header);
+  ro.observe(chrome);
+  bleedMq.addEventListener("change", applyLayout);
   applyLayout();
 
   const toggle = (): void => {
@@ -121,6 +158,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     }
   };
   canvas.addEventListener("click", toggle);
+  bleedCanvas.addEventListener("click", toggle);
   bigPlay.addEventListener("click", toggle);
   toggleBtn.addEventListener("click", toggle);
   replayBtn.addEventListener("click", replay);
@@ -135,6 +173,10 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     document.removeEventListener("fullscreenchange", applyLayout);
     motion.removeEventListener("change", motionChange);
     canvas.removeEventListener("click", toggle);
+    bleedCanvas.removeEventListener("click", toggle);
+    bleedMq.removeEventListener("change", applyLayout);
+    player.engine.afterRender = null;
+    document.body.classList.remove("play-bleed");
     bigPlay.removeEventListener("click", toggle);
     toggleBtn.removeEventListener("click", toggle);
     replayBtn.removeEventListener("click", replay);
@@ -146,6 +188,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   try {
     await player.load(cfg);
     ready = true;
+    // The text band is known now: settle the stage against the chrome.
+    applyLayout();
     toggleBtn.disabled = replayBtn.disabled = false;
     fullscreenBtn.disabled = typeof stageWrap.requestFullscreen !== "function";
     if (!(motion.matches || cfg.playback.lowMotion)) player.play();

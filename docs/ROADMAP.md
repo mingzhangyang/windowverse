@@ -17,6 +17,6 @@
 - [ ] U5 Final refinement — implementation and regression coverage; merge gate: CI green, inspect every real-render visual artifact, verify physical devices. See [U5-PR-NOTES.md](milestones/U5-PR-NOTES.md).
 - [x] U6 Quick fixes: no-spoiler recipient header, no debug text, safe Reset, mobile send sheet and transport. Plan: [U6-U10-PLAN.md](milestones/U6-U10-PLAN.md); notes: [U6-PR-NOTES.md](milestones/U6-PR-NOTES.md).
 - [x] U7 English words: ≤6 letters lit whole across buildings, longer words as fireworks (gated for old links). Notes: [U7-PR-NOTES.md](milestones/U7-PR-NOTES.md).
-- [ ] U8 Letter prominence: city dims while text is lit, stronger glow and reflection.
-- [ ] U9 Recipient full-bleed on phones and ending scene.
+- [x] U8 Letter prominence: city dims while text is lit, stronger glow and reflection. Notes: [U8-PR-NOTES.md](milestones/U8-PR-NOTES.md).
+- [x] U9 Recipient full-bleed on phones and ending scene. Notes: [U9-PR-NOTES.md](milestones/U9-PR-NOTES.md).
 - [ ] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound.

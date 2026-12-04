@@ -1,0 +1,143 @@
+// U9 · Recipient full bleed: the stage keeps the sender's frame, sky and
+// water continue beyond it, and the chrome never covers the text band.
+import { describe, it, expect, beforeAll } from "vitest";
+import { createCanvas } from "@napi-rs/canvas";
+import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
+import { CityLightEngineImpl } from "../../src/engine/engine";
+import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
+import { fullBleedLayout, TEXT_BAND_MARGIN, type StageRect, type TextBand } from "../../src/app/fullBleed";
+
+beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
+
+function checkRules(r: StageRect, vw: number, vh: number, ratio: number, hh: number, ch: number, band: TextBand | null): void {
+  expect(r.width).toBeGreaterThan(0);
+  expect(r.height).toBeGreaterThan(0);
+  // aspect kept (within a pixel of rounding)
+  expect(Math.abs(r.width - r.height * ratio)).toBeLessThanOrEqual(ratio + 1);
+  // nothing of the composition leaves the screen
+  expect(r.x).toBeGreaterThanOrEqual(0);
+  expect(r.y).toBeGreaterThanOrEqual(0);
+  expect(r.x + r.width).toBeLessThanOrEqual(vw + 0.5);
+  expect(r.y + r.height).toBeLessThanOrEqual(vh + 0.5);
+  const top = band ? Math.max(0, band.top - TEXT_BAND_MARGIN) : 0;
+  const bottom = band ? Math.min(1, band.bottom + TEXT_BAND_MARGIN) : 1;
+  // header over sky, controls over water — never over the text band
+  expect(r.y + top * r.height).toBeGreaterThanOrEqual(hh - 1);
+  expect(r.y + bottom * r.height).toBeLessThanOrEqual(vh - ch + 1);
+}
+
+describe("fullBleedLayout", () => {
+  it("spans a portrait phone's width with a 16:9 letter and centres it between the chrome", () => {
+    const band = { top: 0.3, bottom: 0.75 };
+    const r = fullBleedLayout(390, 844, 16 / 9, 96, 84, band);
+    expect(r.x).toBe(0);
+    expect(r.width).toBe(390);
+    expect(r.height).toBe(219);
+    checkRules(r, 390, 844, 16 / 9, 96, 84, band);
+    // optically centred in the space between header and controls
+    expect(Math.abs((r.y + r.height / 2) - (96 + (844 - 84)) / 2)).toBeLessThanOrEqual(1);
+  });
+
+  it("lets a tall 9:16 letter run under the header (sky) and the controls (water)", () => {
+    const band = { top: 0.36, bottom: 0.72 };
+    const r = fullBleedLayout(390, 844, 9 / 16, 110, 84, band);
+    expect(r.width).toBe(390);
+    expect(r.height).toBe(693);
+    // overlaps both bars: more picture than the space between them
+    expect(r.y).toBeLessThan(110);
+    expect(r.y + r.height).toBeGreaterThan(844 - 84);
+    checkRules(r, 390, 844, 9 / 16, 110, 84, band);
+  });
+
+  it("shrinks the stage rather than cover text when the band is tall", () => {
+    const band = { top: 0.05, bottom: 0.95 };
+    const r = fullBleedLayout(390, 844, 9 / 16, 110, 84, band);
+    expect(r.height).toBeLessThan(693);
+    checkRules(r, 390, 844, 9 / 16, 110, 84, band);
+  });
+
+  it("without a known band keeps the stage clear of both bars", () => {
+    const r = fullBleedLayout(390, 844, 9 / 16, 110, 84, null);
+    expect(r.y).toBeGreaterThanOrEqual(110);
+    expect(r.y + r.height).toBeLessThanOrEqual(844 - 84);
+  });
+
+  it("landscape: fits the height and centres horizontally", () => {
+    const band = { top: 0.2, bottom: 0.74 };
+    const r = fullBleedLayout(844, 390, 16 / 9, 40, 62, band);
+    expect(r.height).toBeLessThanOrEqual(390);
+    expect(Math.abs(r.x - (844 - r.width) / 2)).toBeLessThanOrEqual(1);
+    checkRules(r, 844, 390, 16 / 9, 40, 62, band);
+  });
+
+  it("keeps every rule across many screens, aspects and bands", () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+    for (let i = 0; i < 2000; i++) {
+      const vw = 280 + Math.floor(rnd() * 1400);
+      const vh = 300 + Math.floor(rnd() * 1000);
+      const ratio = [16 / 9, 9 / 16, 1, 4 / 5, 2.39, 0.3][Math.floor(rnd() * 6)]!;
+      const hh = Math.floor(rnd() * 140);
+      const ch = Math.floor(rnd() * 120);
+      const t = rnd() * 0.6;
+      const band = rnd() < 0.15 ? null : { top: t, bottom: Math.min(1, t + 0.05 + rnd() * 0.5) };
+      checkRules(fullBleedLayout(vw, vh, ratio, hh, ch, band), vw, vh, ratio, hh, ch, band);
+    }
+  });
+
+  it("is deterministic", () => {
+    const a = fullBleedLayout(412, 915, 4 / 5, 100, 80, { top: 0.31, bottom: 0.7 });
+    const b = fullBleedLayout(412, 915, 4 / 5, 100, 80, { top: 0.31, bottom: 0.7 });
+    expect(a).toEqual(b);
+  });
+});
+
+describe("engine.textExtent", () => {
+  const base = createDefaultShowConfig();
+  async function check(over: Partial<ShowConfig>, w: number, h: number) {
+    const canvas = createCanvas(w, h);
+    const e = new CityLightEngineImpl(canvas as never);
+    await e.load({ ...base, ...over, camera: { mode: "fixed" } });
+    const band = e.textExtent()!;
+    expect(band).not.toBeNull();
+    expect(band.top).toBeGreaterThanOrEqual(0);
+    expect(band.bottom).toBeLessThanOrEqual(1);
+    expect(band.bottom).toBeGreaterThan(band.top);
+    // Every text window (and firework word) actually drawn during the show
+    // lies inside the band, at this canvas size.
+    const renderer = (e as unknown as { renderer: { textBounds(f: unknown): { minY: number; maxY: number } | null } }).renderer;
+    let seen = 0;
+    for (let t = 0; t < e.durationMs; t += 150) {
+      e.renderAt(t);
+      const b = renderer.textBounds(e.lastFrame);
+      if (!b) continue;
+      seen++;
+      expect(b.minY / h).toBeGreaterThanOrEqual(band.top - 0.002);
+      expect(b.maxY / h).toBeLessThanOrEqual(band.bottom + 0.002);
+    }
+    expect(seen).toBeGreaterThan(0);
+    e.destroy();
+    return band;
+  }
+
+  it("bounds the default Chinese letter at 16:9", async () => {
+    const band = await check({}, 640, 360);
+    // text sits on the facades, above the water
+    expect(band.bottom).toBeLessThan(1 - 0.22 + 0.001);
+  });
+
+  it("bounds a 9:16 English letter with a firework word", async () => {
+    await check({ aspectRatio: "9:16", scenes: [{ text: "Miss you forever" }], playback: { ...base.playback, mode: "per-word", latinUnits: "word" } }, 270, 480);
+  });
+
+  it("is independent of the canvas size", async () => {
+    const a = await check({ aspectRatio: "1:1" }, 300, 300);
+    const b = await check({ aspectRatio: "1:1" }, 720, 720);
+    expect(a.top).toBeCloseTo(b.top, 6);
+    expect(a.bottom).toBeCloseTo(b.bottom, 6);
+  });
+
+  it("is null before a show is loaded", () => {
+    expect(new CityLightEngineImpl().textExtent()).toBeNull();
+  });
+});

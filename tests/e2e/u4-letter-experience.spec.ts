@@ -67,11 +67,17 @@ test("U4 recipient: portrait canvas is clear of chrome, reduced motion starts pa
   await expect(page.locator("#bigPlay")).toBeVisible();
   await expect(page.locator("#playTitle")).toHaveText("For you");
   await expect(page.locator("#playProgress")).toHaveAttribute("aria-valuenow", "0");
+  // U9: on a phone the letter is full bleed; header and controls may float
+  // over the stage's sky and water but stay clear of the band with text.
+  await expect(page.locator("#stage")).toHaveAttribute("data-text-band", /,/);
+  const [textTop, textBottom] = (await page.locator("#stage").getAttribute("data-text-band"))!.split(",").map(Number) as [number, number];
   const stage = (await page.locator("#stage").boundingBox())!;
   const header = (await page.locator("#playLetterHeader").boundingBox())!;
   const footer = (await page.locator("#playChrome").boundingBox())!;
-  expect(stage.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
-  expect(stage.y + stage.height).toBeLessThanOrEqual(footer.y + 1);
+  expect(stage.y + textTop * stage.height).toBeGreaterThanOrEqual(header.y + header.height - 1);
+  expect(stage.y + textBottom * stage.height).toBeLessThanOrEqual(footer.y + 1);
+  expect(stage.y).toBeGreaterThanOrEqual(0);
+  expect(stage.y + stage.height).toBeLessThanOrEqual(844 + 1);
   expect(stage.width / stage.height).toBeCloseTo(9 / 16, 2);
   await page.screenshot({ path: info.outputPath("u4-recipient-paused.png") });
   await page.locator("#bigPlay").click();
