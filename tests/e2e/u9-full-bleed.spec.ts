@@ -140,6 +140,8 @@ test("short viewport with a wrapping title uses scrollable flow and recovers", a
   const title = "A long letter for you ".repeat(3).trim();
   await open(page, { ...base, aspectRatio: "16:9", title, scenes: [{ text: "♡" }] }, { width: 320, height: 150 });
   await expect(page.locator("body")).toHaveClass(/\bplay-bleed-scroll\b/);
+  await expect(page.locator("#stage")).toHaveCSS("border-radius", "0px");
+  await expect(page.locator("#stage")).toHaveCSS("box-shadow", "none");
   await expect(page.locator("#playTitle")).toHaveText(title);
   const g = await geometry(page);
   expect(g.stage.h).toBeGreaterThanOrEqual(120);

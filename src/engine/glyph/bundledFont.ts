@@ -16,15 +16,12 @@ export const BUNDLED_FAMILY = "SkyLetter Sans";
 /** CSS font shorthand the canvas glyph source uses for the bundled face. */
 export const BUNDLED_FONT_SPEC = `700 32px "${BUNDLED_FAMILY}"`;
 
-type Range = [number, number];
-interface Slice { file: string; ranges: Range[] }
+export type Range = [number, number];
+export interface Slice { file: string; ranges: Range[] }
 
-let slices: Slice[] | null = null;
-let union: Range[] | null = null;
-
-function parsed(): Slice[] {
-  if (slices) return slices;
-  slices = BUNDLED_FONT_SLICES.split(";").map((entry) => {
+/** Decode a generated slice table (scripts/gen-bundled-font.mjs). */
+export function parseSliceTable(table: string, fileOf: (id: string) => string): Slice[] {
+  return table.split(";").map((entry) => {
     const [id, body] = entry.split(":") as [string, string];
     let prev = 0;
     const ranges = body.split(",").map((tok): Range => {
@@ -34,27 +31,29 @@ function parsed(): Slice[] {
       prev = b;
       return [a, b];
     });
-    return { file: BUNDLED_FONT_FILE(id), ranges };
+    return { file: fileOf(id), ranges };
   });
-  return slices;
 }
 
-function coverage(): Range[] {
-  if (union) return union;
-  union = parsed().flatMap((s) => s.ranges).sort((x, y) => x[0] - y[0]);
-  return union;
+/** Every slice's ranges as one sorted list with overlaps merged (slices
+ *  overlap: basic Latin, for one, sits in two of them). */
+export function unionRanges(all: Slice[]): Range[] {
+  const sorted = all.flatMap((s) => s.ranges).sort((x, y) => x[0] - y[0]);
+  const out: Range[] = [];
+  for (const [a, b] of sorted) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
 }
 
-/** True when the bundled font has a glyph for this grapheme (one code point). */
-export function bundledCovers(grapheme: string): boolean {
-  const cps = Array.from(grapheme);
-  if (cps.length !== 1) return false;
-  const cp = cps[0]!.codePointAt(0)!;
-  const r = coverage();
-  let lo = 0, hi = r.length - 1;
+/** True when `cp` lies in one of the sorted, non-overlapping `ranges`. */
+export function rangesContain(ranges: Range[], cp: number): boolean {
+  let lo = 0, hi = ranges.length - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
-    const [a, b] = r[mid]!;
+    const [a, b] = ranges[mid]!;
     if (cp < a) hi = mid - 1;
     else if (cp > b) lo = mid + 1;
     else return true;
@@ -62,8 +61,30 @@ export function bundledCovers(grapheme: string): boolean {
   return false;
 }
 
-const unicodeRange = (ranges: Range[]) =>
+/** CSS unicode-range descriptor for `ranges`. */
+export const unicodeRange = (ranges: Range[]): string =>
   ranges.map(([a, b]) => (a === b ? `U+${a.toString(16)}` : `U+${a.toString(16)}-${b.toString(16)}`)).join(",");
+
+let slices: Slice[] | null = null;
+let union: Range[] | null = null;
+
+function parsed(): Slice[] {
+  if (!slices) slices = parseSliceTable(BUNDLED_FONT_SLICES, BUNDLED_FONT_FILE);
+  return slices;
+}
+
+function coverage(): Range[] {
+  if (union) return union;
+  union = unionRanges(parsed());
+  return union;
+}
+
+/** True when the bundled font has a glyph for this grapheme (one code point). */
+export function bundledCovers(grapheme: string): boolean {
+  const cps = Array.from(grapheme);
+  if (cps.length !== 1) return false;
+  return rangesContain(coverage(), cps[0]!.codePointAt(0)!);
+}
 
 let registered = false;
 /** Add the bundled faces to document.fonts (once). False without a DOM. */

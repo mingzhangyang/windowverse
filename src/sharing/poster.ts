@@ -88,7 +88,8 @@ export function containFrame(srcW: number, srcH: number, dst: Rect): Rect {
   return { x: dst.x + (dst.w - w) / 2, y: dst.y + (dst.h - h) / 2, w, h };
 }
 
-const SERIF = `"Noto Serif SC","Songti SC","STSong","SimSun",serif`;
+// U10: the shipped letter serif first (main.ts loads its slices before drawing).
+const SERIF = `"SkyLetter Serif","Noto Serif SC","Songti SC","STSong","SimSun",serif`;
 const SANS = `"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif`;
 
 /** Draw the poster into a 2D context sized (width × height). */
@@ -118,7 +119,7 @@ export function drawPoster(ctx: any, opts: PosterOptions): void {
   ctx.font = `500 24px ${SANS}`;
   ctx.fillText(t("posterKicker"), layout.kicker.x, layout.kicker.y + layout.kicker.h / 2, layout.kicker.w);
   ctx.fillStyle = "#f5efdd";
-  ctx.font = `600 60px ${SERIF}`;
+  ctx.font = `500 60px ${SERIF}`;
   ctx.fillText(opts.text, layout.text.x, layout.text.y + layout.text.h / 2, layout.text.w);
   ctx.font = `27px ${SANS}`;
   ctx.fillStyle = "rgba(245,239,221,0.78)";
