@@ -21,9 +21,11 @@ import {
   type GlyphSnapshot,
 } from "./glyph/glyph";
 import { bundledGlyphReady } from "./glyph/bundledFont";
+import { facadeWordCandidates, latinScrollPlan } from "./glyph/latinWords";
 import { FacadeMapper, mapWord, type MapResult } from "./mapping/mapper";
 import { fireworkAt, planFirework, type FireworkPlan } from "./renderer/fireworks";
 import {
+  buildGappedStrip,
   buildStrip,
   facadeColumns,
   scrollOffsetAt,
@@ -296,10 +298,17 @@ export class CityLightEngineImpl implements CityLightEngine {
       items.push({ sceneIndex, text, kind: "unit", ...latinWordTiming(segmentTiming(cfg, scene), text) });
     };
     const pushWord = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
-      this.stats.mappings++;
-      const map = mapWord(this.city!, matricesFor(segmentGraphemes(text)).map((m) => trimGlyphColumns(m)));
-      if (map.fallback !== "none") {
-        notes.push(`word "${text}" does not fit the ${this.layout} facade (${map.reason}); it blooms as a firework instead`);
+      // A word whose trailing punctuation alone overflows the facade keeps
+      // fewer marks rather than leaving for the sky; the unit (and its
+      // timing) still carries the word as written.
+      let map: MapResult | undefined;
+      for (const candidate of facadeWordCandidates(text)) {
+        this.stats.mappings++;
+        map = mapWord(this.city!, matricesFor(segmentGraphemes(candidate)).map((m) => trimGlyphColumns(m)));
+        if (map.fallback === "none") break;
+      }
+      if (!map || map.fallback !== "none") {
+        notes.push(`word "${text}" does not fit the ${this.layout} facade (${map?.reason}); it blooms as a firework instead`);
         skyWords.push(text);
         pushFirework(text, sceneIndex, scene);
         return;
@@ -317,13 +326,22 @@ export class CityLightEngineImpl implements CityLightEngine {
       const segments = segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits);
       if (mode === "scroll") {
         const direction = (cfg.playback.scrollDirection ?? "rtl") as ScrollDirection;
-        const matrices = matricesFor(segmentGraphemes(scene.text));
-        const strip = buildStrip(
-          matrices,
-          direction === "rtl" || direction === "ltr" ? cfg.typography.letterSpacing : cfg.typography.lineSpacing,
-          direction,
-        );
         const horizontal = direction === "rtl" || direction === "ltr";
+        // Word units in a horizontal scroll: proportional Latin letters and
+        // narrow word spaces (older shows without the field are unchanged).
+        const plan = horizontal && cfg.playback.latinUnits === "word"
+          ? latinScrollPlan(scene.text, cfg.typography.matrixSize, cfg.typography.letterSpacing)
+          : null;
+        const strip = plan
+          ? buildGappedStrip(
+            plan.glyphs.map((p) => { const m = matricesFor([p.g])[0]!; return p.trim ? trimGlyphColumns(m) : m; }),
+            plan.glyphs.map((p) => p.gapBefore),
+          )
+          : buildStrip(
+            matricesFor(segmentGraphemes(scene.text)),
+            horizontal ? cfg.typography.letterSpacing : cfg.typography.lineSpacing,
+            direction,
+          );
         const facade = facadeColumns(this.city!);
         const wide = widestDisplayBuilding(this.city!);
         const facadeLen = horizontal ? facade.totalCols : (wide?.windowRows ?? 0);
@@ -335,7 +353,7 @@ export class CityLightEngineImpl implements CityLightEngine {
           for (const g of segmentGraphemes(scene.text)) pushStatic(g, sceneIndex, scene);
           return;
         }
-        const dur = scrollDurationMs(stripLen, facadeLen);
+        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen);
         units.push({
           text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
           triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,
@@ -375,16 +393,21 @@ export class CityLightEngineImpl implements CityLightEngine {
 
   /** U9: the vertical band of the stage that ever carries text during this
    *  show, as fractions of the canvas height (0 = top edge, 1 = bottom),
-   *  before any camera motion. Facade units contribute their lit windows,
+   *  before any camera motion, plus its horizontal span (fractions of the
+   *  canvas width). Facade units contribute their lit windows,
    *  scroll units every display window, firework units their word bounds
    *  (all pages). The recipient view keeps its chrome outside this band.
    *  The renderer's geometry is proportional to the canvas height, so the
    *  result holds at every canvas size. Null before a show is loaded. */
-  textExtent(): { top: number; bottom: number } | null {
+  textExtent(): { top: number; bottom: number; left: number; right: number } | null {
     const city = this.city;
     if (!city || !this.config || !this.units.length) return null;
     const horizon = 1 - this.theme.water.band;
     const sy = 0.74 / city.worldHeight;
+    // Horizontally the renderer maps the world width onto the canvas width.
+    const sx = 1 / city.worldWidth;
+    let left = Infinity;
+    let right = -Infinity;
     const cells = new Map<string, [City["buildings"][number], City["buildings"][number]["windows"][number]]>();
     for (const b of city.buildings) for (const w of b.windows) cells.set(`${b.id}:${w.row}:${w.col}`, [b, w]);
     let top = Infinity;
@@ -393,10 +416,14 @@ export class CityLightEngineImpl implements CityLightEngine {
       const y0 = horizon - (b.height - win.y) * sy;
       top = Math.min(top, y0);
       bottom = Math.max(bottom, y0 + win.height * sy);
+      left = Math.min(left, (b.x + win.x) * sx);
+      right = Math.max(right, (b.x + win.x + win.width) * sx);
     };
     const addFirework = (plan: FireworkPlan): void => {
       top = Math.min(top, horizon - plan.bounds.maxY * sy);
       bottom = Math.max(bottom, horizon - plan.bounds.minY * sy);
+      left = Math.min(left, plan.bounds.minX * sx);
+      right = Math.max(right, plan.bounds.maxX * sx);
       for (const page of plan.pages ?? []) addFirework(page);
     };
     for (const unit of this.units) {
@@ -411,7 +438,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       }
     }
     if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
-    return { top: Math.max(0, top), bottom: Math.min(1, bottom) };
+    if (!Number.isFinite(left) || !Number.isFinite(right)) { left = 0; right = 1; }
+    return { top: Math.max(0, top), bottom: Math.min(1, bottom), left: Math.max(0, left), right: Math.min(1, right) };
   }
 
   /** Lightweight transport lookup (no frame computation). */

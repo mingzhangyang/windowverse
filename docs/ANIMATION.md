@@ -97,7 +97,11 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
 - **> 8 letters → `firework`**: the word is written in the sky
   (`renderer/fireworks.ts`, docs/RENDERING.md). A `word` the facade cannot
   hold (e.g. a 9:16 stage) becomes a firework too; the engine records it in
-  `autoFallbackNote`/`skyFallbackWords` and the editor says so.
+  `autoFallbackNote`/`skyFallbackWords` and the editor says so. Before that,
+  trailing punctuation gives way (`facadeWordCandidates`): "there!!!" tries
+  "there!!!", then "there!", then "there", so marks that are not counted as
+  letters never push a short word into the sky by themselves. The unit keeps
+  the word as written (its text and timing are unchanged).
 - Whitespace separates units (it is not a blank unit); CJK, emoji and
   symbols keep per-grapheme units in per-char and their segment in
   per-word. 「我 love 你 forever, wonderful」 → 我 · love · 你 · forever · wonderful (firework).
@@ -115,9 +119,13 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
   without rasterization and speed changes do not alter the schedule.
 
 Firework phases inside the unit's time: launch ~30%, burst ~20%, form ~50%
-of the build time `max(enterMs, min(2000, enterMs + holdMs/2))`; the hold
-twinkles slowly (per-spark periods 1.7–2.6 s) with a small droop; the exit
-is a willow fall and fade. Split shells prefer a 450 ms stagger, compressed
+of the build time `max(enterMs, min(1500, enterMs + 0.4 × holdMs))`; the hold
+twinkles slowly (per-spark periods 1.7–2.6 s) with a small droop; in the first
+40% of the exit the formed word only dims (by 15%), then a willow fall and
+fade. Sparks settle with a quintic ease-out and their swirl dies out as they
+arrive. (Acceptance fix: the build was `min(2000, enterMs + holdMs/2)`, the
+swirl peaked mid-form and the fall began at once; at the default phases the
+word was fully readable for ~0.78 s of 3 s, now ~1.2 s — unit-tested.) Split shells prefer a 450 ms stagger, compressed
 when needed so every shell forms before exit. Flash permission is separate:
 flashes must be at least 333 ms apart in wall-clock time, including the gap
 from a segment’s final flash to its end, protecting adjacent units and loops.
@@ -142,6 +150,22 @@ placement shift between two times is exact in logical coordinates
 (tested). Scroll speed is 9 facade columns/second at speed 1. A scene
 whose glyphs are larger across than the facade offers degrades to
 per-char with a note, like other modes.
+
+Scroll is the **default playback mode** (`createDefaultShowConfig`: the
+single scene 「我想你了♡」, `mode: "scroll"`). Share links diff against a
+frozen base that still holds the original per-char show, so every older
+link keeps its mode.
+
+**Proportional scroll** (shows with `latinUnits: "word"`, horizontal
+directions): `latinScrollPlan` lays out the strip — Latin word graphemes
+are trimmed like facade words (`trimGlyphColumns`) with one column between
+letters of a word, whitespace becomes a word space of 0.375 × the matrix
+size (6 columns at 16), CJK/emoji/symbols keep their square glyph and the
+configured letter spacing. The duration uses a raster-independent nominal
+length (Latin letter = 0.5 × size), shared by the engine and
+`effectiveTimelineMs`, so the timeline stays exact; the strip's real
+length only sets how far it travels. Without the field (older links) and
+for vertical scroll the strip is unchanged.
 
 ## Presets (§7.4)
 

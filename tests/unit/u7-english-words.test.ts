@@ -6,7 +6,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, validateShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
-import { tokenizeLatin } from "../../src/engine/glyph/latinWords";
+import { tokenizeLatin, facadeWordCandidates, latinScrollPlan } from "../../src/engine/glyph/latinWords";
 import { effectiveTimelineMs, segmentSceneText, segmentSceneUnits } from "../../src/engine/animation/schedule";
 import { CityGenerator, recommendLayout, type City } from "../../src/engine/city/city";
 import { mapWord } from "../../src/engine/mapping/mapper";
@@ -15,10 +15,11 @@ import { fireworkAt, planFirework, FIREWORK_SHELL_DELAY_MS } from "../../src/eng
 import { MAX_FLASH_HZ } from "../../src/engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { configFromState, stateFromConfig, starterShowConfig } from "../../src/app/editorState";
+import { classicShowConfig } from "./classicShow";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
-const base = createDefaultShowConfig();
+const base = classicShowConfig();
 function show(text: string, over: Partial<ShowConfig["playback"]> = {}, rest: Partial<ShowConfig> = {}): ShowConfig {
   return { ...base, title: text.slice(0, 80), scenes: [{ text }], ...rest, playback: { ...base.playback, latinUnits: "word", ...over } };
 }
@@ -149,8 +150,11 @@ describe("auto layout", () => {
 });
 
 describe("English shows on the engine", () => {
-  it("default English starter lights Miss, you, ♡ as three units", async () => {
-    const e = await load(starterShowConfig("en"));
+  it("English starter scrolls by default; per-char lights Miss, you, ♡ as three units", async () => {
+    const starter = starterShowConfig("en");
+    const scroll = await load(starter);
+    expect(scroll.units.map((u) => [u.text, u.kind])).toEqual([["Miss you ♡", "scroll"]]);
+    const e = await load({ ...starter, playback: { ...starter.playback, mode: "per-char" } });
     expect(e.units.map((u) => u.text)).toEqual(["Miss", "you", "♡"]);
     expect(e.units[0]!.latin).toBe("word");
     expect(e.schedule!.segments).toHaveLength(3);
@@ -170,6 +174,26 @@ describe("English shows on the engine", () => {
       expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
     }
   });
+  it("trailing punctuation alone never sends a short word to the sky", async () => {
+    expect(facadeWordCandidates("there!!!")).toEqual(["there!!!", "there!", "there"]);
+    expect(facadeWordCandidates("end.")).toEqual(["end.", "end"]);
+    expect(facadeWordCandidates("Miss")).toEqual(["Miss"]);
+    const cfg = show("Hi, there" + "!".repeat(24), {}, { city: { layout: "auto", buildingCount: 18 } });
+    const e = await load(cfg);
+    expect(e.skyFallbackWords).toEqual([]);
+    expect(e.units.map((u) => [u.text, u.kind])).toEqual([["Hi,", "unit"], ["there" + "!".repeat(24), "unit"]]);
+    // the word as written keeps its timing, so the link's timeline is exact
+    expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
+    // shorter marks are what the facade shows: the run is cut, never a letter
+    const fits = await load(show("there!", {}, { city: { layout: "auto", buildingCount: 18 } }));
+    expect([...e.units[1]!.map.placements].length).toBeGreaterThan(0);
+    expect(e.units[1]!.map.placements.length).toBeLessThanOrEqual(fits.units[0]!.map.placements.length);
+  });
+  it("a word too wide without its punctuation still blooms", async () => {
+    const e = await load(show("MWMWMW!!!", {}, { city: { layout: "auto", buildingCount: 18 } }));
+    expect(e.skyFallbackWords).toEqual(["MWMWMW!!!"]);
+    expect(e.units[0]!.kind).toBe("firework");
+  });
   it("a config without latinUnits stays letter by letter and frame-identical to 'letter'", async () => {
     const old: ShowConfig = { ...show("Miss you"), playback: { ...base.playback } };
     const letter = show("Miss you", { latinUnits: "letter" });
@@ -184,8 +208,80 @@ describe("English shows on the engine", () => {
   });
 });
 
+describe("proportional scroll (word units)", () => {
+  const scroll = (text: string, over: Partial<ShowConfig["playback"]> = {}) => show(text, { mode: "scroll", ...over });
+  it("plans narrow gaps inside words, a word space between them, squares elsewhere", () => {
+    const plan = latinScrollPlan("Hi 你 ok", 16, 2);
+    expect(plan.glyphs).toEqual([
+      { g: "H", trim: true, gapBefore: 0 }, { g: "i", trim: true, gapBefore: 1 },
+      { g: "你", trim: false, gapBefore: 6 },
+      { g: "o", trim: true, gapBefore: 6 }, { g: "k", trim: true, gapBefore: 1 },
+    ]);
+    expect(plan.nominalCols).toBe(8 + 1 + 8 + 6 + 16 + 6 + 8 + 1 + 8);
+  });
+  it("packs English letters closely and keeps the timeline exact", async () => {
+    const cfg = scroll("Miss you ♡");
+    const e = await load(cfg);
+    const unit = e.units[0]!;
+    expect(unit.kind).toBe("scroll");
+    // Square glyphs: 10 graphemes × 16 + 9 × 2 = 178 columns; proportional is far shorter.
+    expect(unit.strip!.cols).toBeLessThan(110);
+    expect(unit.strip!.rows).toBe(16);
+    expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
+    const old = await load({ ...cfg, playback: { ...cfg.playback, latinUnits: undefined } });
+    expect(e.durationMs).toBeLessThan(old.durationMs);
+    // Every letter keeps all of its lit cells: trimming removes only empty columns.
+    const lit = (m: number[][]) => m.flat().filter((v) => v > 0.05).length;
+    expect(lit(unit.strip!.data)).toBe(lit(old.units[0]!.strip!.data));
+  });
+  it("timeline stays exact for mixed text, per scene, at other sizes and spacings", async () => {
+    const cases = [
+      scroll("我 love 你 forever!"),
+      { ...scroll("Happy birthday"), scenes: [{ text: "Happy birthday" }, { text: "生日快乐 Mom" }] },
+      { ...scroll("well-being don't"), typography: { matrixSize: 24, letterSpacing: 4, lineSpacing: 2 } },
+    ];
+    for (const cfg of cases) {
+      expect(validateShowConfig(cfg).ok).toBe(true);
+      const e = await load(cfg);
+      expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
+    }
+  });
+  it("older scroll shows (no latinUnits) and vertical scroll are unchanged", async () => {
+    for (const latinUnits of [undefined, "letter"] as const) {
+      const cfg = { ...scroll("Miss you"), playback: { ...scroll("Miss you").playback, latinUnits } };
+      const e = await load(cfg);
+      expect(e.units[0]!.strip!.cols).toBe(8 * 16 + 7 * 2);
+    }
+    const v = await load(scroll("Miss you", { scrollDirection: "btt" }));
+    expect(v.units[0]!.strip!.rows).toBe(8 * 16 + 7 * 2);
+  });
+});
+
 describe("firework unit", () => {
   const cfg = show("wonderful", { holdMs: 2000 });
+  it("stays readable for most of its time at the default phases", async () => {
+    const def = show("wonderful");
+    const e = await load(def);
+    const plan = e.units[0]!.firework!;
+    const timing = { enterMs: def.playback.enterMs, holdMs: def.playback.holdMs, exitMs: def.playback.exitMs };
+    const total = timing.enterMs + timing.holdMs + timing.exitMs;
+    const targets = plan.shells.flatMap((s) => s.dots);
+    // "Readable": every target spark within half a dot pitch of its dot,
+    // at ≥ 80% brightness. Sparks come first in each frame, shell by shell.
+    let readable = 0;
+    for (let t = 0; t < total; t += 10) {
+      const sp = fireworkAt(plan, t, timing).sparks;
+      let k = 0, ok = true;
+      for (const s of plan.shells) for (const d of s.dots) {
+        const p = sp[k++];
+        if (!p || Math.hypot((p.x - d.x) / plan.pitchX, (p.y - d.y) / plan.pitchY) > 0.5 || p.a < 0.8 * d.b * 0.86) { ok = false; break; }
+        while (sp[k] && sp[k]!.r < 1) k++; // skip willow streaks
+      }
+      if (ok && targets.length) readable += 10;
+    }
+    expect(readable).toBeGreaterThanOrEqual(1150); // was 780 ms before the acceptance fix
+    expect(readable / total).toBeGreaterThan(0.38);
+  });
   it("is written in the sky above every roof it covers, with a bounded spark budget", async () => {
     const e = await load(cfg);
     const plan = e.units[0]!.firework!;

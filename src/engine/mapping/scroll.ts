@@ -55,6 +55,23 @@ function joinVertical(matrices: BrightnessMatrix[], lineSpacing: number): GlyphS
   return { data, cols, rows, horizontal: false };
 }
 
+/** Horizontal strip with an explicit gap before each glyph (proportional
+ *  Latin scroll); glyphs share the top row, so baselines stay aligned. */
+export function buildGappedStrip(matrices: BrightnessMatrix[], gaps: number[]): GlyphStrip {
+  const rows = Math.max(0, ...matrices.map((m) => m.length));
+  const cols = matrices.reduce((s, m, i) => s + (m[0]?.length ?? 0) + (gaps[i] ?? 0), 0);
+  const data: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
+  let x = 0;
+  matrices.forEach((m, i) => {
+    x += gaps[i] ?? 0;
+    const w = m[0]?.length ?? 0;
+    for (let y = 0; y < m.length; y++)
+      for (let xx = 0; xx < w; xx++) data[y]![x + xx] = m[y]![xx]!;
+    x += w;
+  });
+  return { data, cols, rows, horizontal: true };
+}
+
 export function buildStrip(matrices: BrightnessMatrix[], spacing: number, direction: ScrollDirection): GlyphStrip {
   return isHorizontal(direction) ? joinHorizontal(matrices, spacing) : joinVertical(matrices, spacing);
 }

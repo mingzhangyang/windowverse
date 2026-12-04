@@ -4,6 +4,7 @@ import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/confi
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { CHROME_ACCENTS } from "../../src/app/chromeTheme";
 import { letterFontFiles } from "../../src/app/letterFont";
+import { classicShowConfig } from "../unit/classicShow";
 
 // U10: the letter serif subset, one stage frame, a theme-adaptive accent
 // and optional sound (off by default, started only by the user).
@@ -90,7 +91,9 @@ test("desktop: editor and recipient share one stage frame, and it is never clipp
 
 test("sound is off until asked for; the button starts it and notes follow the lit units", async ({ page }) => {
   await spyAudio(page);
-  await page.goto("/");
+  // Notes ring per lit unit: a per-character letter has a new unit every 3 s
+  // (a scroll scene is one long unit).
+  await openFresh(page, "/#c=" + encodeURIComponent(await encodeShowConfig(classicShowConfig())));
   await editorReady(page);
   const btn = page.locator("#btnSound");
   await expect(btn).toBeVisible();
@@ -117,7 +120,8 @@ test("sound is off until asked for; the button starts it and notes follow the li
 
 test("long editor clock never crowds out the transport controls", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  const base = createDefaultShowConfig();
+  // Five per-character units of 119 s: a ~10-minute clock.
+  const base = classicShowConfig();
   const cfg: ShowConfig = {
     ...base,
     playback: { ...base.playback, loop: false, enterMs: 39000, holdMs: 39000, exitMs: 41000 },

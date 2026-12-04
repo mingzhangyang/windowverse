@@ -17,7 +17,7 @@ export interface TextToken {
   /** "latin": a Latin word (+ trailing punctuation); "space": whitespace;
    *  "glyph": any other single grapheme */
   kind: "latin" | "space" | "glyph";
-  /** letters + digits counted for the 6-letter rule (latin tokens only) */
+  /** letters + digits counted for the facade-word limit (latin tokens only) */
   letters: number;
 }
 
@@ -68,4 +68,68 @@ export function longestFacadeWord(text: string): number {
     if (t.kind === "latin" && t.letters <= MAX_FACADE_WORD_LETTERS && t.letters > max) max = t.letters;
   }
   return max;
+}
+
+/** Facade renderings of a Latin word, tried in order when it does not fit:
+ *  the word as written, then its trailing ! ? . , run shortened to the first
+ *  mark, then without the run. Punctuation is not counted as letters, so it
+ *  should not by itself push a short word off the facade into the sky. */
+export function facadeWordCandidates(word: string): string[] {
+  const m = /^(.*?)([!?.,]+)$/su.exec(word);
+  if (!m || !m[1]) return [word];
+  const out = [word];
+  if (m[2]!.length > 1) out.push(m[1] + m[2]![0]);
+  out.push(m[1]);
+  return out;
+}
+
+/** Horizontal scroll with word units: one glyph of the strip. */
+export interface ScrollGlyph {
+  g: string;
+  /** Latin word grapheme: drawn proportionally (empty side columns trimmed) */
+  trim: boolean;
+  /** empty columns before this glyph */
+  gapBefore: number;
+}
+
+/** Nominal width of a proportional Latin letter, as a fraction of the
+ *  matrix size (median measured letter: ~8 of 16 columns). Only the scroll
+ *  timing uses it, so the timeline needs no rasterization. */
+export const SCROLL_LATIN_NOMINAL = 0.5;
+/** Width of a word space in a proportional scroll, as a fraction of the
+ *  matrix size (6 columns at 16). */
+export const SCROLL_SPACE = 0.375;
+
+/**
+ * Layout of a horizontal scroll strip when Latin words are units
+ * (`latinUnits: "word"`): Latin word graphemes are proportional with one
+ * column between letters of a word; whitespace becomes a word space of
+ * SCROLL_SPACE × size; everything else keeps its square glyph and the
+ * configured letter spacing. `nominalCols` is a raster-independent strip
+ * length used for the scroll duration (engine and timeline agree on it).
+ */
+export function latinScrollPlan(text: string, size: number, letterSpacing: number): { glyphs: ScrollGlyph[]; nominalCols: number } {
+  const glyphs: ScrollGlyph[] = [];
+  const space = Math.max(2, Math.round(size * SCROLL_SPACE));
+  const nominal = Math.max(1, Math.round(size * SCROLL_LATIN_NOMINAL));
+  let nominalCols = 0;
+  let pendingSpace = false;
+  let prevLatin = false;
+  for (const token of tokenizeLatin(text)) {
+    if (token.kind === "space") { pendingSpace = glyphs.length > 0; continue; }
+    const gs = token.kind === "latin" ? segmentGraphemes(token.text) : [token.text];
+    gs.forEach((g, i) => {
+      const gap = glyphs.length === 0 ? 0
+        : pendingSpace ? space
+        : token.kind === "latin" && i > 0 ? 1
+        : token.kind === "latin" || prevLatin ? Math.max(1, letterSpacing)
+        : letterSpacing;
+      const trim = token.kind === "latin";
+      glyphs.push({ g, trim, gapBefore: gap });
+      nominalCols += gap + (trim ? nominal : size);
+      pendingSpace = false;
+    });
+    prevLatin = token.kind === "latin";
+  }
+  return { glyphs, nominalCols };
 }

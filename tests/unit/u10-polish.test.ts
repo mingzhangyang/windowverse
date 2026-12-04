@@ -11,6 +11,7 @@ import { LETTER_FONT_DIR, LETTER_FONT_SLICES } from "../../src/app/letterFontDat
 import { LETTER_SERIF_STACK, letterFontChars, letterFontFiles, registerLetterFont } from "../../src/app/letterFont";
 import { CHROME_ACCENTS, chromeVars } from "../../src/app/chromeTheme";
 import { cueFor, litKey, noteFrequency, THEME_TONES, type SoundClock } from "../../src/app/sound";
+import { classicShowConfig } from "./classicShow";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
@@ -149,7 +150,7 @@ describe("sound", () => {
 
   it("follows the real schedule: one cue per unit and per loop pass", async () => {
     const engine = new CityLightEngineImpl();
-    await engine.load(createDefaultShowConfig());
+    await engine.load(classicShowConfig());
     let elapsed = 0;
     const clock: SoundClock = {
       isPlaying: true,

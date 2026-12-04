@@ -50,10 +50,16 @@ async function pause(page: Page): Promise<void> {
 test.describe("English browser", () => {
   test.use({ locale: "en-US" });
 
-  test("the starter lights Miss, you and ♡ as three whole units", async ({ page }) => {
+  test("the starter scrolls; per character it lights Miss, you and ♡ as three whole units", async ({ page }) => {
     await page.goto("/");
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    // Scroll is the default; the hint about word units shows only where they apply.
+    await expect(page.locator("#pbMode")).toHaveValue("scroll");
+    await openEditorPane(page, "write");
+    await expect(page.locator("#wordHint")).toBeHidden();
+    await expect(page.locator("#text")).toHaveAttribute("aria-describedby", "textError");
+    await page.locator("#pbMode").selectOption("per-char");
     await expect(page.locator("#clock")).toContainText("/ 9.0s");
     await pause(page);
     const seen: string[] = [];
@@ -72,6 +78,7 @@ test.describe("English browser", () => {
     await page.goto("/");
     await editorReady(page);
     await openEditorPane(page, "write");
+    await page.locator("#pbMode").selectOption("per-char");
     await page.locator("#text").fill("wonderful");
     await expect(page.locator("#clock")).toContainText("/ 3.0s");
     await waitForTextLink(page, "wonderful");
@@ -90,6 +97,7 @@ test("Chinese editor explains English words under the message field", async ({ p
   await page.goto("/");
   await editorReady(page);
   await openEditorPane(page, "write");
+  await page.locator("#pbMode").selectOption("per-char");
   await expect(page.locator("#wordHint")).toHaveText("英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。");
   // Chinese text needs no word units, so the link stays as short as before.
   await page.locator("#text").fill("生日快乐");
@@ -97,9 +105,26 @@ test("Chinese editor explains English words under the message field", async ({ p
   expect("latinUnits" in config.playback).toBe(false);
 });
 
+test("scrolling English is proportional: close letters, a narrow word space", async ({ page }) => {
+  await page.goto("/");
+  await editorReady(page);
+  await openEditorPane(page, "write");
+  await expect(page.locator("#pbMode")).toHaveValue("scroll");
+  await page.locator("#text").fill("Hello world");
+  const config = await waitForTextLink(page, "Hello world");
+  expect(config.playback.mode).toBe("scroll");
+  expect(config.playback.latinUnits).toBe("word");
+  // Square glyphs would take 11 × 16 + 10 × 2 = 196 columns (≈ 26 s with
+  // this city); proportional letters need far fewer.
+  const total = Number(/\/ ([\d.]+)s/.exec((await page.locator("#clock").textContent()) ?? "")![1]);
+  expect(total).toBeLessThan(21);
+  await expect(page.locator("#noteLine")).toHaveText("");
+});
+
 test("an older link with English text still plays letter by letter", async ({ page }) => {
+  // Links made before scroll became the default are per-char.
   const base = createDefaultShowConfig();
-  const old = { ...base, title: "Hi you", scenes: [{ text: "Hi you" }] };
+  const old = { ...base, title: "Hi you", scenes: [{ text: "Hi you" }], playback: { ...base.playback, mode: "per-char" as const } };
   const encoded = await encodeShowConfig(old);
   await openFresh(page, `/#c=${encodeURIComponent(encoded)}`);
   await editorReady(page);

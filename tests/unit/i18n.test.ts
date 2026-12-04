@@ -54,7 +54,7 @@ describe("copy tables", () => {
 });
 
 describe("starter show per language", () => {
-  it("Chinese keeps the engine default; English lights 'Miss you ♡' word by word (U7)", async () => {
+  it("Chinese keeps the engine default (scroll); English carries word units (U7)", async () => {
     const { starterShowConfig, starterEditorState } = await import("../../src/app/editorState");
     const { createDefaultShowConfig, validateShowConfig } = await import("../../src/engine/config/showConfig");
     const { segmentSceneUnits } = await import("../../src/engine/animation/schedule");
@@ -63,12 +63,14 @@ describe("starter show per language", () => {
     const en = starterShowConfig("en");
     expect(validateShowConfig(en).ok).toBe(true);
     expect(en.title).toBe("Miss you ♡");
-    expect(en.playback.mode).toBe("per-char");
+    // Scroll is the default mode; the starter keeps word units for when the
+    // writer switches to a per-character mode.
+    expect(en.playback.mode).toBe("scroll");
     expect(en.playback.latinUnits).toBe("word");
-    expect(segmentSceneUnits(en.scenes[0]!.text, en.playback.mode, "", en.playback.latinUnits)).toEqual([
+    expect(segmentSceneUnits(en.scenes[0]!.text, "per-char", "", en.playback.latinUnits)).toEqual([
       { text: "Miss", kind: "word" }, { text: "you", kind: "word" }, { text: "♡", kind: "glyph" },
     ]);
     expect(starterEditorState("en").text).toBe("Miss you ♡");
-    expect((await encodeShowConfig(en)).length).toBeLessThan(36);
+    expect((await encodeShowConfig(en)).length).toBeLessThan(48);
   });
 });

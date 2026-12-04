@@ -1,11 +1,12 @@
 // Firework units (U7): a Latin word longer than eight letters is written in
 // the sky above the skyline by firework sparks.
 //
-//   launch  shell rises from the street with a trail          ~0.6 s
-//   burst   one flash, radial sparks                           ~0.4 s
-//   form    sparks decelerate onto the word's dot targets      ~1.0 s
+//   launch  shell rises from the street with a trail          ~0.45 s
+//   burst   one flash, radial sparks                           ~0.3 s
+//   form    sparks decelerate onto the word's dot targets      ~0.75 s
 //   hold    gentle twinkle and droop                           configured hold
-//   exit    willow fall and fade                               configured exit
+//   exit    the word dims slightly, then willow fall and fade  configured exit
+//           (the first 40% keeps the word's shape)
 //
 // Everything here is closed-form in segment-local time with seeded
 // randomness (show seed, unit index, dot index): there is no simulation
@@ -20,7 +21,7 @@ import type { BrightnessMatrix } from "../glyph/glyph";
 import { MAX_FLASH_HZ, clamp01, easeInOut, easeOutCubic } from "../animation/effects";
 
 /** Full launch+burst+form time when the phases allow it (ms). */
-export const FIREWORK_BUILD_MS = 2000;
+export const FIREWORK_BUILD_MS = 1500;
 /** Preferred delay between successive shells; compressed for short phases. */
 export const FIREWORK_SHELL_DELAY_MS = 450;
 /** Hard particle budget per frame, including rockets and willow trails. */
@@ -53,6 +54,10 @@ export function maxFireworkPages(graphemeCount: number): number {
   return Math.max(1, full * chunkPages(MAX_PAGE_LETTERS) + (rest ? chunkPages(rest) : 0));
 }
 const PHASES = { launch: 0.3, burst: 0.2, form: 0.5 } as const;
+/** Share of the exit during which the formed word only dims (by WILLOW_DIM)
+ *  before the willow fall begins. */
+const WILLOW_DELAY = 0.4;
+const WILLOW_DIM = 0.15;
 
 export interface FireworkDot { x: number; y: number; b: number }
 export interface FireworkShell {
@@ -356,11 +361,12 @@ function planFireworkPage(
 export interface FireworkTiming { enterMs: number; holdMs: number; exitMs: number }
 
 /** Launch+burst+form time for a unit: the enter phase, stretched into the
- *  hold (up to half of it) so the build can approach FIREWORK_BUILD_MS.
+ *  hold (up to 40% of it) so the build can approach FIREWORK_BUILD_MS. Kept
+ *  short so that most of the hold shows the finished, readable word.
  *  The schedule separately reserves enough time for potential pages,
  *  identically for facade words and fireworks. */
 export function fireworkBuildMs(t: FireworkTiming): number {
-  return Math.max(t.enterMs, Math.min(FIREWORK_BUILD_MS, t.enterMs + t.holdMs * 0.5));
+  return Math.max(t.enterMs, Math.min(FIREWORK_BUILD_MS, t.enterMs + t.holdMs * 0.4));
 }
 
 /** Select a page by absolute segment time, independent of seek history. */
@@ -431,6 +437,9 @@ export function fireworkAt(
   let trailBudget = FIREWORK_SPARK_BUDGET - plan.shells.reduce((sum, s) => sum + s.dots.length, 0);
 
   const exitU = localMs >= exitStart ? clamp01((localMs - exitStart) / Math.max(1, exitMs)) : 0;
+  // The word keeps its shape (dimming a little) for the first part of the
+  // exit, so it is still readable as it begins to go; then the willow falls.
+  const fallU = clamp01((exitU - WILLOW_DELAY) / (1 - WILLOW_DELAY));
   const holdU = localMs >= build ? clamp01((localMs - build) / Math.max(1, exitStart - build)) : 0;
   const droop = pY * 0.45;
 
@@ -464,9 +473,9 @@ export function fireworkAt(
       if (exitU <= 0) return { x, y, fade: 1 };
       const fall = Math.max(pY * 6, y * (0.22 + 0.16 * rnd(plan.key, si, i, 5)));
       return {
-        x: x + (rnd(plan.key, si, i, 6) - 0.5) * pX * 3 * exitU,
-        y: y - fall * exitU * exitU,
-        fade: Math.pow(1 - exitU, 1.6),
+        x: x + (rnd(plan.key, si, i, 6) - 0.5) * pX * 3 * fallU,
+        y: y - fall * fallU * fallU,
+        fade: (1 - WILLOW_DIM * Math.min(1, exitU / WILLOW_DELAY)) * Math.pow(1 - fallU, 1.6),
       };
     };
     // --- target sparks: burst out, decelerate onto the dots ---
@@ -489,9 +498,11 @@ export function fireworkAt(
         a = 0.7 + 0.3 * r3;
       } else if (tb < formStart + formMs) {
         const u = clamp01((tb - formStart) / Math.max(1, formMs));
-        const e = easeOutCubic(u);
+        // Quintic ease-out: the sparks settle early in the form phase, so
+        // the word is legible well before the phase ends.
+        const e = 1 - Math.pow(1 - u, 5);
         // A slight arc, so sparks swirl in rather than slide.
-        const bend = Math.sin(u * Math.PI) * (r3 - 0.5) * pY * 4;
+        const bend = Math.sin(u * Math.PI) * (1 - e) * (r3 - 0.5) * pY * 8;
         x = bx + (d.x - bx) * e + bend * (pX / pY) * 0.3;
         y = by - pY * 0.6 + (d.y - (by - pY * 0.6)) * e + bend;
         a = (0.75 + 0.25 * u) * (0.85 + 0.15 * d.b);
@@ -504,12 +515,12 @@ export function fireworkAt(
       }
       const w = willow(x, y, i);
       out.sparks.push({ x: w.x, y: w.y, a: Math.min(1, a) * w.fade, r: 1 });
-      if (exitU > 0 && exitU < 1 && i % 2 === 0) {
+      if (fallU > 0 && fallU < 1 && i % 2 === 0) {
         // willow streaks: two fading points above the falling spark
         for (const back of [0.05, 0.1]) {
           if (trailBudget <= 0) break;
           trailBudget--;
-          const ub = Math.max(0, exitU - back);
+          const ub = Math.max(0, fallU - back);
           const fall = Math.max(pY * 6, y * (0.22 + 0.16 * rnd(plan.key, si, i, 5)));
           out.sparks.push({ x: w.x, y: y - fall * ub * ub, a: Math.min(1, a) * w.fade * (0.4 - back * 2), r: 0.6 });
         }

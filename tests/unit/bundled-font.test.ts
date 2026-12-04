@@ -75,9 +75,13 @@ describe("share links leave out snapshots the bundled font makes unnecessary", (
 
   it("the default show shares as a bare-settings link with no snapshot notice", async () => {
     const links = await buildShareLinks(createDefaultShowConfig(), "https://skyletter.orangely.xyz", "/", embedded, drawn);
-    expect(links.playUrl).toBe("https://skyletter.orangely.xyz/#p=b.AAA");
+    const payload = /#p=(b\.[A-Za-z0-9_-]+)$/.exec(links.playUrl)?.[1];
+    expect(payload).toBeDefined();
+    expect(payload!.length).toBeLessThan(40);
     expect(links.snapshotOmitted).toBe(false);
-    expect((await decodeShowConfig("b.AAA")).glyphSnapshots).toBeUndefined();
+    const decoded = await decodeShowConfig(payload!);
+    expect(decoded.glyphSnapshots).toBeUndefined();
+    expect(decoded).toEqual(createDefaultShowConfig());
   });
 });
 

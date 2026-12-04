@@ -10,10 +10,11 @@ import { ART_DIRECTION } from "../../src/engine/themes/artDirection";
 import { HUSH_BETWEEN, HUSH_CEILING, hushedAmbientScale, hushLevelAt } from "../../src/engine/animation/hush";
 import { buildSchedule, scheduleAt } from "../../src/engine/animation/schedule";
 import { REFLECTION_GLOW_ALPHA, TEXT_GLOW_ALPHA, reflectionShimmer, type FrameResult } from "../../src/engine/renderer/renderer";
+import { classicShowConfig } from "./classicShow";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
-const base = createDefaultShowConfig();
+const base = classicShowConfig();
 async function load(over: Partial<ShowConfig> = {}) {
   const e = new CityLightEngineImpl();
   await e.load({ ...base, ...over });

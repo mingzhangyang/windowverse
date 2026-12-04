@@ -21,6 +21,9 @@ export class Player {
   readonly engine: CityLightEngineImpl;
   /** Stage aspect (width / height) used when the canvas has no CSS height. */
   aspectRatio = 16 / 9;
+  /** Backing-store pixel budget (fitCanvasSize's default when undefined).
+   *  The recipient lowers it for an enlarged full-bleed stage. */
+  maxPixels: number | undefined;
   /** When set, the adaptive quality scaler is pinned to this level. */
   private qualityOverride: 0 | 1 | 2 | null = null;
   private raf: number | null = null;
@@ -67,7 +70,7 @@ export class Player {
   fit(): void {
     const cssW = this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 960;
     const cssH = this.canvas.clientHeight || Math.round(cssW / this.aspectRatio);
-    const fit = fitCanvasSize(cssW, cssH, window.devicePixelRatio || 1, 2);
+    const fit = fitCanvasSize(cssW, cssH, window.devicePixelRatio || 1, 2, this.maxPixels);
     if (this.canvas.width !== fit.width || this.canvas.height !== fit.height) {
       this.engine.resize(fit.width, fit.height);
     }

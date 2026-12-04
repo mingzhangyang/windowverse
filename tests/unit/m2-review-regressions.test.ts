@@ -7,11 +7,12 @@ import { effectiveTimelineMs } from "../../src/engine/animation/schedule";
 import { morphPlacements } from "../../src/engine/animation/animator";
 import { easeInOut } from "../../src/engine/animation/effects";
 import type { MapResult } from "../../src/engine/mapping/mapper";
+import { classicShowConfig } from "./classicShow";
 
 describe("M2 review regressions", () => {
   it("rejects empty effective segments at validation, sharing and engine load", async () => {
     for (const [mode, text] of [["per-word", "|"], ["per-word", "   "], ["per-line", "\n|"]] as const) {
-      const c = createDefaultShowConfig();
+      const c = classicShowConfig();
       c.scenes = [{ text }];
       Object.assign(c.playback, { mode, segmentSeparator: "|" });
       expect(validateShowConfig(c).ok).toBe(false);
@@ -22,7 +23,7 @@ describe("M2 review regressions", () => {
     }
   });
   it("bounds expanded, fallback, override and scroll timelines", async () => {
-    const c = createDefaultShowConfig();
+    const c = classicShowConfig();
     c.scenes = [{ text: "A".repeat(100), durationMs: 10000 }];
     Object.assign(c.playback, { enterMs: 10000, holdMs: 10000, exitMs: 10000 });
     c.city.layout = "single-tower";
@@ -46,7 +47,7 @@ describe("M2 review regressions", () => {
     expect(1000 * MAX_PLAYBACK_SPEED / TWINKLE_PERIOD_MS).toBeLessThanOrEqual(MAX_FLASH_HZ);
     for (const effect of ["breathe", "heartbeat", "twinkle", "gradient-flow", "building-wave", "color-cycle", "stroke-flow"] as const)
       expect(safeHoldEffect(effect, 1, 4)).toBe("static");
-    const c = createDefaultShowConfig();
+    const c = classicShowConfig();
     c.scenes = [{ text: "我" }];
     Object.assign(c.playback, { enter: "fade-in", hold: "breathe", holdMs: 400, speed: 1 });
     const e = new CityLightEngineImpl();
@@ -60,7 +61,7 @@ describe("M2 review regressions", () => {
     e.destroy();
   });
   it("keeps target strokes lit across morph boundaries including wrap", async () => {
-    const c = createDefaultShowConfig();
+    const c = classicShowConfig();
     c.scenes = [{ text: "我" }, { text: "想" }];
     Object.assign(c.playback, { enter: "fade-in", hold: "static", exit: "morph" });
     const e = new CityLightEngineImpl();
@@ -94,7 +95,7 @@ describe("M2 review regressions", () => {
     }
   });
   it("preserves incoming loop morph when seeking, but replay starts cold", async () => {
-    const c = createDefaultShowConfig();
+    const c = classicShowConfig();
     c.scenes = [{ text: "我" }, { text: "想" }];
     Object.assign(c.playback, { loop: true, enter: "fade-in", hold: "static", exit: "morph" });
     const e = new CityLightEngineImpl();
@@ -114,7 +115,7 @@ describe("M2 review regressions", () => {
     e.destroy();
   });
   it("bounds transport position across cycles and non-loop end", async () => {
-    const c = createDefaultShowConfig();
+    const c = classicShowConfig();
     const e = new CityLightEngineImpl();
     await e.load(c);
     let now = 1000;
@@ -136,7 +137,7 @@ describe("M2 review regressions", () => {
     } finally { clock.mockRestore(); e.destroy(); }
   });
   it("keeps preset text color with explicit phase overrides", async () => {
-    const c = createDefaultShowConfig();
+    const c = classicShowConfig();
     c.scenes = [{ text: "我" }];
     Object.assign(c.playback, { preset: "future-pulse", enter: "fade-in", hold: "static", exit: "fade" });
     const e = new CityLightEngineImpl();

@@ -26,9 +26,9 @@ test.describe("English browser", () => {
     await expect(page.locator("#unitLine")).toContainText("Lighting:");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("Midnight Gold");
     await expect(page.locator("#text")).toHaveAttribute("placeholder", "e.g. Miss you");
-    // English visitors start with an English show, lit word by word (U7).
+    // English visitors start with an English show, scrolling (the default).
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
-    await expect(page.locator("#pbMode")).toHaveValue("per-char");
+    await expect(page.locator("#pbMode")).toHaveValue("scroll");
     await expect(page.locator("#unitLine")).toContainText(/Lighting: [Misyou♡ ]/);
     await expect(page.locator("#noteLine")).toHaveText("");
     expect(await panelCopy(page)).not.toMatch(CJK);
@@ -44,7 +44,7 @@ test.describe("English browser", () => {
     await expect(toggle).toHaveText("EN");
     // The untouched starter show follows the language.
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
-    await expect(page.locator("#pbMode")).toHaveValue("per-char");
+    await expect(page.locator("#pbMode")).toHaveValue("scroll");
 
     // The choice sticks across reloads, then switches back cleanly.
     await page.reload();

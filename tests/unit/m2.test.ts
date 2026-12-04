@@ -15,8 +15,9 @@ import {
 } from "../../src/engine/animation/schedule";
 import { analyzeMorph, buildContexts, computeAnimatedFrame, morphPlacements } from "../../src/engine/animation/animator";
 import { buildStrip, facadeColumns, scrollOffsetAt, scrollPlacements } from "../../src/engine/mapping/scroll";
+import { classicShowConfig } from "./classicShow";
 
-const base = createDefaultShowConfig();
+const base = classicShowConfig();
 function cfgWith(patch: Partial<ShowConfig>): ShowConfig {
   return { ...base, ...patch };
 }

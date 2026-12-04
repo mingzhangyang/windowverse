@@ -7,10 +7,11 @@ import { buildSchedule, scheduleAt } from "../../src/engine/animation/schedule";
 import { canPulseHush, hushScaleAt, hushedAmbientScale, meanLit } from "../../src/engine/animation/hush";
 import { ambientBrightnessAt } from "../../src/engine/renderer/renderer";
 import { ART_DIRECTION } from "../../src/engine/themes/artDirection";
+import { classicShowConfig } from "./classicShow";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
-const base = createDefaultShowConfig();
+const base = classicShowConfig();
 const snapshot = (char: string, brightness: number) => ({
   char, size: 16, width: 16, height: 16, fontId: "test", glyphVersion: base.glyphVersion,
   data: Array<number>(256).fill(brightness),

@@ -75,6 +75,9 @@ test("U2: mobile preview is cancelled on pane change and reduced motion draws on
 test("U2: mode-specific advanced settings preserve values when hidden", async ({ page }) => {
   await page.goto("/");
   await editorReady(page);
+  // Scroll is the default mode: its direction setting is shown.
+  await expect(page.locator("#pbMode")).toHaveValue("scroll");
+  await page.locator("#pbMode").selectOption("per-char");
   await expect(page.locator("#writeAdvanced")).toBeHidden();
   await page.locator("#pbMode").selectOption("per-word");
   await openEditorPane(page, "write", true);
