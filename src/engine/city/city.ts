@@ -377,8 +377,8 @@ export function recommendLayout(opts: {
   const word = opts.facadeWordLetters ?? 0;
   if (mode === "scroll") return "skyline";
   if ((mode === "per-char" || mode === "per-word") && (word > 0 || opts.skyWords)) {
-    // Proportional letters, 2–3 per building: longer words need the 4–5
-    // building group; short words fit the twin towers, whose tall roofs
+    // Proportional letters, 2–3 per building: longer words (up to 8
+    // letters, so up to 4 towers) need the 4–5 building group; short words fit the twin towers, whose tall roofs
     // leave little sky — a show with fireworks takes the lower skyline.
     if (word > 2) return "continuous-group";
     return opts.skyWords ? "skyline" : "twin-towers";

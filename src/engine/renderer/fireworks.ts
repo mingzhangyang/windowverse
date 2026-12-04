@@ -1,4 +1,4 @@
-// Firework units (U7): a Latin word longer than six letters is written in
+// Firework units (U7): a Latin word longer than eight letters is written in
 // the sky above the skyline by firework sparks.
 //
 //   launch  shell rises from the street with a trail          ~0.6 s

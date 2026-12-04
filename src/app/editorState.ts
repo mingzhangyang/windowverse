@@ -138,7 +138,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
     },
   };
   // U7: a new or edited message lights English words whole (fireworks
-  // past six letters). Unchanged text keeps what the show had, so an
+  // past eight letters). Unchanged text keeps what the show had, so an
   // older letter-by-letter link replays the same after unrelated edits.
   if (!sameText) {
     if (hasLatinWords(text)) candidate.playback.latinUnits = "word";

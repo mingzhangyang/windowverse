@@ -7,7 +7,7 @@ import { segmentGraphemes } from "./glyph";
 
 /** Words with at most this many letters light up whole on the facade;
  *  longer words bloom as fireworks in the sky. */
-export const MAX_FACADE_WORD_LETTERS = 6;
+export const MAX_FACADE_WORD_LETTERS = 8;
 
 export type LatinUnits = "letter" | "word";
 export const LATIN_UNITS: readonly LatinUnits[] = ["letter", "word"];

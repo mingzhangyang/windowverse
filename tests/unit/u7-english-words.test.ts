@@ -46,17 +46,17 @@ describe("tokenizer", () => {
 });
 
 describe("typed playback units", () => {
-  it("per-char: ≤6 letters is a word, 7+ a firework, whitespace is a separator", () => {
-    expect(segmentSceneUnits("我 love 你 forever", "per-char", "", "word")).toEqual([
+  it("per-char: ≤8 letters is a word, 9+ a firework, whitespace is a separator", () => {
+    expect(segmentSceneUnits("我 love 你 wonderful", "per-char", "", "word")).toEqual([
       { text: "我", kind: "glyph" }, { text: "love", kind: "word" },
-      { text: "你", kind: "glyph" }, { text: "forever", kind: "firework" },
+      { text: "你", kind: "glyph" }, { text: "wonderful", kind: "firework" },
     ]);
-    expect(segmentSceneUnits("Missed Wonder", "per-char", "", "word").map((u) => u.kind)).toEqual(["word", "word"]);
-    expect(segmentSceneUnits("Missing", "per-char", "", "word").map((u) => u.kind)).toEqual(["firework"]);
+    expect(segmentSceneUnits("forever Jennifer Missed", "per-char", "", "word").map((u) => u.kind)).toEqual(["word", "word", "word"]);
+    expect(segmentSceneUnits("Mingzhang", "per-char", "", "word").map((u) => u.kind)).toEqual(["firework"]);
   });
   it("per-word: separators decide segments; Latin words inside stand alone", () => {
     expect(segmentSceneUnits("生日/happy birthday/快乐", "per-word", "/", "word")).toEqual([
-      { text: "生日", kind: "glyph" }, { text: "happy", kind: "word" }, { text: "birthday", kind: "firework" }, { text: "快乐", kind: "glyph" },
+      { text: "生日", kind: "glyph" }, { text: "happy", kind: "word" }, { text: "birthday", kind: "word" }, { text: "快乐", kind: "glyph" },
     ]);
     expect(segmentSceneUnits("我love你", "per-word", "", "word").map((u) => u.text)).toEqual(["我", "love", "你"]);
   });
@@ -103,13 +103,23 @@ describe("proportional packing", () => {
     for (const r of runs) perBuilding.set(r.b, (perBuilding.get(r.b) ?? 0) + 1);
     expect(Math.max(...perBuilding.values())).toBeLessThanOrEqual(3);
   });
+  it("spreads letters evenly over the fewest buildings", () => {
+    const city = new CityGenerator().generate(20261129, 18, "skyline", 16, 16 / 9, { minDisplayCols: 19 });
+    // Greedy alone would give 3 + 2 + 2 + 1 here (4+8+4 fits 19 columns).
+    const map = mapWord(city, [4, 8, 4, 8, 8, 8, 8, 8].map(letter));
+    const perBuilding = new Map<string, Set<number>>();
+    for (const p of map.placements) (perBuilding.get(p.buildingId) ?? perBuilding.set(p.buildingId, new Set()).get(p.buildingId)!).add(p.col);
+    expect(perBuilding.size).toBe(4);
+    const counts = [...perBuilding.values()].map((cols) => [...cols].sort((a, z) => a - z).filter((c, i, a) => i === 0 || c !== a[i - 1]! + 1).length);
+    expect(Math.max(...counts) - Math.min(...counts)).toBeLessThanOrEqual(1);
+  });
   it("trims glyph columns but keeps the rows", () => {
     const m = [[0, 0, 1, 0], [0, 1, 1, 0]];
     expect(trimGlyphColumns(m)).toEqual([[0, 1], [1, 1]]);
   });
   it("reports firework when the facade cannot hold the word", () => {
     const city = new CityGenerator().generate(7, 18, "twin-towers", 16);
-    expect(mapWord(city, [12, 12, 12, 12, 12, 12].map(letter)).fallback).toBe("firework");
+    expect(mapWord(city, [12, 12, 12, 12, 12, 12, 12, 12].map(letter)).fallback).toBe("firework");
   });
 });
 
@@ -126,8 +136,13 @@ describe("auto layout", () => {
       ["Miss", "unit", "none"], ["you", "unit", "none"], ["♡", "unit", "none"],
     ]);
   });
+  it("7- and 8-letter names stay on the facade", async () => {
+    const e = await load(show("Michael Jennifer Xiaoming", {}, { city: { layout: "auto", buildingCount: 18 } }));
+    expect(e.units.map((u) => [u.text, u.kind])).toEqual([["Michael", "unit"], ["Jennifer", "unit"], ["Xiaoming", "unit"]]);
+    expect(e.autoFallbackNote).toBe("");
+  });
   it("a word the aspect cannot hold blooms as a firework and the editor is told", async () => {
-    const e = await load(show("WWWWWW", {}, { city: { layout: "twin-towers", buildingCount: 18 }, aspectRatio: "9:16" }));
+    const e = await load(show("WWWWWWWW", {}, { city: { layout: "twin-towers", buildingCount: 18 }, aspectRatio: "9:16" }));
     expect(e.units[0]!.kind).toBe("firework");
     expect(e.autoFallbackNote).toMatch(/firework/);
   });
@@ -142,10 +157,10 @@ describe("English shows on the engine", () => {
   });
   it("effectiveTimelineMs matches the built schedule", async () => {
     const cases = [
-      show("Miss you forever ♡"),
-      show("我 love 你 forever", { mode: "per-word" }),
+      show("Miss you forever, wonderful ♡"),
+      show("我 love 你 wonderful", { mode: "per-word" }),
       show("Congratulations on the new job, Ming! 恭喜", { holdMs: 2000 }, { aspectRatio: "9:16", city: { layout: "auto", buildingCount: 18 } }),
-      show("WWWWWW mmm", {}, { city: { layout: "twin-towers", buildingCount: 18 } }),
+      show("WWWWWWWW mmm", {}, { city: { layout: "twin-towers", buildingCount: 18 } }),
       show("hello 世界", { mode: "per-word" }, { city: { layout: "single-tower", buildingCount: 12 } }),
       { ...show("Miss you"), playback: { ...base.playback } }, // no field
     ];
@@ -170,7 +185,7 @@ describe("English shows on the engine", () => {
 });
 
 describe("firework unit", () => {
-  const cfg = show("forever", { holdMs: 2000 });
+  const cfg = show("wonderful", { holdMs: 2000 });
   it("is written in the sky above every roof it covers, with a bounded spark budget", async () => {
     const e = await load(cfg);
     const plan = e.units[0]!.firework!;

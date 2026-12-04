@@ -1,5 +1,5 @@
 // U7 · English words in the browser: the English starter lights Miss, you
-// and ♡ as three units; a word over six letters blooms as a firework in
+// and ♡ as three units; a word over eight letters blooms as a firework in
 // the sky; the editor explains it under the message field; older links
 // replay letter by letter.
 import { test, expect, type Page } from "@playwright/test";
@@ -49,23 +49,23 @@ test.describe("English browser", () => {
     }
     expect(seen.map((s) => s.replace(/^Lighting: /, "").split(" · ")[0])).toEqual(["Miss", "you", "♡"]);
     await openEditorPane(page, "write");
-    await expect(page.locator("#wordHint")).toHaveText("English words light up whole; words over 6 letters bloom as fireworks.");
+    await expect(page.locator("#wordHint")).toHaveText("English words light up whole; words over 8 letters bloom as fireworks.");
     await expect(page.locator("#text")).toHaveAttribute("aria-describedby", /wordHint/);
     expect((await decodeLink(page.url())).playback.latinUnits).toBe("word");
   });
 
-  test("a word over six letters blooms as a firework in the sky", async ({ page }) => {
+  test("a word over eight letters blooms as a firework in the sky", async ({ page }) => {
     await page.goto("/");
     await editorReady(page);
     await openEditorPane(page, "write");
-    await page.locator("#text").fill("forever");
+    await page.locator("#text").fill("wonderful");
     await expect(page.locator("#clock")).toContainText("/ 3.0s");
-    await expect.poll(async () => (await decodeLink(page.url())).scenes[0]!.text).toBe("forever");
+    await expect.poll(async () => (await decodeLink(page.url())).scenes[0]!.text).toBe("wonderful");
     await pause(page);
     await seekTo(page, 5);
     const before = await skyBrightPixels(page, 0.4);
     await seekTo(page, 640); // hold: the word is written in the sky
-    await expect(page.locator("#unitLine")).toContainText("forever");
+    await expect(page.locator("#unitLine")).toContainText("wonderful");
     const during = await skyBrightPixels(page, 0.4);
     expect(during).toBeGreaterThan(before + 400);
     await expect(page.locator("#noteLine")).toHaveText("");
@@ -76,7 +76,7 @@ test("Chinese editor explains English words under the message field", async ({ p
   await page.goto("/");
   await editorReady(page);
   await openEditorPane(page, "write");
-  await expect(page.locator("#wordHint")).toHaveText("英文单词会整词点亮，超过 6 个字母的单词以烟花绽放。");
+  await expect(page.locator("#wordHint")).toHaveText("英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。");
   // Chinese text needs no word units, so the link stays as short as before.
   await page.locator("#text").fill("生日快乐");
   await expect.poll(async () => (await decodeLink(page.url())).scenes[0]!.text).toBe("生日快乐");

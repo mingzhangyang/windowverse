@@ -82,7 +82,7 @@ is not guaranteed across this art refresh.
 
 ## U7 · Firework words
 
-A Latin word longer than six letters (or a short word the facade cannot
+A Latin word longer than eight letters (or a short word the facade cannot
 hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
 
 - **Layout** (`planFirework`, once per load): the word's proportional

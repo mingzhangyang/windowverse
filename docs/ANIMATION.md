@@ -85,7 +85,7 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
 - A Latin word is a run of Latin letters and ASCII digits, including inner
   `'`, `’` and `-` (don't, well-being). Trailing `! ? . ,` stay with the word
   but are not counted. "2026" counts 4.
-- **≤ 6 letters → `word`**: one unit, lit whole on the facade. Letters are
+- **≤ 8 letters → `word`**: one unit, lit whole on the facade. Letters are
   proportional (`trimGlyphColumns`: the square glyph minus its empty side
   columns; the 16 rows and the shared baseline are kept), packed greedily in
   reading order by `mapWord` (`mapping/mapper.ts`): whole letters per display
@@ -94,13 +94,17 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
   letter sits at one world height (`rows.ts`). Shows with facade words get
   display towers of at least 19 columns (`WORD_DISPLAY_COLS`), so two
   ordinary letters share a tower (2–3 per building).
-- **> 6 letters → `firework`**: the word is written in the sky
+- **> 8 letters → `firework`**: the word is written in the sky
   (`renderer/fireworks.ts`, docs/RENDERING.md). A `word` the facade cannot
   hold (e.g. a 9:16 stage) becomes a firework too; the engine records it in
   `autoFallbackNote`/`skyFallbackWords` and the editor says so.
 - Whitespace separates units (it is not a blank unit); CJK, emoji and
   symbols keep per-grapheme units in per-char and their segment in
-  per-word. 「我 love 你 forever」 → 我 · love · 你 · forever (firework).
+  per-word. 「我 love 你 forever, wonderful」 → 我 · love · 你 · forever · wonderful (firework).
+  The plan said 6; 8 was chosen before release so most names (Michael,
+  Jennifer, Xiaoming…) stay on the facade: in a 159-name sample ≤6 covered
+  73%, ≤8 covered 96%, and every 7-letter and 12 of 14 8-letter names fit
+  four 19-column towers (all fit the 5-tower group).
 - `auto` layout: facade words of 3+ letters → `continuous-group` (4–5
   towers); 1–2 letters → `twin-towers`, or `skyline` when the show also has a
   firework (more sky).

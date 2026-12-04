@@ -42,7 +42,7 @@ export const HTML_EN: Record<string, string> = {
   "文字": "Text",
   "想要点亮的话": "Your message",
   "例如：我想你了": "e.g. Miss you",
-  "英文单词会整词点亮，超过 6 个字母的单词以烟花绽放。": "English words light up whole; words over 6 letters bloom as fireworks.",
+  "英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。": "English words light up whole; words over 8 letters bloom as fireworks.",
   // U2 creative choices
   "已自定义动画效果": "Custom animation effects",
   "示例演绎": "Motion sample",

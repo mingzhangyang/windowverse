@@ -106,6 +106,19 @@ export function mapWord(city:City, letters:BrightnessMatrix[], spacing=WORD_LETT
     }
     if(!ok)continue;
     if(i<letters.length)break; // later starts only see fewer buildings
+    // Greedy found the fewest buildings; now spread the letters evenly over
+    // them ("Jen nif er", not "Je nnif e r"): of every split into that many
+    // runs that still fits, keep the most even letter counts, then widths.
+    const k=ends.length; let bestEnds=ends; let bestCost=Infinity;
+    const tryCuts=(from:number,part:number,acc:number[])=>{
+      if(part===k-1){ const all=[...acc,letters.length]; let prev2=0; const counts:number[]=[]; const ws:number[]=[];
+        for(let q=0;q<all.length;q++){ const w=blockWidth(prev2,all[q]!); if(w>display[start+q]!.windowCols)return; counts.push(all[q]!-prev2); ws.push(w); prev2=all[q]!; }
+        const cost=(Math.max(...counts)-Math.min(...counts))*1000+(Math.max(...ws)-Math.min(...ws));
+        if(cost<bestCost){bestCost=cost;bestEnds=all;} return; }
+      for(let cut=from+1;cut<=letters.length-(k-1-part);cut++)tryCuts(cut,part+1,[...acc,cut]);
+    };
+    if(k>1&&letters.length<=12)tryCuts(0,0,[]);
+    ends.splice(0,ends.length,...bestEnds);
     let from=Infinity, to=-Infinity, prev=0;
     ends.forEach((end,n)=>{ const b=display[start+n]!; const w=blockWidth(prev,end); const left=offsets[start+n]!+Math.floor((b.windowCols-w)/2); from=Math.min(from,left); to=Math.max(to,left+w); prev=end; });
     const dist=Math.abs((from+to)/2-acc/2);
