@@ -66,3 +66,24 @@ explicit weather kind always wins, including `{kind: "clear", intensity: 0}`.
 The §19 default show uses `camera.mode: "auto"`, resolving to midnight-gold's
 slow-zoom-out, so the demo still ends on a slow pull-out as specified.
 Explicit camera modes remain unchanged when switching themes.
+
+
+## U3 art direction
+
+The six existing themes retain their IDs, default effects, text colors,
+water band/squash, weather kinds, and camera modes. Their new art profiles
+describe scene finishing, not user-facing parameters.
+
+| Theme | Direction |
+| --- | --- |
+| Midnight Gold | Ink-blue night, restrained champagne-lit horizon, warm distant lights |
+| Neon Future | Plum-indigo depth, cool cyan edges, restrained ambient accent palette |
+| Moonlit City | Silver-blue aerial perspective, softly modelled moon, quiet water |
+| Winter Letter | Slate and mauve dusk, warm sparse lamps, soft snow atmosphere |
+| Harbor Lights | Deep petroleum blue and teal, broad water with broken reflections |
+| Minimal Noir | Near-monochrome skyline, almost no decorative lamps or surface detail |
+
+Distant architecture and detailing scale by aspect/height, rather than
+fixed screen pixels, and are independently seeded. Art direction applies
+to the editor, recipient, export, preview canvas and generated theme
+covers through the common renderer; no new user settings or codec fields.

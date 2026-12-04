@@ -25,6 +25,14 @@ jobs:
       - run: npm test
       # Same command Cloudflare Pages runs; fails the PR before it can break a deploy.
       - run: npm run build
+      - name: Render U3 art direction review frames
+        run: node scripts/render-u3.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: u3-art-direction
+          path: test-results/u3-art-direction/
+          if-no-files-found: error
+          retention-days: 7
       - name: Check deploy artifacts referenced by manifest and meta tags
         run: |
           for f in index.html sw.js sw-build.js _headers manifest.webmanifest icon.svg \
