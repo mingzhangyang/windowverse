@@ -8,7 +8,8 @@
 //      editor (flushed only after the paste), and the recipient play view;
 //   3. capture every analytics report (never forwarded) per scenario, require
 //      at least one report from each, and fail if any report's URL, body or
-//      headers contain a marker, an encoded #c= payload, "#c=" or "play=1".
+//      headers contain a marker, an encoded share payload, "#c=", "#p=" or
+//      "play=1".
 // --bypass-csp: diagnostic only (e.g. before the CSP allows the beacon);
 //   strips the CSP in this browser and can never count as release acceptance.
 //
@@ -125,10 +126,11 @@ await p2.waitForTimeout(2500);
 await hide(p2);
 await p2.close({ runBeforeUnload: true });
 
-// Scenario 3: the recipient play view for link A.
+// Scenario 3: the recipient play view for link A (#p=, the play link the
+// share sheet hands out).
 const p3 = await ctx.newPage();
 scenarioOf.set(p3, "play");
-await p3.goto(B + "/" + hashA + "&play=1");
+await p3.goto(B + "/#p=" + hashA.slice(3));
 await p3.waitForSelector("#playChrome:not([hidden])", { timeout: 30000 });
 await p3.waitForTimeout(2500);
 await hide(p3);
@@ -144,6 +146,8 @@ const needles = {
   payloadB: decodeURIComponent(hashB.slice(3)).slice(3, 40),
   "#c=": "#c=",
   "%23c%3D": "%23c%3D",
+  "#p=": "#p=",
+  "%23p%3D": "%23p%3D",
   "play=1": "play=1",
 };
 let failed = false;

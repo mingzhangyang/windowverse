@@ -3,10 +3,27 @@
 ## Link format
 Everything travels in the URL fragment (nothing is sent to a server):
 - **Editor link**: `<origin><path>#c=<codec>` — opens the show in the editor (M4 behavior, unchanged).
-- **Play link**: `<origin><path>#c=<codec>&play=1` — opens the recipient play view.
-- The legacy `#s=<codec>` fragment is still accepted on read (both modes).
+- **Play link**: `<origin><path>#p=<codec>` — opens the recipient play view.
+- Older forms are still accepted on read: `#c=<codec>&play=1` (play view) and the legacy `#s=<codec>` fragment.
 
-`<codec>` is the M0 codec (gzip + base64url, `raw.` fallback) over the ShowConfig JSON.
+### Codec (`src/sharing/codec/codec.ts`, `src/sharing/codec/binary.ts`)
+Links are kept short so they don't look suspicious. The encoder builds every candidate below and ships the **shortest**; the decoder accepts all of them.
+
+**v3 numeric byte stream — `b.` (plain) / `d.` (deflate-raw)** — `binary.ts`
+- Every setting is a number: a fixed, append-only field table; enumerated settings (theme, effects, preset, camera, weather, aspect…) are an index into a **frozen** list (unknown values fall back to a literal string); integers are varints; unit values are thousandths, speed hundredths; `textColor` is one 24-bit number.
+- Header: a varint bitmask of fields that differ from the frozen base show, and one of base fields that are absent. The default show is `b.AAA`.
+- Scenes: one string split by code point when every scene is a single character; otherwise a list. The title costs one byte when it equals the scene text (what the editor produces).
+- Glyph snapshots: each char is an (offset, length) reference into the scene text; default metadata is one flag; cells are one byte each (16 levels, see below) at the end of the stream.
+- The encoder decodes its own output and compares it with the expected config; anything it cannot represent exactly (e.g. a non-integer seed, an unknown key) makes it fall back to v2.
+- Base64url is used rather than hex: it carries 6 bits per character, hex only 4 (hex would make links 1.5× longer).
+
+**v2 JSON diff — `z.`**: JSON diff against the frozen base (`null` removes a key), bare-string scenes, glyph cells in a binary tail after a NUL byte, deflate-raw.
+
+**v1 — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced if nothing newer works; still decoded.
+
+**Never edit the frozen base or reorder the field/enum tables** — old links would change meaning. Append only.
+
+Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
 ## Recipient play view
 Boots when the route carries the play flag (`src/app/playView.ts`):
@@ -17,19 +34,40 @@ Boots when the route carries the play flag (`src/app/playView.ts`):
 - A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
 
 ## Cross-device glyph determinism
-Share links created in the editor embed **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts.
+### Bundled font (primary)
+The site ships its own glyph font — **Noto Sans SC Bold** (SIL OFL 1.1, from `@fontsource/noto-sans-sc`), registered as `"SkyLetter Sans"` and first in the canvas font stack (`src/engine/glyph/bundledFont.ts`). Sender and recipient rasterize the same outlines, so glyphs it covers need **no snapshot** in the link.
+- 101 unicode-range slices (~15.6k code points: common/GB2312 CJK, Latin, punctuation, ♡★☺…; ~24 KB per slice, 2.5 MB in all) under `dist/fonts/noto-sans-sc-700-<version>/`, with the OFL text as `LICENSE.txt`. A show downloads only the slices its text needs (`loadBundledGlyphs`, awaited in `engine.load` before rasterizing; bounded at 4 s).
+- Outside `/assets/` on purpose: the service worker does not precache them at install; they are runtime-cached (stale-while-revalidate) once used, so a show seen online also plays offline. `_headers` marks `/fonts/*` immutable (the directory name carries the package version).
+- The coverage table is generated: `node scripts/gen-bundled-font.mjs` writes `src/engine/glyph/bundledFontData.ts` (~11 KB gzip in the bundle). `vite.config.ts` copies the slices from `node_modules` and fails the build if the package version and the table disagree — rerun the script after bumping the package.
+- The share sheet freezes what the stage actually drew (`engine.drawnGlyph(g)`, recorded per load): it skips a snapshot only for glyphs the stage drew from the loaded bundled font — one code point the font covers, with `document.fonts.check` true **at rasterization time**. A glyph drawn while its slice was missing (offline, slow network, the 4 s timeout) keeps the stage's own matrix in the link even if the slice finished loading afterwards, so recipient, poster and frame export match the stage.
+- Privacy note: the show text still never leaves the device, but the *slice* requests do reach the (same-origin) server, so its logs could show which ~100–200-character slices a show needed — a coarse hint, not the text.
+- Caveat: browsers anti-alias the same outline slightly differently; after 4× supersampling and the threshold curve this can at most flip a faint edge cell. Snapshots remain the exact mechanism for everything else.
 
-Wire packing (codec layer): snapshot cell data is quantized to one byte per cell (max error 1/510) and base64url-packed as `data64`; decoding restores the canonical `data: number[]` before validation. A raw `data` array is also accepted on decode. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
+### Glyph snapshots (fallback)
+Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice did not load — travel as **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts. Snapshots an incoming link already carries are kept when re-sharing.
+
+Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
 ### Length guard (never silent)
-`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Measured on `https://windowverse.pages.dev` — the pre-rename origin; production `https://skyletter.orangely.xyz` is one character longer — with the canvas glyph source (the browser path):
+`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
 
-| show | play URL | snapshot |
-| --- | --- | --- |
-| default 我想你了♡ (5 unique) | 1714 | included |
-| 生日快乐 (4 unique) | 1425 | included |
-| "Happy birthday to you" (12 unique) | 1893 | included |
-| 27-unique-char CN scroll text | 882 | **omitted by the guard** (would exceed 2000) |
+| show | v1 `gz.` + `&play=1` | v2 `z.` | v3 `b.`/`d.` |
+| --- | --- | --- | --- |
+| default 我想你了♡, with snapshots | 1715 | 571 | 495 |
+| 生日快乐, with snapshots | 1426 | 492 | 420 |
+| "Happy birthday to you", with snapshots | 1894 | 670 | 582 |
+| default show, no snapshots | 664 | 42 | 39 |
+| 生日快乐 + ten changed settings, no snapshots | — | ~430 | 100 |
+
+With the bundled font (browser, Chromium), links carry snapshots only for uncovered characters:
+
+| show | play URL |
+| --- | --- |
+| default 我想你了♡ | 39 (`…/#p=b.AAA`) |
+| 生日快乐 | 60 |
+| "Happy birthday to you" | 72 |
+| 27-character CN text | 172 |
+| 祝你生日快乐😀 (one emoji snapshot) | 227 |
 
 ## QR code
 `src/sharing/qr/qr.ts` is a vendored, dependency-free QR encoder (byte mode, ECC level M, automatic version 1–40, penalty-scored mask selection). The level-M RS block table and alignment positions are QR-spec data transcribed from qrcode-generator 1.4.4 (MIT, Kazuhiko Arase) with attribution in the file header. Verification: structural tests (finder/timing/format-info BCH/version-info BCH), zero-syndrome checks on every RS block, and an authoring-time independent decode of rendered codes with jsQR — including the full-length 1707-char default play link (version 34), which decoded byte-exact. If a link ever exceeds V40-M capacity, the share sheet hides the QR and says so (「链接过长，二维码不可用，请复制链接分享」).

@@ -288,9 +288,14 @@ export class CityGenerator {
     spec: BuildingSpec,
   ): Building {
     const style = TYPE_STYLE[spec.type];
-    const { width, height } = spec;
+    const { width } = spec;
     const cols = Math.max(4, Math.floor((width - MARGIN_X * 2 + GAP_X) / PITCH_X));
-    const rows = Math.max(6, Math.floor((height - MARGIN_Y * 2 + GAP_Y) / PITCH_Y));
+    const rows = Math.max(6, Math.floor((spec.height - MARGIN_Y * 2 + GAP_Y) / PITCH_Y));
+    // Display facades end exactly one margin below their last window row, so
+    // all display heights differ by whole row pitches and text spanning
+    // several of them lines up row for row (mapping/rows.ts). Same rows,
+    // the slack below the bottom row (< one pitch) is trimmed.
+    const height = spec.isDisplay ? MARGIN_Y * 2 + rows * PITCH_Y - GAP_Y : spec.height;
     const roof =
       spec.type === "stepped"
         ? "stepped"

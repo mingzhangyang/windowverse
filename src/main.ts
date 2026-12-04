@@ -14,7 +14,8 @@ import {
   LEGACY_DRAFT_KEY,
   aspectValue,
   configFromState,
-  defaultEditorState,
+  starterEditorState,
+  starterShowConfig,
   initialQualityLevel,
   parseDraft,
   qualityLevel,
@@ -37,7 +38,6 @@ import {
 import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
 import { setWebmDuration } from "./app/webmDuration";
 import {
-  createDefaultShowConfig,
   type PlaybackMode,
   type ShowConfig,
   type ThemeId,
@@ -51,6 +51,8 @@ import { bootPlayView } from "./app/playView";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
 import { encodeQr, drawQr } from "./sharing/qr/qr";
 import { POSTER_SIZES, drawPoster, posterHeadline, type PosterSizeId } from "./sharing/poster";
+import { t, localName, applyLanguage, getLang, setLang } from "./app/i18n";
+import { MESSAGES, type MessageKey } from "./app/strings";
 
 const $ = (id: string) => document.getElementById(id)!;
 const input = (id: string) => $(id) as HTMLInputElement;
@@ -59,23 +61,14 @@ const canvas = $("stage") as HTMLCanvasElement;
 const stageWrap = $("stageWrap");
 const panel = $("panel");
 
-const EFFECT_LABELS: Record<string, string> = {
-  "fade-in": "淡入", "city-awakens": "城市苏醒", "radar-scan": "雷达扫描",
-  "random-converge": "随机汇聚", "city-relay": "城市接力", current: "电流涌动",
-  domino: "多米诺", ripple: "涟漪扩散", starfall: "星辰坠落", sunrise: "日出升起",
-  static: "静止", breathe: "呼吸", "gradient-flow": "渐变流动", "color-cycle": "色彩循环",
-  "stroke-flow": "笔画流动", "building-wave": "楼宇波浪", heartbeat: "心跳", twinkle: "闪烁",
-  fade: "淡出", "random-dissolve": "随机消散", "reverse-scan": "反向扫描",
-  "gravity-fall": "重力坠落", "ripple-contract": "涟漪收缩",
-  "particle-disintegrate": "粒子分解", "layer-off": "分层熄灭", morph: "形变过渡",
-};
-const LAYOUT_LABELS: Record<string, string> = {
-  "single-tower": "单栋", "twin-towers": "双子塔", "continuous-group": "连续楼群", skyline: "天际线",
-};
-const PHASE_LABELS: Record<string, string> = { enter: "入场", hold: "停留", exit: "退场" };
+const effectLabel = (id: string): string => (`fx.${id}` in MESSAGES ? t(`fx.${id}` as MessageKey) : id);
+const layoutLabel = (id: string): string => (`layout.${id}` in MESSAGES ? t(`layout.${id}` as MessageKey) : id);
+const PHASE_KEYS: Record<string, MessageKey> = { enter: "phaseEnter", hold: "phaseHold", exit: "phaseExit" };
+const ASPECT_KEYS: Record<string, MessageKey> = { "16:9": "aspect169", "9:16": "aspect916", "1:1": "aspect11", "4:5": "aspect45" };
+const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"];
 
-let state: EditorState = defaultEditorState();
-let cfg: ShowConfig = createDefaultShowConfig();
+let state: EditorState = starterEditorState();
+let cfg: ShowConfig = starterShowConfig();
 let loaded = false;
 let hasLoadedOnce = false;
 let loadRevision = 0;
@@ -87,13 +80,13 @@ let scrubbing = false;
 
 const player = new Player(canvas, {
   onStatus: (s) => {
-    $("btnPlayPause").textContent = player.isPlayingIntent ? "⏸ 暂停" : "▶ 播放";
+    $("btnPlayPause").textContent = player.isPlayingIntent ? t("pause") : t("play");
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
     $("unitLine").textContent = s.unit
-      ? `正在点亮：${s.unit}${s.phase ? ` · ${PHASE_LABELS[s.phase] ?? s.phase}` : ""}`
+      ? t("lighting", { unit: s.unit }) + (s.phase ? ` · ${PHASE_KEYS[s.phase] ? t(PHASE_KEYS[s.phase]!) : s.phase}` : "")
       : "";
     $("metaLine").textContent =
-      `画质 ${["高", "中", "低"][s.quality]} · 布局 ${LAYOUT_LABELS[s.layout] ?? s.layout} · 字体 ${s.font}`;
+      t("metaLine", { quality: t(QUALITY_KEYS[s.quality] ?? "qualityHigh"), layout: layoutLabel(s.layout), font: s.font });
     $("noteLine").textContent = s.note;
     if (!scrubbing && s.durationMs > 0) {
       input("seek").value = String(Math.round((s.timeMs / s.durationMs) * 1000));
@@ -110,7 +103,7 @@ function fillOptions(sel: HTMLSelectElement, values: readonly string[], labels?:
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v;
-    o.textContent = labels?.get(v) ?? EFFECT_LABELS[v] ?? v;
+    o.textContent = labels?.get(v) ?? effectLabel(v);
     sel.appendChild(o);
   }
 }
@@ -128,7 +121,7 @@ function buildThemeCards(): void {
     dot.style.background = t.textColor;
     dot.style.color = t.textColor;
     const name = document.createElement("span");
-    name.textContent = t.nameZh;
+    name.textContent = localName(t);
     b.append(dot, name);
     b.onclick = () => {
       // A theme carries a default animation preset (§9): adopt it and its
@@ -149,7 +142,7 @@ function buildAspectSeg(): void {
   for (const a of ASPECT_PRESETS) {
     const b = document.createElement("button");
     b.dataset.aspect = a.id;
-    b.textContent = a.label;
+    b.textContent = ASPECT_KEYS[a.id] ? t(ASPECT_KEYS[a.id]!) : a.label;
     b.onclick = () => {
       state = { ...state, aspectRatio: a.id };
       syncDomFromState();
@@ -213,20 +206,20 @@ function readDomIntoState(): void {
 }
 
 function fmtMs(ms: number): string {
-  return `${(ms / 1000).toFixed(1)} 秒`;
+  return t("seconds", { n: (ms / 1000).toFixed(1) });
 }
 
 function updateRangeLabels(): void {
   $("enterMsVal").textContent = fmtMs(Number(input("enterMs").value) || 0);
   $("holdMsVal").textContent = fmtMs(Number(input("holdMs").value) || 0);
   $("exitMsVal").textContent = fmtMs(Number(input("exitMs").value) || 0);
-  $("buildingCountVal").textContent = `${input("buildingCount").value} 栋`;
+  $("buildingCountVal").textContent = t("buildings", { n: input("buildingCount").value });
   $("weatherIntensityVal").textContent = `${Math.round((Number(input("weatherIntensity").value) || 0) * 100)}%`;
 }
 
 function updateCharCount(): void {
   const st = textStats(state.text);
-  $("charCount").textContent = `${st.graphemes} 字 · ${st.codeUnits}/500`;
+  $("charCount").textContent = t("charCount", { chars: st.graphemes, units: st.codeUnits });
 }
 
 function syncDomFromState(): void {
@@ -273,8 +266,8 @@ function syncDomFromState(): void {
   const theme = getTheme(state.theme);
   input("textColor").value = state.textColor ?? theme.textColor;
   $("textColorNow").textContent = state.textColor
-    ? `自定义颜色 ${state.textColor}`
-    : `跟随主题 · ${theme.nameZh}`;
+    ? t("colorCustom", { color: state.textColor })
+    : t("colorTheme", { theme: localName(theme) });
   updateRangeLabels();
   updateCharCount();
 }
@@ -347,7 +340,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
     if (revision === loadRevision) {
       cfg = next;
       loaded = true;
-      canvas.setAttribute("aria-label", `灯光秀：${next.scenes.map((s) => s.text).join("")}`);
+      canvas.setAttribute("aria-label", t("stageLabel", { text: next.scenes.map((s) => s.text).join("") }));
       hasLoadedOnce = true;
       endLoadingVisual();
       // #stageError only carries the startup corrupt-link warning; it stays
@@ -357,12 +350,15 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
   } catch (e) {
     if (revision === loadRevision) {
       endLoadingVisual();
-      showStatus("无法播放：" + (e as Error).message);
+      showStatus(t("playFailed", { error: (e as Error).message }));
     }
   }
 }
 
 let applyTimer: number | undefined;
+// True once the stage shows a show opened from a share link: a language
+// switch must then never swap its text for the other language's starter.
+let showFromLink = false;
 function scheduleApply(delayMs: number): void {
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
@@ -386,6 +382,11 @@ function persistSoon(): void {
   }, 350);
 }
 
+interface MirrorMark { skyletterMirror: string; fromLink: boolean }
+function isMirrorOf(st: unknown, hash: string): st is MirrorMark {
+  return !!st && typeof st === "object" && (st as MirrorMark).skyletterMirror === hash;
+}
+
 async function syncUrl(): Promise<void> {
   const seq = ++urlSeq;
   const r = configFromState(state, cfg);
@@ -396,7 +397,11 @@ async function syncUrl(): Promise<void> {
     if (location.hash !== knownHash) return; // an unprocessed navigation wins
     if (decodingNav) return; // a pasted link is still decoding; it wins too
     const url = `#c=${encodeURIComponent(enc)}`;
-    if (location.hash !== url) history.replaceState(null, "", url);
+    // Tag the entry so a reload can tell this self-mirrored fragment from a
+    // link someone opened (history state survives reloads, not copies).
+    const mark: MirrorMark = { skyletterMirror: url, fromLink: showFromLink };
+    const st: unknown = history.state;
+    if (location.hash !== url || !isMirrorOf(st, url) || st.fromLink !== showFromLink) history.replaceState(mark, "", url);
     knownHash = location.hash;
   } catch {
     /* encoding is best-effort; the show itself is unaffected */
@@ -426,7 +431,7 @@ function applyLayout(): void {
 function togglePlay(): void {
   if (player.isPlayingIntent) {
     player.pause();
-    $("btnPlayPause").textContent = "▶ 播放";
+    $("btnPlayPause").textContent = t("play");
   } else {
     void applyConfig("play");
   }
@@ -542,7 +547,7 @@ async function openShareSheet(): Promise<void> {
   clearShareData();
   shareReturnFocus = document.activeElement instanceof HTMLElement && $("app").contains(document.activeElement)
     ? document.activeElement : $("btnShare");
-  $("shareStatus").textContent = "正在生成链接…";
+  $("shareStatus").textContent = t("shareGenerating");
   $("shareSheet").hidden = false;
   $("app").inert = true;
   $("shareClose").focus();
@@ -551,14 +556,17 @@ async function openShareSheet(): Promise<void> {
   try {
     if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) await applyConfig();
     if (!isCurrentShare(revision)) return;
-    if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) throw new Error("当前演出尚未加载");
-    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}));
+    if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) throw new Error(t("shareNotLoaded"));
+    // The link carries the glyphs the stage actually drew (so recipients,
+    // the poster and frame exports match it), minus those drawn from the
+    // loaded bundled font, which every device draws the same way.
+    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}), (g) => player.engine.drawnGlyph(g));
     if (!isCurrentShare(revision)) return;
     shareLinks = links;
   } catch (e) {
     if (!isCurrentShare(revision)) return;
     closeShareSheet();
-    showStatus("无法生成分享链接：" + (e as Error).message);
+    showStatus(t("shareFailed", { error: (e as Error).message }));
     return;
   }
   $("shareStatus").textContent = "";
@@ -614,10 +622,10 @@ async function copyShareLink(): Promise<void> {
     if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
     await navigator.clipboard.writeText(url);
     if (!isCurrentCopy()) return;
-    $("shareStatus").textContent = "已复制";
+    $("shareStatus").textContent = t("copied");
   } catch {
     if (!isCurrentCopy()) return;
-    $("shareStatus").textContent = "无法自动复制，请手动复制下方链接。";
+    $("shareStatus").textContent = t("copyManual");
     fallback.value = url;
     fallback.hidden = false;
     fallback.focus();
@@ -629,8 +637,8 @@ async function nativeShare(): Promise<void> {
   if (!shareLinks || !isCurrentShare(shareRevision) || typeof navigator.share !== "function") return;
   try {
     await navigator.share({
-      title: "天际来信 · SkyLetter",
-      text: "有些话，值得点亮一座城",
+      title: t("brand"),
+      text: t("tagline"),
       url: currentShareUrl(),
     });
   } catch {
@@ -668,7 +676,7 @@ async function savePoster(): Promise<void> {
   poster.toBlob((blob) => {
     if (!isCurrentShare(revision)) return;
     if (!blob) {
-      $("shareStatus").textContent = "海报生成失败，请重试";
+      $("shareStatus").textContent = t("posterFailed");
       return;
     }
     const a = document.createElement("a");
@@ -676,7 +684,7 @@ async function savePoster(): Promise<void> {
     a.download = `skyletter-poster-${sizeId.replace(":", "x")}.png`;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    $("shareStatus").textContent = "海报已保存";
+    $("shareStatus").textContent = t("posterSaved");
   }, "image/png");
 }
 
@@ -691,7 +699,7 @@ async function saveFrameImage(): Promise<void> {
   const shareConfig = shareLinks.config;
   const scale = Number(select("exportScale").value) as FrameExportScale;
   const format = select("exportFormat").value as FrameExportFormat;
-  $("shareStatus").textContent = "正在导出当前帧…";
+  $("shareStatus").textContent = t("frameExporting");
   try {
     const off = await renderFrameExportCanvas(
       shareConfig,
@@ -704,10 +712,10 @@ async function saveFrameImage(): Promise<void> {
     const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
     if (!isCurrentShare(revision)) return;
     downloadBlob(blob, exportFileName(state.text, shareConfig.theme, format));
-    $("shareStatus").textContent = "当前帧已保存";
+    $("shareStatus").textContent = t("frameSaved");
   } catch {
     if (!isCurrentShare(revision)) return;
-    $("shareStatus").textContent = "导出失败，请重试";
+    $("shareStatus").textContent = t("frameFailed");
   }
 }
 
@@ -766,21 +774,21 @@ async function startRecording(): Promise<void> {
         }
         if (!isCurrentRecording(session, revision)) return;
         downloadBlob(file, name);
-        finishRecordingUi(session, revision, "录像已保存");
+        finishRecordingUi(session, revision, t("recordSaved"));
       } catch {
-        finishRecordingUi(session, revision, "录像保存失败，请重试");
+        finishRecordingUi(session, revision, t("recordSaveFailed"));
       }
     })(),
-    onError: () => finishRecordingUi(session, revision, "录制失败，请重试"),
+    onError: () => finishRecordingUi(session, revision, t("recordFailed")),
   });
   recorder = session;
   setRecordUi();
-  $("recordProgress").textContent = "正在准备录制…";
+  $("recordProgress").textContent = t("recordPreparing");
   // Restart the show from zero, then record it live (§14 flow).
   await applyConfig("replay");
   if (!isCurrentRecording(session, revision)) return;
   if (!loaded || !session.start()) {
-    finishRecordingUi(session, revision, "录制启动失败");
+    finishRecordingUi(session, revision, t("recordStartFailed"));
     return;
   }
   startedAt = performance.now();
@@ -791,10 +799,10 @@ async function startRecording(): Promise<void> {
     if (!isCurrentRecording(session, revision)) return;
     const elapsed = player.engine.elapsedMs;
     $("recordProgress").textContent =
-      `录制中 ${(elapsed / 1000).toFixed(1)}s / ${(duration / 1000).toFixed(1)}s`;
+      t("recordProgress", { elapsed: (elapsed / 1000).toFixed(1), duration: (duration / 1000).toFixed(1) });
     if (duration > 0 && elapsed >= duration) {
       stopRecordTimer();
-      $("recordProgress").textContent = "正在生成录像…";
+      $("recordProgress").textContent = t("recordEncoding");
       recordedMs = performance.now() - startedAt;
       session.stop();
     }
@@ -806,7 +814,7 @@ function cancelRecording(): void {
   if (!session) return;
   const revision = shareRevision;
   session.cancel();
-  finishRecordingUi(session, revision, "已取消录制");
+  finishRecordingUi(session, revision, t("recordCancelled"));
 }
 
 // ---------------------------------------------------------------------------
@@ -868,7 +876,7 @@ function wireControls(): void {
 
   input("textColor").addEventListener("input", () => {
     state = { ...state, textColor: input("textColor").value };
-    $("textColorNow").textContent = `自定义颜色 ${state.textColor}`;
+    $("textColorNow").textContent = t("colorCustom", { color: state.textColor ?? "" });
     scheduleApply(220);
   });
   $("btnTextColorReset").addEventListener("click", () => {
@@ -929,18 +937,19 @@ function wireControls(): void {
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
+    showFromLink = false;
     input("shareUrlFallback").hidden = true;
     try {
       localStorage.removeItem(DRAFT_KEY);
       localStorage.removeItem(LEGACY_DRAFT_KEY);
     } catch { /* ignore */ }
-    state = defaultEditorState();
+    state = starterEditorState();
     syncDomFromState();
     player.setQualityOverride(null);
     applyLayout();
     history.replaceState(null, "", location.pathname);
     knownHash = location.hash;
-    void applyConfig("play", createDefaultShowConfig());
+    void applyConfig("play", starterShowConfig());
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1026,7 +1035,7 @@ async function decodeSharedHash(encoded: string): Promise<ShowConfig | null> {
 let hashNavSeq = 0;
 /** hashNavSeq of a link still being decoded (0: none). */
 let decodingNav = 0;
-const CORRUPT_LINK_MSG = "分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。";
+const corruptLinkMsg = () => t("corruptLinkDraft");
 
 /**
  * A link pasted into an already-open tab only changes the hash, which does
@@ -1058,7 +1067,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   if (nav !== hashNavSeq || location.hash !== destination) return;
   decodingNav = 0;
   if (!next) {
-    showStageError("分享链接已损坏或不完整，当前演出保持不变。点此关闭。");
+    showStageError(t("corruptLinkKeep"));
     persistSoon(); // the current show stays; mirror it back into the URL
     return;
   }
@@ -1071,13 +1080,34 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   hideStageError();
   const quality = state.quality;
   state = { ...stateFromConfig(next), quality };
+  // Back/Forward onto a fragment this tab mirrored itself restores that
+  // entry's provenance, exactly as a reload does (init); anything else is
+  // an opened link.
+  const st: unknown = history.state;
+  showFromLink = isMirrorOf(st, destination) ? st.fromLink : true;
   syncDomFromState();
   applyLayout();
   await applyConfig("play", next);
 }
 
+/** Re-render every piece of copy the editor built in TypeScript. */
+function relocalizeEditor(): void {
+  const toggle = $("langToggle");
+  toggle.textContent = t("langToggle");
+  toggle.setAttribute("aria-label", t("langToggleLabel"));
+  toggle.lang = getLang() === "en" ? "zh-CN" : "en";
+  fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
+    new Map(ANIMATION_PRESETS.map((p) => [p.id, localName(p)])));
+  fillOptions(select("enterFx"), ENTER_IDS);
+  fillOptions(select("holdFx"), HOLD_IDS);
+  fillOptions(select("exitFx"), EXIT_IDS);
+  buildThemeCards();
+  buildAspectSeg();
+}
+
 async function init(): Promise<void> {
-  // Recipient play links (#c=...&play=1) boot the minimal play view and
+  applyLanguage();
+  // Recipient play links (#p=..., or legacy #c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {
@@ -1085,13 +1115,26 @@ async function init(): Promise<void> {
     await bootPlayView(bootRoute.encoded);
     return;
   }
-  fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
-    new Map(ANIMATION_PRESETS.map((p) => [p.id, p.nameZh])));
-  fillOptions(select("enterFx"), ENTER_IDS);
-  fillOptions(select("holdFx"), HOLD_IDS);
-  fillOptions(select("exitFx"), EXIT_IDS);
-  buildThemeCards();
-  buildAspectSeg();
+  relocalizeEditor();
+  $("langToggle").addEventListener("click", () => {
+    // An untouched starter show follows the language (我想你了♡ <-> Miss you ♡);
+    // anything the user wrote or loaded from a link stays as it is.
+    const before = getLang();
+    const untouched = !showFromLink && JSON.stringify({ ...state, quality: "auto" }) === JSON.stringify(starterEditorState(before));
+    setLang(before === "en" ? "zh" : "en");
+    relocalizeEditor();
+    if (untouched) {
+      state = { ...starterEditorState(), quality: state.quality };
+      window.clearTimeout(applyTimer);
+      void applyConfig(undefined, starterShowConfig());
+    }
+    syncDomFromState();
+    player.emitStatus();
+    showStatus("");
+    // Re-validate so an inline text error shows in the new language.
+    const r = configFromState(state, cfg);
+    if (!r.ok) showTextError(r.errors[0] ?? "");
+  });
 
   let draft: EditorState | null = null;
   try {
@@ -1111,6 +1154,11 @@ async function init(): Promise<void> {
   const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
   const shareError = !!route.encoded && !shared;
   if (shared) {
+    // A fragment this tab mirrored itself (then reloaded) keeps the show's
+    // provenance: an untouched starter is still the starter. Any other
+    // fragment came from a link.
+    const st: unknown = history.state;
+    showFromLink = isMirrorOf(st, location.hash) ? st.fromLink : true;
     cfg = shared;
     state = stateFromConfig(cfg);
     // Shared show content wins; rendering quality is a local preference.
@@ -1150,7 +1198,7 @@ async function init(): Promise<void> {
   wireControls();
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
-  if (shareError) showStageError(CORRUPT_LINK_MSG);
+  if (shareError) showStageError(corruptLinkMsg());
   await applyConfig("play");
 }
 

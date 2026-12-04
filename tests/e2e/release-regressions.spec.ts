@@ -9,6 +9,15 @@ async function linkHash(title: string, extra: Partial<ShowConfig> = {}, play = f
   return "#c=" + encodeURIComponent(await encodeShowConfig(cfg)) + (play ? "&play=1" : "");
 }
 
+/** A legacy gzip (gz.) editor link: decoding it goes through DecompressionStream. */
+async function gzipLinkHash(title: string): Promise<string> {
+  const cfg = { ...createDefaultShowConfig(), title, scenes: [{ text: title }] };
+  const raw = new TextEncoder().encode(JSON.stringify(cfg));
+  const gz = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+  const b64 = btoa(Array.from(gz, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return "#c=gz." + b64;
+}
+
 const MIN_TARGET = 44; // §13: every touch target is at least 44×44 CSS px
 
 /**
@@ -399,7 +408,8 @@ test("navigating to a bare fragment retires a link that is still decoding", asyn
     const w = window as any;
     w.__decodeGate = new Promise<void>((resolve) => { w.__releaseDecode = resolve; });
   });
-  const pending = await linkHash("还在解码的信");
+  // Short links may decode without decompression; hold a gzip link instead.
+  const pending = await gzipLinkHash("还在解码的信");
   await page.evaluate((hash) => { location.hash = hash; }, pending);
   await expect.poll(() => page.evaluate(() => (window as any).__decodePending)).toBeGreaterThan(0);
   await page.evaluate(() => { location.hash = "#about"; }); // e.g. Back to an unrelated fragment

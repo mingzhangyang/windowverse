@@ -153,7 +153,8 @@ export class Player {
     else this.startIfReady();
   }
 
-  private emitStatus(): void {
+  /** Push the current status to onStatus now (e.g. after a UI language switch). */
+  emitStatus(): void {
     if (!this.onStatus) return;
     const e = this.engine;
     const t = e.elapsedMs;

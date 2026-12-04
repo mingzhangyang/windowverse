@@ -1,0 +1,181 @@
+// Share-link wire formats: v3 numeric byte stream ("b."/"d."), v2 JSON diff
+// ("z."), and the #p= play route. Old gz./raw. links and #c=...&play=1
+// routes must keep working.
+import { describe, it, expect } from "vitest";
+import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
+import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
+import { packBinary, unpackBinary, expectedAfterWire } from "../../src/sharing/codec/binary";
+import { buildShareLinks, collectSnapshots, parseShareRoute } from "../../src/sharing/share";
+import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
+
+const ORIGIN = "https://skyletter.orangely.xyz";
+const embedded = new EmbeddedGlyphSource();
+const b64url = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function compress(bytes: Uint8Array, format: CompressionFormat): Promise<Uint8Array> {
+  return new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream(format))).arrayBuffer());
+}
+/** smooth grayscale rasterizer, like a real font's anti-aliased edges */
+const gray = {
+  rasterize(g: string, size: number): number[][] {
+    const k = g.codePointAt(0)! % 7;
+    return Array.from({ length: size }, (_, y) => Array.from({ length: size }, (_, x) => {
+      const v = Math.max(0, 1 - Math.hypot(x - size / 2, y - size / 2 - k / 3) / (size / 2.2));
+      return Math.round(v * 1000) / 1000;
+    }));
+  },
+};
+
+/** a show with most settings changed from the defaults */
+function customized(): ShowConfig {
+  const d = createDefaultShowConfig();
+  return {
+    ...createTextShowConfig(d, "生日快乐"),
+    seed: 583921, theme: "neon-future", city: { layout: "twin-towers", buildingCount: 24 },
+    typography: { matrixSize: 24, letterSpacing: 3, lineSpacing: 1 },
+    lighting: { brightness: 0.9, glow: 0.6, ambient: 0.4 }, weather: { kind: "snow", intensity: 0.5 }, camera: { mode: "pan" },
+    playback: { ...d.playback, mode: "whole", speed: 1.5, preset: "festival", enter: "domino", hold: "color-cycle", exit: "particle-disintegrate", holdMs: 2000, loop: false, lowMotion: true, scrollDirection: "ttb", segmentSeparator: "/" },
+    aspectRatio: "9:16", textColor: "#ff88aa",
+  };
+}
+
+describe("share link v3 numeric format", () => {
+  it("encodes settings as numbers: default show and customized shows stay tiny", async () => {
+    const def = await encodeShowConfig(createDefaultShowConfig());
+    expect(def).toMatch(/^[bd]\./);
+    expect(def.length).toBeLessThan(8);
+    const custom = await encodeShowConfig(customized());
+    expect(custom).toMatch(/^[bd]\./);
+    expect(custom.length).toBeLessThan(90);
+    expect(await decodeShowConfig(custom)).toEqual(customized());
+  });
+
+  it("round-trips scene forms, titles, negative seeds and literal enum values", async () => {
+    const base = createDefaultShowConfig();
+    const cases: ShowConfig[] = [
+      createTextShowConfig(base, "👨‍👩‍👧 hi"),
+      { ...createTextShowConfig(base, "生日快乐"), title: "给妈妈" },
+      { ...base, seed: -7, scenes: [{ text: "春" }, { text: "夏秋", durationMs: 3000, enter: "ripple", hold: "twinkle", exit: "morph" }] },
+      { ...base, aspectRatio: "3:2", city: { layout: "mystery", buildingCount: 5 }, rendererVersion: "9.9.9" },
+    ];
+    for (const cfg of cases) {
+      const bin = packBinary(cfg);
+      expect(bin).not.toBeNull();
+      expect(unpackBinary(bin!)).toEqual(cfg);
+      expect(await decodeShowConfig(await encodeShowConfig(cfg))).toEqual(cfg);
+    }
+  });
+
+  it("packs snapshots, including literal chars and non-default metadata", async () => {
+    const cfg = createTextShowConfig(createDefaultShowConfig(), "Hi!");
+    const snaps = collectSnapshots(cfg, gray);
+    snaps.push({ ...snaps[0]!, char: "♥" }, { ...snaps[1]!, fontId: "other-font", glyphVersion: "v9" });
+    const withSnap = { ...cfg, glyphSnapshots: snaps };
+    const bin = packBinary(withSnap);
+    expect(bin).not.toBeNull();
+    expect(unpackBinary(bin!)).toEqual(expectedAfterWire(withSnap));
+  });
+
+  it("falls back to the JSON form for what it cannot represent exactly", async () => {
+    const base = createDefaultShowConfig();
+    for (const cfg of [
+      { ...base, seed: 1.5 },
+      { ...base, textColor: "#FF8800" },
+      { ...base, lighting: { ...base.lighting, glow: 0.12345 } },
+      { ...base, extra: 1 } as unknown as ShowConfig,
+    ]) {
+      expect(packBinary(cfg)).toBeNull();
+      const enc = await encodeShowConfig(cfg);
+      expect(enc.startsWith("z.")).toBe(true);
+      expect(await decodeShowConfig(enc)).toEqual(cfg);
+    }
+  });
+
+  it("rejects truncated or tampered byte streams", async () => {
+    const bin = packBinary({ ...customized(), glyphSnapshots: collectSnapshots(customized(), embedded) })!;
+    const enc = (b: Uint8Array) => "b." + b64url(b);
+    await expect(decodeShowConfig(enc(bin.subarray(0, 12)))).rejects.toThrow();
+    await expect(decodeShowConfig(enc(bin.subarray(0, bin.length - 1)))).rejects.toThrow("glyph");
+    const extra = new Uint8Array(bin.length + 1); extra.set(bin);
+    await expect(decodeShowConfig(enc(extra))).rejects.toThrow("glyph");
+    await expect(decodeShowConfig(enc(new Uint8Array([255, 255, 255, 255, 255, 255, 1, 0])))).rejects.toThrow();
+    await expect(decodeShowConfig(enc(new Uint8Array([8, 0, 99])))).rejects.toThrow(); // theme index out of range
+  });
+});
+
+describe("share link v2 JSON-diff format", () => {
+  it("round-trips configs that diverge from the base, including removed optional keys", async () => {
+    const base = createDefaultShowConfig();
+    // (the numeric format represents this too; the decoder must accept both)
+    const pb = { ...base.playback, mode: "scroll" as const, holdMs: 2100 };
+    delete pb.speed;
+    delete pb.preset;
+    const cfg: ShowConfig = {
+      ...createTextShowConfig(base, "生日快乐"),
+      seed: 42,
+      theme: "neon-future",
+      textColor: "#ff8800",
+      lighting: { ...base.lighting, glow: 0.55 },
+      playback: pb,
+    };
+    cfg.scenes = [{ text: "生日" }, { text: "快乐", durationMs: 4000, enter: base.playback.enter }];
+    const back = await decodeShowConfig(await encodeShowConfig(cfg));
+    expect(back).toEqual(cfg);
+    expect("speed" in back.playback).toBe(false);
+  });
+
+  it("packs grayscale snapshots: lit cells stay lit, brightness within 1/30", async () => {
+    const cfg = createTextShowConfig(createDefaultShowConfig(), "Hi!");
+    const withSnap = { ...cfg, glyphSnapshots: collectSnapshots(cfg, gray) };
+    const back = await decodeShowConfig(await encodeShowConfig(withSnap));
+    expect(back.glyphSnapshots).toHaveLength(withSnap.glyphSnapshots.length);
+    withSnap.glyphSnapshots.forEach((a, i) => {
+      const b = back.glyphSnapshots![i]!;
+      expect({ ...b, data: [] }).toEqual({ ...a, data: [] });
+      a.data.forEach((v, j) => {
+        expect(b.data[j]! > 0.05).toBe(v > 0.05);
+        if (v > 0.05) expect(Math.abs(b.data[j]! - v)).toBeLessThanOrEqual(1 / 30 + 0.001);
+        else expect(b.data[j]).toBe(0);
+      });
+    });
+  });
+
+  it("keeps non-default snapshot metadata", async () => {
+    const cfg = createDefaultShowConfig();
+    const snaps = collectSnapshots(cfg, embedded).map((s, i) => (i === 0 ? { ...s, fontId: "other-font", glyphVersion: "v9" } : s));
+    const back = await decodeShowConfig(await encodeShowConfig({ ...cfg, glyphSnapshots: snaps }));
+    expect(back.glyphSnapshots).toEqual(snaps);
+  });
+
+  it("rejects a glyph tail that does not match the snapshot list", async () => {
+    const enc = async (bytes: Uint8Array) => "z." + b64url(await compress(bytes, "deflate-raw"));
+    const json = new TextEncoder().encode(JSON.stringify({ $g: ["A"] }));
+    const short = new Uint8Array(json.length + 1 + 10); short.set(json);
+    await expect(decodeShowConfig(await enc(short))).rejects.toThrow("glyph");
+    const long = new Uint8Array(json.length + 1 + 257); long.set(json);
+    await expect(decodeShowConfig(await enc(long))).rejects.toThrow("glyph");
+    const hot = new Uint8Array(json.length + 1 + 256); hot.set(json); hot[json.length + 1] = 200;
+    await expect(decodeShowConfig(await enc(hot))).rejects.toThrow("glyph");
+  });
+
+  it("still decodes legacy gz. and raw. links", async () => {
+    const cfg = createTextShowConfig(createDefaultShowConfig(), "旧链接");
+    const json = new TextEncoder().encode(JSON.stringify(cfg));
+    expect(await decodeShowConfig("gz." + b64url(await compress(json, "gzip")))).toEqual(cfg);
+    expect(await decodeShowConfig("raw." + b64url(json))).toEqual(cfg);
+  });
+
+  it("default play link with glyph snapshots is a fraction of the old ~1.7k chars", async () => {
+    // was 1715 characters before the compact formats
+    const links = await buildShareLinks(createDefaultShowConfig(), ORIGIN, "/", gray);
+    expect(links.snapshotIncluded).toBe(true);
+    expect(links.playUrl).toMatch(/^https:\/\/skyletter\.orangely\.xyz\/#p=[bdz]\./);
+    expect(links.playUrl.length).toBeLessThan(700);
+    const route = parseShareRoute(new URL(links.playUrl).hash);
+    expect(route.play).toBe(true);
+    expect((await decodeShowConfig(route.encoded!)).glyphSnapshots).toHaveLength(5);
+  });
+
+  it("old #c=...&play=1 play links still route to the play view", () => {
+    expect(parseShareRoute("#c=gz.abc&play=1")).toEqual({ encoded: "gz.abc", play: true, legacy: false });
+  });
+});

@@ -9,6 +9,7 @@
 // columns, so text flows building to building without stretching).
 // Vertical scroll runs on the single widest display building, glyphs
 // stacked top-to-bottom, horizontally centered.
+import { alignedRowStarts } from "./rows";
 import type { City, Building } from "../city/city";
 import type { BrightnessMatrix } from "../glyph/glyph";
 import type { MapResult } from "./mapper";
@@ -103,9 +104,10 @@ export function scrollOffsetAt(progress: number, direction: ScrollDirection, str
 export function scrollPlacements(city: City, strip: GlyphStrip, offset: number, direction: ScrollDirection): MapResult {
   const placements: MapResult["placements"] = [];
   if (isHorizontal(direction)) {
-    const { buildings, offsets, totalCols, minRows } = facadeColumns(city);
+    const { buildings, offsets, totalCols } = facadeColumns(city);
     if (!buildings.length) return { placements, fallback: "scroll", reason: "no display buildings", usedCols: strip.cols, usedRows: strip.rows };
-    const rowOff = Math.floor((minRows - strip.rows) / 2);
+    // Same world height on every building, not the same row index (rows.ts).
+    const rowStart = alignedRowStarts(buildings, strip.rows);
     const locate = (logical: number): { b: Building; col: number } | null => {
       if (logical < 0 || logical >= totalCols) return null;
       for (let i = 0; i < buildings.length; i++) {
@@ -115,13 +117,13 @@ export function scrollPlacements(city: City, strip: GlyphStrip, offset: number, 
       return null;
     };
     for (let y = 0; y < strip.rows; y++) {
-      const row = rowOff + y;
-      if (row < 0) continue;
       for (let x = 0; x < strip.cols; x++) {
         const v = strip.data[y]![x]!;
         if (v <= 0.05) continue;
         const loc = locate(Math.floor(offset) + x);
-        if (!loc || row >= loc.b.windowRows) continue;
+        if (!loc) continue;
+        const row = rowStart.get(loc.b.id)! + y;
+        if (row < 0 || row >= loc.b.windowRows) continue;
         placements.push({ buildingId: loc.b.id, row, col: loc.col, brightness: v });
       }
     }

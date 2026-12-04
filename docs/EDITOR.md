@@ -93,7 +93,7 @@ after, it spans ~91px with correct proportions.
   stale debounce can never rewrite the hash back), then the new show is
   decoded and applied in place, keeping the local quality choice. A
   corrupt pasted link warns and leaves the current show alone. Switching
-  to or between play links (`&play=1`) reloads the page, since the
+  to or between play links (`#p=`, legacy `&play=1`) reloads the page, since the
   recipient view is a separate boot path. Our own URL mirroring uses
   `replaceState`, which never fires `hashchange`, and it only commits while
   the address bar still shows the fragment the editor last wrote or
@@ -117,3 +117,43 @@ after, it spans ~91px with correct proportions.
   and whenever a rebuild takes >180ms.
 - OS `prefers-reduced-motion` is OR-ed into the engine's reduced-motion
   flag alongside the config's low-motion toggle.
+
+## Interface language (中文 / English)
+- `src/app/i18n.ts` picks the language: a saved choice (`localStorage`
+  `skyletter.lang`) wins, otherwise the browser's first preferred language
+  (`zh`/`zh-*` → Chinese, anything else → English). Without a DOM (unit tests,
+  render scripts) it is Chinese.
+- `index.html` stays the Chinese source; `HTML_EN` in `src/app/strings.ts`
+  maps each Chinese text node / `aria-label` / `title` / `placeholder` to
+  English, and `applyStaticCopy` swaps them (keeping the originals, so
+  switching back is exact). Copy built in TypeScript goes through
+  `t(key, vars)` with the `MESSAGES` table. `tests/unit/i18n.test.ts` fails if
+  index.html gains Chinese copy without a translation or the tables drift.
+- The `EN` / `中文` button in the panel header switches in place (static copy,
+  selects, theme cards, aspect buttons, status lines) and remembers the choice.
+- Starter show (first visit, and Reset): Chinese gets the engine default
+  「我想你了♡」; English gets "Miss you ♡" letter by letter
+  (`starterShowConfig` in editorState.ts). Switching language swaps an
+  untouched starter show for the other language's; edited text and shows
+  opened from a link are never replaced.
+- Text spanning several display buildings (per-word / whole / per-line,
+  horizontal scroll) sits at one world height on every building
+  (`src/engine/mapping/rows.ts`): rows count from each building's own top,
+  so each building gets the row at the same height as the shortest one's
+  centred row, and display heights are trimmed to whole row pitches so the
+  rows line up exactly.
+- Static text never puts a glyph across a street (`packWhole` in
+  `src/engine/mapping/mapper.ts`): each display building takes as many
+  whole glyphs as fit, over the run of neighbouring buildings closest to the
+  facade centre; only text that cannot be packed that way flows across
+  buildings as before. Horizontal scroll still passes glyphs through the
+  gaps while they move.
+- An untouched starter keeps following the language after a reload or
+  Back/Forward: the editor tags the `#c=` it mirrors into the address bar
+  in `history.state`, so a reload or a history step can tell its own
+  fragment from an opened link.
+- Play links carry no UI language: the recipient's browser decides. The
+  poster uses the sender's UI language. Share links and the show itself are
+  unchanged by the language.
+- E2E specs run in a `zh-CN` browser by default (playwright.config.ts);
+  `tests/e2e/i18n.spec.ts` covers the English UI with `locale: "en-US"`.

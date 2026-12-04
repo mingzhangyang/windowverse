@@ -9,6 +9,7 @@ import { Player } from "./player";
 import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./editorState";
 import { decodeShowConfig } from "../sharing/codec/codec";
 import type { ShowConfig } from "../engine/config/showConfig";
+import { t } from "./i18n";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -23,7 +24,7 @@ export interface PlayViewHandle {
  */
 export async function bootPlayView(encoded: string | null): Promise<PlayViewHandle> {
   document.body.classList.add("play-mode");
-  document.title = "天际来信 · SkyLetter";
+  document.title = t("brand");
   const canvas = $("stage") as unknown as HTMLCanvasElement;
   const stageWrap = $("stageWrap");
   const chrome = $("playChrome");
@@ -33,7 +34,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
 
   let cfg: ShowConfig;
   try {
-    if (!encoded) throw new Error("链接里没有演出配置");
+    if (!encoded) throw new Error(t("playNoConfig"));
     cfg = await decodeShowConfig(decodeURIComponent(encoded));
   } catch (e) {
     chrome.hidden = true;
@@ -42,8 +43,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     // recipients get a plain explanation, the console keeps the cause.
     console.warn("SkyLetter: share link could not be opened:", e);
     $("playErrorMsg").textContent = encoded
-      ? "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。"
-      : "这封天际来信打不开：链接里没有演出内容。";
+      ? t("playCorrupt")
+      : t("playEmpty");
     errorBox.hidden = false;
     $("playErrorBtn").addEventListener("click", () => {
       location.href = location.pathname;
@@ -51,10 +52,10 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     return { destroy: () => {} };
   }
 
-  document.title = `${cfg.title} · 天际来信`;
+  document.title = t("showTitle", { title: cfg.title });
   ($("playCta") as HTMLAnchorElement).href = `#c=${encoded}`;
   $("playTitle").textContent = cfg.title;
-  canvas.setAttribute("aria-label", `灯光秀：${cfg.scenes.map((s) => s.text).join("")}`);
+  canvas.setAttribute("aria-label", t("stageLabel", { text: cfg.scenes.map((s) => s.text).join("") }));
 
   const player = new Player(canvas, {
     onStatus: (s) => {

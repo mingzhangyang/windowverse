@@ -10,6 +10,7 @@
 // validated with user-facing Chinese messages before anything reaches the
 // engine (the running show is never torn down by a bad edit).
 
+import { t, getLang, type Lang } from "./i18n";
 import {
   createDefaultShowConfig,
   validateShowConfig,
@@ -91,11 +92,11 @@ export type ConfigFromStateResult =
  */
 export function configFromState(state: EditorState, base: ShowConfig): ConfigFromStateResult {
   const text = state.text;
-  if (text.trim().length === 0) return { ok: false, errors: ["请输入要显示的文字"] };
+  if (text.trim().length === 0) return { ok: false, errors: [t("textEmpty")] };
   if (text.length > LIMITS.textLength) {
-    return { ok: false, errors: [`文字太长了，最多 ${LIMITS.textLength} 个字符（当前 ${text.length} 个）`] };
+    return { ok: false, errors: [t("textTooLong", { max: LIMITS.textLength, count: text.length })] };
   }
-  if (/<script|javascript:/i.test(text)) return { ok: false, errors: ["文字包含不被允许的内容，请修改后重试"] };
+  if (/<script|javascript:/i.test(text)) return { ok: false, errors: [t("textUnsafe")] };
 
   const sameText = text === base.scenes.map((s) => s.text).join("");
   const regroup =
@@ -139,7 +140,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
 
   const result = validateShowConfig(candidate);
   if (!result.ok) {
-    return { ok: false, errors: ["当前设置无法应用，请调整后重试"], detail: result.errors };
+    return { ok: false, errors: [t("settingsInvalid")], detail: result.errors };
   }
   return { ok: true, config: result.config };
 }
@@ -179,6 +180,26 @@ export function stateFromConfig(cfg: ShowConfig): EditorState {
 
 export function defaultEditorState(): EditorState {
   return stateFromConfig(createDefaultShowConfig());
+}
+
+/**
+ * The show a new visitor starts with (and 「恢复默认」/ Reset returns to),
+ * in their interface language. Chinese is the engine default; English
+ * lights "Miss you ♡" letter by letter (the spaces become short pauses).
+ * Letter by letter keeps every glyph whole on a single display building:
+ * a word spanning several buildings can have a letter cut by the street
+ * gap between two of them (see docs/EDITOR.md).
+ * Share-link encoding is unaffected: it diffs against the engine default.
+ */
+export function starterShowConfig(lang: Lang = getLang()): ShowConfig {
+  const cfg = createDefaultShowConfig();
+  if (lang !== "en") return cfg;
+  const text = "Miss you ♡";
+  return { ...cfg, title: text, scenes: [{ text }] };
+}
+
+export function starterEditorState(lang: Lang = getLang()): EditorState {
+  return stateFromConfig(starterShowConfig(lang));
 }
 
 // ---------------------------------------------------------------------------

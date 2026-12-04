@@ -1,6 +1,6 @@
 # Deploy（部署到 Cloudflare Pages）
 
-天际来信 · SkyLetter 是纯静态站点：无后端、无数据库、无运行时网络依赖。分享链接是 URL fragment（`#c=...`），服务器永远看不到演出内容。
+天际来信 · SkyLetter 是纯静态站点：无后端、无数据库、无第三方运行时依赖（运行时只从本站按需加载字体分片）。分享链接是 URL fragment（`#c=...` / `#p=...`），服务器看不到演出内容；按需加载的字体分片请求最多透露粗略的字符范围（详见 docs/SHARING.md）。
 
 ## Pages 设置清单
 
@@ -15,7 +15,7 @@
 4. **只让正式域名被收录**：canonical 只是给搜索引擎的偏好信号，不能保证别的主机不被收录，所以另外做两件事：
    - `public/_headers` 对项目自己的 `*.pages.dev` 主机（`https://:project.pages.dev/*`）下发 `X-Robots-Tag: noindex`；预览部署 Pages 本身已带 noindex。
    - 在账户的 **Bulk Redirects** 里把 `skyletter-7pq.pages.dev`（项目实际的 pages.dev 主机）301 到 `https://skyletter.orangely.xyz`，勾选 Preserve query string / Subpath matching / Preserve path suffix；不要勾 Include subdomains，否则预览部署也会被跳走。见 Cloudflare 文档《Redirecting \*.pages.dev to a custom domain》。跳转不影响分享链接：`#` 片段由浏览器在 301 后自动带上。
-5. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` / `&play=1`），服务器只发一个 `index.html`，没有 SPA 回退问题。
+5. **不需要 `_redirects`**：路由全在 fragment 里（`#c=` 编辑链接 / `#p=` 播放链接），服务器只发一个 `index.html`，没有 SPA 回退问题。
 
 ## 二进制资产
 
@@ -30,6 +30,8 @@
 | `public/icon-192.png` | PWA 图标 192 | `node scripts/render-m6.mjs` |
 | `public/icon-512.png` | PWA 图标 512 | `node scripts/render-m6.mjs` |
 | `public/icon-maskable-512.png` | PWA maskable 图标 | `node scripts/render-m6.mjs` |
+
+自带字形字体不进仓库：构建时 `vite.config.ts` 从 `node_modules/@fontsource/noto-sans-sc` 把思源黑体粗体的 101 个分片（约 2.5 MB，按需加载）和 OFL 授权文本复制到 `dist/fonts/noto-sans-sc-700-<版本>/`。升级该包后运行 `node scripts/gen-bundled-font.mjs` 重新生成字符覆盖表，否则构建会报错提示。
 
 ## 持续集成
 
@@ -56,7 +58,7 @@
 
 上线后实测发现两处区域级设置会影响本站，需在 orangely.xyz 区域里调整：
 
-- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。统计脚本在页面里运行，技术上能读到 `#` 片段，CSP 只能限制它的来源、管不了它上报什么；所以每次部署后对正式域名跑 `node scripts/check-analytics-privacy.mjs`：它保留线上真实 CSP，要求统计脚本能在该 CSP 下加载运行，用两封带独特标记的有效分享链接分别覆盖编辑器、在已打开页面里粘贴另一条分享链接、播放页三个场景，每个场景都必须观察到上报，且全部上报（URL、正文、请求头）里不得出现标记、编码后的 `#c=` 内容、`#c=` 或 `play=1`。统计脚本只注入在正式域名上，`*.pages.dev` 预览上无法验收。`--bypass-csp` 只用于诊断（例如合并 CSP 改动前），去掉 CSP 运行，退出码固定非 0，不能算验收。目前实测上报的 `location` 只有不带 `#` 的地址。不要为此在 `script-src` 里加 `'unsafe-inline'`：那会关掉 CSP 对内联脚本注入的防护。
+- **页面注入的脚本**：`_headers` 的 CSP 只允许同源脚本，外加 Cloudflare Web Analytics 的统计脚本（`static.cloudflareinsights.com`，上报到同源 `/cdn-cgi/rum`）。统计脚本在页面里运行，技术上能读到 `#` 片段，CSP 只能限制它的来源、管不了它上报什么；所以每次部署后对正式域名跑 `node scripts/check-analytics-privacy.mjs`：它保留线上真实 CSP，要求统计脚本能在该 CSP 下加载运行，用两封带独特标记的有效分享链接分别覆盖编辑器、在已打开页面里粘贴另一条分享链接、播放页三个场景，每个场景都必须观察到上报，且全部上报（URL、正文、请求头）里不得出现标记、编码后的分享内容、`#c=`、`#p=` 或 `play=1`。统计脚本只注入在正式域名上，`*.pages.dev` 预览上无法验收。`--bypass-csp` 只用于诊断（例如合并 CSP 改动前），去掉 CSP 运行，退出码固定非 0，不能算验收。目前实测上报的 `location` 只有不带 `#` 的地址。不要为此在 `script-src` 里加 `'unsafe-inline'`：那会关掉 CSP 对内联脚本注入的防护。
 - **浏览器缓存 TTL 改为「遵循现有标头」**：Caching → Configuration → Browser Cache TTL 若是固定值（例如 4 小时），会把 `.js/.png/.svg/.jpg/.ico` 的 `Cache-Control` 改写成 `max-age=14400`，包括本应 `no-cache` 的 `/sw.js` 和 `/sw-build.js`。Service Worker 注册时用了 `updateViaCache: "none"`，更新检查不受影响，但图标、预览图改版要等最多 4 小时才会在已访问过的浏览器里刷新。也可以只对 `skyletter.orangely.xyz` 建一条 Cache Rule，把 Browser TTL 设为遵循源站。
 
 ## Service Worker 更新策略

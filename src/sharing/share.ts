@@ -3,8 +3,9 @@
 //
 // Link format (documented in docs/SHARING.md):
 //   editor link:  <origin><path>#c=<codec>
-//   play link:    <origin><path>#c=<codec>&play=1
-// The legacy #s= fragment is still accepted on read. The codec payload may
+//   play link:    <origin><path>#p=<codec>
+// Older forms are still accepted on read: #c=<codec>&play=1 (play) and the
+// legacy #s= fragment. The codec payload may
 // carry serialized glyph snapshots so recipients render identical glyphs
 // on any device; when the play URL would exceed SHARE_URL_LIMIT the
 // snapshot is omitted instead and the caller MUST surface that (the share
@@ -23,9 +24,9 @@ import { encodeShowConfig } from "./codec/codec";
 export const SHARE_URL_LIMIT = 2000;
 
 export interface ShareRoute {
-  /** encoded codec payload from #c= (or legacy #s=), still URI-escaped */
+  /** encoded codec payload from #c= / #p= (or legacy #s=), still URI-escaped */
   encoded: string | null;
-  /** true when the link asks for the recipient play view (&play=1) */
+  /** true when the link asks for the recipient play view (#p= or &play=1) */
   play: boolean;
   /** true when the payload came from the legacy #s= key */
   legacy: boolean;
@@ -42,6 +43,7 @@ export function parseShareRoute(hash: string): ShareRoute {
     const key = part.slice(0, eq);
     const value = part.slice(eq + 1);
     if (key === "c" && value) out.encoded = value;
+    else if (key === "p" && value) { out.encoded = value; out.play = true; }
     else if (key === "s" && value && !out.encoded) { out.encoded = value; out.legacy = true; }
     else if (key === "play" && value === "1") out.play = true;
   }
@@ -50,33 +52,50 @@ export function parseShareRoute(hash: string): ShareRoute {
 
 /** Build the two URL variants for an encoded payload. */
 export function shareUrls(origin: string, pathname: string, encoded: string): { editorUrl: string; playUrl: string } {
-  const editorUrl = `${origin}${pathname}#c=${encodeURIComponent(encoded)}`;
-  return { editorUrl, playUrl: `${editorUrl}&play=1` };
+  const payload = encodeURIComponent(encoded);
+  return { editorUrl: `${origin}${pathname}#c=${payload}`, playUrl: `${origin}${pathname}#p=${payload}` };
 }
+
+/** A glyph the loaded show actually drew, and whether every device draws
+ *  the same one (the loaded bundled font). See engine.drawnGlyph. */
+export type DrawnGlyph = (g: string) => { snapshot: GlyphSnapshot; portable: boolean } | undefined;
 
 /**
  * Collect one glyph snapshot per distinct grapheme in the show's text
  * (whitespace excluded — every source rasterizes it to zeros anyway).
- * The source decides whose rasterization is frozen: the editor passes the
- * same CanvasGlyphSource the engine prefers, tests pass the embedded one.
+ * Snapshots the config already carries (from an incoming link) are always
+ * kept. With `drawn` (the editor passes the stage engine's record), the
+ * link freezes exactly what the stage drew and leaves out glyphs drawn
+ * from the loaded bundled font; anything the stage did not draw, and
+ * every glyph without `drawn` (tests), is rasterized with `source`.
  */
 export function collectSnapshots(
   cfg: ShowConfig,
   source: { rasterize(g: string, size: number): number[][] },
+  drawn?: DrawnGlyph,
 ): GlyphSnapshot[] {
   // Match the engine's first size-compatible snapshot for each grapheme.
   const provided = new Map<string, GlyphSnapshot>();
   for (const snap of cfg.glyphSnapshots ?? []) {
     if (snap.size === cfg.typography.matrixSize && !provided.has(snap.char)) provided.set(snap.char, snap);
   }
+  const size = cfg.typography.matrixSize;
   const seen = new Set<string>();
   const out: GlyphSnapshot[] = [];
   for (const scene of cfg.scenes) {
     for (const g of segmentGraphemes(scene.text)) {
-      const existing = provided.get(g);
-      if (seen.has(g) || (!existing && /^\s+$/u.test(g))) continue;
+      if (seen.has(g)) continue;
       seen.add(g);
-      out.push(existing ?? createGlyphSnapshot(source, g, cfg.typography.matrixSize, DEFAULT_FONT_ID, cfg.glyphVersion));
+      const existing = provided.get(g);
+      if (existing) { out.push(existing); continue; }
+      if (/^\s+$/u.test(g)) continue;
+      const d = drawn?.(g);
+      if (d?.portable) continue;
+      if (d && d.snapshot.size === size) {
+        out.push({ ...d.snapshot, char: g, fontId: DEFAULT_FONT_ID, glyphVersion: cfg.glyphVersion });
+        continue;
+      }
+      out.push(createGlyphSnapshot(source, g, size, DEFAULT_FONT_ID, cfg.glyphVersion));
     }
   }
   return out;
@@ -102,8 +121,9 @@ export async function buildShareLinks(
   origin: string,
   pathname: string,
   source: { rasterize(g: string, size: number): number[][] },
+  drawn?: DrawnGlyph,
 ): Promise<ShareLinks> {
-  const snapshots = collectSnapshots(cfg, source);
+  const snapshots = collectSnapshots(cfg, source, drawn);
   if (snapshots.length) {
     try {
       const withSnap: ShowConfig = { ...cfg, glyphSnapshots: snapshots };

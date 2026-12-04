@@ -1,5 +1,6 @@
 
 import {createCanvas} from "../renderer/canvasFactory";
+import {BUNDLED_FAMILY,loadBundledGlyphs} from "./bundledFont";
 export type BrightnessMatrix=number[][]; // rows x cols, 0..1 grayscale
 export function segmentGraphemes(text:string):string[]{ const seg=new Intl.Segmenter(undefined,{granularity:"grapheme"}); return [...seg.segment(text)].map(s=>s.segment); }
 // 16x16 hand-defined bitmaps using # / . ; designed legible silhouettes for verification, not production font data
@@ -24,7 +25,9 @@ export class EmbeddedGlyphSource{
  }
 }
 export const DEFAULT_FONT_ID="wv-sans-v1";
-export const FONT_STACKS:Record<string,string>={ "wv-sans-v1":`"Noto Sans SC","Noto Sans CJK SC","Noto Serif CJK SC","PingFang SC","Microsoft YaHei",sans-serif` };
+// The bundled face comes first: identical outlines on every device (see
+// bundledFont.ts). System fonts only draw what it does not cover.
+export const FONT_STACKS:Record<string,string>={ "wv-sans-v1":`"${BUNDLED_FAMILY}","Noto Sans SC","Noto Sans CJK SC","Noto Serif CJK SC","PingFang SC","Microsoft YaHei",sans-serif` };
 export function fontStackFor(fontId:string){return FONT_STACKS[fontId]??FONT_STACKS[DEFAULT_FONT_ID]!;}
 // Anti-alias sampling + soft threshold (spec §5.1): supersample the glyph,
 // average each cell, then apply a gentle contrast curve so faint AA fringe
@@ -63,7 +66,7 @@ export class CanvasGlyphSource{
 export type FontStatus={status:"loaded";fontId:string}|{status:"fallback"|"unavailable";fontId:string;reason:string};
 /** Wait for CSS faces when present, but installed/system fonts do not
  * appear in the FontFaceSet.load result. Canvas remains the browser path. */
-export async function detectFont(fontId:string=DEFAULT_FONT_ID,timeoutMs=1500):Promise<FontStatus>{
+export async function detectFont(fontId:string=DEFAULT_FONT_ID,timeoutMs=1500,text=""):Promise<FontStatus>{
  const doc=(globalThis as any).document;
  try {
    const ctx=createCanvas(1,1).getContext("2d");
@@ -75,13 +78,17 @@ export async function detectFont(fontId:string=DEFAULT_FONT_ID,timeoutMs=1500):P
  if(!doc) return{status:"fallback",fontId,reason:"no browser document; canvas 2D available — using canvas glyph source with system fonts"};
  const fonts=doc.fonts;
  if(!fonts?.load) return{status:"loaded",fontId};
+ // Fetch the bundled font slices this show's text needs before any glyph
+ // is rasterized (started now, awaited below; bounded, never throws). On
+ // failure canvas falls back to system fonts.
+ const bundled=text?loadBundledGlyphs(text):Promise.resolve(false);
  const spec=`700 32px ${fontStackFor(fontId)}`;
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{
    await Promise.race([fonts.load(spec,"我"),new Promise<never>((_,rej)=>{timer=setTimeout(()=>rej(new Error("font load timeout")),timeoutMs);})]);
    return{status:"loaded",fontId};
  }catch(e){return{status:"fallback",fontId,reason:(e as Error).message+"; using canvas system fallback"};}
- finally{if(timer!==undefined)clearTimeout(timer);}
+ finally{if(timer!==undefined)clearTimeout(timer); await bundled;}
 }
 export class GlyphRasterizer{
  constructor(private source:EmbeddedGlyphSource|CanvasGlyphSource=new EmbeddedGlyphSource()){}

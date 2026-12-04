@@ -12,6 +12,7 @@ const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css",
   ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg",
   ".webmanifest": "application/manifest+json", ".json": "application/json",
+  ".woff2": "font/woff2",
 };
 
 /** Parse Pages' _headers: unindented URL patterns, indented `Name: value` lines. */
@@ -76,6 +77,13 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     }
     const assetRes = await page.request.get(origin + asset);
     expect(assetRes.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
+    // Bundled glyph font slices: loaded under the CSP, immutable, licensed.
+    const fontUrls = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => e.name).filter((n) => n.includes("/fonts/")));
+    expect(fontUrls.length).toBeGreaterThan(0);
+    const fontRes = await page.request.get(fontUrls[0]);
+    expect(fontRes.status()).toBe(200);
+    expect(fontRes.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
+    expect((await page.request.get(fontUrls[0].replace(/[^/]+$/, "LICENSE.txt"))).status()).toBe(200);
 
     // Share sheet: link, QR and a frame export all work under the CSP.
     await page.locator("#btnShare").click();

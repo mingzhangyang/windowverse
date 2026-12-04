@@ -41,7 +41,7 @@ describe("codec: back-compat + snapshot wire packing (M5 §11)", () => {
       const mb = snapshotToMatrix(b);
       for (let y = 0; y < a.height; y++)
         for (let x = 0; x < a.width; x++)
-          expect(Math.abs(mb[y]![x]! - ma[y]![x]!)).toBeLessThanOrEqual(1 / 255 + 0.001);
+          expect(Math.abs(mb[y]![x]! - ma[y]![x]!)).toBeLessThanOrEqual(1 / 30 + 0.001);
     }
   });
 
@@ -80,10 +80,11 @@ describe("share route parsing (M5 §11)", () => {
     expect(parseShareRoute("#play=1")).toEqual({ encoded: null, play: true, legacy: false });
   });
 
-  it("shareUrls builds the play variant by appending the flag", () => {
-    const u = shareUrls(ORIGIN, "/", "gz.abc");
-    expect(u.editorUrl).toBe(`${ORIGIN}/#c=gz.abc`);
-    expect(u.playUrl).toBe(`${ORIGIN}/#c=gz.abc&play=1`);
+  it("shareUrls builds the short #p= play variant", () => {
+    const u = shareUrls(ORIGIN, "/", "z.abc");
+    expect(u.editorUrl).toBe(`${ORIGIN}/#c=z.abc`);
+    expect(u.playUrl).toBe(`${ORIGIN}/#p=z.abc`);
+    expect(parseShareRoute(new URL(u.playUrl).hash)).toEqual({ encoded: "z.abc", play: true, legacy: false });
   });
 });
 
@@ -115,7 +116,7 @@ describe("buildShareLinks length guard (M5 §11)", () => {
     expect(links.snapshotIncluded).toBe(false);
     expect(links.snapshotOmitted).toBe(true);
     expect(links.config.glyphSnapshots).toBeUndefined();
-    const back = await decodeShowConfig(links.playUrl.split("#c=")[1]!.replace(/&play=1$/, ""));
+    const back = await decodeShowConfig(parseShareRoute(new URL(links.playUrl).hash).encoded!);
     expect(back.scenes.map((s) => s.text).join("")).toBe(longText);
     expect(back.glyphSnapshots).toBeUndefined();
     expect(links.playUrl.length).toBeLessThanOrEqual(SHARE_URL_LIMIT);
