@@ -310,8 +310,8 @@ function endLoadingVisual(): void {
 async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
   const r = configFromState(state, base);
   if (!r.ok) {
-    // Text problems are reported inline next to the textarea; the running
-    // show is left untouched either way.
+    // Text problems use the shared editor feedback, even if Write is hidden;
+    // the running show is left untouched either way.
     const textProblem = state.text.trim().length === 0 || state.text.length > 500 || /<script|javascript:/i.test(state.text);
     if (textProblem) showTextError(r.errors[0]!);
     else showStatus(r.errors[0]!);
@@ -1132,7 +1132,7 @@ async function init(): Promise<void> {
     syncDomFromState();
     player.emitStatus();
     showStatus("");
-    // Re-validate so an inline text error shows in the new language.
+    // Re-validate so the text error shows in the new language.
     const r = configFromState(state, cfg);
     if (!r.ok) showTextError(r.errors[0] ?? "");
   });
