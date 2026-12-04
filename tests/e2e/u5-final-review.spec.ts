@@ -166,12 +166,17 @@ test("recipient title, artwork and controls are separated in portrait and landsc
     await expect(page.locator("#bigPlay")).toBeVisible();
     await expect(page.locator("#playTitle")).toHaveText(cfg.title);
     await expect(page.locator("#playToggle")).toHaveAttribute("data-playing", "false");
+    // U9: full bleed on phones — title over the sky, controls over the
+    // water, never over the band that carries text.
     await expect.poll(async () => {
+      const band = await page.locator("#stage").getAttribute("data-text-band");
       const canvas = await page.locator("#stage").boundingBox();
       const header = await page.locator("#playLetterHeader").boundingBox();
       const footer = await page.locator("#playChrome").boundingBox();
-      return !!canvas && !!header && !!footer && canvas.height > 1 &&
-        canvas.y >= header.y + header.height - 1 && canvas.y + canvas.height <= footer.y + 1;
+      if (!band || !canvas || !header || !footer || canvas.height <= 1) return false;
+      const [top, bottom] = band.split(",").map(Number) as [number, number];
+      return canvas.y + top * canvas.height >= header.y + header.height - 1 &&
+        canvas.y + bottom * canvas.height <= footer.y + 1;
     }).toBe(true);
     await noOverflow(page);
     await capture(page, info, "recipient-" + (aspect === "9:16" ? "portrait" : "landscape"));

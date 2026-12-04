@@ -29,7 +29,7 @@ Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapp
 Boots when the route carries the play flag (`src/app/playView.ts`):
 - No editor panel; the show autoplays immediately (there is no audio, so no muted-autoplay constraint applies).
 - `prefers-reduced-motion` (or the config's own `lowMotion`) starts it **paused** behind a big play button.
-- U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot; tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
+- U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot (desktop; phones and fullscreen use the U9 full bleed below); tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
 - CTA 「回一封信 ✦」 ("Write one back ✦") reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots). It stays quiet during the show and becomes the primary button once the message is revealed.
 - No spoiler (U6): during the show the header carries only the brand and 「一封来自城市的信」; the message title is kept in the accessible tree but visually concealed until the first full pass ends (`engine.elapsedMs ≥ durationMs`), then fades in and stays for later loops and replays. Without autoplay (reduced motion / low-motion show) it is revealed at once.
 - A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
@@ -103,6 +103,40 @@ portrait screens and fullscreen. The edit CTA retains the exact payload;
 a render failure shows a friendly error. All original routes and codecs
 remain compatible.
 
+
+## U9 full bleed (phones and fullscreen)
+
+On phones, tablets and short landscape screens
+(`(max-width: 760px), (max-height: 500px), (pointer: coarse)`) and in native
+fullscreen everywhere, the recipient letter fills the screen
+(`body.play-bleed`, `src/app/fullBleed.ts`):
+
+- **The composition is the sender's.** `#stage` keeps the show's aspect and
+  is rendered exactly as before (same pixels as the editor, the poster and
+  frame export); nothing in the city or the text moves.
+- **Sky up, water down.** `#playBleed`, a 1× canvas behind the stage, is
+  repainted after every stage frame (`engine.afterRender`): the stage's top
+  edge continues upward and its bottom edge downward, melting within a short
+  distance into one averaged colour (no streaks from stars or reflections),
+  deepening toward the screen edges, with seeded stars in the extended sky.
+  Landscape side margins continue the side edges and fall into shadow.
+  No pixel read-back; a few tiny down-samples and stretched blits per frame.
+- **Chrome over sky and water, never over text.** The header overlays the
+  top with a soft scrim; the controls float in a translucent, blurred bar
+  above the safe area. `engine.textExtent()` gives the vertical band that
+  ever carries text in this show (facade windows, scroll facades, firework
+  words incl. pages), proportional to the canvas height.
+  `fullBleedLayout()` picks the largest stage that stays fully on screen
+  with the header only above that band and the controls only below it
+  (plus a 4% camera margin), centred between the two. If the measured bars
+  cannot leave a readable stage, the recipient switches to a scrollable
+  three-row layout (title, artwork, controls) until the viewport can fit
+  full bleed again.
+- **Ending scene.** Fullscreen now takes the header with it, so the U6
+  reveal (title fades in, 「回一封信」 turns primary) happens in fullscreen
+  as on the page. Tapping the extended sky or water plays/pauses like the
+  stage.
+- Desktop windows keep the framed stage (U10 polishes that frame).
 
 ## U5 finishing details
 

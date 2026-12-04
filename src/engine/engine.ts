@@ -104,6 +104,8 @@ export class CityLightEngineImpl implements CityLightEngine {
   layout: LayoutMode = "skyline";
   units: PlaybackUnit[] = [];
   schedule: Schedule | null = null;
+  /** U9: called after every rendered frame (the recipient's sky/water bleed) */
+  afterRender: (() => void) | null = null;
   /** set when a scene did not fit and was degraded (never silently shrunk) */
   autoFallbackNote = "";
   /** U7: facade words that did not fit and bloom as fireworks instead */
@@ -371,6 +373,47 @@ export class CityLightEngineImpl implements CityLightEngine {
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
   }
 
+  /** U9: the vertical band of the stage that ever carries text during this
+   *  show, as fractions of the canvas height (0 = top edge, 1 = bottom),
+   *  before any camera motion. Facade units contribute their lit windows,
+   *  scroll units every display window, firework units their word bounds
+   *  (all pages). The recipient view keeps its chrome outside this band.
+   *  The renderer's geometry is proportional to the canvas height, so the
+   *  result holds at every canvas size. Null before a show is loaded. */
+  textExtent(): { top: number; bottom: number } | null {
+    const city = this.city;
+    if (!city || !this.config || !this.units.length) return null;
+    const horizon = 1 - this.theme.water.band;
+    const sy = 0.74 / city.worldHeight;
+    const cells = new Map<string, [City["buildings"][number], City["buildings"][number]["windows"][number]]>();
+    for (const b of city.buildings) for (const w of b.windows) cells.set(`${b.id}:${w.row}:${w.col}`, [b, w]);
+    let top = Infinity;
+    let bottom = -Infinity;
+    const addWindow = (b: City["buildings"][number], win: City["buildings"][number]["windows"][number]): void => {
+      const y0 = horizon - (b.height - win.y) * sy;
+      top = Math.min(top, y0);
+      bottom = Math.max(bottom, y0 + win.height * sy);
+    };
+    const addFirework = (plan: FireworkPlan): void => {
+      top = Math.min(top, horizon - plan.bounds.maxY * sy);
+      bottom = Math.max(bottom, horizon - plan.bounds.minY * sy);
+      for (const page of plan.pages ?? []) addFirework(page);
+    };
+    for (const unit of this.units) {
+      if (unit.kind === "firework" && unit.firework) addFirework(unit.firework);
+      else if (unit.kind === "scroll") {
+        for (const b of city.buildings) if (b.isDisplay) for (const w of b.windows) addWindow(b, w);
+      } else {
+        for (const p of unit.map.placements) {
+          const cell = cells.get(`${p.buildingId}:${p.row}:${p.col}`);
+          if (cell) addWindow(cell[0], cell[1]);
+        }
+      }
+    }
+    if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
+    return { top: Math.max(0, top), bottom: Math.min(1, bottom) };
+  }
+
   /** Lightweight transport lookup (no frame computation). */
   transportAt(timeMs: number): (ScheduleAt & { unit: PlaybackUnit | undefined }) | null {
     if (!this.schedule) return null;
@@ -487,6 +530,7 @@ export class CityLightEngineImpl implements CityLightEngine {
         bloom: theme.post.bloom * (0.35 + 0.65 * this.config.lighting.glow),
       });
     }
+    this.afterRender?.();
   }
 
   play(): void {
