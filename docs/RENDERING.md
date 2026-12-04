@@ -143,10 +143,12 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   the screen.
 - **Stronger glow**: text halo alpha 1.0 (was 0.85) and wider (above). The
   reflection halo keeps the calibrated 0.55 : 0.85 ratio
-  (`REFLECTION_GLOW_ALPHA`).
+  (`REFLECTION_GLOW_ALPHA`). Very light neutral colors have render-only
+  headroom (peak channel 240 for the body/halo and a soft-white core) to
+  keep overlapping glow from clipping; authored colors are unchanged.
 - **Wall spill**: per display tower, one glow sprite sized to the lit text
-  on that tower and weighted by its brightness is added (`lighter`,
-  clipped to the tower) onto the wall under the windows, at
+  on that tower and weighted by its brightness is composited as a soft
+  tint (`source-over`, clipped to the tower) under the windows, at
   `ART_DIRECTION.wallSpill`. Towers with fewer than 8 lit text windows get
   none. Quality < 2.
 - **Reflection shimmer** (quality 0): a sparse, travelling horizontal

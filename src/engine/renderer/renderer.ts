@@ -222,6 +222,17 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
+/** Give very light neutral text a little compositing headroom. The same
+ * display color feeds its body and halo, so overlapping glows cannot push
+ * a white glyph to flat white. Keep chromatic colors and frame data intact. */
+function windowLightColor(color: string): string {
+  const [r, g, b] = hexToRgb(color);
+  const peak = Math.max(r, g, b);
+  if (Math.min(r, g, b) < 230 || peak <= 240) return color;
+  const k = 240 / peak;
+  return "#" + [r, g, b].map(v => Math.round(v * k).toString(16).padStart(2, "0")).join("");
+}
+
 /** Pre-rendered radial glow sprite (§8.1/§14): core color → soft falloff.
  *  Sprites are drawn scaled to several radii; the hot loop never touches
  *  shadowBlur or per-window gradients. */
@@ -913,8 +924,9 @@ export class CanvasRenderer {
       }
     }
     if (!boxes.size) return;
-    const prev = ctx.globalCompositeOperation;
-    ctx.globalCompositeOperation = "lighter";
+    const prev = ctx.globalCompositeOperation ?? "source-over";
+    // A soft reflected tint, not additive exposure on the facade.
+    ctx.globalCompositeOperation = "source-over";
     for (const [id, b] of boxes) {
       const rect = geom.buildingRects.get(id);
       if (!rect || b.n < SPILL_MIN_WINDOWS) continue;
@@ -935,11 +947,11 @@ export class CanvasRenderer {
         ctx.clip();
       }
       ctx.globalAlpha = a;
-      ctx.drawImage(this.glowFor(b.color), cx - rw / 2, cy - rh / 2, rw, rh);
+      ctx.drawImage(this.glowFor(windowLightColor(b.color)), cx - rw / 2, cy - rh / 2, rw, rh);
       if (clip) ctx.restore();
     }
     ctx.globalAlpha = 1;
-    if (prev !== undefined) ctx.globalCompositeOperation = prev;
+    ctx.globalCompositeOperation = prev;
   }
 
   private drawLitWindows(
@@ -953,6 +965,7 @@ export class CanvasRenderer {
       const g = geom.winGeom.get(key);
       if (!g) continue;
       if (fw.isText) {
+        const color = windowLightColor(fw.color);
         // §8.1: glow sprite (local halo) + colored body (soft edge) +
         // white-hot core. Brightness is capped by construction (<=1), so
         // text reads clearly without blowing out.
@@ -962,13 +975,13 @@ export class CanvasRenderer {
           // U8: a wider, fuller halo so lit text clearly outshines the city.
           const gs = g.w * (quality === 0 ? 3.7 : 2.7) * (0.55 + 0.65 * bloom);
           ctx.globalAlpha = Math.min(1, fw.brightness) * TEXT_GLOW_ALPHA;
-          ctx.drawImage(this.glowFor(fw.color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
+          ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
         }
         ctx.globalAlpha = Math.min(1, fw.brightness);
-        ctx.fillStyle = fw.color;
+        ctx.fillStyle = color;
         ctx.fillRect(g.x, g.y, g.w, g.h);
         ctx.globalAlpha = Math.min(1, fw.brightness) * 0.38;
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = "#f5f5f5";
         const iw = g.w * 0.44;
         const ih = g.h * 0.44;
         ctx.fillRect(g.x + (g.w - iw) / 2, g.y + (g.h - ih) / 2, iw, ih);
@@ -1112,13 +1125,14 @@ export class CanvasRenderer {
       const ripple = Math.sin(timeMs / 620 + g.x * 0.045 + seedPhase) * 1.6;
       const y = horizon + (horizon - (g.y + g.h)) * squash + ripple;
       if (fw.isText) {
+        const color = windowLightColor(fw.color);
         if (quality < 2 && bloom > 0) {
           const gs = g.w * (quality === 0 ? 3.3 : 2.4) * (0.55 + 0.65 * bloom);
           ctx.globalAlpha = Math.min(1, fw.brightness) * REFLECTION_GLOW_ALPHA * strength;
-          ctx.drawImage(this.glowFor(fw.color), g.x + g.w / 2 - gs / 2, y + (g.h * squash) / 2 - gs / 2, gs, gs);
+          ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gs / 2, y + (g.h * squash) / 2 - gs / 2, gs, gs);
         }
         ctx.globalAlpha = Math.min(1, fw.brightness) * 0.6 * strength;
-        ctx.fillStyle = fw.color;
+        ctx.fillStyle = color;
         ctx.fillRect(g.x, y, g.w, Math.max(1, g.h * squash));
         // U8: light shimmer — a short horizontal glint sliding across the
         // mirrored letter, like the water catching it.
