@@ -10,13 +10,17 @@ for (const locale of ["zh-CN", "en-US"]) {
         await page.goto("/");
         await editorReady(page);
         await expect(page.locator("#panelScroll")).toBeVisible();
+        // U10 deliberately hides only the clock when the stage is too narrow.
+        await expect(page.locator("#clock")).toHaveCSS("display", "none");
         await expect.poll(() => page.locator("#transport").evaluate(bar => {
           const stage = bar.parentElement!.getBoundingClientRect();
           const box = bar.getBoundingClientRect();
           return box.width > 0 && box.left >= stage.left - 1 && box.right <= stage.right + 1 &&
-            [...bar.children].every(child => {
+            [...bar.children].filter(child => child.id !== "clock").every(child => {
               const r = child.getBoundingClientRect();
-              return r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1;
+              const isControl = child.matches("button, input");
+              return r.width > 0 && r.left >= box.left - 1 && r.right <= box.right + 1 &&
+                (!isControl || (r.width >= 44 && r.height >= 44));
             });
         })).toBe(true);
       });
