@@ -10,7 +10,7 @@ import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
 import type { AnimationTriple } from "./effects";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS, MAX_PLAYBACK_SPEED } from "./effects";
 import { FIREWORK_PAGE_DWELL_MS, maxFireworkPages } from "../renderer/fireworks";
-import { MAX_FACADE_WORD_LETTERS, longestFacadeWord, longestLatinWord, tokenizeLatin, type TextToken } from "../glyph/latinWords";
+import { MAX_FACADE_WORD_LETTERS, latinScrollPlan, longestFacadeWord, longestLatinWord, tokenizeLatin, type TextToken } from "../glyph/latinWords";
 
 /**
  * Split one scene's text into playback segments for a mode (§6):
@@ -265,7 +265,11 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
     if (mode === "scroll") {
       const horizontal = !["btt", "ttb"].includes(cfg.playback.scrollDirection ?? "rtl");
       const count = segmentGraphemes(scene.text).length;
-      const stripLen = count * size + Math.max(0, count - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
+      // Same strip length the engine uses for the duration (U7 word units in
+      // a horizontal scroll use a raster-independent nominal width).
+      const stripLen = horizontal && cfg.playback.latinUnits === "word"
+        ? latinScrollPlan(scene.text, size, spacing).nominalCols
+        : count * size + Math.max(0, count - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
       const extent = horizontal ? facade!.minRows : (wide?.windowCols ?? 0);
       const length = horizontal ? facade!.totalCols : (wide?.windowRows ?? 0);
       total += size > extent ? count * unitMs : scrollDurationMs(stripLen, length);

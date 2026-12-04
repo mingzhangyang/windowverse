@@ -9,12 +9,13 @@ import { getTheme } from "../../src/engine/themes/themes";
 import { MAX_FLASH_HZ, MAX_PLAYBACK_SPEED } from "../../src/engine/animation/effects";
 import { effectiveTimelineMs } from "../../src/engine/animation/schedule";
 import { fireworkAt, fireworkBuildMs, fireworkPageIndex, maxFireworkPages, FIREWORK_PAGE_DWELL_MS, FIREWORK_SPARK_BUDGET, type FireworkPlan } from "../../src/engine/renderer/fireworks";
+import { classicShowConfig } from "./classicShow";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
 const minimum = { enterMs: 200, holdMs: 200, exitMs: 200 };
 function denseConfig(length: number, size: number): ShowConfig {
-  const base = createDefaultShowConfig();
+  const base = classicShowConfig();
   return {
     ...base, scenes: [{ text: "W".repeat(length) }], aspectRatio: "9:16",
     typography: { ...base.typography, matrixSize: size },

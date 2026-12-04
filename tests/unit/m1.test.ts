@@ -26,6 +26,7 @@ import {
   ambientBrightnessAt,
 } from "../../src/engine/renderer/renderer";
 import { FacadeMapper } from "../../src/engine/mapping/mapper";
+import { classicShowConfig } from "./classicShow";
 
 describe("building model (§4.1)", () => {
   const city = new CityGenerator().generate(42, 18, "skyline");
@@ -168,7 +169,7 @@ describe("glyph snapshots + font detection (§5.1)", () => {
 describe("engine caching (§14)", () => {
   it("load builds once; 100 renderAt calls regenerate nothing", async () => {
     const engine = new CityLightEngineImpl();
-    await engine.load(createDefaultShowConfig());
+    await engine.load(classicShowConfig());
     expect(engine.stats.cityGenerations).toBe(1);
     expect(engine.stats.glyphRasterizations).toBe(5); // 我 想 你 了 ♡ — unique graphemes
     expect(engine.stats.mappings).toBe(5);
@@ -184,17 +185,17 @@ describe("engine caching (§14)", () => {
   it("deterministic: same config + time => same frame", async () => {
     const a = new CityLightEngineImpl();
     const b = new CityLightEngineImpl();
-    await a.load(createDefaultShowConfig());
-    await b.load(createDefaultShowConfig());
+    await a.load(classicShowConfig());
+    await b.load(classicShowConfig());
     const fa = a.frameAt(1600).frame;
     const fb = b.frameAt(1600).frame;
     expect([...fa.lit.entries()]).toEqual([...fb.lit.entries()]);
   });
   it("whole-mode scene that cannot fit auto-splits to per-char with a note", async () => {
     const cfg: ShowConfig = {
-      ...createDefaultShowConfig(),
+      ...classicShowConfig(),
       scenes: [{ text: "我想你了" }],
-      playback: { ...createDefaultShowConfig().playback, mode: "whole" },
+      playback: { ...classicShowConfig().playback, mode: "whole" },
       city: { layout: "single-tower", buildingCount: 12 },
     };
     const engine = new CityLightEngineImpl();
@@ -258,7 +259,7 @@ describe("performance guards (§14)", () => {
   });
   it("bench: cached engine frame cost over 100 frames", async () => {
     const engine = new CityLightEngineImpl();
-    await engine.load({ ...createDefaultShowConfig(), seed: 42 });
+    await engine.load({ ...classicShowConfig(), seed: 42 });
     const t0 = performance.now();
     for (let i = 0; i < 100; i++) engine.renderAt(1600 + i * 30);
     const dt = performance.now() - t0;

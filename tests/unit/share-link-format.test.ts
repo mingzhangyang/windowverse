@@ -7,6 +7,7 @@ import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/code
 import { packBinary, unpackBinary, expectedAfterWire } from "../../src/sharing/codec/binary";
 import { buildShareLinks, collectSnapshots, parseShareRoute } from "../../src/sharing/share";
 import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
+import { classicShowConfig } from "./classicShow";
 
 const ORIGIN = "https://skyletter.orangely.xyz";
 const embedded = new EmbeddedGlyphSource();
@@ -40,9 +41,16 @@ function customized(): ShowConfig {
 
 describe("share link v3 numeric format", () => {
   it("encodes settings as numbers: default show and customized shows stay tiny", async () => {
+    // The wire format diffs against a frozen base (the original per-char
+    // show), so that show still encodes to almost nothing, and the current
+    // default (scroll, one scene) only adds its two differences.
+    const classic = await encodeShowConfig(classicShowConfig());
+    expect(classic).toMatch(/^[bd]\./);
+    expect(classic.length).toBeLessThan(8);
     const def = await encodeShowConfig(createDefaultShowConfig());
     expect(def).toMatch(/^[bd]\./);
-    expect(def.length).toBeLessThan(8);
+    expect(def.length).toBeLessThan(40);
+    expect(await decodeShowConfig(def)).toEqual(createDefaultShowConfig());
     const custom = await encodeShowConfig(customized());
     expect(custom).toMatch(/^[bd]\./);
     expect(custom.length).toBeLessThan(90);

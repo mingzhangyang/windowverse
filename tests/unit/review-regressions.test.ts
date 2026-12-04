@@ -6,12 +6,15 @@ import {CityLightEngineImpl} from "../../src/engine/engine";
 import {CanvasRenderer} from "../../src/engine/renderer/renderer";
 import {CityGenerator} from "../../src/engine/city/city";
 import type {MapResult} from "../../src/engine/mapping/mapper";
+import { classicShowConfig } from "./classicShow";
 const rawLink=(value:unknown)=>"raw."+btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)),b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 describe("share trust boundary",()=>{
  it("rejects malformed nested fields without throwing from validation",async()=>{
   const changes:Record<string,unknown>[]=[{playback:undefined},{playback:null},{city:{layout:"skyline"}},{typography:{letterSpacing:2,lineSpacing:2}},{scenes:[null]},{scenes:[{text:""}]},{scenes:[{text:"A",durationMs:0}]},{theme:"unknown"},{lighting:null},{weather:null},{camera:null},{aspectRatio:7},{rendererVersion:null}];
-  const c=createDefaultShowConfig();
+  // The classic per-char show: five scenes, so 3 × 60 s phases exceed the
+  // 10-minute timeline (scroll timing does not depend on the phases).
+  const c=classicShowConfig();
   changes.push({city:{...c.city,buildingCount:1.5}},{typography:{...c.typography,matrixSize:12}},{playback:{...c.playback,enterMs:0}},{playback:{...c.playback,mode:"unknown"}},{playback:{...c.playback,loop:1}},{playback:{...c.playback,enterMs:60000,holdMs:60000,exitMs:60000}});
   for(const patch of changes){const invalid={...c,...patch};expect(validateShowConfig(invalid).ok).toBe(false);await expect(decodeShowConfig(rawLink(invalid))).rejects.toThrow();}
   expect(validateShowConfig({...c,playback:{...c.playback,enterMs:Infinity}}).ok).toBe(false);

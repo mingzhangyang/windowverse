@@ -211,6 +211,11 @@ function syncCreativeChoices(): void {
   $("scrollSettings").hidden = !scroll;
   $("separatorSettings").hidden = !segmented;
   $("writeAdvanced").hidden = !scroll && !segmented;
+  // U7 word units apply only where text lights unit by unit; scroll (the
+  // default), whole and per-line keep the text as written.
+  const words = state.mode === "per-char" || state.mode === "per-word";
+  $("wordHint").hidden = !words;
+  $("text").setAttribute("aria-describedby", words ? "textError wordHint" : "textError");
   motionPreview?.sync(state);
 }
 

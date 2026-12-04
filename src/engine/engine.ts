@@ -21,10 +21,11 @@ import {
   type GlyphSnapshot,
 } from "./glyph/glyph";
 import { bundledGlyphReady } from "./glyph/bundledFont";
-import { facadeWordCandidates } from "./glyph/latinWords";
+import { facadeWordCandidates, latinScrollPlan } from "./glyph/latinWords";
 import { FacadeMapper, mapWord, type MapResult } from "./mapping/mapper";
 import { fireworkAt, planFirework, type FireworkPlan } from "./renderer/fireworks";
 import {
+  buildGappedStrip,
   buildStrip,
   facadeColumns,
   scrollOffsetAt,
@@ -325,13 +326,22 @@ export class CityLightEngineImpl implements CityLightEngine {
       const segments = segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits);
       if (mode === "scroll") {
         const direction = (cfg.playback.scrollDirection ?? "rtl") as ScrollDirection;
-        const matrices = matricesFor(segmentGraphemes(scene.text));
-        const strip = buildStrip(
-          matrices,
-          direction === "rtl" || direction === "ltr" ? cfg.typography.letterSpacing : cfg.typography.lineSpacing,
-          direction,
-        );
         const horizontal = direction === "rtl" || direction === "ltr";
+        // Word units in a horizontal scroll: proportional Latin letters and
+        // narrow word spaces (older shows without the field are unchanged).
+        const plan = horizontal && cfg.playback.latinUnits === "word"
+          ? latinScrollPlan(scene.text, cfg.typography.matrixSize, cfg.typography.letterSpacing)
+          : null;
+        const strip = plan
+          ? buildGappedStrip(
+            plan.glyphs.map((p) => { const m = matricesFor([p.g])[0]!; return p.trim ? trimGlyphColumns(m) : m; }),
+            plan.glyphs.map((p) => p.gapBefore),
+          )
+          : buildStrip(
+            matricesFor(segmentGraphemes(scene.text)),
+            horizontal ? cfg.typography.letterSpacing : cfg.typography.lineSpacing,
+            direction,
+          );
         const facade = facadeColumns(this.city!);
         const wide = widestDisplayBuilding(this.city!);
         const facadeLen = horizontal ? facade.totalCols : (wide?.windowRows ?? 0);
@@ -343,7 +353,7 @@ export class CityLightEngineImpl implements CityLightEngine {
           for (const g of segmentGraphemes(scene.text)) pushStatic(g, sceneIndex, scene);
           return;
         }
-        const dur = scrollDurationMs(stripLen, facadeLen);
+        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen);
         units.push({
           text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
           triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,

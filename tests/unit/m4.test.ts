@@ -5,6 +5,7 @@ import { createDefaultShowConfig, validateShowConfig } from "../../src/engine/co
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { THEMES, getTheme } from "../../src/engine/themes/themes";
 import { CAMERA_MODES, cameraAt, layerTransform, transformBounds } from "../../src/engine/renderer/camera";
+import { classicShowConfig } from "./classicShow";
 import {
   aspectValue,
   configFromState,
@@ -27,7 +28,7 @@ function rendererOf(engine: CityLightEngineImpl) {
 
 describe("editor state -> config mapping", () => {
   it("round-trips the default config through state and back unchanged", () => {
-    const base = createDefaultShowConfig();
+    const base = classicShowConfig();
     const state = stateFromConfig(base);
     const r = configFromState(state, base);
     expect(r.ok).toBe(true);
@@ -39,7 +40,7 @@ describe("editor state -> config mapping", () => {
   });
 
   it("maps every control field onto the config", () => {
-    const base = createDefaultShowConfig();
+    const base = classicShowConfig();
     const s: EditorState = {
       ...defaultEditorState(),
       text: "你好世界",
@@ -88,7 +89,7 @@ describe("editor state -> config mapping", () => {
   });
 
   it("stateFromConfig inverts the mapping (incl. canonical camera spelling)", () => {
-    const base = createDefaultShowConfig();
+    const base = classicShowConfig();
     const s0: EditorState = { ...defaultEditorState(), text: "晚安", theme: "winter-letter", textColor: "#ff8800", aspectRatio: "4:5" };
     const r = configFromState(s0, base);
     expect(r.ok).toBe(true);
@@ -115,7 +116,7 @@ describe("editor state -> config mapping", () => {
   });
 
   it("regroups single-grapheme scenes when the playback mode changes", () => {
-    const base = createDefaultShowConfig(); // per-grapheme scenes, per-char
+    const base = classicShowConfig(); // per-grapheme scenes, per-char
     const s = { ...stateFromConfig(base), mode: "whole" as const };
     const r = configFromState(s, base);
     expect(r.ok).toBe(true);
@@ -123,7 +124,7 @@ describe("editor state -> config mapping", () => {
   });
 
   it("rejects empty and overlong text with Chinese messages, without touching the base", () => {
-    const base = createDefaultShowConfig();
+    const base = classicShowConfig();
     const empty = configFromState({ ...defaultEditorState(), text: "   " }, base);
     expect(empty.ok).toBe(false);
     if (!empty.ok) expect(empty.errors[0]).toContain("请输入");
@@ -135,7 +136,7 @@ describe("editor state -> config mapping", () => {
   });
 
   it("clamps out-of-range numerics into the schema ranges", () => {
-    const base = createDefaultShowConfig();
+    const base = classicShowConfig();
     const s: EditorState = {
       ...defaultEditorState(),
       enterMs: 999_999, holdMs: 0, exitMs: -5,
@@ -154,7 +155,7 @@ describe("editor state -> config mapping", () => {
   });
 
   it("null textColor leaves the config field absent; a color sets it", () => {
-    const base = createDefaultShowConfig();
+    const base = classicShowConfig();
     const off = configFromState({ ...defaultEditorState(), textColor: null }, base);
     expect(off.ok).toBe(true);
     if (off.ok) expect("textColor" in off.config).toBe(false);
@@ -176,7 +177,7 @@ describe("editor state -> config mapping", () => {
 });
 
 function createTextLikeBase() {
-  const base = createDefaultShowConfig();
+  const base = classicShowConfig();
   return {
     ...base,
     title: "晚安，世界",
@@ -246,7 +247,7 @@ describe("portrait 9:16 text-never-cropped guarantee (540x960)", () => {
       const theme = getTheme(themeId);
       const canvas = createCanvas(W, H);
       const engine = new CityLightEngineImpl(canvas as never);
-      await engine.load({ ...createDefaultShowConfig(), seed: 42, theme: themeId, aspectRatio: "9:16" });
+      await engine.load({ ...classicShowConfig(), seed: 42, theme: themeId, aspectRatio: "9:16" });
       const { frame } = engine.frameAt(1600);
       const renderer = rendererOf(engine);
       const horizon = Math.round(H * (1 - theme.water.band));
@@ -284,7 +285,7 @@ describe("portrait 9:16 text-never-cropped guarantee (540x960)", () => {
     for (const theme of THEMES) {
       const canvas = createCanvas(W, H);
       const engine = new CityLightEngineImpl(canvas as never);
-      await engine.load({ ...createDefaultShowConfig(), seed: 42, theme: theme.id, aspectRatio: "9:16" });
+      await engine.load({ ...classicShowConfig(), seed: 42, theme: theme.id, aspectRatio: "9:16" });
       engine.renderAt(1600);
       expect(engine.lastFrame).not.toBeNull();
       expect(engine.lastFrame!.textCount).toBeGreaterThan(0);

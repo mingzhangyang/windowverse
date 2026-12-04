@@ -6,7 +6,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, validateShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
-import { tokenizeLatin, facadeWordCandidates } from "../../src/engine/glyph/latinWords";
+import { tokenizeLatin, facadeWordCandidates, latinScrollPlan } from "../../src/engine/glyph/latinWords";
 import { effectiveTimelineMs, segmentSceneText, segmentSceneUnits } from "../../src/engine/animation/schedule";
 import { CityGenerator, recommendLayout, type City } from "../../src/engine/city/city";
 import { mapWord } from "../../src/engine/mapping/mapper";
@@ -15,10 +15,11 @@ import { fireworkAt, planFirework, FIREWORK_SHELL_DELAY_MS } from "../../src/eng
 import { MAX_FLASH_HZ } from "../../src/engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { configFromState, stateFromConfig, starterShowConfig } from "../../src/app/editorState";
+import { classicShowConfig } from "./classicShow";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
-const base = createDefaultShowConfig();
+const base = classicShowConfig();
 function show(text: string, over: Partial<ShowConfig["playback"]> = {}, rest: Partial<ShowConfig> = {}): ShowConfig {
   return { ...base, title: text.slice(0, 80), scenes: [{ text }], ...rest, playback: { ...base.playback, latinUnits: "word", ...over } };
 }
@@ -149,8 +150,11 @@ describe("auto layout", () => {
 });
 
 describe("English shows on the engine", () => {
-  it("default English starter lights Miss, you, ♡ as three units", async () => {
-    const e = await load(starterShowConfig("en"));
+  it("English starter scrolls by default; per-char lights Miss, you, ♡ as three units", async () => {
+    const starter = starterShowConfig("en");
+    const scroll = await load(starter);
+    expect(scroll.units.map((u) => [u.text, u.kind])).toEqual([["Miss you ♡", "scroll"]]);
+    const e = await load({ ...starter, playback: { ...starter.playback, mode: "per-char" } });
     expect(e.units.map((u) => u.text)).toEqual(["Miss", "you", "♡"]);
     expect(e.units[0]!.latin).toBe("word");
     expect(e.schedule!.segments).toHaveLength(3);
@@ -201,6 +205,55 @@ describe("English shows on the engine", () => {
       expect([...a.frameAt(t).frame.lit]).toEqual([...b.frameAt(t).frame.lit]);
       expect(a.frameAt(t).frame.firework).toBeUndefined();
     }
+  });
+});
+
+describe("proportional scroll (word units)", () => {
+  const scroll = (text: string, over: Partial<ShowConfig["playback"]> = {}) => show(text, { mode: "scroll", ...over });
+  it("plans narrow gaps inside words, a word space between them, squares elsewhere", () => {
+    const plan = latinScrollPlan("Hi 你 ok", 16, 2);
+    expect(plan.glyphs).toEqual([
+      { g: "H", trim: true, gapBefore: 0 }, { g: "i", trim: true, gapBefore: 1 },
+      { g: "你", trim: false, gapBefore: 6 },
+      { g: "o", trim: true, gapBefore: 6 }, { g: "k", trim: true, gapBefore: 1 },
+    ]);
+    expect(plan.nominalCols).toBe(8 + 1 + 8 + 6 + 16 + 6 + 8 + 1 + 8);
+  });
+  it("packs English letters closely and keeps the timeline exact", async () => {
+    const cfg = scroll("Miss you ♡");
+    const e = await load(cfg);
+    const unit = e.units[0]!;
+    expect(unit.kind).toBe("scroll");
+    // Square glyphs: 10 graphemes × 16 + 9 × 2 = 178 columns; proportional is far shorter.
+    expect(unit.strip!.cols).toBeLessThan(110);
+    expect(unit.strip!.rows).toBe(16);
+    expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
+    const old = await load({ ...cfg, playback: { ...cfg.playback, latinUnits: undefined } });
+    expect(e.durationMs).toBeLessThan(old.durationMs);
+    // Every letter keeps all of its lit cells: trimming removes only empty columns.
+    const lit = (m: number[][]) => m.flat().filter((v) => v > 0.05).length;
+    expect(lit(unit.strip!.data)).toBe(lit(old.units[0]!.strip!.data));
+  });
+  it("timeline stays exact for mixed text, per scene, at other sizes and spacings", async () => {
+    const cases = [
+      scroll("我 love 你 forever!"),
+      { ...scroll("Happy birthday"), scenes: [{ text: "Happy birthday" }, { text: "生日快乐 Mom" }] },
+      { ...scroll("well-being don't"), typography: { matrixSize: 24, letterSpacing: 4, lineSpacing: 2 } },
+    ];
+    for (const cfg of cases) {
+      expect(validateShowConfig(cfg).ok).toBe(true);
+      const e = await load(cfg);
+      expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
+    }
+  });
+  it("older scroll shows (no latinUnits) and vertical scroll are unchanged", async () => {
+    for (const latinUnits of [undefined, "letter"] as const) {
+      const cfg = { ...scroll("Miss you"), playback: { ...scroll("Miss you").playback, latinUnits } };
+      const e = await load(cfg);
+      expect(e.units[0]!.strip!.cols).toBe(8 * 16 + 7 * 2);
+    }
+    const v = await load(scroll("Miss you", { scrollDirection: "btt" }));
+    expect(v.units[0]!.strip!.rows).toBe(8 * 16 + 7 * 2);
   });
 });
 

@@ -130,10 +130,12 @@ after, it spans ~91px with correct proportions.
 - The `EN` / `中文` button in the panel header switches in place (static copy,
   selects, theme cards, aspect buttons, status lines) and remembers the choice.
 - Starter show (first visit, and Reset): Chinese gets the engine default
-  「我想你了♡」; English gets "Miss you ♡" word by word — Miss · you · ♡,
-  each word lit whole (U7, `starterShowConfig` in editorState.ts).
+  「我想你了♡」, scrolling; English gets "Miss you ♡", scrolling with
+  proportional letters, and carries word units so that switching to 逐字 /
+  逐词 lights Miss · you · ♡ whole (U7, `starterShowConfig` in editorState.ts).
 - Under the message field one line explains English words: 「英文单词会整词点亮，
-  超过 8 个字母的单词以烟花绽放。」 A word the facade cannot hold is reported
+  超过 8 个字母的单词以烟花绽放。」 It shows (and describes the field) only in
+  per-char and per-word, the modes where word units apply. A word the facade cannot hold is reported
   in the status note (`wordsToSky`). Switching language swaps an
   untouched starter show for the other language's; edited text and shows
   opened from a link are never replaced.

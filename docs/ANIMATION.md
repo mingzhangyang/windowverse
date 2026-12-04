@@ -151,6 +151,22 @@ placement shift between two times is exact in logical coordinates
 whose glyphs are larger across than the facade offers degrades to
 per-char with a note, like other modes.
 
+Scroll is the **default playback mode** (`createDefaultShowConfig`: the
+single scene 「我想你了♡」, `mode: "scroll"`). Share links diff against a
+frozen base that still holds the original per-char show, so every older
+link keeps its mode.
+
+**Proportional scroll** (shows with `latinUnits: "word"`, horizontal
+directions): `latinScrollPlan` lays out the strip — Latin word graphemes
+are trimmed like facade words (`trimGlyphColumns`) with one column between
+letters of a word, whitespace becomes a word space of 0.375 × the matrix
+size (6 columns at 16), CJK/emoji/symbols keep their square glyph and the
+configured letter spacing. The duration uses a raster-independent nominal
+length (Latin letter = 0.5 × size), shared by the engine and
+`effectiveTimelineMs`, so the timeline stays exact; the strip's real
+length only sets how far it travels. Without the field (older links) and
+for vertical scroll the strip is unchanged.
+
 ## Presets (§7.4)
 
 `animation/presets.ts` is pure data: 8 presets （浪漫来信 Romantic Letter,
