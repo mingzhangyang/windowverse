@@ -1141,10 +1141,11 @@ function wireControls(): void {
     applyLayout();
     history.replaceState(snap.historyState, "", location.pathname + snap.hash);
     knownHash = location.hash;
-    // Retire the pending Reset load even if the restored input is invalid.
-    // Restore validation feedback separately and do not rewrite the saved draft/hash.
-    validatedEditorConfig(snap.cfg);
-    void loadAppliedConfig(snap.cfg, "play", false);
+    // Resume valid edits that Reset canceled before their debounce/load/save.
+    // Invalid input instead restores the last applied show and saved draft/hash.
+    const restored = validatedEditorConfig(snap.cfg);
+    if (restored) void loadAppliedConfig(restored, "play");
+    else void loadAppliedConfig(snap.cfg, "play", false);
     undoSnapshot = null;
     $("undoToastText").textContent = t("resetUndone");
     $("btnUndoReset").hidden = true;

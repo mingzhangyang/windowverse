@@ -82,8 +82,11 @@ for (const inFlight of [false, true]) {
   test(`U6 Reset undo restores the last valid show with invalid text (inFlight=${inFlight})`, async ({ page }) => {
     await page.goto("/");
     await editorReady(page);
+    // Wait out startup persistence; a hash alone can get ahead of the applied show.
+    await expect.poll(() => linkText(page)).toBe("我想你了♡");
     const original = "别弄丢这封信";
     await page.locator("#text").fill(original);
+    await expect(page.locator("#stage")).toHaveAttribute("aria-label", new RegExp(original));
     await expect.poll(() => linkText(page)).toBe(original);
     const oldHash = new URL(page.url()).hash;
     await page.locator("#text").fill("");
@@ -109,6 +112,38 @@ for (const inFlight of [false, true]) {
     await openFresh(page, "/");
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue(original);
+  });
+}
+
+for (const inFlight of [false, true]) {
+  test(`U6 Reset undo resumes valid pending edits (inFlight=${inFlight})`, async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await expect.poll(() => linkText(page)).toBe("我想你了♡");
+    await page.locator("#text").fill("Letter A");
+    await expect(page.locator("#stage")).toHaveAttribute("aria-label", /Letter A/);
+    await expect.poll(() => linkText(page)).toBe("Letter A");
+
+    // Type B and Reset in one browser task, before the 400ms apply debounce.
+    await page.evaluate(inFlight => {
+      const text = document.getElementById("text") as HTMLTextAreaElement;
+      text.value = "Letter B";
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+      document.getElementById("btnReset")!.click();
+      if (inFlight) document.getElementById("btnUndoReset")!.click();
+    }, inFlight);
+    if (!inFlight) {
+      await expect.poll(() => linkText(page)).toBe("我想你了♡");
+      await page.locator("#btnUndoReset").click();
+    }
+    await expect(page.locator("#text")).toHaveValue("Letter B");
+    await expect(page.locator("#text")).not.toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("#stage")).toHaveAttribute("aria-label", /Letter B/);
+    await expect.poll(() => linkText(page)).toBe("Letter B");
+    await openFresh(page, "/");
+    await editorReady(page);
+    await expect(page.locator("#text")).toHaveValue("Letter B");
+    await expect(page.locator("#stage")).toHaveAttribute("aria-label", /Letter B/);
   });
 }
 
