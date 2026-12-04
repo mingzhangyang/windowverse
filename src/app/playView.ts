@@ -30,6 +30,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     $("loadingOverlay").classList.add("hidden");
     $("playErrorMsg").textContent = message;
     errorBox.hidden = false;
+    $("playErrorBtn").focus();
   }
   $("playErrorBtn").addEventListener("click", () => { location.href = location.pathname; });
   let cfg: ShowConfig;
@@ -56,8 +57,12 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       $("playProgressFill").style.width = `${percent}%`;
       $("playProgress").setAttribute("aria-valuenow", String(Math.round(percent)));
       const playing = player.isPlayingIntent;
-      toggleBtn.textContent = playing ? "⏸" : "▶";
-      toggleBtn.setAttribute("aria-label", t(playing ? "recipientPause" : "recipientPlay"));
+      const value = String(playing);
+      const symbol = playing ? "⏸" : "▶";
+      const label = t(playing ? "recipientPause" : "recipientPlay");
+      if (toggleBtn.dataset.playing !== value) toggleBtn.dataset.playing = value;
+      if (toggleBtn.textContent !== symbol) toggleBtn.textContent = symbol;
+      if (toggleBtn.getAttribute("aria-label") !== label) toggleBtn.setAttribute("aria-label", label);
       bigPlay.hidden = !ready || playing;
     },
   });

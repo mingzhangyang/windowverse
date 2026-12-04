@@ -2,7 +2,7 @@
 // Pane selection is UI-only and never writes to EditorState.
 export function wireEditorChrome(): void {
   const $ = (id: string) => document.getElementById(id)!;
-  const mq = window.matchMedia("(max-width: 760px)");
+  const mq = window.matchMedia("(max-width:760px) and (orientation:portrait), (max-width:599px)");
   const panel = $("panel");
   const scroll = $("panelScroll");
   const nav = $("editorNav");
@@ -70,6 +70,28 @@ export function wireEditorChrome(): void {
     e.preventDefault();
     collapse();
   });
+  // A focused field may be covered by the soft keyboard on mobile Safari.
+  // Use the visual viewport only for a contracted, unzoomed editing viewport.
+  const viewport = window.visualViewport;
+  const root = document.documentElement;
+  const syncKeyboard = (): void => {
+    const focused = document.activeElement;
+    const editing = mq.matches && focused instanceof HTMLElement &&
+      scroll.contains(focused) && focused.matches("textarea, input[type=text], input[type=number]");
+    const visualHeight = viewport?.height ?? window.innerHeight;
+    const contracted = (viewport?.scale ?? 1) === 1 &&
+      (visualHeight < window.innerHeight - 100 || window.innerHeight < 500);
+    const open = editing && contracted && !document.body.classList.contains("immersive") &&
+      !document.fullscreenElement;
+    document.body.classList.toggle("keyboard-editing", open);
+    if (open) root.style.setProperty("--app-height", Math.round(visualHeight) + "px");
+    else root.style.removeProperty("--app-height");
+  };
+  viewport?.addEventListener("resize", syncKeyboard);
+  window.addEventListener("resize", syncKeyboard);
+  document.addEventListener("focusin", syncKeyboard);
+  document.addEventListener("focusout", () => queueMicrotask(syncKeyboard));
+  document.addEventListener("fullscreenchange", syncKeyboard);
   document.body.classList.add("editor-chrome-ready");
   render();
 }

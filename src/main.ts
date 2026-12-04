@@ -86,9 +86,11 @@ let motionPreview: ReturnType<typeof wireMotionPreview> | null = null;
 const player = new Player(canvas, {
   onStatus: (s) => {
     const playButton = $("btnPlayPause");
-    playButton.textContent = player.isPlayingIntent ? t("pause") : t("play");
-    playButton.dataset.playing = String(player.isPlayingIntent);
-    playButton.setAttribute("aria-label", playButton.textContent);
+    const playLabel = player.isPlayingIntent ? t("pause") : t("play");
+    const playing = String(player.isPlayingIntent);
+    if (playButton.textContent !== playLabel) playButton.textContent = playLabel;
+    if (playButton.dataset.playing !== playing) playButton.dataset.playing = playing;
+    if (playButton.getAttribute("aria-label") !== playLabel) playButton.setAttribute("aria-label", playLabel);
     $("clock").textContent = `${(s.timeMs / 1000).toFixed(1)}s / ${(s.durationMs / 1000).toFixed(1)}s`;
     $("unitLine").textContent = s.unit
       ? t("lighting", { unit: s.unit }) + (s.phase ? ` · ${PHASE_KEYS[s.phase] ? t(PHASE_KEYS[s.phase]!) : s.phase}` : "")
@@ -207,7 +209,10 @@ function buildAspectSeg(): void {
   for (const a of ASPECT_PRESETS) {
     const b = document.createElement("button");
     b.dataset.aspect = a.id;
-    b.textContent = ASPECT_KEYS[a.id] ? t(ASPECT_KEYS[a.id]!) : a.label;
+    const label = ASPECT_KEYS[a.id] ? t(ASPECT_KEYS[a.id]!) : a.label;
+    b.textContent = a.id;
+    b.setAttribute("aria-label", label);
+    b.title = label;
     b.onclick = () => {
       state = { ...state, aspectRatio: a.id };
       syncDomFromState();
@@ -610,7 +615,7 @@ function clearShareData(): void {
   $("qrUnavailable").hidden = true;
   $("shareNative").hidden = true;
   const qr = $("shareQr") as HTMLCanvasElement;
-  qr.width = qr.width;
+  qr.width = qr.height = 1;
   $("shareStatus").textContent = "";
 }
 let shareVariant: "play" | "edit" = "play";
@@ -768,8 +773,8 @@ async function savePoster(): Promise<void> {
   const shareConfig = shareLinks.config;
   const sizeId = select("posterSize").value as PosterSizeId;
   const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
+  const poster = document.createElement("canvas");
   try {
-    const poster = document.createElement("canvas");
     poster.width = size.width;
     poster.height = size.height;
     const ctx = poster.getContext("2d");
@@ -790,6 +795,8 @@ async function savePoster(): Promise<void> {
     $("shareStatus").textContent = t("posterSaved");
   } catch {
     if (isCurrentShare(revision)) $("shareStatus").textContent = t("posterFailed");
+  } finally {
+    poster.width = poster.height = 1;
   }
 }
 
@@ -1054,7 +1061,7 @@ function wireControls(): void {
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.defaultPrevented) return; // a focused control already handled it
+    if (e.defaultPrevented || e.isComposing) return; // focused control or IME handled it
     const sheet = $("shareSheet");
     if (!sheet.hidden) {
       if (e.key === "Escape") {
@@ -1065,7 +1072,8 @@ function wireControls(): void {
           .filter((el) => el.getClientRects().length > 0);
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
-        if (first && last && (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        if (first && last && (!focusable.includes(document.activeElement as HTMLElement) ||
+            (e.shiftKey ? document.activeElement === first : document.activeElement === last))) {
           e.preventDefault();
           (e.shiftKey ? last : first).focus();
         }
