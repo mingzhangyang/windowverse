@@ -1,3 +1,4 @@
+import { fitCanvasSize, MAX_CANVAS_PIXELS } from "../engine/renderer/renderer";
 // U9: the recipient letter fills a phone screen without touching the
 // sender's composition. The stage canvas keeps the show's aspect and is
 // rendered exactly as before; a second canvas behind it continues the
@@ -40,6 +41,18 @@ export const BLEED_SIDE_MIN = 16;
 /** Backing-store budget of an enlarged stage, relative to the pixels the
  *  same stage would have at the screen width. */
 export const ENLARGED_PIXEL_BUDGET = 1.5;
+
+/**
+ * Pixel budget for an enlarged stage: ENLARGED_PIXEL_BUDGET × the backing
+ * pixels the stage would actually get at the screen width (after the DPR cap
+ * and the global ceiling), never above the global ceiling itself. On a
+ * high-DPR tablet whose unenlarged stage already hits the ceiling, the
+ * enlarged stage keeps the same pixel count (lower density, same cost).
+ */
+export function enlargedPixelBudget(viewW: number, ratio: number, devicePixelRatio: number): number {
+  const base = fitCanvasSize(viewW, viewW / ratio, devicePixelRatio, 2);
+  return Math.min(MAX_CANVAS_PIXELS, Math.round(base.width * base.height * ENLARGED_PIXEL_BUDGET));
+}
 /**
  * Place the stage inside a full-bleed viewport. The stage keeps `ratio`
  * (width / height) and is as large as possible such that

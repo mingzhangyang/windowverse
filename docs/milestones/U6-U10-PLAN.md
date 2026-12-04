@@ -82,7 +82,7 @@ both locales, each inspected.
 - **> 8 letters:** a firework unit — the word is written in the sky above
   the skyline by firework sparks.
 - CJK, emoji and symbols keep per-grapheme units. Mixed text works:
-  「我 love 你 forever」→ 我, love (word), 你, forever (firework).
+  「我 love 你 wonderful」→ 我, love (word), 你, wonderful (firework, 9 letters).
 - **Old links replay unchanged.** The new behaviour is gated by a new
   config field (e.g. `playback.latinUnits: "word"`) that new shows get by
   default; configs without it keep letter-by-letter. Update the codec,
@@ -159,7 +159,7 @@ Unit: tokenizer (mixed text, punctuation, digits, hyphen, apostrophe,
 firework determinism across seek; reduced motion; old config without the
 field is letter-by-letter and frame-identical; `effectiveTimelineMs`
 matches the built schedule. E2E: default English show "Miss you ♡" lights
-Miss, you, ♡ as three units; "forever" blooms. Screenshots: four aspects ×
+Miss, you, ♡ as three units; "wonderful" blooms. Screenshots: four aspects ×
 two locales, inspected.
 
 ## U8 · Letter prominence

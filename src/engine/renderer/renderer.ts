@@ -134,12 +134,15 @@ export function reflectionShimmer(x: number, y: number, timeMs: number, seedPhas
 // ---------------------------------------------------------------------------
 // Canvas sizing (§14): DPR cap + total-pixel cap for high-DPR devices.
 // ---------------------------------------------------------------------------
+/** Global backing-store ceiling for the stage canvas (1920×1080). */
+export const MAX_CANVAS_PIXELS = 2_073_600;
+
 export function fitCanvasSize(
   cssWidth: number,
   cssHeight: number,
   devicePixelRatio = 1,
   dprCap = 2,
-  maxPixels = 2_073_600,
+  maxPixels = MAX_CANVAS_PIXELS,
 ): { width: number; height: number; scale: number } {
   let scale = Math.min(Math.max(1, devicePixelRatio), dprCap);
   const area = cssWidth * cssHeight;

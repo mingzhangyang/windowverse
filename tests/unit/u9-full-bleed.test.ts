@@ -3,9 +3,10 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
+import { fitCanvasSize, MAX_CANVAS_PIXELS } from "../../src/engine/renderer/renderer";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
-import { fullBleedLayout, TEXT_BAND_MARGIN, MAX_BLEED_ZOOM, BLEED_SIDE_PAD, BLEED_SIDE_MIN, type StageRect, type TextBand } from "../../src/app/fullBleed";
+import { enlargedPixelBudget, fullBleedLayout, TEXT_BAND_MARGIN, MAX_BLEED_ZOOM, BLEED_SIDE_PAD, BLEED_SIDE_MIN, type StageRect, type TextBand } from "../../src/app/fullBleed";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
@@ -108,6 +109,32 @@ describe("fullBleedLayout", () => {
     // landscape (height-bound) is never enlarged
     const l = fullBleedLayout(844, 390, 16 / 9, 40, 62, band);
     expect(l.width).toBeLessThanOrEqual(844);
+  });
+
+  it("bounds an enlarged stage's backing store by its baseline and the global ceiling", () => {
+    const pixels = (w: number, h: number, dpr: number, max?: number) => {
+      const f = fitCanvasSize(w, h, dpr, 2, max);
+      return f.width * f.height;
+    };
+    // phone: 1.5× the unenlarged stage
+    const phoneBase = pixels(390, 390 / (16 / 9), 3);
+    expect(enlargedPixelBudget(390, 16 / 9, 3)).toBe(Math.round(phoneBase * 1.5));
+    // (fitCanvasSize rounds each side, so allow half a percent)
+    expect(pixels(780, 780 / (16 / 9), 3, enlargedPixelBudget(390, 16 / 9, 3))).toBeLessThanOrEqual(phoneBase * 1.5 * 1.005);
+    // 1024×1366 DPR-2 portrait tablet: the unenlarged stage already hits the
+    // ceiling, so a 2× stage keeps the same pixel count, never more.
+    const band = { top: 0.42, bottom: 0.72, left: 0.38, right: 0.62 };
+    const r = fullBleedLayout(1024, 1366, 16 / 9, 120, 90, band);
+    expect(r.width).toBeGreaterThan(1024);
+    const tabletBase = pixels(1024, 1024 / (16 / 9), 2);
+    expect(tabletBase).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.99);
+    const budget = enlargedPixelBudget(1024, 16 / 9, 2);
+    expect(budget).toBe(MAX_CANVAS_PIXELS);
+    expect(pixels(r.width, r.height, 2, budget)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.005);
+    // never above the ceiling, at any width or DPR
+    for (const vw of [320, 390, 430, 600, 820, 1024, 1366]) for (const dpr of [1, 1.5, 2, 3]) {
+      expect(enlargedPixelBudget(vw, 16 / 9, dpr)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
+    }
   });
 
   it("keeps every rule across many screens, aspects and bands", () => {

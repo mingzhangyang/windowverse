@@ -5,7 +5,7 @@ import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./ed
 import { decodeShowConfig } from "../sharing/codec/codec";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { t } from "./i18n";
-import { ENLARGED_PIXEL_BUDGET, fullBleedLayout, StageBleed } from "./fullBleed";
+import { enlargedPixelBudget, fullBleedLayout, StageBleed } from "./fullBleed";
 import { getTheme } from "../engine/themes/themes";
 import { loadLetterFont } from "./letterFont";
 import { applyChromeTheme } from "./chromeTheme";
@@ -145,10 +145,9 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
         bigPlay.style.top = `${rect.y + rect.height / 2}px`;
         bleed.layout(wrap.width, wrap.height, rect);
         // An enlarged stage keeps its cost near the unenlarged one: at most
-        // 1.5× its pixels. Text still gets more device pixels than before
-        // because the stage itself is larger on screen.
+        // 1.5× its actual pixels and never above the global canvas ceiling.
         player.maxPixels = rect.width > wrap.width + 1
-          ? Math.round(wrap.width * (wrap.width / aspectValue(cfg.aspectRatio)) * Math.min(2, Math.max(1, devicePixelRatio)) ** 2 * ENLARGED_PIXEL_BUDGET)
+          ? enlargedPixelBudget(wrap.width, aspectValue(cfg.aspectRatio), window.devicePixelRatio || 1)
           : undefined;
       }
     } else {
