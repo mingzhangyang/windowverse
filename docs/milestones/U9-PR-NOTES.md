@@ -38,7 +38,7 @@ Typecheck, production build, 284 unit tests (`tests/unit/u9-full-bleed.test.ts`:
 layout rules on fixed cases and 2000 random screens/aspects/bands, determinism;
 `textExtent` contains every text rect actually drawn during Chinese 16:9,
 English 9:16 with a firework word, and 1:1 at two canvas sizes), service-worker
-regression, full Playwright suite (143 passed, 1 skipped as before). New `tests/e2e/u9-full-bleed.spec.ts`:
+regression, full Playwright suite (130 passed, 1 skipped as before). New `tests/e2e/u9-full-bleed.spec.ts`:
 four aspects × 390/430 portrait × zh-CN/en-US (aspect kept, nothing cut,
 bleed covers the screen, chrome off the text band), seam colour continuity,
 landscape phone, desktop framed vs fullscreen bleed, ending reveal in
