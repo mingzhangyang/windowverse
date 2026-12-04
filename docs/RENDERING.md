@@ -107,7 +107,8 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   and back, and a fresh engine, give identical sparks). Launch with a short
   decelerating trail; one flash; a round burst (uniform disc, round on
   screen); sparks swing onto their dots with an ease-out; slow twinkle and
-  droop; willow fall with short streaks. ≤600 particles per frame (target
+  droop; the word dims slightly for the first 40% of the exit, then a willow
+  fall with short streaks. Formed dots are drawn at 0.58 × the dot pitch. ≤600 particles per frame (target
   dots first, with bounded decorative sparks, rocket trails and willow
   streaks). Oversized pages fade only at the unit edges, without launches
   or burst flashes.

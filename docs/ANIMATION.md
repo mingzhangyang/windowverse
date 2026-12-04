@@ -119,9 +119,13 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
   without rasterization and speed changes do not alter the schedule.
 
 Firework phases inside the unit's time: launch ~30%, burst ~20%, form ~50%
-of the build time `max(enterMs, min(2000, enterMs + holdMs/2))`; the hold
-twinkles slowly (per-spark periods 1.7–2.6 s) with a small droop; the exit
-is a willow fall and fade. Split shells prefer a 450 ms stagger, compressed
+of the build time `max(enterMs, min(1500, enterMs + 0.4 × holdMs))`; the hold
+twinkles slowly (per-spark periods 1.7–2.6 s) with a small droop; in the first
+40% of the exit the formed word only dims (by 15%), then a willow fall and
+fade. Sparks settle with a quintic ease-out and their swirl dies out as they
+arrive. (Acceptance fix: the build was `min(2000, enterMs + holdMs/2)`, the
+swirl peaked mid-form and the fall began at once; at the default phases the
+word was fully readable for ~0.78 s of 3 s, now ~1.2 s — unit-tested.) Split shells prefer a 450 ms stagger, compressed
 when needed so every shell forms before exit. Flash permission is separate:
 flashes must be at least 333 ms apart in wall-clock time, including the gap
 from a segment’s final flash to its end, protecting adjacent units and loops.

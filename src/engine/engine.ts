@@ -383,16 +383,21 @@ export class CityLightEngineImpl implements CityLightEngine {
 
   /** U9: the vertical band of the stage that ever carries text during this
    *  show, as fractions of the canvas height (0 = top edge, 1 = bottom),
-   *  before any camera motion. Facade units contribute their lit windows,
+   *  before any camera motion, plus its horizontal span (fractions of the
+   *  canvas width). Facade units contribute their lit windows,
    *  scroll units every display window, firework units their word bounds
    *  (all pages). The recipient view keeps its chrome outside this band.
    *  The renderer's geometry is proportional to the canvas height, so the
    *  result holds at every canvas size. Null before a show is loaded. */
-  textExtent(): { top: number; bottom: number } | null {
+  textExtent(): { top: number; bottom: number; left: number; right: number } | null {
     const city = this.city;
     if (!city || !this.config || !this.units.length) return null;
     const horizon = 1 - this.theme.water.band;
     const sy = 0.74 / city.worldHeight;
+    // Horizontally the renderer maps the world width onto the canvas width.
+    const sx = 1 / city.worldWidth;
+    let left = Infinity;
+    let right = -Infinity;
     const cells = new Map<string, [City["buildings"][number], City["buildings"][number]["windows"][number]]>();
     for (const b of city.buildings) for (const w of b.windows) cells.set(`${b.id}:${w.row}:${w.col}`, [b, w]);
     let top = Infinity;
@@ -401,10 +406,14 @@ export class CityLightEngineImpl implements CityLightEngine {
       const y0 = horizon - (b.height - win.y) * sy;
       top = Math.min(top, y0);
       bottom = Math.max(bottom, y0 + win.height * sy);
+      left = Math.min(left, (b.x + win.x) * sx);
+      right = Math.max(right, (b.x + win.x + win.width) * sx);
     };
     const addFirework = (plan: FireworkPlan): void => {
       top = Math.min(top, horizon - plan.bounds.maxY * sy);
       bottom = Math.max(bottom, horizon - plan.bounds.minY * sy);
+      left = Math.min(left, plan.bounds.minX * sx);
+      right = Math.max(right, plan.bounds.maxX * sx);
       for (const page of plan.pages ?? []) addFirework(page);
     };
     for (const unit of this.units) {
@@ -419,7 +428,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       }
     }
     if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
-    return { top: Math.max(0, top), bottom: Math.min(1, bottom) };
+    if (!Number.isFinite(left) || !Number.isFinite(right)) { left = 0; right = 1; }
+    return { top: Math.max(0, top), bottom: Math.min(1, bottom), left: Math.max(0, left), right: Math.min(1, right) };
   }
 
   /** Lightweight transport lookup (no frame computation). */

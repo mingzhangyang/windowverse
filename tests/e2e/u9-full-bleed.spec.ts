@@ -22,7 +22,7 @@ interface Geometry {
   bleedCanvas: { w: number; h: number };
   headerBottom: number;
   chromeTop: number;
-  band: [number, number];
+  band: [number, number, number, number];
 }
 
 function geometry(page: Page): Promise<Geometry> {
@@ -31,7 +31,7 @@ function geometry(page: Page): Promise<Geometry> {
     const stage = document.getElementById("stage") as HTMLCanvasElement;
     const s = stage.getBoundingClientRect();
     const b = rect("playBleed");
-    const band = (stage.dataset.textBand ?? "0,1").split(",").map(Number) as [number, number];
+    const band = (stage.dataset.textBand ?? "0,1,0,1").split(",").map(Number) as [number, number, number, number];
     return {
       bleed: document.body.classList.contains("play-bleed"),
       view: { w: innerWidth, h: innerHeight },
@@ -50,13 +50,24 @@ function expectFullBleed(g: Geometry, ratio: number): void {
   // The extension covers the whole screen.
   expect(g.bleedCanvas.w).toBeGreaterThanOrEqual(g.view.w - 1);
   expect(g.bleedCanvas.h).toBeGreaterThanOrEqual(g.view.h - 1);
-  // The sender's frame is intact: same aspect, nothing cut off.
+  // The sender's frame is intact: same aspect, nothing cut at the top or
+  // bottom. A wide letter may be enlarged so that text-free outer buildings
+  // run off the sides; the text itself always stays on screen.
   expect(g.stage.w / g.stage.h).toBeCloseTo(ratio, 1);
   expect(g.backing.w / g.backing.h).toBeCloseTo(ratio, 1);
-  expect(g.stage.x).toBeGreaterThanOrEqual(-1);
   expect(g.stage.y).toBeGreaterThanOrEqual(-1);
-  expect(g.stage.x + g.stage.w).toBeLessThanOrEqual(g.view.w + 1);
   expect(g.stage.y + g.stage.h).toBeLessThanOrEqual(g.view.h + 1);
+  if (g.stage.w > g.view.w + 1) {
+    // enlarged: still covers the screen edge to edge
+    expect(g.stage.x).toBeLessThanOrEqual(1);
+    expect(g.stage.x + g.stage.w).toBeGreaterThanOrEqual(g.view.w - 1);
+    // and costs at most 1.5× the pixels of the unenlarged stage (dpr ≤ 2)
+    expect(g.backing.w * g.backing.h).toBeLessThanOrEqual(g.view.w * (g.view.w / ratio) * 4 * 1.5 * 1.02);
+  } else expect(Math.abs(g.stage.x + g.stage.w / 2 - g.view.w / 2)).toBeLessThanOrEqual(1);
+  expect(g.stage.w).toBeLessThanOrEqual(g.view.w * 2 + 1);
+  const [, , left, right] = g.band;
+  expect(g.stage.x + left * g.stage.w).toBeGreaterThanOrEqual(0);
+  expect(g.stage.x + right * g.stage.w).toBeLessThanOrEqual(g.view.w);
   // Chrome stays off the text band (header over sky, controls over water).
   const [top, bottom] = g.band;
   expect(g.headerBottom).toBeLessThanOrEqual(g.stage.y + top * g.stage.h + 1);

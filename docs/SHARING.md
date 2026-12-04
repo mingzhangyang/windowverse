@@ -134,7 +134,16 @@ fullscreen everywhere, the recipient letter fills the screen
   words incl. pages), proportional to the canvas height.
   `fullBleedLayout()` picks the largest stage that stays fully on screen
   with the header only above that band and the controls only below it
-  (plus a 4% camera margin), centred between the two. If the measured bars
+  (plus a 4% camera margin), centred between the two. A width-bound letter
+  (16:9 on a portrait phone) is enlarged, up to 2×, when its text is
+  narrower than the frame: `textExtent()` also gives the text's horizontal
+  span, which stays on screen with the camera margin and 5% (≥16 px) side
+  padding; only text-free outer buildings run off the sides, never the top
+  or bottom. The enlarged stage is centred on its text as far as it can
+  while still covering both screen edges. The pixels are still the
+  sender's — the stage is only scaled and positioned. Its backing store is
+  capped at 1.5× the pixels of the unenlarged stage, so the cost stays
+  close to U9 while each window still gets more device pixels than before. If the measured bars
   cannot leave a readable stage, the recipient switches to a scrollable
   three-row layout (title, artwork, controls) until the viewport can fit
   full bleed again.

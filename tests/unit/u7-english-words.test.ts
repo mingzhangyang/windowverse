@@ -206,6 +206,29 @@ describe("English shows on the engine", () => {
 
 describe("firework unit", () => {
   const cfg = show("wonderful", { holdMs: 2000 });
+  it("stays readable for most of its time at the default phases", async () => {
+    const def = show("wonderful");
+    const e = await load(def);
+    const plan = e.units[0]!.firework!;
+    const timing = { enterMs: def.playback.enterMs, holdMs: def.playback.holdMs, exitMs: def.playback.exitMs };
+    const total = timing.enterMs + timing.holdMs + timing.exitMs;
+    const targets = plan.shells.flatMap((s) => s.dots);
+    // "Readable": every target spark within half a dot pitch of its dot,
+    // at ≥ 80% brightness. Sparks come first in each frame, shell by shell.
+    let readable = 0;
+    for (let t = 0; t < total; t += 10) {
+      const sp = fireworkAt(plan, t, timing).sparks;
+      let k = 0, ok = true;
+      for (const s of plan.shells) for (const d of s.dots) {
+        const p = sp[k++];
+        if (!p || Math.hypot((p.x - d.x) / plan.pitchX, (p.y - d.y) / plan.pitchY) > 0.5 || p.a < 0.8 * d.b * 0.86) { ok = false; break; }
+        while (sp[k] && sp[k]!.r < 1) k++; // skip willow streaks
+      }
+      if (ok && targets.length) readable += 10;
+    }
+    expect(readable).toBeGreaterThanOrEqual(1150); // was 780 ms before the acceptance fix
+    expect(readable / total).toBeGreaterThan(0.38);
+  });
   it("is written in the sky above every roof it covers, with a bounded spark budget", async () => {
     const e = await load(cfg);
     const plan = e.units[0]!.firework!;

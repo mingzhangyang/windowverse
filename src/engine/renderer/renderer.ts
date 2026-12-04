@@ -1028,7 +1028,8 @@ export class CanvasRenderer {
         ctx.globalAlpha = a * 0.7;
         ctx.drawImage(sprite, x - gs / 2, y - gs / 2, gs, gs);
       }
-      const c = Math.max(0.8, pitch * 0.46 * sp.r);
+      // Formed dots are drawn large enough to read as strokes, not dust.
+      const c = Math.max(0.8, pitch * 0.58 * sp.r);
       const ch = mirror ? Math.max(0.6, c * squash) : c;
       ctx.globalAlpha = a;
       ctx.fillStyle = fw.color;

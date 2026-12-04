@@ -5,7 +5,7 @@ import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./ed
 import { decodeShowConfig } from "../sharing/codec/codec";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { t } from "./i18n";
-import { fullBleedLayout, StageBleed } from "./fullBleed";
+import { ENLARGED_PIXEL_BUDGET, fullBleedLayout, StageBleed } from "./fullBleed";
 import { getTheme } from "../engine/themes/themes";
 import { loadLetterFont } from "./letterFont";
 import { applyChromeTheme } from "./chromeTheme";
@@ -117,7 +117,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     stageWrap.scrollTop = 0;
     const band = ready ? player.engine.textExtent() : null;
     // Where the text lives on the stage, for checks and debugging.
-    if (band) canvas.dataset.textBand = `${band.top.toFixed(4)},${band.bottom.toFixed(4)}`;
+    if (band) canvas.dataset.textBand = [band.top, band.bottom, band.left, band.right].map((v) => v.toFixed(4)).join(",");
     if (bleeding) {
       const wrap = stageWrap.getBoundingClientRect();
       const headerH = header.hidden ? 0 : Math.max(0, header.getBoundingClientRect().bottom - wrap.top);
@@ -140,9 +140,16 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
         canvas.style.top = `${rect.y}px`;
         canvas.style.width = `${rect.width}px`;
         canvas.style.height = `${rect.height}px`;
-        bigPlay.style.left = `${rect.x + rect.width / 2}px`;
+        // The stage may be wider than the screen (enlarged): centre on the screen.
+        bigPlay.style.left = `${Math.min(rect.x + rect.width, Math.max(rect.x, wrap.width / 2))}px`;
         bigPlay.style.top = `${rect.y + rect.height / 2}px`;
         bleed.layout(wrap.width, wrap.height, rect);
+        // An enlarged stage keeps its cost near the unenlarged one: at most
+        // 1.5× its pixels. Text still gets more device pixels than before
+        // because the stage itself is larger on screen.
+        player.maxPixels = rect.width > wrap.width + 1
+          ? Math.round(wrap.width * (wrap.width / aspectValue(cfg.aspectRatio)) * Math.min(2, Math.max(1, devicePixelRatio)) ** 2 * ENLARGED_PIXEL_BUDGET)
+          : undefined;
       }
     } else {
       // U10: the framed stage keeps the slot's padding free for its ring and shadow.
@@ -157,6 +164,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       canvas.style.height = `${box.height}px`;
       bleed.layout(1, 1, null);
     }
+    if (!bleeding) player.maxPixels = undefined;
     player.fit();
     if (bleeding && ready) bleed.paint(canvas);
   };

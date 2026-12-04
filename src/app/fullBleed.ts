@@ -9,6 +9,9 @@ export interface TextBand {
   /** fraction of the stage height (0 = top edge) */
   top: number;
   bottom: number;
+  /** fraction of the stage width (0 = left edge); absent = the full width */
+  left?: number;
+  right?: number;
 }
 
 export interface StageRect {
@@ -25,10 +28,27 @@ export interface StageRect {
  *  text edges by about 3.5% of the frame. */
 export const TEXT_BAND_MARGIN = 0.04;
 
+/** Largest enlargement of a width-bound stage (portrait phone): beyond this
+ *  the backing store grows too much for a phone GPU. */
+export const MAX_BLEED_ZOOM = 2;
+
+/** Screen space kept on each side of the text when the stage is enlarged:
+ *  this fraction of the viewport width, at least BLEED_SIDE_MIN px. */
+export const BLEED_SIDE_PAD = 0.05;
+export const BLEED_SIDE_MIN = 16;
+
+/** Backing-store budget of an enlarged stage, relative to the pixels the
+ *  same stage would have at the screen width. */
+export const ENLARGED_PIXEL_BUDGET = 1.5;
 /**
  * Place the stage inside a full-bleed viewport. The stage keeps `ratio`
  * (width / height) and is as large as possible such that
- * - it lies entirely inside the viewport (nothing of the composition is cut),
+ * - it lies inside the viewport, except that a width-bound stage (a wide
+ *   letter on a portrait phone) may be enlarged up to MAX_BLEED_ZOOM, centred
+ *   on its text while still covering both screen edges, letting only
+ *   text-free outer buildings run off the sides: the text's
+ *   horizontal span (+ the camera margin) stays on screen with side padding;
+ *   nothing is ever cut at the top or bottom,
  * - the header (top `headerH` px) only overlaps stage rows above the text band,
  * - the controls (bottom `chromeH` px) only overlap stage rows below it.
  * It is centred horizontally and, vertically, centred in the space between
@@ -65,10 +85,41 @@ export function fullBleedLayout(
   // Do not trade a readable letter for a tiny stage just to keep floating bars.
   if (h < Math.min(120, vw / r)) return scroll();
   let width: number;
+  let zoomX: number | undefined;
   if (h * r >= vw - 0.5) {
-    // Width-bound (the usual phone case): span the screen exactly.
+    // Width-bound (the usual phone case): span the screen exactly, or more
+    // when the text is narrower than the frame and there is height to spare.
     width = Math.max(1, Math.floor(vw));
     h = Math.max(1, Math.min(Math.floor(h), Math.floor(width / r)));
+    if (text && text.left !== undefined && text.right !== undefined) {
+      let hv = vh;
+      if (tb > 0) hv = Math.min(hv, (vh - ch) / tb);
+      if (tt < 1) hv = Math.min(hv, (vh - hh) / (1 - tt));
+      if (tb - tt > 0) hv = Math.min(hv, free / (tb - tt));
+      // The text span with the camera margin (the camera zooms about the
+      // stage centre, so the margin applies on both sides).
+      const L = Math.max(0, text.left - margin);
+      const R = Math.min(1, text.right + margin);
+      const pad = Math.max(BLEED_SIDE_MIN, vw * BLEED_SIDE_PAD);
+      const upper = Math.min(hv * r, vw * MAX_BLEED_ZOOM, R > L ? (vw - 2 * pad) / (R - L) : Infinity);
+      // An enlarged stage still covers the screen edge to edge; the text is
+      // centred as far as that allows and must keep its side padding.
+      const fits = (w: number): boolean => {
+        const x = bleedX(vw, w, L, R);
+        return x + L * w >= pad - 0.5 && x + R * w <= vw - pad + 0.5;
+      };
+      let w = Math.floor(upper);
+      if (w > width + 1 && !fits(w)) {
+        let lo = width, hi = w;
+        while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid; }
+        w = lo;
+      }
+      if (w > width + 1) {
+        h = Math.max(1, Math.floor(w / r));
+        width = Math.round(h * r);
+        zoomX = bleedX(vw, width, L, R);
+      }
+    }
   } else {
     h = Math.max(1, Math.floor(h));
     width = Math.max(1, Math.min(Math.floor(vw), Math.round(h * r)));
@@ -78,7 +129,14 @@ export function fullBleedLayout(
   const ideal = (hh + (vh - ch) - h) / 2;
   if (hi < lo) return scroll();
   const y = Math.round(Math.min(hi, Math.max(lo, ideal)));
-  return { x: Math.round((vw - width) / 2), y, width, height: h };
+  return { x: zoomX ?? Math.round((vw - width) / 2), y, width, height: h };
+}
+
+/** Left edge of an enlarged stage of width `w` (≥ vw): the text span [L, R]
+ *  centred on screen, clamped so the stage still covers both screen edges. */
+function bleedX(vw: number, w: number, L: number, R: number): number {
+  const ideal = vw / 2 - ((L + R) / 2) * w;
+  return Math.round(Math.min(0, Math.max(vw - w, ideal)));
 }
 
 /** Sample strip resolution: the edge of the stage is averaged down to this

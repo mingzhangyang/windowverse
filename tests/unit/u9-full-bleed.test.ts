@@ -5,7 +5,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
-import { fullBleedLayout, TEXT_BAND_MARGIN, type StageRect, type TextBand } from "../../src/app/fullBleed";
+import { fullBleedLayout, TEXT_BAND_MARGIN, MAX_BLEED_ZOOM, BLEED_SIDE_PAD, BLEED_SIDE_MIN, type StageRect, type TextBand } from "../../src/app/fullBleed";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
@@ -20,11 +20,24 @@ function checkRules(r: StageRect, vw: number, vh: number, ratio: number, hh: num
     expect(r.width).toBeLessThanOrEqual(vw);
     return;
   }
-  // nothing of the composition leaves the screen
-  expect(r.x).toBeGreaterThanOrEqual(0);
+  // nothing is cut at the top or bottom
   expect(r.y).toBeGreaterThanOrEqual(0);
-  expect(r.x + r.width).toBeLessThanOrEqual(vw + 0.5);
   expect(r.y + r.height).toBeLessThanOrEqual(vh + 0.5);
+  if (r.width <= vw + 0.5) {
+    expect(r.x).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width).toBeLessThanOrEqual(vw + 0.5);
+  } else {
+    // enlarged (U10 acceptance): only with a known horizontal text span,
+    // centred, bounded, and the text (+ camera margin) stays on screen
+    expect(band?.left).toBeDefined();
+    expect(r.width).toBeLessThanOrEqual(vw * MAX_BLEED_ZOOM + 1);
+    // still covers the screen edge to edge
+    expect(r.x).toBeLessThanOrEqual(0);
+    expect(r.x + r.width).toBeGreaterThanOrEqual(vw - 0.5);
+    const pad = Math.max(BLEED_SIDE_MIN, vw * BLEED_SIDE_PAD);
+    expect(r.x + (band!.left! - TEXT_BAND_MARGIN) * r.width).toBeGreaterThanOrEqual(pad - 1.5);
+    expect(r.x + (band!.right! + TEXT_BAND_MARGIN) * r.width).toBeLessThanOrEqual(vw - pad + 1.5);
+  }
   const top = band ? Math.max(0, band.top - TEXT_BAND_MARGIN) : 0;
   const bottom = band ? Math.min(1, band.bottom + TEXT_BAND_MARGIN) : 1;
   // header over sky, controls over water — never over the text band
@@ -76,6 +89,27 @@ describe("fullBleedLayout", () => {
     checkRules(r, 844, 390, 16 / 9, 40, 62, band);
   });
 
+  it("enlarges a wide letter on a portrait phone when its text is narrow", () => {
+    const band = { top: 0.42, bottom: 0.72, left: 0.36, right: 0.64 };
+    const r = fullBleedLayout(390, 844, 16 / 9, 96, 84, band);
+    // off-centre text is centred on screen
+    const off = { top: 0.42, bottom: 0.72, left: 0.26, right: 0.5 };
+    const o = fullBleedLayout(390, 844, 16 / 9, 96, 84, off);
+    expect(Math.abs(o.x + ((0.26 + 0.5) / 2) * o.width - 195)).toBeLessThanOrEqual(1);
+    checkRules(o, 390, 844, 16 / 9, 96, 84, off);
+    expect(r.width).toBeGreaterThanOrEqual(390 * MAX_BLEED_ZOOM - 2);
+    expect(r.x).toBeLessThan(0);
+    checkRules(r, 390, 844, 16 / 9, 96, 84, band);
+    // a word across the whole frame leaves the stage at the screen width
+    const wide = { top: 0.2, bottom: 0.72, left: 0.03, right: 0.97 };
+    expect(fullBleedLayout(390, 844, 16 / 9, 96, 84, wide).width).toBe(390);
+    // without a horizontal span: unchanged U9 layout
+    expect(fullBleedLayout(390, 844, 16 / 9, 96, 84, { top: 0.42, bottom: 0.72 }).width).toBe(390);
+    // landscape (height-bound) is never enlarged
+    const l = fullBleedLayout(844, 390, 16 / 9, 40, 62, band);
+    expect(l.width).toBeLessThanOrEqual(844);
+  });
+
   it("keeps every rule across many screens, aspects and bands", () => {
     let seed = 7;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
@@ -86,7 +120,10 @@ describe("fullBleedLayout", () => {
       const hh = Math.floor(rnd() * 140);
       const ch = Math.floor(rnd() * 120);
       const t = rnd() * 0.6;
-      const band = rnd() < 0.15 ? null : { top: t, bottom: Math.min(1, t + 0.05 + rnd() * 0.5) };
+      const l = rnd() * 0.5;
+      const band = rnd() < 0.15 ? null : rnd() < 0.5
+        ? { top: t, bottom: Math.min(1, t + 0.05 + rnd() * 0.5) }
+        : { top: t, bottom: Math.min(1, t + 0.05 + rnd() * 0.5), left: l, right: Math.min(1, l + 0.02 + rnd() * 0.6) };
       checkRules(fullBleedLayout(vw, vh, ratio, hh, ch, band), vw, vh, ratio, hh, ch, band);
     }
   });
@@ -120,7 +157,7 @@ describe("engine.textExtent", () => {
     expect(band.bottom).toBeGreaterThan(band.top);
     // Every text window (and firework word) actually drawn during the show
     // lies inside the band, at this canvas size.
-    const renderer = (e as unknown as { renderer: { textBounds(f: unknown): { minY: number; maxY: number } | null } }).renderer;
+    const renderer = (e as unknown as { renderer: { textBounds(f: unknown): { minX: number; maxX: number; minY: number; maxY: number } | null } }).renderer;
     let seen = 0;
     for (let t = 0; t < e.durationMs; t += 150) {
       e.renderAt(t);
@@ -129,6 +166,8 @@ describe("engine.textExtent", () => {
       seen++;
       expect(b.minY / h).toBeGreaterThanOrEqual(band.top - 0.002);
       expect(b.maxY / h).toBeLessThanOrEqual(band.bottom + 0.002);
+      expect(b.minX / w).toBeGreaterThanOrEqual(band.left - 0.002);
+      expect(b.maxX / w).toBeLessThanOrEqual(band.right + 0.002);
     }
     expect(seen).toBeGreaterThan(0);
     e.destroy();
