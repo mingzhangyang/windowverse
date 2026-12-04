@@ -204,7 +204,7 @@ body:not(.play-mode) #stageWrap { grid-row: 2; grid-column: 1;
 #transport { position: absolute; z-index: 6; bottom: 8px; left: 50%;
   transform: translateX(-50%); width: min(460px, calc(100% - 20px));
   display: grid; grid-template-columns: 44px 44px minmax(44px, 1fr) auto 44px 44px;
-  grid-template-rows: 44px auto; align-items: center; gap: 0 3px;
+  grid-template-rows: 44px; align-items: center; gap: 0 3px;
   border: 1px solid var(--line-soft); border-radius: 16px; padding: 4px 6px;
   background: var(--raised); box-shadow: 0 6px 20px #0003; }
 #transport button { width: 44px; height: 44px; padding: 0; border: 0;
@@ -213,9 +213,9 @@ body:not(.play-mode) #stageWrap { grid-row: 2; grid-column: 1;
 #transport #btnPlayPause { color: var(--accent); }
 #transport #seek { width: 100%; min-width: 44px; height: 44px; margin: 0; }
 #transport #clock { font-size: 10px; color: var(--muted); }
-#transport #unitLine { grid-column: 1 / -1; text-align: center;
-  min-height: 14px; font-size: 11px; line-height: 14px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
+/* U6: the lighting unit is status for assistive tech, not chrome. */
+#transport #unitLine { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px;
+  padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 body.immersive #app, body.play-mode #app {
   grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 body.immersive #editorHeader, body.play-mode #editorHeader,
@@ -229,7 +229,7 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
 @media (max-width: 1050px) { #editorHeader .brand p { display: none; } }
 /* The query must match editorChrome.ts: landscape uses the side panel. */
 @media (max-width:760px) and (orientation:portrait), (max-width:599px) {
-  :root { --header-h:calc(52px + env(safe-area-inset-top)); --transport-space:80px; }
+  :root { --header-h:calc(52px + env(safe-area-inset-top)); --transport-space:64px; }
   #app { grid-template-columns: minmax(0, 1fr);
     grid-template-rows: var(--header-h) minmax(0, 1fr) auto; }
   #editorHeader { padding:env(safe-area-inset-top) max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));gap:4px; }
@@ -415,7 +415,7 @@ body.play-mode #stageWrap:fullscreen #playLetterHeader { display:none; }
 #btnPlayPause,#playToggle,#bigPlay{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m8%205%2012%207-12%207Z%22%20fill%3D%22black%22%20stroke%3D%22none%22%2F%3E%3C%2Fsvg%3E")}
 #btnPlayPause[data-playing="true"],#playToggle[data-playing="true"]{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%205v14M15%205v14%22%20stroke-width%3D%222.5%22%2F%3E%3C%2Fsvg%3E")}
 #btnReplay,#playReplay{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M4%2011a8%208%200%201%201%202%206M4%2011V5m0%206h6%22%2F%3E%3C%2Fsvg%3E")}
-#btnImmersive{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%224%22%20y%3D%225%22%20width%3D%2216%22%20height%3D%2214%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M9%2012h6%22%2F%3E%3C%2Fsvg%3E")}
+#btnImmersive{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%223.5%22%20y%3D%225%22%20width%3D%2217%22%20height%3D%2214%22%20rx%3D%222%22%2F%3E%3Cpath%20d%3D%22M15%205v14%22%2F%3E%3Cpath%20d%3D%22M9%2010l2%202-2%202%22%2F%3E%3C%2Fsvg%3E")}
 #btnFullscreen{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M9%204H4v5m11-5h5v5M4%2015v5h5m11-5v5h-5%22%2F%3E%3C%2Fsvg%3E")}
 #shareClose{--icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m6%206%2012%2012M18%206%206%2018%22%2F%3E%3C%2Fsvg%3E")}
 #editorNav .nav-icon{width:18px;height:18px;font-size:0}
@@ -467,6 +467,45 @@ html[lang="en"] .paneHeading,html[lang="en"] #shareSheet h2{letter-spacing:0}
   body.keyboard-editing #panel{max-height:min(258px,calc(max(460px,var(--app-height)) * .57))}
 }
 body.keyboard-editing #panelScroll{overscroll-behavior:auto}
+
+/* ---------- U6 ---------- */
+#headerActions #btnReset { margin-right: 2px; }
+#undoToast { position: absolute; z-index: 7; top: 10px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; font-size: 13px;
+  background: #131722f2; border: 1px solid #ffffff22; border-radius: 12px; box-shadow: 0 8px 24px #0006;
+  animation: chrome-in var(--enter) var(--ease-out) both; }
+#undoToast[hidden] { display: none; }
+#btnUndoReset { min-height: 40px; background: transparent; border-color: transparent; color: var(--accent); font-weight: 600; }
+body.immersive #undoToast, body.play-mode #undoToast { display: none; }
+.shortcutHelp { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.shortcutHelp > summary { cursor: pointer; display: inline-flex; align-items: center; min-height: 44px; list-style: none; }
+.shortcutHelp > summary::-webkit-details-marker { display: none; }
+.shortcutHelp > summary::before { content: "?"; display: inline-grid; place-items: center; width: 18px; height: 18px;
+  margin-right: 8px; border: 1px solid var(--line-soft); border-radius: 50%; font-size: 11px; }
+[data-editor-pane] .shortcutHelp .hint { margin: 4px 0 0; }
+@media (hover:none) and (pointer:coarse), (max-width:599px) { .shortcutHelp { display: none; } }
+.link-row { gap: 6px; align-items: stretch; }
+.link-row #shareLinkText { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--muted); }
+.link-row #shareCopy { flex: none; min-height: 44px; padding-inline: 16px; background: var(--accent);
+  color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+.send-actions:has(#shareNative[hidden]) { display: none; }
+.send-actions { margin-top: 8px; }
+#shareSheet .send-actions #shareNative { flex: 1 1 auto; width: 100%; min-height: 44px; }
+#shareSheet.native-first .send-actions #shareNative { background: var(--accent); color: var(--on-accent);
+  border-color: var(--accent); font-weight: 600; }
+/* Native share leads on touch devices: it moves above the link row. */
+#shareSheet.native-first .shareSection:not(.export-section) { display: flex; flex-direction: column; }
+#shareSheet.native-first .shareSection:not(.export-section) > * { order: 2; }
+#shareSheet.native-first .shareSection:not(.export-section) > :is(h3, .segRow, #shareVariantHint) { order: 0; }
+#shareSheet.native-first .shareSection:not(.export-section) > .send-actions { order: 1; margin: 0 0 8px; }
+#shareSheet.native-first .link-row #shareCopy { background: var(--raised); color: var(--text); border-color: var(--line-soft); font-weight: 500; }
+#qrToggle { width: 100%; min-height: 44px; margin-top: 10px; background: transparent; border-color: var(--line-soft); color: var(--muted); }
+#playTitle { transition: opacity .9s var(--ease-out), transform .9s var(--ease-out); }
+#playTitle.concealed { opacity: 0; transform: translateY(4px); }
+#playCta { transition: background .6s var(--ease-out), color .6s var(--ease-out), border-color .6s var(--ease-out); }
+#playCta.quiet { color: var(--muted); border-color: #ffffff19; background: transparent; }
+#playCta.revealed { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+@media (hover:hover){ #playCta.revealed:hover { background:#f0d2a2; color: var(--on-accent); } }
 @keyframes chrome-in{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @keyframes sheet-in{from{opacity:.6;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
 [data-editor-pane]:not([hidden]){animation:chrome-in var(--enter) var(--ease-out) both}
@@ -488,7 +527,7 @@ body.keyboard-editing #panelScroll{overscroll-behavior:auto}
   <header id="editorHeader">
     <div class="brand"><h1><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
         <p>有些话，值得点亮一座城</p></div>
-    <div id="headerActions"><button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnReset">恢复默认</button><button id="btnShare">寄出</button></div>
+    <div id="headerActions"><button id="btnReset" title="恢复默认（可撤销）">恢复默认</button><button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnShare">寄出</button></div>
   </header>
   <main id="stageWrap">
     <canvas id="stage" width="960" height="540" role="img" aria-label="天际来信灯光秀"></canvas>
@@ -498,6 +537,7 @@ body.keyboard-editing #panelScroll{overscroll-behavior:auto}
       <div id="statusLine" role="status"></div>
       <div id="noteLine"></div>
     </div>
+    <div id="undoToast" hidden><span id="undoToastText" role="status">已恢复默认</span><button id="btnUndoReset" type="button">撤销</button></div>
     <div id="transport" role="group" aria-label="播放控制">
       <button id="btnPlayPause" data-playing="false" title="播放或暂停" aria-label="▶ 播放">▶ 播放</button>
       <button id="btnReplay" title="重播 (R)" aria-label="重播">↺ 重播</button>
@@ -523,7 +563,7 @@ body.keyboard-editing #panelScroll{overscroll-behavior:auto}
           <button id="playToggle" data-playing="false" aria-label="播放或暂停">⏸</button>
           <button id="playReplay" aria-label="重播">↺</button>
           <button id="playFs" aria-label="全屏">全屏</button>
-          <a id="playCta" href="#">我也来点亮一座城 ✦</a>
+          <a id="playCta" href="#">回一封信 ✦</a>
         </span>
       </div>
     </div>
@@ -575,7 +615,8 @@ body.keyboard-editing #panelScroll{overscroll-behavior:auto}
             </select></div>
           <div id="separatorSettings"><label class="flabel" for="separator">分段符号</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/></div>
         </details>
-        <p class="hint">快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式<br/>草稿自动保存在此设备。完成后，点击「寄出」分享。</p>
+        <p class="hint">草稿自动保存在此设备。完成后，点击「寄出」分享。</p>
+        <details class="shortcutHelp"><summary>键盘快捷键</summary><p class="hint">空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式</p></details>
       </section>
       <section id="pane-scene" data-editor-pane="scene" aria-labelledby="sceneHeading" hidden>
         <h2 id="sceneHeading" class="paneHeading">场景</h2>
@@ -704,14 +745,17 @@ body.keyboard-editing #panelScroll{overscroll-behavior:auto}
         <button id="shareVariantEdit" class="seg" aria-pressed="false">编辑链接</button>
       </div>
       <p id="shareVariantHint" class="share-help"></p>
-      <input id="shareLinkText" type="text" readonly aria-label="分享链接"/>
+      <div class="tRow link-row">
+        <input id="shareLinkText" type="text" readonly aria-label="分享链接"/>
+        <button id="shareCopy">复制链接</button>
+      </div>
       <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
       <p id="shareSnapshotNote" class="shareNote" hidden>链接过长，已省略字形快照，不同设备字体可能略有差异</p>
       <div class="tRow send-actions">
-        <button id="shareCopy">复制链接</button>
         <button id="shareNative" hidden>系统分享…</button>
       </div>
       <p class="share-help">持有链接的人都可以打开这封信。</p>
+      <button id="qrToggle" type="button" aria-expanded="false" aria-controls="qrBlock" hidden>显示二维码</button>
       <div id="qrBlock" hidden>
         <canvas id="shareQr" width="196" height="196" aria-hidden="true"></canvas>
         <div class="qr-copy"><p class="qr-heading">扫码收信</p><p class="qrCaption">扫码在手机上看播放页</p></div>

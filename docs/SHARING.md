@@ -30,7 +30,8 @@ Boots when the route carries the play flag (`src/app/playView.ts`):
 - No editor panel; the show autoplays immediately (there is no audio, so no muted-autoplay constraint applies).
 - `prefers-reduced-motion` (or the config's own `lowMotion`) starts it **paused** behind a big play button.
 - U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot; tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
-- CTA 「我也来点亮一座城 ✦」 reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots).
+- CTA 「回一封信 ✦」 ("Write one back ✦") reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots). It stays quiet during the show and becomes the primary button once the message is revealed.
+- No spoiler (U6): during the show the header carries only the brand and 「一封来自城市的信」; the message title is kept in the accessible tree but visually concealed until the first full pass ends (`engine.elapsedMs ≥ durationMs`), then fades in and stays for later loops and replays. Without autoplay (reduced motion / low-motion show) it is revealed at once.
 - A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
 
 ## Cross-device glyph determinism
@@ -113,3 +114,8 @@ A brief entry transition is used; closing is synchronous so focus, inertness
 and recorder cleanup are not delayed. Recipient titles wrap rather than truncate,
 and corrupt-link errors focus the recovery action. No link schema, poster geometry,
 recording format or delivery backend changes.
+
+## U6 send sheet
+
+- The link field and 「复制链接」 share one row; the raw URL is muted.
+- On touch devices (`(hover: none) and (pointer: coarse)`) with `navigator.share`, 「系统分享…」 is the primary, full-width action above the link row (`#shareSheet.native-first`), and the QR is folded behind 「显示二维码」 (`#qrToggle`, `aria-expanded`): the phone that would scan it is the one in hand. Desktop keeps the QR open and Copy primary.

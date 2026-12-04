@@ -290,7 +290,8 @@ function updateRangeLabels(): void {
 
 function updateCharCount(): void {
   const st = textStats(state.text);
-  $("charCount").textContent = t("charCount", { chars: st.graphemes, units: st.codeUnits });
+  // U6: the count is only useful near the 500 code-unit limit.
+  $("charCount").textContent = st.codeUnits >= 450 ? t("charCount", { chars: st.graphemes, units: st.codeUnits }) : "";
 }
 
 function syncDomFromState(): void {
@@ -612,6 +613,8 @@ function clearShareData(): void {
   setShareVariant("play");
   $("shareSnapshotNote").hidden = true;
   $("qrBlock").hidden = true;
+  $("qrToggle").hidden = true;
+  $("shareSheet").classList.remove("native-first");
   $("qrUnavailable").hidden = true;
   $("shareNative").hidden = true;
   const qr = $("shareQr") as HTMLCanvasElement;
@@ -708,12 +711,31 @@ async function openShareSheet(): Promise<void> {
     $("qrBlock").hidden = true;
     $("qrUnavailable").hidden = false;
   }
-  $("shareNative").hidden = typeof navigator.share !== "function";
+  const canNativeShare = typeof navigator.share === "function";
+  $("shareNative").hidden = !canNativeShare;
+  // U6: on touch devices the phone that would scan the QR is this one, and
+  // the system share sheet is the natural way to send.
+  $("shareSheet").classList.toggle("native-first", canNativeShare && coarsePointer());
+  if (!$("qrBlock").hidden && coarsePointer()) {
+    $("qrBlock").hidden = true;
+    setQrToggle(false);
+    $("qrToggle").hidden = false;
+  }
   setShareActionsReady(true);
   // Recording (§14): honestly unavailable where the platform lacks
   // MediaRecorder/captureStream (older Safari) — note instead of a
   // dead button; image/poster export remains available there.
   $("recordNote").hidden = recordSupported;
+}
+
+function coarsePointer(): boolean {
+  return window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
+
+function setQrToggle(open: boolean): void {
+  const btn = $("qrToggle");
+  btn.setAttribute("aria-expanded", String(open));
+  btn.textContent = t(open ? "qrHide" : "qrShow");
 }
 
 function closeShareSheet(): void {
@@ -1036,15 +1058,32 @@ function wireControls(): void {
   $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
   $("shareCopy").addEventListener("click", () => void copyShareLink());
   $("shareNative").addEventListener("click", () => void nativeShare());
+  $("qrToggle").addEventListener("click", () => {
+    const open = $("qrBlock").hidden;
+    $("qrBlock").hidden = !open;
+    setQrToggle(open);
+  });
   $("sharePoster").addEventListener("click", () => void savePoster());
   $("shareFrame").addEventListener("click", () => void saveFrameImage());
   $("shareRecord").addEventListener("click", () => void startRecording());
   $("recordCancel").addEventListener("click", cancelRecording);
 
+  // U6: Reset is undoable. The previous state, config, address and draft
+  // are kept until the toast closes, so a mis-tap never loses a letter.
+  let undoSnapshot: { state: typeof state; cfg: ShowConfig; hash: string; draft: string | null; fromLink: boolean } | null = null;
+  let undoTimer: number | undefined;
+  const hideUndo = (): void => {
+    window.clearTimeout(undoTimer);
+    undoSnapshot = null;
+    $("undoToast").hidden = true;
+  };
   $("btnReset").addEventListener("click", () => {
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
+    let draft: string | null = null;
+    try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
+    undoSnapshot = { state: { ...state }, cfg, hash: location.hash, draft, fromLink: showFromLink };
     showFromLink = false;
     input("shareUrlFallback").hidden = true;
     try {
@@ -1058,6 +1097,35 @@ function wireControls(): void {
     history.replaceState(null, "", location.pathname);
     knownHash = location.hash;
     void applyConfig("play", starterShowConfig());
+    $("undoToastText").textContent = t("resetDone");
+    $("btnUndoReset").hidden = false;
+    $("undoToast").hidden = false;
+    window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(hideUndo, 6000);
+  });
+  $("btnUndoReset").addEventListener("click", () => {
+    const snap = undoSnapshot;
+    if (!snap) return;
+    window.clearTimeout(applyTimer);
+    window.clearTimeout(persistTimer);
+    ++urlSeq;
+    try {
+      if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
+    } catch { /* ignore */ }
+    state = { ...snap.state };
+    showFromLink = snap.fromLink;
+    syncDomFromState();
+    player.setQualityOverride(qualityLevel(state.quality));
+    applyLayout();
+    history.replaceState(null, "", location.pathname + snap.hash);
+    knownHash = location.hash;
+    void applyConfig("play", snap.cfg);
+    undoSnapshot = null;
+    $("undoToastText").textContent = t("resetUndone");
+    $("btnUndoReset").hidden = true;
+    window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(hideUndo, 2500);
+    $("btnReset").focus();
   });
 
   document.addEventListener("keydown", (e) => {

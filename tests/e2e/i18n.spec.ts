@@ -167,7 +167,7 @@ test.describe("English browser", () => {
     // ...the recipient's browser is English.
     await page.goto(playUrl);
     await expect(page.locator("#playChrome")).toBeVisible();
-    await expect(page.locator("#playCta")).toHaveText("Make your own ✦");
+    await expect(page.locator("#playCta")).toHaveText("Write one back ✦");
     await expect(page.locator("#playFs")).toHaveText("Fullscreen");
     await expect(page).toHaveTitle(/· SkyLetter$/);
   });

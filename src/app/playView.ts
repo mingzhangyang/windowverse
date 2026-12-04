@@ -24,6 +24,16 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   const fullscreenBtn = $("playFs") as HTMLButtonElement;
   const cta = $("playCta") as HTMLAnchorElement;
   let ready = false;
+  // U6: the header names the letter only once the city has told it.
+  const title = $("playTitle");
+  let revealed = false;
+  const reveal = (): void => {
+    if (revealed) return;
+    revealed = true;
+    title.classList.remove("concealed");
+    cta.classList.remove("quiet");
+    cta.classList.add("revealed");
+  };
   function showError(message: string): void {
     ready = false;
     header.hidden = chrome.hidden = slot.hidden = bigPlay.hidden = true;
@@ -45,7 +55,9 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
 
   document.title = t("showTitle", { title: cfg.title });
   cta.href = `#c=${encoded}`;
-  $("playTitle").textContent = cfg.title;
+  title.textContent = cfg.title;
+  title.classList.add("concealed");
+  cta.classList.add("quiet");
   canvas.setAttribute("aria-label", t("stageLabel", { text: cfg.scenes.map(s => s.text).join("") }));
   slot.prepend(canvas);
   header.hidden = chrome.hidden = slot.hidden = false;
@@ -64,6 +76,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       if (toggleBtn.textContent !== symbol) toggleBtn.textContent = symbol;
       if (toggleBtn.getAttribute("aria-label") !== label) toggleBtn.setAttribute("aria-label", label);
       bigPlay.hidden = !ready || playing;
+      if (ready && s.durationMs > 0 && player.engine.elapsedMs >= s.durationMs - 1) reveal();
     },
   });
   player.aspectRatio = aspectValue(cfg.aspectRatio);
@@ -135,6 +148,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     toggleBtn.disabled = replayBtn.disabled = false;
     fullscreenBtn.disabled = typeof stageWrap.requestFullscreen !== "function";
     if (!(motion.matches || cfg.playback.lowMotion)) player.play();
+    // Without autoplay the city waits for a tap; name the letter at once.
+    else reveal();
     player.emitStatus();
   } catch (e) {
     console.warn("SkyLetter: recipient render failed:", e);
