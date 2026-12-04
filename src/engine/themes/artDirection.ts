@@ -18,6 +18,11 @@ export interface ArtDirection {
   waterDetail: number;
   weatherRgb: string;
   shoreLight: number;
+  /** U8 "the city holds its breath": ambient window level (fraction of
+   *  normal) while a unit is lit. 0.45–0.60; busier cities keep more. */
+  hush: number;
+  /** U8: warm light spilled on the wall around lit text (alpha at full). */
+  wallSpill: number;
 }
 
 /** Deliberately distinct emotional palettes. RGB triplets are used only
@@ -28,36 +33,42 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     skyGlowX: 0.46, skyGlowAlpha: 0.13, edgeRgb: "159,183,214", edgeAlpha: 0.13,
     distantLightRgb: "236,192,119", distantLightAlpha: 0.16,
     waterRgb: "185,179,161", waterDetail: 0.64, weatherRgb: "171,193,222", shoreLight: 0.48,
+    hush: 0.5, wallSpill: 0.28,
   },
   "neon-future": {
     skylineDensity: 1.22, skylineHeight: 1.12, distantRgb: "65,40,96", distantAlpha: 0.52,
     skyGlowX: 0.62, skyGlowAlpha: 0.18, edgeRgb: "105,193,222", edgeAlpha: 0.18,
     distantLightRgb: "119,202,230", distantLightAlpha: 0.20,
     waterRgb: "140,150,222", waterDetail: 0.82, weatherRgb: "161,190,241", shoreLight: 0.38,
+    hush: 0.58, wallSpill: 0.25,
   },
   "moonlit-city": {
     skylineDensity: 0.90, skylineHeight: 0.88, distantRgb: "61,76,99", distantAlpha: 0.44,
     skyGlowX: 0.70, skyGlowAlpha: 0.085, edgeRgb: "188,206,232", edgeAlpha: 0.13,
     distantLightRgb: "182,197,217", distantLightAlpha: 0.10,
     waterRgb: "166,190,222", waterDetail: 0.43, weatherRgb: "196,211,234", shoreLight: 0.23,
+    hush: 0.5, wallSpill: 0.2,
   },
   "winter-letter": {
     skylineDensity: 0.94, skylineHeight: 0.84, distantRgb: "79,65,85", distantAlpha: 0.45,
     skyGlowX: 0.37, skyGlowAlpha: 0.16, edgeRgb: "209,206,219", edgeAlpha: 0.14,
     distantLightRgb: "246,190,125", distantLightAlpha: 0.17,
     waterRgb: "165,187,216", waterDetail: 0.38, weatherRgb: "210,220,236", shoreLight: 0.43,
+    hush: 0.55, wallSpill: 0.28,
   },
   "harbor-lights": {
     skylineDensity: 0.78, skylineHeight: 0.79, distantRgb: "34,77,93", distantAlpha: 0.50,
     skyGlowX: 0.55, skyGlowAlpha: 0.17, edgeRgb: "143,188,207", edgeAlpha: 0.15,
     distantLightRgb: "230,200,145", distantLightAlpha: 0.16,
     waterRgb: "137,198,210", waterDetail: 1, weatherRgb: "154,196,218", shoreLight: 0.58,
+    hush: 0.6, wallSpill: 0.25,
   },
   "minimal-noir": {
     skylineDensity: 0.68, skylineHeight: 0.76, distantRgb: "25,25,29", distantAlpha: 0.50,
     skyGlowX: 0.5, skyGlowAlpha: 0, edgeRgb: "146,146,155", edgeAlpha: 0.04,
     distantLightRgb: "160,160,166", distantLightAlpha: 0,
     waterRgb: "132,132,142", waterDetail: 0.13, weatherRgb: "177,177,190", shoreLight: 0.12,
+    hush: 0.45, wallSpill: 0.14,
   },
 };
 

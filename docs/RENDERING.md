@@ -15,7 +15,7 @@
 Parallax factors (`PARALLAX`): sky 0.05, far 0.15, mid/display 0.6, water 0.6, foreground 1.15. The camera transform (§8.6) is scaled by each layer's factor around the horizon anchor.
 
 ## Window light & bloom (§8.1)
-Each lit text window is drawn as three parts: a **pre-rendered glow sprite** (per-color cache, bounded at 24 entries), the **color body**, and a **white-hot core** inset (quality 0). No per-window `shadowBlur` anywhere. Glow size follows the window **width** (3.1× at quality 0, 2.3× at quality 1, scaled by the bloom factor) — scaling by height was tried and merged adjacent strokes into a blob (caught in the M3 frame review). Glass variation: every window's unlit glass has a seeded alpha jitter baked into the structure cache, and lit windows get a seeded glass sheen overlay (skipped for silhouette themes). Tests sample real pixels: text-window mean luminance > 1.5× ambient mean, and < 25% of text samples may be near-white clipped (no blowout).
+Each lit text window is drawn as three parts: a **pre-rendered glow sprite** (per-color cache, bounded at 24 entries), the **color body**, and a **white-hot core** inset (quality 0). No per-window `shadowBlur` anywhere. Glow size follows the window **width** (3.7× at quality 0, 2.7× at quality 1 since U8; 3.1×/2.3× before; scaled by the bloom factor) — scaling by height was tried and merged adjacent strokes into a blob (caught in the M3 frame review). Glass variation: every window's unlit glass has a seeded alpha jitter baked into the structure cache, and lit windows get a seeded glass sheen overlay (skipped for silhouette themes). Tests sample real pixels: text-window mean luminance > 1.5× ambient mean, and < 25% of text samples may be near-white clipped (no blowout).
 
 ## Reflection (§8.5)
 Two passes over one `FrameResult`, so the reflection can never drift from the facade:
@@ -121,3 +121,39 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   colour (theme or custom). The camera clamp treats the word's bounds like
   lit text, so camera motion never crops it.
 - Rain and snow are drawn over the sky as before.
+
+## U8 · Letter prominence
+
+- **The city holds its breath** (`animation/hush.ts`, applied in
+  `engine.frameAt`). While a unit is lit, ambient windows ease to the
+  theme's `ART_DIRECTION.hush` (45–60%) over 300 ms of show time; they
+  relax with the exit. Between two units the city only half exhales
+  (`HUSH_BETWEEN = 0.5`), using a shared boundary scale derived from the
+  brighter of both units' targets (also at loop wrap). A non-looping show
+  returns fully at the end. If any segment is too short for a 3 Hz pulse
+  at maximum playback speed, or reduced motion is active, the city stays
+  at the faintest unit's hushed scale throughout, including the endpoints.
+  This preserves text contrast and avoids modulation or speed-change jumps.
+  The hushed level is also capped at `HUSH_CEILING` (0.62) × the
+  unit's mean lit text brightness × `lighting.brightness`, which keeps
+  glyph windows ≥ 3× the mean of other lit windows during hold for every
+  theme, faint glyphs (♡) and the ambient slider at maximum (unit-tested).
+  Fireworks and scroll units hush the city too. The level is closed-form
+  in the schedule position: seek, frame export, poster and recording match
+  the screen.
+- **Stronger glow**: text halo alpha 1.0 (was 0.85) and wider (above). The
+  reflection halo keeps the calibrated 0.55 : 0.85 ratio
+  (`REFLECTION_GLOW_ALPHA`). Very light neutral colors have render-only
+  headroom (peak channel 240 for the body/halo and a soft-white core) to
+  keep overlapping glow from clipping; authored colors are unchanged.
+- **Wall spill**: per display tower, one glow sprite sized to the lit text
+  on that tower and weighted by its brightness is composited as a soft
+  tint (`source-over`, clipped to the tower) under the windows, at
+  `ART_DIRECTION.wallSpill`. Towers with fewer than 8 lit text windows get
+  none. Quality < 2.
+- **Reflection shimmer** (quality 0): a sparse, travelling horizontal
+  glint over mirrored text windows, `reflectionShimmer(x, y, t)` —
+  closed-form, no state.
+- Visual QA: `node scripts/render-u8.mjs [dir]` renders every theme at
+  rest, at the hold of 我 and of "Miss", plus a contact sheet.
+

@@ -192,6 +192,31 @@ describe("M3 bloom & luminance (§8.1)", () => {
   });
 });
 
+describe("U8 bloom headroom", () => {
+  it("preserves contrast and avoids clipping full-brightness neutral glyphs at maximum glow", async () => {
+    const base = createDefaultShowConfig();
+    for (const theme of ["minimal-noir", "moonlit-city", "neon-future"] as const) {
+      const { engine, img } = await renderEngine({ theme, textColor: "#ffffff",
+        camera: { mode: "fixed" }, weather: { kind: "clear", intensity: 0 },
+        playback: { ...base.playback, hold: "static" },
+        lighting: { ...base.lighting, ambient: 1, glow: 1, brightness: 1 },
+      }, 1600);
+      const { textMean, ambientMean, textRects } = textAmbientMeans(engine, img);
+      expect(textRects.length, theme).toBeGreaterThan(50);
+      expect(textMean, theme).toBeGreaterThan(ambientMean * 1.5);
+      const blown = textRects.filter(r => {
+        const i = (Math.round(r.y + r.h / 2) * W + Math.round(r.x + r.w / 2)) * 4;
+        return img.data[i]! >= 250 && img.data[i + 1]! >= 250 && img.data[i + 2]! >= 250;
+      }).length;
+      expect(blown / textRects.length, theme).toBeLessThan(0.25);
+      // Render-only headroom does not alter the authored color or frame data.
+      expect(engine.config!.textColor).toBe("#ffffff");
+      expect([...engine.lastFrame!.lit.values()].find(w => w.isText)!.color).toBe("#ffffff");
+      engine.destroy();
+    }
+  });
+});
+
 describe("M3 weather (§8.4)", () => {
   it("particle fields are deterministic pure functions of time (seek-safe)", () => {
     for (const kind of ["light-rain", "heavy-rain", "snow"] as const) {
