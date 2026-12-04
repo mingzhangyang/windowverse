@@ -15,3 +15,8 @@
 - [x] U3 Cinematic scene art direction — merged in #14; see [U3-PR-NOTES.md](milestones/U3-PR-NOTES.md).
 - [x] U4 Letter delivery experience — merged in #15; PR and main CI passed. See [U4-PR-NOTES.md](milestones/U4-PR-NOTES.md).
 - [ ] U5 Final refinement — implementation and regression coverage; merge gate: CI green, inspect every real-render visual artifact, verify physical devices. See [U5-PR-NOTES.md](milestones/U5-PR-NOTES.md).
+- [ ] U6 Quick fixes: no-spoiler recipient header, no debug text, safe Reset, mobile send sheet and transport. Plan: [U6-U10-PLAN.md](milestones/U6-U10-PLAN.md).
+- [ ] U7 English words: ≤6 letters lit whole across buildings, longer words as fireworks (gated for old links).
+- [ ] U8 Letter prominence: city dims while text is lit, stronger glow and reflection.
+- [ ] U9 Recipient full-bleed on phones and ending scene.
+- [ ] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound.
