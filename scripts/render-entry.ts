@@ -8,4 +8,5 @@ export { buildShareLinks } from "../src/sharing/share";
 export { CanvasGlyphSource } from "../src/engine/glyph/glyph";
 export { encodeQr, drawQr } from "../src/sharing/qr/qr";
 export { POSTER_SIZES, drawPoster, posterHeadline } from "../src/sharing/poster";
-export { getTheme } from "../src/engine/themes/themes";
+export { getTheme, THEMES } from "../src/engine/themes/themes";
+export { sampleConfig, themeSampleChoice, sampleStillTime } from "../src/app/creativeSamples";

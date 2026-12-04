@@ -2,6 +2,7 @@ import { AMBIENT_COLORS, hashSeed, type Building, type City } from "../city/city
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
 import { getTheme, type Theme } from "../themes/themes";
+import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -337,14 +338,28 @@ export class CanvasRenderer {
     const sc = createCanvas(W, H);
     const s = sc.getContext("2d");
     const horizon = H * (1 - theme.water.band);
+    const art = ART_DIRECTION[theme.id];
+    const skyFraction = horizon / H;
     const grad = s.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, theme.sky.top);
-    grad.addColorStop(0.55, theme.sky.upper);
-    grad.addColorStop(0.78, theme.sky.horizon);
+    grad.addColorStop(skyFraction * 0.55, theme.sky.upper);
+    grad.addColorStop(skyFraction, theme.sky.horizon);
     grad.addColorStop(1, theme.sky.bottom);
     s.fillStyle = grad;
     s.fillRect(0, 0, W, H);
-    // stars (seeded, deterministic)
+    // Broad, localized light pollution. This lives BEHIND the distant
+    // architecture, not over the message windows; no extra full-size layer.
+    if (art.skyGlowAlpha > 0) {
+      const cx = W * art.skyGlowX;
+      const radius = Math.max(H * 0.47, W * 0.37);
+      const glow = s.createRadialGradient(cx, horizon, 0, cx, horizon, radius);
+      glow.addColorStop(0, `rgba(${theme.haze.rgb},${art.skyGlowAlpha})`);
+      glow.addColorStop(0.52, `rgba(${theme.haze.rgb},${art.skyGlowAlpha * 0.32})`);
+      glow.addColorStop(1, `rgba(${theme.haze.rgb},0)`);
+      s.fillStyle = glow;
+      s.fillRect(0, 0, W, horizon);
+    }
+    // stars (seeded, deterministic; size is proportional to the frame)
     let a = (city.seed * 2654435761) >>> 0;
     const rnd = () => {
       a = (Math.imul(a ^ (a >>> 15), 2246822519) ^ (a >>> 13)) >>> 0;
@@ -354,24 +369,31 @@ export class CanvasRenderer {
     for (let i = 0; i < theme.stars.count; i++) {
       const sx = rnd() * W;
       const sy = rnd() * horizon * 0.7;
-      s.globalAlpha = 0.2 + rnd() * theme.stars.maxAlpha * 0.8;
-      const r = rnd() < 0.12 ? 1.6 : 1;
-      s.fillRect(sx, sy, r, r);
+      s.globalAlpha = theme.stars.maxAlpha * (0.14 + rnd() * 0.80);
+      const bright = rnd() < 0.09;
+      const radius = Math.max(0.55, H * (bright ? 0.0022 : 0.0011));
+      s.fillRect(sx, sy, radius, radius);
     }
     s.globalAlpha = 1;
     // moon + halo (§8.3): phase = a sky-colored shadow disc offset sideways
     if (theme.moon.visible) {
       const mx = W * theme.moon.x;
       const my = H * theme.moon.y;
-      const mr = Math.max(10, H * 0.03) * theme.moon.radius;
+      const mr = Math.max(2, H * 0.03) * theme.moon.radius;
       const haloR = mr * 3.2;
       const [hr, hg, hb] = hexToRgb(theme.moon.color);
       const halo = s.createRadialGradient(mx, my, mr * 0.4, mx, my, haloR);
       halo.addColorStop(0, `rgba(${hr},${hg},${hb},${theme.moon.haloAlpha})`);
+      halo.addColorStop(0.45, `rgba(${hr},${hg},${hb},${theme.moon.haloAlpha * 0.16})`);
       halo.addColorStop(1, `rgba(${hr},${hg},${hb},0)`);
       s.fillStyle = halo;
       s.fillRect(mx - haloR, my - haloR, haloR * 2, haloR * 2);
-      s.fillStyle = theme.moon.color;
+      // Subtle radial modelling makes the moon a disc, not a white sticker.
+      const disc = s.createRadialGradient(mx - mr * 0.23, my - mr * 0.25, 0, mx, my, mr);
+      disc.addColorStop(0, theme.moon.color);
+      disc.addColorStop(0.78, theme.moon.color);
+      disc.addColorStop(1, `rgba(${Math.round(hr * 0.76)},${Math.round(hg * 0.80)},${Math.round(hb * 0.85)},1)`);
+      s.fillStyle = disc;
       s.beginPath();
       s.arc(mx, my, mr, 0, Math.PI * 2);
       s.fill();
@@ -405,26 +427,41 @@ export class CanvasRenderer {
       s.arc(mx - mr * 0.3, my - mr * 0.15, mr * 0.16, 0, Math.PI * 2);
       s.fill();
     }
-    // Layer 2: far skyline silhouette
-    s.fillStyle = theme.farSkyline;
-    const skylineSeed = hashSeed(city.seed);
-    let fx = -10;
-    let i = 0;
-    while (fx < W + 20) {
-      const bw = 26 + ((i * 53 + skylineSeed) % 44);
-      const bh = 40 + ((i * 37 + skylineSeed * 3) % 85);
-      s.fillRect(fx, horizon - bh, bw, bh);
-      if ((i + skylineSeed) % 5 === 0) s.fillRect(fx + bw / 2 - 1, horizon - bh - 12, 2, 12);
-      fx += bw + 4 + ((i * 29) % 12);
-      i++;
+    // Layer 2: aerial perspective. Two bounded silhouette tiers, with
+    // independently seeded height/width/roof variations and sparse lamps.
+    // All detail stays behind the existing city and its display facades.
+    for (const b of planDistantSkyline(city.seed, W / H, art)) {
+      const x = b.x * W;
+      const bw = b.width * W;
+      const bh = Math.min(horizon * 0.44, b.height * H);
+      const top = horizon - bh;
+      const distant = b.tier === 0;
+      s.fillStyle = distant ? `rgba(${art.distantRgb},${art.distantAlpha})` : theme.farSkyline;
+      s.fillRect(x, top, bw, bh);
+      if (b.roof === "step") {
+        s.fillRect(x + bw * 0.18, top - bh * 0.10, bw * 0.64, bh * 0.12);
+      } else if (b.roof === "mast") {
+        const mastW = Math.max(0.45, H * 0.0011);
+        const mastH = bh * 0.14;
+        s.fillRect(x + bw * (0.42 + 0.16 * b.detail), top - mastH, mastW, mastH);
+      }
+      if (!distant && b.lamps > 0 && bw > 2) {
+        s.fillStyle = `rgba(${art.distantLightRgb},${art.distantLightAlpha})`;
+        const lampW = Math.max(0.45, Math.min(bw * 0.09, H * 0.002));
+        for (let k = 0; k < b.lamps; k++) {
+          s.fillRect(x + bw * (0.25 + 0.30 * b.detail), top + bh * (0.26 + k * 0.24), lampW, lampW * 1.15);
+        }
+      }
     }
-    // horizon haze / light pollution (static part of layer 7)
-    const haze = s.createLinearGradient(0, horizon - 60, 0, horizon + 30);
+    // Height-relative haze creates distance at every aspect/size, including
+    // U2's small covers. Keep its opacity independent of frame resolution.
+    const hazeHeight = H * 0.145;
+    const haze = s.createLinearGradient(0, horizon - hazeHeight, 0, horizon + hazeHeight * 0.34);
     haze.addColorStop(0, `rgba(${theme.haze.rgb},0)`);
-    haze.addColorStop(0.7, `rgba(${theme.haze.rgb},${theme.haze.alpha})`);
+    haze.addColorStop(0.74, `rgba(${theme.haze.rgb},${theme.haze.alpha})`);
     haze.addColorStop(1, `rgba(${theme.haze.rgb},0)`);
     s.fillStyle = haze;
-    s.fillRect(0, horizon - 60, W, 90);
+    s.fillRect(0, horizon - hazeHeight, W, hazeHeight * 1.34);
     // water base (layer 6 base; reflections are drawn per frame)
     const water = s.createLinearGradient(0, horizon, 0, H);
     water.addColorStop(0, theme.water.top);
@@ -439,6 +476,8 @@ export class CanvasRenderer {
     const sc = createCanvas(W, H);
     const s = sc.getContext("2d");
     const { scaleY, horizon } = geom;
+    const art = ART_DIRECTION[theme.id];
+    const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
     let bIndex = 0;
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
@@ -450,15 +489,17 @@ export class CanvasRenderer {
         s.fillStyle = mat.bottom;
         s.fillRect(bx, top, bw, bh);
         s.fillStyle = mat.top;
-        s.fillRect(bx, top, bw, 1.5);
+        s.fillRect(bx, top, bw, hairline);
         if (b.antennaHeight > 0) {
-          s.fillRect(bx + bw / 2 - 0.75, top - b.antennaHeight * scaleY, 1.5, b.antennaHeight * scaleY);
+          s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
         }
         bIndex++;
         continue;
       }
       // side face (pseudo-depth shading, §8.2)
-      const sideW = Math.min(14, Math.max(3, b.depth * 16));
+      // Scale side depth with the frame and facade width. Fixed pixel
+      // extrusion overwhelmed narrow buildings in mobile/theme covers.
+      const sideW = Math.min(bw * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
       s.fillStyle = mat.bottom;
       s.beginPath();
       s.moveTo(bx + bw, top + sideW * 0.5);
@@ -467,8 +508,11 @@ export class CanvasRenderer {
       s.lineTo(bx + bw, horizon);
       s.closePath();
       s.fill();
-      s.fillStyle = "rgba(0,0,0,0.35)";
+      s.fillStyle = "rgba(0,0,0,0.38)";
       s.fill();
+      // A dark, subdued lateral edge; no stroke/glow on text windows.
+      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.34})`;
+      s.fillRect(bx + bw + Math.max(0, sideW - hairline), top + sideW * 0.25, Math.min(hairline, sideW), Math.max(0, bh - sideW * 0.25));
       // body with material gradient
       if (b.roof === "stepped" || b.type === "stepped") {
         const g2 = s.createLinearGradient(0, top, 0, top + bh);
@@ -485,41 +529,52 @@ export class CanvasRenderer {
         s.fillStyle = g;
         s.fillRect(bx, top, bw, bh);
       }
-      // glass curtain sheen (§8.2): one diagonal reflective sweep per
-      // glass building — a single gradient fill, not per-window work.
-      if (b.material === "glass") {
-        const sheen = s.createLinearGradient(bx, top, bx + bw, top + bh);
-        sheen.addColorStop(0, "rgba(255,255,255,0.07)");
-        sheen.addColorStop(0.45, "rgba(255,255,255,0.01)");
-        sheen.addColorStop(1, "rgba(255,255,255,0.05)");
-        s.fillStyle = sheen;
-        s.fillRect(bx, top, bw, bh);
-      }
-      // roof treatments
-      s.fillStyle = "rgba(220,230,255,0.20)";
+      // Directional material finish, cached with the facade. One subtle
+      // broad sheen for glass; metal/concrete get restrained lateral falloff.
+      const sheen = s.createLinearGradient(bx, top, bx + bw, top + bh * 0.3);
+      const edge = art.edgeAlpha * (b.material === "glass" ? 0.62 : 0.28);
+      sheen.addColorStop(0, `rgba(${art.edgeRgb},${edge})`);
+      sheen.addColorStop(0.38, `rgba(${art.edgeRgb},0)`);
+      sheen.addColorStop(0.77, "rgba(0,0,0,0.015)");
+      sheen.addColorStop(1, "rgba(0,0,0,0.15)");
+      s.fillStyle = sheen;
+      s.fillRect(bx, top, bw, bh);
+      // Rooftops read as dark architecture with a slim rim, not bright
+      // triangles or thick neon outlines. Mapped facade geometry is unchanged.
+      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
       if (b.roof === "crown") {
         s.beginPath();
+        s.fillStyle = mat.top;
+        const crownH = Math.min(bw * 0.24, 12 * scaleY);
         s.moveTo(bx, top);
-        s.lineTo(bx + bw / 2, top - 10 * scaleY - 4);
+        s.lineTo(bx + bw * 0.30, top - crownH);
+        s.lineTo(bx + bw * 0.70, top - crownH);
         s.lineTo(bx + bw, top);
         s.closePath();
         s.fill();
-      } else if (b.roof === "spire") {
-        s.fillRect(bx + bw / 2 - 1, top - b.antennaHeight * scaleY, 2, b.antennaHeight * scaleY);
-      } else if (b.roof === "antenna") {
-        s.fillStyle = "rgba(200,210,230,0.55)";
-        s.fillRect(bx + bw / 2 - 0.75, top - b.antennaHeight * scaleY, 1.5, b.antennaHeight * scaleY);
-        s.fillRect(bx + bw / 2 - 5, top - b.antennaHeight * scaleY * 0.6, 10, 1);
-      } else {
-        s.fillRect(bx, top, bw, 1.5); // flat roof outline
+        s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
+        s.fillRect(bx + bw * 0.30, top - crownH, bw * 0.40, hairline);
+      } else if (b.roof === "spire" || b.roof === "antenna") {
+        s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
+        s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
+        if (b.roof === "antenna") {
+          const crossW = Math.min(bw * 0.28, H * 0.014);
+          s.fillRect(bx + bw / 2 - crossW / 2, top - b.antennaHeight * scaleY * 0.6, crossW, hairline);
+        }
+      } else if (b.roof === "stepped" || b.type === "stepped") {
+        s.fillRect(bx + bw * 0.30, top - bh * 0.17, bw * 0.40, hairline);
+        s.fillRect(bx + bw * 0.14, top - bh * 0.10, bw * 0.72, hairline);
       }
+      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
+      s.fillRect(bx, top, bw, hairline);
       // unlit window glass with seeded per-window reflection variation
       // (§8.1: subtle glass reflection differs window to window)
       let wIndex = 0;
       for (const win of b.windows) {
         const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
         const jitter = hash01((bIndex + 1) * 100003 + wIndex * 131);
-        s.globalAlpha = 0.55 + jitter * 0.75;
+        // Values above 1 are ignored by Canvas2D, causing stale alpha.
+        s.globalAlpha = 0.55 + jitter * 0.45;
         s.fillStyle = mat.glass;
         s.fillRect(g.x, g.y, g.w, g.h);
         wIndex++;
@@ -531,19 +586,19 @@ export class CanvasRenderer {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
           const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
-          s.fillRect(gx, top, 1, bh);
+          s.fillRect(gx, top, hairline, bh);
         }
       }
       if (b.facade === "banded" || b.material === "concrete") {
         s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
           const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
-          s.fillRect(bx, gy, bw, 1);
+          s.fillRect(bx, gy, bw, hairline);
         }
       }
       // ground shadow line
       s.fillStyle = "rgba(0,0,0,0.35)";
-      s.fillRect(bx - 2, horizon - 1, bw + sideW + 4, 2);
+      s.fillRect(bx - hairline, horizon - hairline, bw + sideW + hairline * 2, hairline * 2);
       bIndex++;
     }
     return sc;
@@ -911,13 +966,22 @@ export class CanvasRenderer {
     }
     ctx.fillStyle = this.reflectionFadeCache.grad;
     ctx.fillRect(0, horizon, W, H - horizon);
-    // surface shimmer lines (denser in rain)
+    // Water surface: broken, low-contrast glints instead of evenly
+    // spaced full-width scanlines. Keep all mirrored window positions and
+    // calibrated reflection alpha ratios above unchanged.
+    const art = ART_DIRECTION[theme.id];
     const raining = field.kind === "light-rain" || field.kind === "heavy-rain";
-    ctx.fillStyle = `rgba(140,180,255,${raining ? 0.09 : 0.05})`;
-    const lines = raining ? 8 : 5;
+    const lines = raining ? 16 : 10;
+    const band = H - horizon;
+    const seed = hashSeed(city.seed);
+    const thickness = Math.max(0.5, H * 0.0012);
+    ctx.fillStyle = `rgba(${art.waterRgb},${(raining ? 0.095 : 0.07) * art.waterDetail})`;
     for (let i = 0; i < lines; i++) {
-      const ry = horizon + 8 + i * ((H - horizon) / lines) + Math.sin(timeMs / 900 + i * 1.7) * 1.5;
-      ctx.fillRect(0, ry, W, 1);
+      const v = (i + 0.6) / (lines + 1);
+      const width = W * (0.035 + 0.12 * hash01(seed + i * 173)) * (0.65 + v * 0.55);
+      const x = (W - width) * hash01(seed + i * 307 + 13);
+      const ry = horizon + band * v + Math.sin(timeMs / 1100 + i * 1.7) * Math.min(band * 0.012, H * 0.002);
+      ctx.fillRect(x, ry, width, thickness);
     }
   }
 
@@ -932,17 +996,19 @@ export class CanvasRenderer {
     const W = this.canvas.width;
     const H = this.canvas.height;
     const horizon = geom.horizon;
+    const art = ART_DIRECTION[theme.id];
+    const rim = Math.max(0.5, H * 0.0014);
     ctx.save();
     this.applyLayer(ctx, cam, PARALLAX.foreground, W, horizon);
     // near shore band: a dark strip along the bottom the rooftops stand on,
     // so foreground masses sit on land at the frame edge — never in open
     // water (M3 fix for the M1 "pillars in water" read).
     const rects = this.foregroundScreenRects(city);
-    const shoreTop = rects.length ? Math.min(...rects.map((r) => r.y)) + 6 : H - 26;
+    const shoreTop = rects.length ? Math.min(...rects.map((r) => r.y)) + H * 0.008 : H * 0.964;
     ctx.fillStyle = theme.foreground.shore;
     ctx.fillRect(-40, shoreTop, W + 80, H - shoreTop + 40);
-    ctx.fillStyle = "rgba(190,210,255,0.10)";
-    ctx.fillRect(-40, shoreTop, W + 80, 1);
+    ctx.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.55})`;
+    ctx.fillRect(-40, shoreTop, W + 80, rim);
     ctx.fillStyle = theme.foreground.fill;
     city.foreground.forEach((f, i) => {
       const fx = f.x * geom.scaleX;
@@ -951,18 +1017,19 @@ export class CanvasRenderer {
       const fy = H - fh;
       ctx.fillRect(fx, fy, fw, fh + 40);
       // rooftop furniture: water tank / parapet notch on some blocks
-      if (i % 2 === 0) ctx.fillRect(fx + fw * 0.18, fy - 5, fw * 0.2, 5);
-      if (i % 3 === 0) ctx.fillRect(fx + fw * 0.72, fy - 8, 1.5, 8);
-      // a couple of dim windows so the blocks read as near buildings
-      ctx.fillStyle = "rgba(255,205,130,0.28)";
-      if (i % 2 === 1) ctx.fillRect(fx + fw * 0.3, fy + fh * 0.4, 2.4, 3);
+      if (i % 2 === 0) ctx.fillRect(fx + fw * 0.18, fy - fh * 0.16, fw * 0.2, fh * 0.16);
+      if (i % 3 === 0) ctx.fillRect(fx + fw * 0.72, fy - fh * 0.25, rim, fh * 0.25);
+      // A discreet, theme-colored window in some near silhouettes.
+      ctx.fillStyle = `rgba(${art.distantLightRgb},${art.shoreLight * 0.38})`;
+      if (i % 2 === 1) ctx.fillRect(fx + fw * 0.3, fy + fh * 0.4, Math.max(0.7, H * 0.003), Math.max(1, H * 0.004));
       ctx.fillStyle = theme.foreground.fill;
     });
     // street lights along the shore edge
-    ctx.fillStyle = "rgba(255,200,120,0.8)";
+    ctx.fillStyle = `rgba(${art.distantLightRgb},${art.shoreLight})`;
+    const lamp = Math.max(0.6, H * 0.0026);
     for (const f of city.foreground) {
       const lx = (f.x + f.width * 0.5) * geom.scaleX;
-      ctx.fillRect(lx, shoreTop - 2, 2, 2);
+      ctx.fillRect(lx, shoreTop - lamp, lamp, lamp);
     }
     void timeMs;
     ctx.restore();
@@ -974,9 +1041,10 @@ export class CanvasRenderer {
       const hh = band.h * H;
       const grad = ctx.createLinearGradient(0, cy - hh / 2, 0, cy + hh / 2);
       const a = (band.alpha * passScale).toFixed(3);
-      grad.addColorStop(0, "rgba(200,212,228,0)");
-      grad.addColorStop(0.5, `rgba(200,212,228,${a})`);
-      grad.addColorStop(1, "rgba(200,212,228,0)");
+      const rgb = ART_DIRECTION[this.theme.id].weatherRgb;
+      grad.addColorStop(0, `rgba(${rgb},0)`);
+      grad.addColorStop(0.5, `rgba(${rgb},${a})`);
+      grad.addColorStop(1, `rgba(${rgb},0)`);
       ctx.fillStyle = grad;
       // A vertical gradient has no horizontal texture to drift. Paint
       // exactly once; overlapping tiles would exceed the band's alpha cap.
@@ -1029,7 +1097,9 @@ export class CanvasRenderer {
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
       });
-      ctx.strokeStyle = `rgba(170,200,255,${field.kind === "heavy-rain" ? 0.30 : 0.22})`;
+      const rainRgb = ART_DIRECTION[this.theme.id].weatherRgb;
+      const density = 0.35 + 0.65 * field.intensity;
+      ctx.strokeStyle = `rgba(${rainRgb},${(field.kind === "heavy-rain" ? 0.30 : 0.22) * density})`;
       ctx.stroke();
       ctx.beginPath();
       particles.forEach((p, i) => {
@@ -1037,7 +1107,7 @@ export class CanvasRenderer {
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
       });
-      ctx.strokeStyle = `rgba(170,200,255,${(0.22 * DISPLAY_WEATHER_ALPHA).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${rainRgb},${(0.22 * DISPLAY_WEATHER_ALPHA * density).toFixed(3)})`;
       ctx.stroke();
     } else {
       // snow: soft dots; over display buildings the alpha is capped (§8.4)
