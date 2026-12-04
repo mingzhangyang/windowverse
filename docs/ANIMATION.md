@@ -115,10 +115,13 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
 Firework phases inside the unit's time: launch ~30%, burst ~20%, form ~50%
 of the build time `max(enterMs, min(2000, enterMs + holdMs/2))`; the hold
 twinkles slowly (per-spark periods 1.7–2.6 s) with a small droop; the exit
-is a willow fall and fade. A split word launches its shells 450 ms apart
-(> 1/MAX_FLASH_HZ); at playback speeds where flashes would come closer than
-333 ms of wall-clock time, only the first shell flashes. Reduced motion: no
-launch, no flash, the word fades in and out in place.
+is a willow fall and fade. Split shells prefer a 450 ms stagger, compressed
+when needed so every shell forms before exit. Flash permission is separate:
+flashes must be at least 333 ms apart in wall-clock time, including the gap
+from a segment’s final flash to its end, protecting adjacent units and loops.
+Reduced motion and oversized-word pages use no burst flashes. Pagination
+keeps the original unit duration; very long words need longer phase timings
+for comfortable reading.
 
 Configs without `latinUnits` (all links made before U7) keep letter by
 letter: same units, same city, identical frames (tested).

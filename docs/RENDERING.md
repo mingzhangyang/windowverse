@@ -93,18 +93,26 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   every roof and antenna it covers, below the frame top, centred over the
   display towers; candidate positions to the sides, and on either side of
   the moon, are scored so a larger pitch, one line, the centre and a clear
-  moon win. A word too wide for the sky gets a smaller pitch, then splits
-  into up to four stacked lines (preferring a hyphen), each its own shell.
+  moon win. A word too wide for the sky gets a smaller fitted pitch and up
+  to four stacked lines (preferring a hyphen), each its own shell. Dense
+  glyphs are area-max downsampled and oversized words are paginated at glyph
+  boundaries before target allocation, with at most 24 graphemes per page.
+  Each page fits the viewport; a skyline with no usable sky may use a
+  flash-free foreground fallback. Page changes are deterministic and do not
+  extend the unit’s configured timing.
 - **Motion** (`fireworkAt`): closed-form in segment-local time with seeded
   randomness (show seed, unit index, shell, dot) — no simulation state, so
   seeking, frame export, posters and recordings are exact (tested: seek away
   and back, and a fresh engine, give identical sparks). Launch with a short
   decelerating trail; one flash; a round burst (uniform disc, round on
   screen); sparks swing onto their dots with an ease-out; slow twinkle and
-  droop; willow fall with short streaks. ≤600 sparks per word (target dots
-  first, decorative sparks fill the rest).
+  droop; willow fall with short streaks. ≤600 particles per frame (target
+  dots first, with bounded decorative sparks, rocket trails and willow
+  streaks). Oversized pages fade only at the unit edges, without launches
+  or burst flashes.
 - **Drawing**: in the display layer (same parallax as the towers), before
-  the structure cache, so shells rise from behind the towers; the burst
+  the structure cache, so shells rise from behind the towers (except the
+  no-open-sky foreground fallback); the burst
   flash is drawn with `lighter` after the windows, so the facades are lit
   for a moment. The reflection pass mirrors sparks and flash before the
   mirrored towers. Sparks reuse the cached glow sprites (no `shadowBlur`, no

@@ -198,7 +198,7 @@ describe("firework unit", () => {
     }
     for (const t of [700, 1100, 1500, 2500]) {
       const fw = e.frameAt(t).frame.firework!;
-      expect(fw.sparks.length + fw.rockets.length).toBeLessThanOrEqual(600 * 3);
+      expect(fw.sparks.length + fw.rockets.length).toBeLessThanOrEqual(600);
     }
     // in hold every target dot is lit at its target (minus the droop)
     const hold = e.frameAt(cfg.playback.enterMs + cfg.playback.holdMs - 10).frame.firework!;

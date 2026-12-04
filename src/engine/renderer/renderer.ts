@@ -815,10 +815,12 @@ export class CanvasRenderer {
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
     // the streets between the towers); the burst flash lights the facades.
-    if (frame.firework) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
+    if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
     this.drawAviationLights(ctx, city, geom, timeMs, theme);
+    // A tall skyline can leave no usable sky; its bounded fallback stays visible.
+    if (frame.firework?.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (frame.firework) this.drawFireworkFlash(ctx, frame.firework, geom, false);
     ctx.restore();
     // layer 6: water reflection (§8.5) — offscreen mirrored lit map, faded

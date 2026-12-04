@@ -21,9 +21,9 @@ import { MAX_FLASH_HZ, clamp01, easeInOut, easeOutCubic } from "../animation/eff
 
 /** Full launch+burst+form time when the phases allow it (ms). */
 export const FIREWORK_BUILD_MS = 2000;
-/** Delay between two successive shells of one split word (> 1/MAX_FLASH_HZ). */
+/** Preferred delay between successive shells; compressed for short phases. */
 export const FIREWORK_SHELL_DELAY_MS = 450;
-/** Spark budget per word (target dots + decorative sparks). */
+/** Hard particle budget per frame, including rockets and willow trails. */
 export const FIREWORK_SPARK_BUDGET = 600;
 /** Decorative (non-target) sparks per shell, before the budget cap. */
 const EXTRA_SPARKS = 120;
@@ -33,6 +33,11 @@ const MIN_PITCH_Y = 3.6;
 /** Rows between two stacked lines of a split word. */
 const LINE_GAP_ROWS = 5;
 const MAX_LINES = 4;
+const ROCKET_TRAIL = 7;
+const TARGET_BUDGET = FIREWORK_SPARK_BUDGET - MAX_LINES * ROCKET_TRAIL;
+const MAX_PAGE_LETTERS = 24;
+const MIN_GLYPH_ROWS = 7;
+const MIN_FIT_PITCH = 1.5;
 const PHASES = { launch: 0.3, burst: 0.2, form: 0.5 } as const;
 
 export interface FireworkDot { x: number; y: number; b: number }
@@ -58,6 +63,12 @@ export interface FireworkPlan {
   bounds: FireworkBounds;
   /** seeded stream base for this unit */
   key: number;
+  /** Source graphemes represented on this page, in reading order. */
+  pageText: string;
+  /** Oversized words use bounded, flash-free sequential pages. */
+  pages?: FireworkPlan[];
+  /** Last resort for a skyline with no open sky: draw in front of roofs. */
+  foreground?: boolean;
 }
 
 export interface Spark { x: number; y: number; a: number; /** radius in pitch units */ r: number }
@@ -70,6 +81,7 @@ export interface FireworkFrame {
   pitchX: number;
   pitchY: number;
   bounds: FireworkBounds;
+  foreground?: boolean;
 }
 
 function hash(n: number): number {
@@ -111,37 +123,88 @@ function splitLetters(widths: number[], texts: string[], n: number): number[][] 
   return groups.filter((g) => g.length);
 }
 
-/** Join letter matrices with one column between them. */
-function joinLetters(letters: BrightnessMatrix[], spacing: number): BrightnessMatrix {
-  const rows = Math.max(0, ...letters.map((m) => m.length));
-  const cols = letters.reduce((s, m) => s + (m[0]?.length ?? 0), 0) + spacing * Math.max(0, letters.length - 1);
-  const out: BrightnessMatrix = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
-  let x = 0;
-  for (const m of letters) {
-    const w = m[0]?.length ?? 0;
-    for (let y = 0; y < m.length; y++) for (let k = 0; k < w; k++) out[y]![x + k] = m[y]![k]!;
-    x += w + spacing;
-  }
-  return out;
+interface FireworkOptions {
+  seed: number; unitIndex: number; aspect: number; waterBand: number; spacing?: number;
+  /** The theme's moon (frame fractions), kept clear of the word. */
+  moon?: { visible: boolean; x: number; y: number; radius: number };
 }
 
-/**
- * Lay a word out in the sky. `letters` are the word's trimmed glyph
- * matrices (one per grapheme, same row count); `letterTexts` the graphemes.
- * The word is centred over the display buildings, above everything it
- * covers; a word too wide for the sky first gets a smaller dot pitch, then
- * splits into up to four stacked lines, each its own successive shell.
- */
+function dotCount(letters: BrightnessMatrix[]): number {
+  let count = 0;
+  for (const m of letters) for (const row of m) for (const v of row) {
+    if (v > 0.05 && ++count > TARGET_BUDGET) return count;
+  }
+  return count;
+}
+
+/** Area-max downsampling retains thin lit strokes and proportional widths. */
+function reduceGlyph(m: BrightnessMatrix, rowLimit: number): BrightnessMatrix {
+  const h = m.length, w = m[0]?.length ?? 0;
+  if (h <= rowLimit || !w) return m;
+  const cols = Math.max(1, Math.floor(w * rowLimit / h));
+  return Array.from({ length: rowLimit }, (_, y) => Array.from({ length: cols }, (_, x) => {
+    let value = 0;
+    for (let sy = Math.floor(y * h / rowLimit); sy < Math.ceil((y + 1) * h / rowLimit); sy++) {
+      for (let sx = Math.floor(x * w / cols); sx < Math.ceil((x + 1) * w / cols); sx++) {
+        value = Math.max(value, m[sy]![sx]!);
+      }
+    }
+    return value;
+  }));
+}
+
+/** Plan bounded pages before allocating any target-dot arrays. Typical words
+ * keep their original glyphs; dense or oversized words are downsampled and
+ * then split at glyph boundaries, without changing the unit's timing. */
 export function planFirework(
-  city: City,
-  letters: BrightnessMatrix[],
-  letterTexts: string[],
-  opts: {
-    seed: number; unitIndex: number; aspect: number; waterBand: number; spacing?: number;
-    /** the theme's moon (frame fractions), kept clear of the word */
-    moon?: { visible: boolean; x: number; y: number; radius: number };
-  },
+  city: City, letters: BrightnessMatrix[], letterTexts: string[], opts: FireworkOptions,
 ): FireworkPlan {
+  const pages: FireworkPlan[] = [];
+  const tallestRoof = city.buildings.reduce((h, b) => Math.max(h, b.height + b.antennaHeight), 0);
+  const crowdedSky = skyTopWorld(city, opts.waterBand) * 0.95 - tallestRoof < 10 + (MIN_GLYPH_ROWS + 1) * MIN_FIT_PITCH;
+  const addPage = (glyphs: BrightnessMatrix[], texts: string[]) => {
+    const pageOpts = { ...opts, unitIndex: opts.unitIndex + pages.length };
+    const tryPage = (matrices: BrightnessMatrix[]) => dotCount(matrices) <= TARGET_BUDGET
+      ? planFireworkPage(city, matrices, texts, pageOpts) : null;
+    let page = tryPage(glyphs);
+    if (!page) {
+      const rows = Math.max(1, ...glyphs.map((m) => m.length));
+      // Only downsample when necessary; never reduce a normal glyph to a
+      // single point just to cram a long word onto one page.
+      for (let r = Math.min(rows - 1, 16); r >= MIN_GLYPH_ROWS && !page; r--) {
+        page = tryPage(glyphs.map((m) => reduceGlyph(m, r)));
+      }
+    }
+    if (!page && crowdedSky) {
+      // A 48-row facade can fill the sky entirely. Try the smallest readable
+      // budgeted page in front of the skyline before splitting into letters.
+      const reduced = glyphs.map((m) => reduceGlyph(m, MIN_GLYPH_ROWS));
+      if (dotCount(reduced) <= TARGET_BUDGET) page = planFireworkPage(city, reduced, texts, pageOpts, true);
+    }
+    if (page) { pages.push(page); return; }
+    if (glyphs.length > 1) {
+      const mid = Math.ceil(glyphs.length / 2);
+      addPage(glyphs.slice(0, mid), texts.slice(0, mid));
+      addPage(glyphs.slice(mid), texts.slice(mid));
+      return;
+    }
+    // A single glyph must always fit. When the skyline leaves no usable
+    // sky, use a bounded foreground layout instead of an invalid pitch.
+    const reduced = glyphs.map((m) => reduceGlyph(m, MIN_GLYPH_ROWS));
+    pages.push(planFireworkPage(city, reduced, texts, pageOpts, true)!);
+  };
+  for (let i = 0; i < letters.length; i += MAX_PAGE_LETTERS) {
+    addPage(letters.slice(i, i + MAX_PAGE_LETTERS), letterTexts.slice(i, i + MAX_PAGE_LETTERS));
+  }
+  if (!pages.length) addPage([[]], []);
+  const first = pages[0]!;
+  return pages.length === 1 ? first : { ...first, pages };
+}
+
+/** Layout a single, already budgeted page; reject undersized candidates. */
+function planFireworkPage(
+  city: City, letters: BrightnessMatrix[], letterTexts: string[], opts: FireworkOptions, foreground = false,
+): FireworkPlan | null {
   const spacing = opts.spacing ?? 1;
   const key = (Math.imul(opts.seed | 0, 0x2c1b3c6d) ^ Math.imul(opts.unitIndex + 1, 0x297a2d39)) >>> 0;
   const rows = Math.max(1, ...letters.map((m) => m.length));
@@ -170,13 +233,12 @@ export function planFirework(
     }
     return h;
   };
-  const usableW = city.worldWidth * 0.92;
-
   type Candidate = { groups: number[][]; pitchY: number; cx: number; bottom: number; moon: boolean };
   const place = (groups: number[][], shift: number, range?: [number, number]): Candidate => {
     const lineCols = groups.map((g) => g.reduce((sum, i) => sum + widths[i]!, 0) + spacing * Math.max(0, g.length - 1));
-    const maxCols = Math.max(1, ...lineCols);
-    const totalRows = rows * groups.length + LINE_GAP_ROWS * (groups.length - 1);
+    // One extra cell accounts for the padding in the camera bounds.
+    const maxCols = Math.max(1, ...lineCols) + 1;
+    const totalRows = rows * groups.length + LINE_GAP_ROWS * (groups.length - 1) + 1;
     const margin = city.worldWidth * 0.04;
     const [lo, hi] = range ?? [margin, city.worldWidth - margin];
     let py = Math.min(MAX_PITCH_Y, (hi - lo) / (maxCols * k));
@@ -186,8 +248,9 @@ export function planFirework(
     for (let it = 0; it < 3; it++) {
       half = (maxCols * py * k) / 2;
       cx = Math.min(hi - half, Math.max(lo + half, cx));
-      bottom = roofAt(cx - half, cx + half) + 10;
+      bottom = foreground ? skyTop * 0.5 : roofAt(cx - half, cx + half) + 10;
       py = Math.min(py, ((top - bottom) * 0.92) / totalRows);
+      if (py <= 0) break;
     }
     const h = totalRows * py;
     const y0 = bottom + Math.max(0, (top - bottom - h) / 2);
@@ -213,30 +276,43 @@ export function planFirework(
       const range = ranges[ci];
       if (range && range[1] - range[0] < city.worldWidth * 0.2) continue;
       const c = place(groups, shifts[ci]!, range);
+      if (c.pitchY <= 0) continue;
       const score = c.pitchY * (c.moon ? 0.7 : 1) * (shifts[ci] === 0 && !range ? 1 : 0.88) * Math.pow(0.8, n - 1)
         + (!c.moon && c.pitchY >= MIN_PITCH_Y * 0.8 ? 2000 : c.pitchY >= MIN_PITCH_Y ? 1000 : 0);
       if (score > bestScore) { bestScore = score; best = c; }
     }
   }
-  const { groups, cx, bottom } = best!;
-  const pitchY = Math.max(1.5, best!.pitchY);
+  if (!best || (!foreground && best.pitchY < MIN_FIT_PITCH)) return null;
+  const { groups, cx, bottom } = best;
+  // Never increase a pitch after fitting; paginate instead.
+  const pitchY = best.pitchY;
   const pitchX = pitchY * k;
   const totalRows = rows * groups.length + LINE_GAP_ROWS * (groups.length - 1);
   // Vertically: centred in the free sky, a little above the middle.
   const blockTop = bottom + Math.max(0, (top - bottom - totalRows * pitchY) / 2) + totalRows * pitchY;
   const shells: FireworkShell[] = [];
-  const allDots: FireworkDot[] = [];
+  let dotsTotal = 0;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   groups.forEach((g, line) => {
-    const m = joinLetters(g.map((i) => letters[i]!), spacing);
-    const cols = m[0]?.length ?? 0;
+    const cols = g.reduce((sum, i) => sum + widths[i]!, 0) + spacing * Math.max(0, g.length - 1);
     const x0 = cx - (cols * pitchX) / 2 + pitchX / 2;
     const y0 = blockTop - line * (rows + LINE_GAP_ROWS) * pitchY - pitchY / 2;
     const dots: FireworkDot[] = [];
-    for (let y = 0; y < m.length; y++) {
-      for (let x = 0; x < cols; x++) {
-        const v = m[y]![x]!;
-        if (v <= 0.05) continue;
-        dots.push({ x: x0 + x * pitchX, y: y0 - y * pitchY, b: Math.min(1, v) });
+    for (let y = 0; y < rows; y++) {
+      let offset = 0;
+      for (const i of g) {
+        const m = letters[i]!;
+        const width = widths[i]!;
+        for (let x = 0; y < m.length && x < width; x++) {
+          const v = m[y]![x]!;
+          if (v <= 0.05) continue;
+          const dx = x0 + (offset + x) * pitchX, dy = y0 - y * pitchY;
+          dots.push({ x: dx, y: dy, b: Math.min(1, v) });
+          minX = Math.min(minX, dx); maxX = Math.max(maxX, dx);
+          minY = Math.min(minY, dy); maxY = Math.max(maxY, dy);
+          dotsTotal++;
+        }
+        offset += width + spacing;
       }
     }
     const lineTop = y0;
@@ -251,18 +327,14 @@ export function planFirework(
       launchX: burstX + (rnd(key, line, 0, 8) - 0.5) * pitchX * 6,
       burstX, burstY, dots, extra: EXTRA_SPARKS, radius, delayMs: 0,
     });
-    allDots.push(...dots);
   });
-  // Budget: decorative sparks shrink first; target dots are the word.
-  const dotsTotal = allDots.length;
-  const extraEach = Math.max(24, Math.floor(Math.max(0, FIREWORK_SPARK_BUDGET - dotsTotal) / shells.length));
+  // Reserve capacity for every rocket trail; decorative sparks may be zero.
+  const extraEach = Math.floor(Math.max(0, FIREWORK_SPARK_BUDGET - dotsTotal - ROCKET_TRAIL * shells.length) / shells.length);
   for (const s of shells) s.extra = Math.min(EXTRA_SPARKS, extraEach);
-  const xs = allDots.map((d) => d.x);
-  const ys = allDots.map((d) => d.y);
-  const bounds = allDots.length
-    ? { minX: Math.min(...xs) - pitchX, maxX: Math.max(...xs) + pitchX, minY: Math.min(...ys) - pitchY, maxY: Math.max(...ys) + pitchY }
+  const bounds = dotsTotal
+    ? { minX: minX - pitchX, maxX: maxX + pitchX, minY: minY - pitchY, maxY: maxY + pitchY }
     : { minX: cx, maxX: cx, minY: bottom, maxY: bottom };
-  return { shells, pitchX, pitchY, bounds, key };
+  return { shells, pitchX, pitchY, bounds, key, pageText: letterTexts.join(""), foreground };
 }
 
 export interface FireworkTiming { enterMs: number; holdMs: number; exitMs: number }
@@ -288,8 +360,17 @@ export function fireworkAt(
   opts: { reducedMotion?: boolean; speed?: number } = {},
 ): FireworkFrame {
   const { enterMs, holdMs, exitMs } = timing;
-  const out: FireworkFrame = { sparks: [], rockets: [], flashes: [], pitchX: plan.pitchX, pitchY: plan.pitchY, bounds: plan.bounds };
   const total = enterMs + holdMs + exitMs;
+  const pageCount = plan.pages?.length ?? 1;
+  const paginated = pageCount > 1;
+  const fadeInMs = Math.min(enterMs, total / pageCount * 0.25);
+  const fadeOutMs = Math.min(exitMs, total / pageCount * 0.25);
+  if (plan.pages && localMs >= 0 && localMs < total) {
+    // Select a page by absolute segment time, independent of seek history.
+    // No repeated fade/burst on page changes; retain the unit's outer fade.
+    plan = plan.pages[Math.min(plan.pages.length - 1, Math.floor(localMs / total * plan.pages.length))]!;
+  }
+  const out: FireworkFrame = { sparks: [], rockets: [], flashes: [], pitchX: plan.pitchX, pitchY: plan.pitchY, bounds: plan.bounds, foreground: plan.foreground };
   if (localMs < 0 || localMs >= total) return out;
   const holdStart = enterMs;
   const exitStart = enterMs + holdMs;
@@ -297,11 +378,15 @@ export function fireworkAt(
   const pY = plan.pitchY;
   const pX = plan.pitchX;
 
-  if (opts.reducedMotion) {
+  if (opts.reducedMotion || paginated || plan.foreground) {
     // No launch, no flash: the word fades in place and fades out in place.
-    const a = localMs < holdStart ? easeOutCubic(clamp01(localMs / Math.max(1, enterMs)))
-      : localMs < exitStart ? 1
-      : 1 - easeInOut(clamp01((localMs - exitStart) / Math.max(1, exitMs)));
+    const a = paginated
+      // Keep every page readable at its midpoint, even for short phases.
+      // Fade only the outer edges of the whole word, never each page.
+      ? Math.min(1, localMs / fadeInMs, (total - localMs) / fadeOutMs)
+      : localMs < holdStart ? easeOutCubic(clamp01(localMs / Math.max(1, enterMs)))
+        : localMs < exitStart ? 1
+        : 1 - easeInOut(clamp01((localMs - exitStart) / Math.max(1, exitMs)));
     if (a <= 0.005) return out;
     for (const s of plan.shells) for (const d of s.dots) out.sparks.push({ x: d.x, y: d.y, a: a * d.b, r: 1 });
     return out;
@@ -309,16 +394,20 @@ export function fireworkAt(
 
   const build = fireworkBuildMs(timing);
   const speed = Math.max(0.25, opts.speed ?? 1);
-  let delay = FIREWORK_SHELL_DELAY_MS;
-  if (n > 1) delay = Math.max(1000 / MAX_FLASH_HZ * 1.05, Math.min(delay, (build - 800) / (n - 1)));
-  const shellBuild = Math.max(1, build - delay * (n - 1));
+  // Fit every launch and formation inside build, independently of flash
+  // permission. Short segments compress the stagger rather than lose shells.
+  const delay = n > 1 ? Math.min(FIREWORK_SHELL_DELAY_MS, (build - Math.min(800, build * 0.5)) / (n - 1)) : 0;
+  const shellBuild = build - delay * (n - 1);
   const launchMs = shellBuild * PHASES.launch;
   const burstMs = shellBuild * PHASES.burst;
   const formMs = shellBuild * PHASES.form;
-  const minFlashGap = 1000 / MAX_FLASH_HZ;
-  // Wall-clock flash safety: consecutive shells (and units) must not
-  // flash faster than MAX_FLASH_HZ at the current playback speed.
-  const flashOk = (shell: number) => (shell === 0 ? total / speed >= minFlashGap : delay / speed >= minFlashGap);
+  const minFlashGap = 1000 / MAX_FLASH_HZ * speed;
+  // A flash must be at least one wall-clock gap before the segment ends.
+  // The next unit (including a loop) cannot start earlier than that end,
+  // so even independently evaluated segments obey the same separation.
+  const flashOk = (shell: number) => (shell === 0 || delay >= minFlashGap)
+    && total - (shell * delay + launchMs) >= minFlashGap;
+  let trailBudget = FIREWORK_SPARK_BUDGET - plan.shells.reduce((sum, s) => sum + s.dots.length, 0);
 
   const exitU = localMs >= exitStart ? clamp01((localMs - exitStart) / Math.max(1, exitMs)) : 0;
   const holdU = localMs >= build ? clamp01((localMs - build) / Math.max(1, exitStart - build)) : 0;
@@ -334,11 +423,11 @@ export function fireworkAt(
       const u = t / Math.max(1, launchMs);
       const rise = (q: number) => 1 - (1 - q) * (1 - q);
       const sway = (q: number) => Math.sin(q * Math.PI) * pX * 0.8 * (rnd(plan.key, si, 0, 9) - 0.5);
-      for (let k = 0; k < 7; k++) {
+      for (let k = 0; k < ROCKET_TRAIL; k++) {
         const q = Math.max(0, u - k * 0.035);
         const y = rise(q) * s.burstY;
         const x = s.launchX + (s.burstX - s.launchX) * q + sway(q);
-        out.rockets.push({ x, y, a: (k === 0 ? 1 : 0.55 * (1 - k / 7)) * (0.6 + 0.4 * u), r: k === 0 ? 1.25 : 0.8 });
+        out.rockets.push({ x, y, a: (k === 0 ? 1 : 0.55 * (1 - k / ROCKET_TRAIL)) * (0.6 + 0.4 * u), r: k === 0 ? 1.25 : 0.8 });
       }
       return;
     }
@@ -397,6 +486,8 @@ export function fireworkAt(
       if (exitU > 0 && exitU < 1 && i % 2 === 0) {
         // willow streaks: two fading points above the falling spark
         for (const back of [0.05, 0.1]) {
+          if (trailBudget <= 0) break;
+          trailBudget--;
           const ub = Math.max(0, exitU - back);
           const fall = Math.max(pY * 6, y * (0.22 + 0.16 * rnd(plan.key, si, i, 5)));
           out.sparks.push({ x: w.x, y: y - fall * ub * ub, a: Math.min(1, a) * w.fade * (0.4 - back * 2), r: 0.6 });
