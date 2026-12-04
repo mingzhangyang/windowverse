@@ -37,6 +37,9 @@ export const HTML_EN: Record<string, string> = {
   "沉浸模式 (H)": "Focus mode (H)",
   "沉浸": "Focus",
   "全屏 (F)": "Fullscreen (F)",
+  // U10 sound
+  "声音": "Sound",
+  "声音 (M)": "Sound (M)",
   "播放进度": "Playback position",
   // text group
   "文字": "Text",
@@ -116,7 +119,7 @@ export const HTML_EN: Record<string, string> = {
   "草稿自动保存在此设备。完成后，点击「寄出」分享。": "Drafts are saved on this device. When you're ready, choose Send.",
   // U6
   "键盘快捷键": "Keyboard shortcuts",
-  "空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式": "Space play / pause · ← → back / forward 5 s · R replay · F fullscreen · H focus mode",
+  "空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式 · M 声音": "Space play / pause · ← → back / forward 5 s · R replay · F fullscreen · H focus mode · M sound",
   "恢复默认（可撤销）": "Reset to defaults (undoable)",
   "已恢复默认": "Restored defaults",
   "撤销": "Undo",

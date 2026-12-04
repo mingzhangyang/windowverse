@@ -95,3 +95,7 @@ neon 0.58, harbor 0.60, winter 0.55, midnight and moonlit 0.50, noir 0.45)
 and `wallSpill` (warm light on the tower around lit text: 0.14 noir to
 0.28 midnight/winter). See RENDERING.md, "U8 · Letter prominence".
 
+
+## U10 chrome accent
+
+Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`), applied to the editor and recipient chrome — not to the artwork: midnight-gold `#e5c38c`, neon-future `#7ee8f2`, moonlit-city `#c3cff0`, winter-letter `#d8e4f0` (cool white, against the theme's warm text), harbor-lights `#f0b878`, minimal-noir `#e4e4e6`. The stage backdrop takes the theme's `haze.rgb` at 7% and the canvas background its `sky.top`. Sound (optional, `src/app/sound.ts`) keys each theme to a pentatonic root: D, A minor, E, G, C, B minor.

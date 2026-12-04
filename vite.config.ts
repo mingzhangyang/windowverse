@@ -2,24 +2,35 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import { themeCovers } from "./build/themeCovers";
 import { readFileSync, existsSync } from "node:fs";
 import { BUNDLED_FONT_DIR, BUNDLED_FONT_FILE, BUNDLED_FONT_SLICES } from "./src/engine/glyph/bundledFontData";
+import { LETTER_FONT_DIR, LETTER_FONT_FILE, LETTER_FONT_SLICES } from "./src/app/letterFontData";
 
 /**
- * Ships the bundled glyph font (src/engine/glyph/bundledFont.ts): the
- * Noto Sans SC Bold slices listed in bundledFontData.ts, copied from
- * node_modules/@fontsource/noto-sans-sc to fonts/<dir>/ with the OFL
- * license. Outside /assets/ on purpose: the service worker precaches
- * /assets/ at install, while font slices are fetched (and runtime-cached)
- * only when a show's text needs them.
+ * Ships the bundled fonts: the Noto Sans SC Bold slices listed in
+ * bundledFontData.ts (stage glyphs) and the Noto Serif SC 500 slices listed
+ * in letterFontData.ts (the letter title, U10), copied from
+ * node_modules/@fontsource/<pkg> to fonts/<dir>/ with the OFL license.
+ * Outside /assets/ on purpose: the service worker precaches /assets/ at
+ * install, while font slices are fetched (and runtime-cached) only when a
+ * show's text needs them.
  */
-function bundledFont(): Plugin {
-  const src = "node_modules/@fontsource/noto-sans-sc";
-  const files = BUNDLED_FONT_SLICES.split(";").map((e) => BUNDLED_FONT_FILE(e.slice(0, e.indexOf(":"))));
-  const prefix = `/fonts/${BUNDLED_FONT_DIR}/`;
-  const version = BUNDLED_FONT_DIR.slice(BUNDLED_FONT_DIR.lastIndexOf("-") + 1);
+function bundledFonts(): Plugin {
+  const fonts = [
+    { pkg: "noto-sans-sc", dir: BUNDLED_FONT_DIR, file: BUNDLED_FONT_FILE, slices: BUNDLED_FONT_SLICES },
+    { pkg: "noto-serif-sc", dir: LETTER_FONT_DIR, file: LETTER_FONT_FILE, slices: LETTER_FONT_SLICES },
+  ].map((f) => ({
+    src: `node_modules/@fontsource/${f.pkg}`,
+    pkg: f.pkg,
+    dir: f.dir,
+    prefix: `/fonts/${f.dir}/`,
+    version: f.dir.slice(f.dir.lastIndexOf("-") + 1),
+    files: f.slices.split(";").map((e) => f.file(e.slice(0, e.indexOf(":")))),
+  }));
   const check = () => {
-    const pkg = JSON.parse(readFileSync(`${src}/package.json`, "utf8")) as { version: string };
-    if (pkg.version !== version) throw new Error(`@fontsource/noto-sans-sc is ${pkg.version}, bundledFontData.ts expects ${version}: run node scripts/gen-bundled-font.mjs`);
-    for (const f of files) if (!existsSync(`${src}/files/${f}`)) throw new Error(`missing font slice ${f}`);
+    for (const f of fonts) {
+      const pkg = JSON.parse(readFileSync(`${f.src}/package.json`, "utf8")) as { version: string };
+      if (pkg.version !== f.version) throw new Error(`@fontsource/${f.pkg} is ${pkg.version}, the font table expects ${f.version}: run node scripts/gen-bundled-font.mjs`);
+      for (const file of f.files) if (!existsSync(`${f.src}/files/${file}`)) throw new Error(`missing font slice ${file}`);
+    }
   };
   return {
     name: "skyletter-bundled-font",
@@ -27,16 +38,22 @@ function bundledFont(): Plugin {
       check();
       server.middlewares.use((req, res, next) => {
         const path = ((req as { url?: string }).url ?? "").split("?")[0]!;
-        const file = path.startsWith(prefix) ? path.slice(prefix.length) : "";
-        if (!files.includes(file)) return next();
-        res.setHeader("Content-Type", "font/woff2");
-        res.end(readFileSync(`${src}/files/${file}`));
+        for (const f of fonts) {
+          const file = path.startsWith(f.prefix) ? path.slice(f.prefix.length) : "";
+          if (!f.files.includes(file)) continue;
+          res.setHeader("Content-Type", "font/woff2");
+          res.end(readFileSync(`${f.src}/files/${file}`));
+          return;
+        }
+        next();
       });
     },
     generateBundle() {
       check();
-      for (const f of files) this.emitFile({ type: "asset", fileName: `fonts/${BUNDLED_FONT_DIR}/${f}`, source: readFileSync(`${src}/files/${f}`) });
-      this.emitFile({ type: "asset", fileName: `fonts/${BUNDLED_FONT_DIR}/LICENSE.txt`, source: readFileSync(`${src}/LICENSE`) });
+      for (const f of fonts) {
+        for (const file of f.files) this.emitFile({ type: "asset", fileName: `fonts/${f.dir}/${file}`, source: readFileSync(`${f.src}/files/${file}`) });
+        this.emitFile({ type: "asset", fileName: `fonts/${f.dir}/LICENSE.txt`, source: readFileSync(`${f.src}/LICENSE`) });
+      }
     },
   };
 }
@@ -108,7 +125,7 @@ export default defineConfig(({ mode }) => {
   const site = resolveSiteUrl(loadEnv(mode, ".", "SITE_"));
   return {
   build: { target: "es2022" },
-  plugins: [bundledFont(), themeCovers(), {
+  plugins: [bundledFonts(), themeCovers(), {
     name: "skyletter-social-meta",
     transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),
     generateBundle() {

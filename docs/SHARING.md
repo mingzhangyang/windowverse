@@ -27,7 +27,7 @@ Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapp
 
 ## Recipient play view
 Boots when the route carries the play flag (`src/app/playView.ts`):
-- No editor panel; the show autoplays immediately (there is no audio, so no muted-autoplay constraint applies).
+- No editor panel; the show autoplays immediately. Sound (U10) is off on every load and starts only from the Sound button, so no autoplay-audio constraint applies.
 - `prefers-reduced-motion` (or the config's own `lowMotion`) starts it **paused** behind a big play button.
 - U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot (desktop; phones and fullscreen use the U9 full bleed below); tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
 - CTA 「回一封信 ✦」 ("Write one back ✦") reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots). It stays quiet during the show and becomes the primary button once the message is revealed.
@@ -43,6 +43,12 @@ The site ships its own glyph font — **Noto Sans SC Bold** (SIL OFL 1.1, from `
 - The share sheet freezes what the stage actually drew (`engine.drawnGlyph(g)`, recorded per load): it skips a snapshot only for glyphs the stage drew from the loaded bundled font — one code point the font covers, with `document.fonts.check` true **at rasterization time**. A glyph drawn while its slice was missing (offline, slow network, the 4 s timeout) keeps the stage's own matrix in the link even if the slice finished loading afterwards, so recipient, poster and frame export match the stage.
 - Privacy note: the show text still never leaves the device, but the *slice* requests do reach the (same-origin) server, so its logs could show which ~100–200-character slices a show needed — a coarse hint, not the text.
 - Caveat: browsers anti-alias the same outline slightly differently; after 4× supersampling and the threshold curve this can at most flip a faint edge cell. Snapshots remain the exact mechanism for everything else.
+
+### Letter serif (U10)
+The letter's title — recipient header, send sheet, poster headline — is set in **Noto Serif SC 500** (SIL OFL 1.1, from `@fontsource/noto-serif-sc`), registered as `"SkyLetter Serif"` (`src/app/letterFont.ts`), so it reads the same on every platform instead of Times / SimSun / Songti.
+- Same machinery as the stage font: `scripts/gen-bundled-font.mjs` also writes `src/app/letterFontData.ts`; `vite.config.ts` ships the slices to `dist/fonts/noto-serif-sc-500-<version>/` with the OFL text and checks the version.
+- A subset, on demand: all faces are registered with their unicode ranges, and the browser downloads only the slices holding characters the title uses — typically 2–4 slices (~20–50 KB each) for a Chinese title, the one Latin slice for an English one. `letterFontFiles(text)` predicts exactly those files (overlapping slices resolve to the face registered last, as browsers do); the e2e test compares it with the real requests.
+- Emoji are cut out of the serif's ranges, so they keep the platform's colour emoji. `font-display: swap`: the local serifs show only while slices load (the recipient title is concealed during the show anyway). The poster awaits the slices (`loadLetterFont`, ≤3 s) before drawing.
 
 ### Glyph snapshots (fallback)
 Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice did not load — travel as **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts. Snapshots an incoming link already carries are kept when re-sharing.

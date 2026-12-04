@@ -53,6 +53,9 @@ import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
 import { bootPlayView } from "./app/playView";
+import { loadLetterFont } from "./app/letterFont";
+import { applyChromeTheme } from "./app/chromeTheme";
+import { LetterSound } from "./app/sound";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
 import { encodeQr, drawQr } from "./sharing/qr/qr";
 import { POSTER_SIZES, drawPoster, posterHeadline, type PosterSizeId } from "./sharing/poster";
@@ -78,6 +81,8 @@ let hasLoadedOnce = false;
 let loadRevision = 0;
 let scrubbing = false;
 let motionPreview: ReturnType<typeof wireMotionPreview> | null = null;
+// U10: optional sound, off until the Sound button is pressed.
+let sound: LetterSound | null = null;
 
 // ---------------------------------------------------------------------------
 // Player + status line
@@ -343,6 +348,8 @@ function syncDomFromState(): void {
   select("camera").value = state.cameraMode;
   select("quality").value = state.quality;
   const theme = getTheme(state.theme);
+  applyChromeTheme(theme.id);
+  sound?.setTheme(theme.id);
   input("textColor").value = state.textColor ?? theme.textColor;
   $("textColorNow").textContent = state.textColor
     ? t("colorCustom", { color: state.textColor })
@@ -603,6 +610,7 @@ function clearShareArtwork(): void {
 function captureShareArtwork(links: ShareLinks): void {
   const artwork = $("shareArtwork") as HTMLCanvasElement;
   $("shareLetterTitle").textContent = posterHeadline(links.config.scenes.map(s => s.text).join(""));
+  void loadLetterFont($("shareLetterTitle").textContent ?? "");
   const preview = $("sharePreview") as HTMLAnchorElement;
   preview.href = links.playUrl;
   preview.hidden = false;
@@ -819,11 +827,14 @@ async function savePoster(): Promise<void> {
     const ctx = poster.getContext("2d");
     if (!ctx) throw new Error("No canvas context");
     const theme = getTheme(shareConfig.theme);
+    const headline = posterHeadline(shareConfig.scenes.map(s => s.text).join(""));
+    await loadLetterFont(headline);
+    if (!isCurrentShare(revision)) return;
     let qr = null;
     try { qr = encodeQr(shareLinks.playUrl); } catch { /* oversized URL */ }
     drawPoster(ctx, {
       frame: artwork, width: size.width, height: size.height,
-      text: posterHeadline(shareConfig.scenes.map(s => s.text).join("")),
+      text: headline,
       bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
       accent: shareConfig.textColor ?? theme.textColor, qr,
       siteLabel: new URL(shareLinks.playUrl).host,
@@ -1055,6 +1066,15 @@ function wireControls(): void {
   $("btnReplay").addEventListener("click", () => void applyConfig("replay"));
   $("btnFullscreen").addEventListener("click", toggleFullscreen);
   $("btnImmersive").addEventListener("click", toggleImmersive);
+  const soundBtn = $("btnSound");
+  if (LetterSound.supported) {
+    sound = new LetterSound(() => (player.engine.city ? player.engine : null),
+      (on) => soundBtn.setAttribute("aria-pressed", String(on)));
+    sound.setTheme(state.theme);
+    soundBtn.addEventListener("click", () => sound!.toggle());
+  } else {
+    soundBtn.hidden = true;
+  }
   $("btnExitImmersive").addEventListener("click", toggleImmersive);
   canvas.addEventListener("dblclick", toggleFullscreen);
   $("stageError").addEventListener("click", hideStageError);
@@ -1202,6 +1222,10 @@ function wireControls(): void {
         break;
       case "KeyH":
         toggleImmersive();
+        break;
+      case "KeyM":
+        if (e.ctrlKey || e.metaKey || e.altKey || !sound) return;
+        sound.toggle();
         break;
       default:
         return;

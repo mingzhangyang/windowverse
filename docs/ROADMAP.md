@@ -19,4 +19,4 @@
 - [x] U7 English words: ≤6 letters lit whole across buildings, longer words as fireworks (gated for old links). Notes: [U7-PR-NOTES.md](milestones/U7-PR-NOTES.md).
 - [x] U8 Letter prominence: city dims while text is lit, stronger glow and reflection. Notes: [U8-PR-NOTES.md](milestones/U8-PR-NOTES.md).
 - [x] U9 Recipient full-bleed on phones and ending scene. Notes: [U9-PR-NOTES.md](milestones/U9-PR-NOTES.md).
-- [ ] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound.
+- [x] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound. Notes: [U10-PR-NOTES.md](milestones/U10-PR-NOTES.md).

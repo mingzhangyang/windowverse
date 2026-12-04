@@ -7,6 +7,9 @@ import type { ShowConfig } from "../engine/config/showConfig";
 import { t } from "./i18n";
 import { fullBleedLayout, StageBleed } from "./fullBleed";
 import { getTheme } from "../engine/themes/themes";
+import { loadLetterFont } from "./letterFont";
+import { applyChromeTheme } from "./chromeTheme";
+import { LetterSound } from "./sound";
 
 /** U9: phones, tablets and short landscape screens get the full-bleed letter;
  *  so does native fullscreen everywhere. Desktop windows keep the framed stage. */
@@ -28,6 +31,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   const toggleBtn = $("playToggle") as HTMLButtonElement;
   const replayBtn = $("playReplay") as HTMLButtonElement;
   const fullscreenBtn = $("playFs") as HTMLButtonElement;
+  const soundBtn = $("playSound") as HTMLButtonElement;
   const cta = $("playCta") as HTMLAnchorElement;
   let ready = false;
   // U6: the header names the letter only once the city has told it.
@@ -63,12 +67,15 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   document.title = t("showTitle", { title: t("posterKicker") });
   cta.href = `#c=${encoded}`;
   title.textContent = cfg.title;
+  applyChromeTheme(cfg.theme);
+  // U10: fetch only the serif slices the title uses, while the city plays.
+  void loadLetterFont(cfg.title);
   title.classList.add("concealed");
   cta.classList.add("quiet");
   canvas.setAttribute("aria-label", t("stageLabel", { text: cfg.scenes.map(s => s.text).join("") }));
   slot.prepend(canvas);
   header.hidden = chrome.hidden = slot.hidden = false;
-  toggleBtn.disabled = replayBtn.disabled = fullscreenBtn.disabled = true;
+  toggleBtn.disabled = replayBtn.disabled = fullscreenBtn.disabled = soundBtn.disabled = true;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const player = new Player(canvas, {
     onStatus: s => {
@@ -138,7 +145,13 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
         bleed.layout(wrap.width, wrap.height, rect);
       }
     } else {
-      const box = stageBox(slot.clientWidth, slot.clientHeight, cfg.aspectRatio);
+      // U10: the framed stage keeps the slot's padding free for its ring and shadow.
+      const pad = getComputedStyle(slot);
+      const box = stageBox(
+        slot.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight),
+        slot.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom),
+        cfg.aspectRatio,
+      );
       canvas.style.left = canvas.style.top = bigPlay.style.left = bigPlay.style.top = "";
       canvas.style.width = `${box.width}px`;
       canvas.style.height = `${box.height}px`;
@@ -160,6 +173,13 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     else { player.play(); player.emitStatus(); }
   };
   const replay = (): void => { if (ready) player.replay(); };
+  // U10: the recipient hears nothing until they ask for sound.
+  const sound = LetterSound.supported
+    ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
+    : null;
+  sound?.setTheme(cfg.theme);
+  if (!sound) soundBtn.hidden = true;
+  const toggleSound = (): void => { if (ready) sound?.toggle(); };
   const fullscreen = (): void => {
     if (!ready) return;
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -183,6 +203,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   toggleBtn.addEventListener("click", toggle);
   replayBtn.addEventListener("click", replay);
   fullscreenBtn.addEventListener("click", fullscreen);
+  soundBtn.addEventListener("click", toggleSound);
   document.addEventListener("fullscreenchange", applyLayout);
   cta.addEventListener("click", edit);
   motion.addEventListener("change", motionChange);
@@ -202,6 +223,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     toggleBtn.removeEventListener("click", toggle);
     replayBtn.removeEventListener("click", replay);
     fullscreenBtn.removeEventListener("click", fullscreen);
+    soundBtn.removeEventListener("click", toggleSound);
+    sound?.destroy();
     cta.removeEventListener("click", edit);
     player.destroy();
   }
@@ -211,7 +234,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     ready = true;
     // The text band is known now: settle the stage against the chrome.
     applyLayout();
-    toggleBtn.disabled = replayBtn.disabled = false;
+    toggleBtn.disabled = replayBtn.disabled = soundBtn.disabled = false;
     fullscreenBtn.disabled = typeof stageWrap.requestFullscreen !== "function";
     if (!(motion.matches || cfg.playback.lowMotion)) player.play();
     // Without autoplay the city waits for a tap; name the letter at once.
