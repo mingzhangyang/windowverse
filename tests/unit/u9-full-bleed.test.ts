@@ -14,6 +14,12 @@ function checkRules(r: StageRect, vw: number, vh: number, ratio: number, hh: num
   expect(r.height).toBeGreaterThan(0);
   // aspect kept (within a pixel of rounding)
   expect(Math.abs(r.width - r.height * ratio)).toBeLessThanOrEqual(ratio + 1);
+  if (r.scroll) {
+    // Flow fallback is intentionally taller than the viewport if needed.
+    expect(r.height).toBeGreaterThanOrEqual(Math.floor(Math.min(vw / ratio, Math.max(vh, 160))));
+    expect(r.width).toBeLessThanOrEqual(vw);
+    return;
+  }
   // nothing of the composition leaves the screen
   expect(r.x).toBeGreaterThanOrEqual(0);
   expect(r.y).toBeGreaterThanOrEqual(0);
@@ -83,6 +89,15 @@ describe("fullBleedLayout", () => {
       const band = rnd() < 0.15 ? null : { top: t, bottom: Math.min(1, t + 0.05 + rnd() * 0.5) };
       checkRules(fullBleedLayout(vw, vh, ratio, hh, ch, band), vw, vh, ratio, hh, ch, band);
     }
+  });
+
+  it("uses scrollable flow when wrapping chrome consumes the viewport", () => {
+    const r = fullBleedLayout(320, 150, 16 / 9, 110, 65, { top: 0.25, bottom: 0.75 });
+    expect(r.scroll).toBe(true);
+    expect(r.height).toBeGreaterThanOrEqual(120);
+    expect(r.width).toBeLessThanOrEqual(320);
+    expect(fullBleedLayout(320, 210, 16 / 9, 110, 65, null).scroll).toBe(true);
+    expect(fullBleedLayout(390, 844, 16 / 9, 110, 65, null).scroll).toBeUndefined();
   });
 
   it("is deterministic", () => {

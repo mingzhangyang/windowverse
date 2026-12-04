@@ -128,7 +128,10 @@ fullscreen everywhere, the recipient letter fills the screen
   words incl. pages), proportional to the canvas height.
   `fullBleedLayout()` picks the largest stage that stays fully on screen
   with the header only above that band and the controls only below it
-  (plus a 4% camera margin), centred between the two.
+  (plus a 4% camera margin), centred between the two. If the measured bars
+  cannot leave a readable stage, the recipient switches to a scrollable
+  three-row layout (title, artwork, controls) until the viewport can fit
+  full bleed again.
 - **Ending scene.** Fullscreen now takes the header with it, so the U6
   reveal (title fades in, 「回一封信」 turns primary) happens in fullscreen
   as on the page. Tapping the extended sky or water plays/pauses like the

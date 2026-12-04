@@ -16,6 +16,8 @@ export interface StageRect {
   y: number;
   width: number;
   height: number;
+  /** The bars cannot coexist with readable artwork: use scrollable flow. */
+  scroll?: true;
 }
 
 /** Room kept between text and chrome, as a fraction of the stage height:
@@ -49,11 +51,19 @@ export function fullBleedLayout(
   // Without a known text band the chrome must not cover the stage at all.
   const tt = text ? Math.max(0, Math.min(1, text.top - margin)) : 0;
   const tb = text ? Math.min(1, Math.max(tt, text.bottom + margin)) : 1;
-  const free = Math.max(1, vh - hh - ch);
+  const free = vh - hh - ch;
+  const scroll = (): StageRect => {
+    const height = Math.max(1, Math.floor(Math.min(vw / r, Math.max(vh, 160))));
+    const width = Math.max(1, Math.min(Math.floor(vw), Math.round(height * r)));
+    return { x: Math.round((vw - width) / 2), y: 0, width, height, scroll: true };
+  };
+  if (free <= 0) return scroll();
   let h = Math.min(vw / r, vh);
-  if (tb > 0) h = Math.min(h, Math.max(1, vh - ch) / tb);
-  if (tt < 1) h = Math.min(h, Math.max(1, vh - hh) / (1 - tt));
+  if (tb > 0) h = Math.min(h, (vh - ch) / tb);
+  if (tt < 1) h = Math.min(h, (vh - hh) / (1 - tt));
   if (tb - tt > 0) h = Math.min(h, free / (tb - tt));
+  // Do not trade a readable letter for a tiny stage just to keep floating bars.
+  if (h < Math.min(120, vw / r)) return scroll();
   let width: number;
   if (h * r >= vw - 0.5) {
     // Width-bound (the usual phone case): span the screen exactly.
@@ -66,7 +76,8 @@ export function fullBleedLayout(
   const lo = Math.max(0, hh - tt * h);
   const hi = Math.min(vh - h, vh - ch - tb * h);
   const ideal = (hh + (vh - ch) - h) / 2;
-  const y = Math.round(hi >= lo ? Math.min(hi, Math.max(lo, ideal)) : lo);
+  if (hi < lo) return scroll();
+  const y = Math.round(Math.min(hi, Math.max(lo, ideal)));
   return { x: Math.round((vw - width) / 2), y, width, height: h };
 }
 
@@ -223,6 +234,8 @@ export class StageBleed {
       ctx.fillStyle = g;
       ctx.fillRect(x1, 0, W - x1, H);
     }
+    // Mask all extensions (including rounded blits and stars) to the exterior.
+    ctx.clearRect(x0, y0, r.width, r.height);
   }
 
   /** Fill the band between the seam at `seamY` and the screen edge. For

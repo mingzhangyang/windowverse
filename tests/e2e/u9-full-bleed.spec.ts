@@ -113,7 +113,13 @@ test("the extension continues the stage's own edge colours", async ({ page }) =>
       return acc;
     };
     const sx = stage.width / s.width;
+    const ctx = bleed.getContext("2d")!;
+    const x = Math.round(s.x + s.width / 2);
     return {
+      stageZ: Number(getComputedStyle(stage).zIndex),
+      bleedZ: Number(getComputedStyle(bleed).zIndex),
+      // The bleed layer must not replace even the first/last stage rows.
+      interiorAlpha: [Math.round(s.y), Math.round(s.bottom) - 1].map(y => ctx.getImageData(x, y, 1, 1).data[3]),
       stageTop: avg(stage, 1),
       bleedAbove: avg(bleed, Math.max(0, Math.round(s.y) - 2)),
       stageBottom: avg(stage, stage.height - 2),
@@ -121,10 +127,30 @@ test("the extension continues the stage's own edge colours", async ({ page }) =>
       scale: sx,
     };
   });
+  expect(seam.stageZ).toBeGreaterThan(seam.bleedZ);
+  expect(seam.interiorAlpha).toEqual([0, 0]);
   for (let k = 0; k < 3; k++) {
     expect(Math.abs(seam.stageTop[k]! - seam.bleedAbove[k]!)).toBeLessThan(10);
     expect(Math.abs(seam.stageBottom[k]! - seam.bleedBelow[k]!)).toBeLessThan(10);
   }
+});
+
+test("short viewport with a wrapping title uses scrollable flow and recovers", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const title = "A long letter for you ".repeat(3).trim();
+  await open(page, { ...base, aspectRatio: "16:9", title, scenes: [{ text: "♡" }] }, { width: 320, height: 150 });
+  await expect(page.locator("body")).toHaveClass(/\bplay-bleed-scroll\b/);
+  await expect(page.locator("#playTitle")).toHaveText(title);
+  const g = await geometry(page);
+  expect(g.stage.h).toBeGreaterThanOrEqual(120);
+  expect(g.stage.y).toBeGreaterThanOrEqual(g.headerBottom - 1);
+  expect(g.chromeTop).toBeGreaterThanOrEqual(g.stage.y + g.stage.h - 1);
+  await expect(page.locator("#playToggle")).toBeEnabled();
+  await page.locator("#playToggle").scrollIntoViewIfNeeded();
+  await expect(page.locator("#playToggle")).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("body")).not.toHaveClass(/\bplay-bleed-scroll\b/);
+  expectFullBleed(await geometry(page), 16 / 9);
 });
 
 test("landscape phone keeps the controls off the text", async ({ page }, info) => {

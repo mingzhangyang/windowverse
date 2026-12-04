@@ -101,7 +101,13 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   player.engine.afterRender = () => { if (bleeding) bleed.paint(canvas); };
   const applyLayout = (): void => {
     bleeding = bleedMq.matches || document.fullscreenElement === stageWrap;
+    // Always measure the floating layout first, including when recovering
+    // from a short, scrollable viewport. ResizeObserver sees the final layout.
+    const scrollTop = stageWrap.scrollTop;
+    document.body.classList.remove("play-bleed-scroll");
     document.body.classList.toggle("play-bleed", bleeding);
+    slot.style.height = "";
+    stageWrap.scrollTop = 0;
     const band = ready ? player.engine.textExtent() : null;
     // Where the text lives on the stage, for checks and debugging.
     if (band) canvas.dataset.textBand = `${band.top.toFixed(4)},${band.bottom.toFixed(4)}`;
@@ -110,13 +116,27 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       const headerH = header.hidden ? 0 : Math.max(0, header.getBoundingClientRect().bottom - wrap.top);
       const chromeH = chrome.hidden ? 0 : Math.max(0, wrap.bottom - chrome.getBoundingClientRect().top);
       const rect = fullBleedLayout(wrap.width, wrap.height, aspectValue(cfg.aspectRatio), headerH, chromeH, band);
-      canvas.style.left = `${rect.x}px`;
-      canvas.style.top = `${rect.y}px`;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-      bigPlay.style.left = `${rect.x + rect.width / 2}px`;
-      bigPlay.style.top = `${rect.y + rect.height / 2}px`;
-      bleed.layout(wrap.width, wrap.height, rect);
+      if (rect.scroll) {
+        bleeding = false;
+        document.body.classList.remove("play-bleed");
+        document.body.classList.add("play-bleed-scroll");
+        // Flow layout keeps the full title and transport reachable by scrolling.
+        const box = stageBox(slot.clientWidth, Math.max(160, wrap.height), cfg.aspectRatio);
+        slot.style.height = `${box.height}px`;
+        canvas.style.left = canvas.style.top = bigPlay.style.left = bigPlay.style.top = "";
+        canvas.style.width = `${box.width}px`;
+        canvas.style.height = `${box.height}px`;
+        bleed.layout(1, 1, null);
+        stageWrap.scrollTop = scrollTop;
+      } else {
+        canvas.style.left = `${rect.x}px`;
+        canvas.style.top = `${rect.y}px`;
+        canvas.style.width = `${rect.width}px`;
+        canvas.style.height = `${rect.height}px`;
+        bigPlay.style.left = `${rect.x + rect.width / 2}px`;
+        bigPlay.style.top = `${rect.y + rect.height / 2}px`;
+        bleed.layout(wrap.width, wrap.height, rect);
+      }
     } else {
       const box = stageBox(slot.clientWidth, slot.clientHeight, cfg.aspectRatio);
       canvas.style.left = canvas.style.top = bigPlay.style.left = bigPlay.style.top = "";
@@ -176,7 +196,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     bleedCanvas.removeEventListener("click", toggle);
     bleedMq.removeEventListener("change", applyLayout);
     player.engine.afterRender = null;
-    document.body.classList.remove("play-bleed");
+    document.body.classList.remove("play-bleed", "play-bleed-scroll");
+    slot.style.height = "";
     bigPlay.removeEventListener("click", toggle);
     toggleBtn.removeEventListener("click", toggle);
     replayBtn.removeEventListener("click", replay);
