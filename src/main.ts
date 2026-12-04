@@ -561,11 +561,48 @@ function setShareActionsReady(ready: boolean): void {
   for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame"]) {
     ($(id) as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled = !ready;
   }
+  if (ready && $("shareArtwork").hidden) ($("sharePoster") as HTMLButtonElement).disabled = true;
   setRecordUi();
+}
+
+function clearShareArtwork(): void {
+  const artwork = $("shareArtwork") as HTMLCanvasElement;
+  artwork.hidden = true;
+  artwork.width = artwork.height = 1;
+  $("shareLetter").hidden = true;
+  $("shareLetterTitle").textContent = "";
+  $("shareArtworkNote").hidden = true;
+  const preview = $("sharePreview") as HTMLAnchorElement;
+  preview.hidden = true;
+  preview.removeAttribute("href");
+}
+
+function captureShareArtwork(links: ShareLinks): void {
+  const artwork = $("shareArtwork") as HTMLCanvasElement;
+  $("shareLetterTitle").textContent = posterHeadline(links.config.scenes.map(s => s.text).join(""));
+  const preview = $("sharePreview") as HTMLAnchorElement;
+  preview.href = links.playUrl;
+  preview.hidden = false;
+  $("shareLetter").hidden = false;
+  try {
+    if (!canvas.width || !canvas.height) throw new Error("Stage is empty");
+    // One fixed pixel capture for both thumbnail and poster.
+    artwork.width = canvas.width;
+    artwork.height = canvas.height;
+    const ctx = artwork.getContext("2d");
+    if (!ctx) throw new Error("No canvas context");
+    ctx.drawImage(canvas, 0, 0);
+    artwork.hidden = false;
+  } catch {
+    artwork.width = artwork.height = 1;
+    artwork.hidden = true;
+    $("shareArtworkNote").hidden = false;
+  }
 }
 
 function clearShareData(): void {
   shareLinks = null;
+  clearShareArtwork();
   setShareActionsReady(false);
   setShareVariant("play");
   $("shareSnapshotNote").hidden = true;
@@ -603,6 +640,7 @@ function setShareVariant(v: "play" | "edit"): void {
   $("shareVariantPlay").setAttribute("aria-pressed", String(v === "play"));
   $("shareVariantEdit").setAttribute("aria-pressed", String(v === "edit"));
   input("shareLinkText").value = currentShareUrl();
+  $("shareVariantHint").textContent = t(v === "play" ? "sharePlayHint" : "shareEditHint");
 }
 
 async function openShareSheet(): Promise<void> {
@@ -618,6 +656,7 @@ async function openShareSheet(): Promise<void> {
     ? document.activeElement : $("btnShare");
   $("shareStatus").textContent = t("shareGenerating");
   $("shareSheet").hidden = false;
+  $("shareSheet").querySelector<HTMLElement>(".sheetCard")!.scrollTop = 0;
   $("app").inert = true;
   $("shareClose").focus();
   // Flush debounced edits so the poster frame and the link describe the same show.
@@ -642,11 +681,12 @@ async function openShareSheet(): Promise<void> {
   $("shareSnapshotNote").hidden = !shareLinks.snapshotOmitted;
   input("shareUrlFallback").hidden = true;
   setShareVariant("play");
+  captureShareArtwork(shareLinks);
   // QR for the play link (the recipient experience).
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
     const qr = encodeQr(shareLinks.playUrl);
-    const scale = Math.max(1, Math.floor(184 / (qr.size + 8)));
+    const scale = Math.max(1, Math.floor(392 / (qr.size + 8)));
     const dim = (qr.size + 8) * scale;
     qrCanvas.width = dim;
     qrCanvas.height = dim;
@@ -718,43 +758,34 @@ async function nativeShare(): Promise<void> {
 async function savePoster(): Promise<void> {
   const revision = shareRevision;
   if (!shareLinks || !isCurrentShare(revision)) return;
+  const artwork = $("shareArtwork") as HTMLCanvasElement;
+  if (artwork.hidden) { $("shareStatus").textContent = t("posterFailed"); return; }
   const shareConfig = shareLinks.config;
   const sizeId = select("posterSize").value as PosterSizeId;
   const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
-  const poster = document.createElement("canvas");
-  poster.width = size.width;
-  poster.height = size.height;
-  const ctx = poster.getContext("2d")!;
-  const theme = getTheme(shareConfig.theme);
-  let qr = null;
   try {
-    qr = encodeQr(shareLinks.playUrl);
-  } catch {
-    /* oversized link: the poster simply carries no QR */
-  }
-  drawPoster(ctx, {
-    frame: canvas as unknown as import("./engine/renderer/canvasFactory").CanvasLike,
-    width: size.width,
-    height: size.height,
-    text: posterHeadline(shareConfig.scenes.map((s) => s.text).join("")),
-    bgTop: theme.sky.top,
-    bgBottom: theme.sky.bottom,
-    accent: theme.textColor,
-    qr,
-  });
-  poster.toBlob((blob) => {
+    const poster = document.createElement("canvas");
+    poster.width = size.width;
+    poster.height = size.height;
+    const ctx = poster.getContext("2d");
+    if (!ctx) throw new Error("No canvas context");
+    const theme = getTheme(shareConfig.theme);
+    let qr = null;
+    try { qr = encodeQr(shareLinks.playUrl); } catch { /* oversized URL */ }
+    drawPoster(ctx, {
+      frame: artwork, width: size.width, height: size.height,
+      text: posterHeadline(shareConfig.scenes.map(s => s.text).join("")),
+      bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
+      accent: shareConfig.textColor ?? theme.textColor, qr,
+      siteLabel: new URL(shareLinks.playUrl).host,
+    });
+    const blob = await canvasToBlob(poster, "png");
     if (!isCurrentShare(revision)) return;
-    if (!blob) {
-      $("shareStatus").textContent = t("posterFailed");
-      return;
-    }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `skyletter-poster-${sizeId.replace(":", "x")}.png`;
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    downloadBlob(blob, `skyletter-poster-${sizeId.replace(":", "x")}.png`);
     $("shareStatus").textContent = t("posterSaved");
-  }, "image/png");
+  } catch {
+    if (isCurrentShare(revision)) $("shareStatus").textContent = t("posterFailed");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1178,6 +1209,8 @@ async function init(): Promise<void> {
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {
     window.addEventListener("hashchange", () => location.reload());
+    // Only the recipient Player should own resize/visibility listeners.
+    player.destroy();
     await bootPlayView(bootRoute.encoded);
     return;
   }
