@@ -24,13 +24,14 @@ Base: `9dee04f` (main with U6 merged). Plan:
   Jennifer, Benjamin, Xiaoming stay on the facade; 9+ letters (Mingzhang,
   Elizabeth, Christopher) bloom. Cost: an 8-letter word spans four towers.
 
-- **Timing.** Every unit (glyph, word, firework) keeps the same
-  enter/hold/exit timing. The firework's launch+burst+form uses
-  `max(enter, min(2000 ms, enter + hold/2))`, borrowing from the hold. This
-  keeps `effectiveTimelineMs` exact without rasterizing (a word may only
-  turn into a firework after packing real glyph widths) and keeps the
-  transport/clock identical whatever the device's glyphs. At the defaults
-  (900/1400/700) the word is fully formed for ~0.7 s before the willow exit.
+- **Timing.** Ordinary units retain the configured phases. Potentially
+  paginated words reserve hold time using a raster-independent page-count
+  bound (at least 300 ms wall-clock per possible page at 4×); facade and
+  sky words share that rule so `effectiveTimelineMs` stays exact.
+  A non-paginated firework's launch+burst+form uses
+  `max(enter, min(2000 ms, enter + hold/2))`, borrowing from the hold.
+  At the defaults (900/1400/700) an ordinary word is fully formed for
+  ~0.7 s before the willow exit.
 - **Firework placement** goes beyond the plan: candidate positions (centre,
   sides, either side of the moon) and 1–4 lines are scored so a larger dot
   pitch, one line, the centre and a clear moon win — on 9:16 "Congratulations"

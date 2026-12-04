@@ -33,6 +33,7 @@ import {
 import {
   buildSchedule,
   layoutContext,
+  latinWordTiming,
   resolveTriple,
   scheduleAt,
   scrollDurationMs,
@@ -273,7 +274,7 @@ export class CityLightEngineImpl implements CityLightEngine {
         seed: cfg.seed, unitIndex: units.length, aspect, waterBand: theme.water.band, moon: theme.moon,
       });
       units.push({ text, sceneIndex, kind: "firework", map: EMPTY_MAP, fallback: "none", triple: resolveTriple(cfg, scene), firework });
-      items.push({ sceneIndex, text, kind: "unit", ...segmentTiming(cfg, scene) });
+      items.push({ sceneIndex, text, kind: "unit", ...latinWordTiming(segmentTiming(cfg, scene), text) });
     };
     const pushWord = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
       this.stats.mappings++;
@@ -285,7 +286,7 @@ export class CityLightEngineImpl implements CityLightEngine {
         return;
       }
       units.push({ text, sceneIndex, kind: "unit", latin: "word", map, fallback: "none", triple: resolveTriple(cfg, scene) });
-      items.push({ sceneIndex, text, kind: "unit", ...segmentTiming(cfg, scene) });
+      items.push({ sceneIndex, text, kind: "unit", ...latinWordTiming(segmentTiming(cfg, scene), text) });
     };
     const pushStatic = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
       const map = mapGlyphs(segmentGraphemes(text));

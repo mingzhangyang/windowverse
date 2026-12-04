@@ -6,8 +6,9 @@ import { layerTransform, transformBounds } from "../../src/engine/renderer/camer
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, validateShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { getTheme } from "../../src/engine/themes/themes";
-import { MAX_FLASH_HZ } from "../../src/engine/animation/effects";
-import { fireworkAt, fireworkBuildMs, FIREWORK_SPARK_BUDGET, type FireworkPlan } from "../../src/engine/renderer/fireworks";
+import { MAX_FLASH_HZ, MAX_PLAYBACK_SPEED } from "../../src/engine/animation/effects";
+import { effectiveTimelineMs } from "../../src/engine/animation/schedule";
+import { fireworkAt, fireworkBuildMs, fireworkPageIndex, maxFireworkPages, FIREWORK_PAGE_DWELL_MS, FIREWORK_SPARK_BUDGET, type FireworkPlan } from "../../src/engine/renderer/fireworks";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
@@ -44,6 +45,27 @@ describe("U7 firework boundary regressions", () => {
       const pages = plan.pages ?? [plan];
       expect(pages.length).toBeGreaterThan(1);
       expect(pages.map((p) => p.pageText).join("")).toBe(cfg.scenes[0]!.text);
+      expect(pages.length).toBeLessThanOrEqual(maxFireworkPages(length));
+      expect(engine.durationMs).toBe(effectiveTimelineMs(cfg));
+      expect(engine.durationMs / pages.length / MAX_PLAYBACK_SPEED).toBeGreaterThanOrEqual(FIREWORK_PAGE_DWELL_MS);
+      // Sample elapsed playback time at 30 Hz, not just page midpoints.
+      // Both outer fades still leave a fully lit frame of every page.
+      for (const speed of [1, MAX_PLAYBACK_SPEED]) {
+        engine.setSpeed(speed);
+        const seen = new Set<number>();
+        for (let frame = 0; frame * speed * 1000 / 30 < engine.durationMs; frame++) {
+          const t = frame * speed * 1000 / 30;
+          const index = fireworkPageIndex(pages.length, t, engine.durationMs);
+          if (seen.has(index)) continue;
+          const fw = engine.frameAt(t).frame.firework!;
+          if (!fw.sparks.length || fw.sparks.some((s) => s.a < 0.99)) continue;
+          expect(fw.bounds).toEqual(pages[index]!.bounds);
+          expect(fw.sparks.length).toBe(pages[index]!.shells.reduce((sum, s) => sum + s.dots.length, 0));
+          expect(fw.flashes).toHaveLength(0);
+          seen.add(index);
+        }
+        expect([...seen]).toEqual(pages.map((_, i) => i));
+      }
       const renderer = new CanvasRenderer(createCanvas(360, 640) as never);
       renderer.setScene(engine.city!, cfg.theme);
       const horizon = 640 * (1 - getTheme(cfg.theme).water.band);
@@ -77,6 +99,25 @@ describe("U7 firework boundary regressions", () => {
       engine.destroy();
     });
   }
+
+  it("bounds rectangular snapshot pages and keeps mixed-unit timing exact", async () => {
+    const cfg = denseConfig(48, 48);
+    cfg.scenes = [{ text: "我 " + "W".repeat(48) + " you" }];
+    cfg.glyphSnapshots = [{ ...cfg.glyphSnapshots![0]!, width: 48, height: 1, data: Array(48).fill(1) }];
+    cfg.playback.speed = MAX_PLAYBACK_SPEED;
+    expect(validateShowConfig(cfg).ok).toBe(true);
+    const engine = new CityLightEngineImpl();
+    await engine.load(cfg);
+    const index = engine.units.findIndex((u) => u.text === "W".repeat(48));
+    const plan = engine.units[index]!.firework!;
+    const pages = plan.pages ?? [plan];
+    const seg = engine.schedule!.segments[index]!;
+    expect(pages.map((p) => p.pageText).join("")).toBe("W".repeat(48));
+    expect(pages.length).toBeLessThanOrEqual(maxFireworkPages(48));
+    expect((seg.endMs - seg.startMs) / pages.length / MAX_PLAYBACK_SPEED).toBeGreaterThanOrEqual(FIREWORK_PAGE_DWELL_MS);
+    expect(engine.durationMs).toBe(effectiveTimelineMs(cfg));
+    engine.destroy();
+  });
 
   it("forms all three or four shells before exit even at minimum phase durations", () => {
     for (const n of [3, 4]) for (const timing of [minimum, { enterMs: 1, holdMs: 1, exitMs: 1 }]) {

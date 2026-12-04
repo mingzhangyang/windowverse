@@ -97,9 +97,10 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   to four stacked lines (preferring a hyphen), each its own shell. Dense
   glyphs are area-max downsampled and oversized words are paginated at glyph
   boundaries before target allocation, with at most 24 graphemes per page.
-  Each page fits the viewport; a skyline with no usable sky may use a
-  flash-free foreground fallback. Page changes are deterministic and do not
-  extend the unit’s configured timing.
+  Each page fits the viewport; if a budgeted chunk cannot fit in the sky,
+  it can use a flash-free foreground fallback instead of further splitting.
+  The deterministic page-count bound reserves at least 300 ms wall-clock
+  per possible page at 4× playback, extending hold only as needed.
 - **Motion** (`fireworkAt`): closed-form in segment-local time with seeded
   randomness (show seed, unit index, shell, dot) — no simulation state, so
   seeking, frame export, posters and recordings are exact (tested: seek away

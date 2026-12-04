@@ -8,7 +8,8 @@ import { getPreset } from "./presets";
 import { CityGenerator, resolveLayout } from "../city/city";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
 import type { AnimationTriple } from "./effects";
-import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./effects";
+import { ENTER_IDS, EXIT_IDS, HOLD_IDS, MAX_PLAYBACK_SPEED } from "./effects";
+import { FIREWORK_PAGE_DWELL_MS, maxFireworkPages } from "../renderer/fireworks";
 import { MAX_FACADE_WORD_LETTERS, longestFacadeWord, longestLatinWord, tokenizeLatin, type TextToken } from "../glyph/latinWords";
 
 /**
@@ -203,6 +204,17 @@ export function segmentTiming(config: ShowConfig, scene: Scene | undefined): Seg
   };
 }
 
+/** Reserve enough show-time for every possible page at MAX_PLAYBACK_SPEED,
+ * even if speed changes during playback. The bound depends only on
+ * grapheme count, not rasterization or whether a word fits the facade. */
+export function latinWordTiming(timing: SegmentTiming, text: string): SegmentTiming {
+  const pages = maxFireworkPages(segmentGraphemes(text).length);
+  if (pages <= 1) return timing;
+  const total = timing.enterMs + timing.holdMs + timing.exitMs;
+  const extra = Math.max(0, pages * FIREWORK_PAGE_DWELL_MS * MAX_PLAYBACK_SPEED - total);
+  return { ...timing, holdMs: timing.holdMs + extra };
+}
+
 /** Scroll speed: facade columns per second at playback speed 1 (§6.5). */
 export const SCROLL_COLS_PER_SEC = 9;
 export function scrollDurationMs(stripLen: number, facadeLen: number, colsPerSec = SCROLL_COLS_PER_SEC): number {
@@ -260,9 +272,12 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
       continue;
     }
     for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {
-      // A word that cannot be packed on the facade becomes a firework: one
-      // unit either way, so this never needs glyph widths.
-      if (unit.kind !== "glyph") { total += unitMs; continue; }
+      // Reserve the same conservative page dwell for facade and sky words.
+      if (unit.kind !== "glyph") {
+        const word = latinWordTiming(timing, unit.text);
+        total += word.enterMs + word.holdMs + word.exitMs;
+        continue;
+      }
       const count = segmentGraphemes(unit.text).length;
       const fits = eligible.length > 0 && size <= rows &&
         size * count + spacing * Math.max(0, count - 1) <= cols;

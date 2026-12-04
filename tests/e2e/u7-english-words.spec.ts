@@ -7,6 +7,20 @@ import { decodeLink, editorReady, openEditorPane, openFresh } from "./helpers";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 
+/** Wait for the asynchronously mirrored link and its expected text.
+ * Missing payload is pending; malformed payloads still fail decoding. */
+async function waitForTextLink(page: Page, text: string) {
+  let matchedUrl = "";
+  await expect.poll(async () => {
+    const url = page.url();
+    if (!/[#&][cp]=[^&]+/.test(new URL(url).hash)) return null;
+    const actual = (await decodeLink(url)).scenes[0]!.text;
+    if (actual === text) matchedUrl = url;
+    return actual;
+  }).toBe(text);
+  return decodeLink(matchedUrl);
+}
+
 /** Seek the paused stage to a fraction of the show (0..1000). */
 async function seekTo(page: Page, value: number): Promise<void> {
   await page.locator("#seek").evaluate((el: HTMLInputElement, v) => {
@@ -51,7 +65,7 @@ test.describe("English browser", () => {
     await openEditorPane(page, "write");
     await expect(page.locator("#wordHint")).toHaveText("English words light up whole; words over 8 letters bloom as fireworks.");
     await expect(page.locator("#text")).toHaveAttribute("aria-describedby", /wordHint/);
-    expect((await decodeLink(page.url())).playback.latinUnits).toBe("word");
+    expect((await waitForTextLink(page, "Miss you ♡")).playback.latinUnits).toBe("word");
   });
 
   test("a word over eight letters blooms as a firework in the sky", async ({ page }) => {
@@ -60,7 +74,7 @@ test.describe("English browser", () => {
     await openEditorPane(page, "write");
     await page.locator("#text").fill("wonderful");
     await expect(page.locator("#clock")).toContainText("/ 3.0s");
-    await expect.poll(async () => (await decodeLink(page.url())).scenes[0]!.text).toBe("wonderful");
+    await waitForTextLink(page, "wonderful");
     await pause(page);
     await seekTo(page, 5);
     const before = await skyBrightPixels(page, 0.4);
@@ -79,8 +93,8 @@ test("Chinese editor explains English words under the message field", async ({ p
   await expect(page.locator("#wordHint")).toHaveText("英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。");
   // Chinese text needs no word units, so the link stays as short as before.
   await page.locator("#text").fill("生日快乐");
-  await expect.poll(async () => (await decodeLink(page.url())).scenes[0]!.text).toBe("生日快乐");
-  expect("latinUnits" in (await decodeLink(page.url())).playback).toBe(false);
+  const config = await waitForTextLink(page, "生日快乐");
+  expect("latinUnits" in config.playback).toBe(false);
 });
 
 test("an older link with English text still plays letter by letter", async ({ page }) => {
@@ -91,5 +105,5 @@ test("an older link with English text still plays letter by letter", async ({ pa
   await editorReady(page);
   // 6 graphemes (the space is a short pause), 3 s each
   await expect(page.locator("#clock")).toContainText("/ 18.0s");
-  expect("latinUnits" in (await decodeLink(page.url())).playback).toBe(false);
+  expect("latinUnits" in (await waitForTextLink(page, "Hi you")).playback).toBe(false);
 });

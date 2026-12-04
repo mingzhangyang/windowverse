@@ -37,7 +37,21 @@ const ROCKET_TRAIL = 7;
 const TARGET_BUDGET = FIREWORK_SPARK_BUDGET - MAX_LINES * ROCKET_TRAIL;
 const MAX_PAGE_LETTERS = 24;
 const MIN_GLYPH_ROWS = 7;
+// A dense rectangular snapshot can be reduced to this square envelope.
+// Never split a chunk at or below this capacity.
+const MIN_PAGE_CAPACITY = Math.floor(TARGET_BUDGET / (MIN_GLYPH_ROWS ** 2));
+/** Minimum wall-clock dwell per page at maximum playback speed. */
+export const FIREWORK_PAGE_DWELL_MS = 300;
 const MIN_FIT_PITCH = 1.5;
+
+/** Raster-independent upper bound: mirror the planner's chunks and bisection. */
+export function maxFireworkPages(graphemeCount: number): number {
+  const chunkPages = (n: number): number => n <= MIN_PAGE_CAPACITY ? 1
+    : chunkPages(Math.ceil(n / 2)) + chunkPages(Math.floor(n / 2));
+  const full = Math.floor(graphemeCount / MAX_PAGE_LETTERS);
+  const rest = graphemeCount % MAX_PAGE_LETTERS;
+  return Math.max(1, full * chunkPages(MAX_PAGE_LETTERS) + (rest ? chunkPages(rest) : 0));
+}
 const PHASES = { launch: 0.3, burst: 0.2, form: 0.5 } as const;
 
 export interface FireworkDot { x: number; y: number; b: number }
@@ -138,13 +152,15 @@ function dotCount(letters: BrightnessMatrix[]): number {
 }
 
 /** Area-max downsampling retains thin lit strokes and proportional widths. */
-function reduceGlyph(m: BrightnessMatrix, rowLimit: number): BrightnessMatrix {
+function reduceGlyph(m: BrightnessMatrix, sideLimit: number): BrightnessMatrix {
   const h = m.length, w = m[0]?.length ?? 0;
-  if (h <= rowLimit || !w) return m;
-  const cols = Math.max(1, Math.floor(w * rowLimit / h));
-  return Array.from({ length: rowLimit }, (_, y) => Array.from({ length: cols }, (_, x) => {
+  const side = Math.max(h, w);
+  if (side <= sideLimit || !w || !h) return m;
+  const rows = Math.max(1, Math.floor(h * sideLimit / side));
+  const cols = Math.max(1, Math.floor(w * sideLimit / side));
+  return Array.from({ length: rows }, (_, y) => Array.from({ length: cols }, (_, x) => {
     let value = 0;
-    for (let sy = Math.floor(y * h / rowLimit); sy < Math.ceil((y + 1) * h / rowLimit); sy++) {
+    for (let sy = Math.floor(y * h / rows); sy < Math.ceil((y + 1) * h / rows); sy++) {
       for (let sx = Math.floor(x * w / cols); sx < Math.ceil((x + 1) * w / cols); sx++) {
         value = Math.max(value, m[sy]![sx]!);
       }
@@ -155,7 +171,7 @@ function reduceGlyph(m: BrightnessMatrix, rowLimit: number): BrightnessMatrix {
 
 /** Plan bounded pages before allocating any target-dot arrays. Typical words
  * keep their original glyphs; dense or oversized words are downsampled and
- * then split at glyph boundaries, without changing the unit's timing. */
+ * then split at glyph boundaries within maxFireworkPages(). */
 export function planFirework(
   city: City, letters: BrightnessMatrix[], letterTexts: string[], opts: FireworkOptions,
 ): FireworkPlan {
@@ -168,30 +184,30 @@ export function planFirework(
       ? planFireworkPage(city, matrices, texts, pageOpts) : null;
     let page = tryPage(glyphs);
     if (!page) {
-      const rows = Math.max(1, ...glyphs.map((m) => m.length));
-      // Only downsample when necessary; never reduce a normal glyph to a
-      // single point just to cram a long word onto one page.
-      for (let r = Math.min(rows - 1, 16); r >= MIN_GLYPH_ROWS && !page; r--) {
+      const side = Math.max(1, ...glyphs.map((m) => Math.max(m.length, m[0]?.length ?? 0)));
+      // Only downsample when necessary; retain aspect ratio even for
+      // rectangular snapshots accepted by ShowConfig.
+      for (let r = Math.min(side - 1, 16); r >= MIN_GLYPH_ROWS && !page; r--) {
         page = tryPage(glyphs.map((m) => reduceGlyph(m, r)));
       }
     }
-    if (!page && crowdedSky) {
-      // A 48-row facade can fill the sky entirely. Try the smallest readable
-      // budgeted page in front of the skyline before splitting into letters.
+    if (!page && (crowdedSky || glyphs.length <= MIN_PAGE_CAPACITY)) {
+      // At the guaranteed capacity, even dense glyphs fit the dot budget
+      // after reduction. Use the foreground if the sky cannot fit them,
+      // rather than exceeding the schedule's raster-independent page bound.
       const reduced = glyphs.map((m) => reduceGlyph(m, MIN_GLYPH_ROWS));
       if (dotCount(reduced) <= TARGET_BUDGET) page = planFireworkPage(city, reduced, texts, pageOpts, true);
     }
     if (page) { pages.push(page); return; }
-    if (glyphs.length > 1) {
+    if (glyphs.length > MIN_PAGE_CAPACITY) {
       const mid = Math.ceil(glyphs.length / 2);
       addPage(glyphs.slice(0, mid), texts.slice(0, mid));
       addPage(glyphs.slice(mid), texts.slice(mid));
       return;
     }
-    // A single glyph must always fit. When the skyline leaves no usable
-    // sky, use a bounded foreground layout instead of an invalid pitch.
-    const reduced = glyphs.map((m) => reduceGlyph(m, MIN_GLYPH_ROWS));
-    pages.push(planFireworkPage(city, reduced, texts, pageOpts, true)!);
+    // A positive stage always fits the reduced, budgeted foreground
+    // candidate above. Fail explicitly if that invariant is ever broken.
+    throw new Error("invalid bounded firework page");
   };
   for (let i = 0; i < letters.length; i += MAX_PAGE_LETTERS) {
     addPage(letters.slice(i, i + MAX_PAGE_LETTERS), letterTexts.slice(i, i + MAX_PAGE_LETTERS));
@@ -341,10 +357,15 @@ export interface FireworkTiming { enterMs: number; holdMs: number; exitMs: numbe
 
 /** Launch+burst+form time for a unit: the enter phase, stretched into the
  *  hold (up to half of it) so the build can approach FIREWORK_BUILD_MS.
- *  The unit's total duration is unchanged, so the schedule never depends
- *  on whether a word ended up on the facade or in the sky. */
+ *  The schedule separately reserves enough time for potential pages,
+ *  identically for facade words and fireworks. */
 export function fireworkBuildMs(t: FireworkTiming): number {
   return Math.max(t.enterMs, Math.min(FIREWORK_BUILD_MS, t.enterMs + t.holdMs * 0.5));
+}
+
+/** Select a page by absolute segment time, independent of seek history. */
+export function fireworkPageIndex(pageCount: number, localMs: number, totalMs: number): number {
+  return Math.min(pageCount - 1, Math.max(0, Math.floor(localMs / totalMs * pageCount)));
 }
 
 /**
@@ -368,7 +389,7 @@ export function fireworkAt(
   if (plan.pages && localMs >= 0 && localMs < total) {
     // Select a page by absolute segment time, independent of seek history.
     // No repeated fade/burst on page changes; retain the unit's outer fade.
-    plan = plan.pages[Math.min(plan.pages.length - 1, Math.floor(localMs / total * plan.pages.length))]!;
+    plan = plan.pages[fireworkPageIndex(pageCount, localMs, total)]!;
   }
   const out: FireworkFrame = { sparks: [], rockets: [], flashes: [], pitchX: plan.pitchX, pitchY: plan.pitchY, bounds: plan.bounds, foreground: plan.foreground };
   if (localMs < 0 || localMs >= total) return out;

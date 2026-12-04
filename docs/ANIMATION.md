@@ -108,9 +108,11 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
 - `auto` layout: facade words of 3+ letters → `continuous-group` (4–5
   towers); 1–2 letters → `twin-towers`, or `skyline` when the show also has a
   firework (more sky).
-- Every unit — glyph, word or firework — has the same enter/hold/exit
-  timing, so `effectiveTimelineMs` never needs glyph widths and always
-  matches the built schedule (tested).
+- Units keep their configured timing unless a Latin word may require
+  multiple pages. A grapheme-count upper bound reserves at least 300 ms
+  wall-clock per page at 4×, adding only the necessary hold time. Both
+  facade and sky words use it, so `effectiveTimelineMs` remains exact
+  without rasterization and speed changes do not alter the schedule.
 
 Firework phases inside the unit's time: launch ~30%, burst ~20%, form ~50%
 of the build time `max(enterMs, min(2000, enterMs + holdMs/2))`; the hold
@@ -119,9 +121,8 @@ is a willow fall and fade. Split shells prefer a 450 ms stagger, compressed
 when needed so every shell forms before exit. Flash permission is separate:
 flashes must be at least 333 ms apart in wall-clock time, including the gap
 from a segment’s final flash to its end, protecting adjacent units and loops.
-Reduced motion and oversized-word pages use no burst flashes. Pagination
-keeps the original unit duration; very long words need longer phase timings
-for comfortable reading.
+Reduced motion and oversized-word pages use no burst flashes. Pages divide
+the reserved unit duration equally and fade only at the outer edges.
 
 Configs without `latinUnits` (all links made before U7) keep letter by
 letter: same units, same city, identical frames (tested).
