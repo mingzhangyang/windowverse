@@ -1,7 +1,8 @@
 // U8 · "The city holds its breath": while a unit is lit, the ambient
 // windows ease down so the letter stands out; they ease back as it leaves.
 // Closed-form in show time (seek, export and poster are exact).
-import type { ScheduleAt } from "./schedule";
+import type { Schedule, ScheduleAt } from "./schedule";
+import { MAX_FLASH_HZ, MAX_PLAYBACK_SPEED } from "./effects";
 
 /** Time for the city to hush at the start of a unit. */
 export const HUSH_IN_MS = 300;
@@ -61,6 +62,28 @@ export function hushedAmbientScale(scale: number, level: number, hush: number, t
   if (k === 0) return scale;
   const target = Math.min(scale * hush, HUSH_CEILING * textLevel);
   return scale + (Math.min(scale, target) - scale) * k;
+}
+
+/** One city-wide pulse per segment. Reserve its minimum real-time period
+ * at the maximum transport speed, even if speed changes mid-show. */
+export function canPulseHush(schedule: Schedule): boolean {
+  return schedule.segments.every(seg =>
+    (seg.endMs - seg.startMs) / MAX_PLAYBACK_SPEED >= 1000 / MAX_FLASH_HZ);
+}
+
+/** Interpolate actual scales, not just hush levels. Both sides of a unit
+ * boundary use the same half-exhale from the brighter of the two targets.
+ * Undefined neighbors are the initial/final resting city. */
+export function hushScaleAt(at: ScheduleAt, scale: number, target: number,
+  previousTarget?: number, nextTarget?: number): number {
+  if (at.phase === "done") return scale;
+  const entering = at.phase === "enter" || (at.segment.kind === "scroll" && at.segmentProgress < 0.5);
+  const neighbor = entering ? previousTarget : nextTarget;
+  const boundaryLevel = neighbor === undefined ? 0 : 1 - HUSH_BETWEEN;
+  const boundary = neighbor === undefined ? scale
+    : scale + (Math.max(target, neighbor) - scale) * boundaryLevel;
+  const level = hushLevelAt(at, previousTarget !== undefined, nextTarget !== undefined);
+  return boundary + (target - boundary) * ((level - boundaryLevel) / (1 - boundaryLevel));
 }
 
 /** Mean of the brightness values that light a window (> 0.01). */

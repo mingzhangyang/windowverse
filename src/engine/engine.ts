@@ -1,4 +1,4 @@
-import { hushedAmbientScale, hushLevelAt, meanLit } from "./animation/hush";
+import { canPulseHush, hushedAmbientScale, hushScaleAt, meanLit } from "./animation/hush";
 import { ART_DIRECTION } from "./themes/artDirection";
 import {
   validateShowConfig,
@@ -127,6 +127,8 @@ export class CityLightEngineImpl implements CityLightEngine {
   private pausedElapsed = 0;
   private speed = 1;
   private loadRevision = 0;
+  private hushPulsesSafe = false;
+  private minimumTextMean = 1;
 
   constructor(canvas?: CanvasLike) {
     if (canvas) this.renderer = new CanvasRenderer(canvas);
@@ -362,6 +364,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     if (!schedule.segments.length || schedule.totalMs > LIMITS.timelineMs) throw new Error("invalid effective schedule");
     this.units = units;
     this.schedule = schedule;
+    this.hushPulsesSafe = canPulseHush(schedule);
+    this.minimumTextMean = Math.min(...units.map(unitTextMean));
     this.autoFallbackNote = notes.join(" · ");
     this.skyFallbackWords = [...new Set(skyWords)];
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
@@ -383,14 +387,20 @@ export class CityLightEngineImpl implements CityLightEngine {
     const reduced = this.reducedMotion;
     // U8: the city holds its breath while a unit is lit.
     const idx = at.segment.index;
-    const hasPrevious = idx > 0 || (cfg.playback.loop && timeMs >= this.durationMs);
-    const hasNext = idx < this.schedule.segments.length - 1 || cfg.playback.loop;
-    const ambientScale = hushedAmbientScale(
-      (0.25 + cfg.lighting.ambient * 0.6) * this.theme.ambientScale,
-      hushLevelAt(at, hasPrevious, hasNext),
-      ART_DIRECTION[this.theme.id].hush,
-      cfg.lighting.brightness * (unit ? unitTextMean(unit) : 1),
+    const normalScale = (0.25 + cfg.lighting.ambient * 0.6) * this.theme.ambientScale;
+    const target = (mean: number) => hushedAmbientScale(
+      normalScale, 1, ART_DIRECTION[this.theme.id].hush, cfg.lighting.brightness * mean,
     );
+    const previousUnit = this.units[idx - 1] ??
+      (cfg.playback.loop && timeMs >= this.durationMs ? this.units[this.units.length - 1] : undefined);
+    const nextUnit = this.units[idx + 1] ?? (cfg.playback.loop ? this.units[0] : undefined);
+    // A constant show-wide ceiling avoids repeated global pulses (including
+    // changes between bright and faint glyphs), without speed-change jumps.
+    const ambientScale = reduced || !this.hushPulsesSafe
+      ? target(this.minimumTextMean)
+      : hushScaleAt(at, normalScale, target(unit ? unitTextMean(unit) : 1),
+        previousUnit && target(unitTextMean(previousUnit)),
+        nextUnit && target(unitTextMean(nextUnit)));
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {
         map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,

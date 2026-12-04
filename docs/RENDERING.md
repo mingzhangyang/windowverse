@@ -128,9 +128,13 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   `engine.frameAt`). While a unit is lit, ambient windows ease to the
   theme's `ART_DIRECTION.hush` (45–60%) over 300 ms of show time; they
   relax with the exit. Between two units the city only half exhales
-  (`HUSH_BETWEEN = 0.5`), so word-by-word shows breathe instead of flashing
-  the skyline; the last unit's exit (and the end of the show) returns it
-  fully. The hushed level is also capped at `HUSH_CEILING` (0.62) × the
+  (`HUSH_BETWEEN = 0.5`), using a shared boundary scale derived from the
+  brighter of both units' targets (also at loop wrap). A non-looping show
+  returns fully at the end. If any segment is too short for a 3 Hz pulse
+  at maximum playback speed, or reduced motion is active, the city stays
+  at the faintest unit's hushed scale throughout, including the endpoints.
+  This preserves text contrast and avoids modulation or speed-change jumps.
+  The hushed level is also capped at `HUSH_CEILING` (0.62) × the
   unit's mean lit text brightness × `lighting.brightness`, which keeps
   glyph windows ≥ 3× the mean of other lit windows during hold for every
   theme, faint glyphs (♡) and the ambient slider at maximum (unit-tested).
