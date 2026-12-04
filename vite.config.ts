@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { themeCovers } from "./build/themeCovers";
 import { readFileSync, existsSync } from "node:fs";
 import { BUNDLED_FONT_DIR, BUNDLED_FONT_FILE, BUNDLED_FONT_SLICES } from "./src/engine/glyph/bundledFontData";
 
@@ -107,7 +108,7 @@ export default defineConfig(({ mode }) => {
   const site = resolveSiteUrl(loadEnv(mode, ".", "SITE_"));
   return {
   build: { target: "es2022" },
-  plugins: [bundledFont(), {
+  plugins: [bundledFont(), themeCovers(), {
     name: "skyletter-social-meta",
     transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),
     generateBundle() {

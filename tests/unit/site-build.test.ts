@@ -16,7 +16,8 @@ async function buildWith(siteUrl: string | undefined): Promise<Map<string, strin
     const outputs = (Array.isArray(result) ? result : [result]) as { output: Out[] }[];
     const files = new Map<string, string>();
     for (const o of outputs[0]!.output) {
-      if (o.type === "asset" && /\.(html|txt|xml)$/.test(o.fileName)) files.set(o.fileName, String(o.source));
+      if (o.type === "asset" && /\.(html|txt|xml|js)$/.test(o.fileName) && !o.fileName.startsWith("assets/")) files.set(o.fileName, String(o.source));
+      if (o.type === "asset" && /^assets\/skyletter-theme-.*\.jpg$/.test(o.fileName)) files.set(o.fileName, String(o.source?.length ?? 0));
     }
     return files;
   } finally {
@@ -42,6 +43,12 @@ describe("site origin in the production build", () => {
     expect(files.get("index.html")).toContain('<link rel="canonical" href="https://skyletter.orangely.xyz/"/>');
     expect(files.get("robots.txt")).toContain("Sitemap: https://skyletter.orangely.xyz/sitemap.xml");
     expect(files.get("sitemap.xml")).toContain("<loc>https://skyletter.orangely.xyz/</loc>");
+    const covers = [...files.keys()].filter((name) => /^assets\/skyletter-theme-.*\.jpg$/.test(name));
+    expect(covers).toHaveLength(6);
+    for (const cover of covers) {
+      expect(Number(files.get(cover))).toBeGreaterThan(1000);
+      expect(files.get("sw-build.js")).toContain("/" + cover);
+    }
   }, 60_000);
 
   it("fails the build on an invalid override", async () => {

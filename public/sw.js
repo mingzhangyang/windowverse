@@ -20,6 +20,7 @@ function validResponse(path, response) {
   if (path.endsWith(".css")) return type === "text/css";
   if (path.endsWith(".svg")) return type === "image/svg+xml";
   if (path.endsWith(".png")) return type === "image/png";
+  if (/\.jpe?g$/.test(path)) return type === "image/jpeg";
   if (path.endsWith(".webmanifest")) return type === "application/manifest+json" || type === "application/json";
   if (path.endsWith(".json")) return type === "application/json";
   if (path.endsWith(".wasm")) return type === "application/wasm";

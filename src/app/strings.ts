@@ -43,6 +43,10 @@ export const HTML_EN: Record<string, string> = {
   "文字": "Text",
   "想要点亮的话": "Words to light up",
   "例如：我想你了": "e.g. Miss you",
+  // U2 creative choices
+  "已自定义动画效果": "Custom animation effects",
+  "示例演绎": "Sample motion",
+  "预览动画": "Preview",
   // theme group
   "主题": "Theme",
   // animation group
@@ -167,6 +171,15 @@ export const MESSAGES = {
   corruptLinkDraft: { zh: "分享链接已损坏或不完整，已载入本地草稿或默认配置。点此关闭。", en: "The share link is damaged or incomplete, so your local draft or the default show was loaded. Tap to dismiss." },
   corruptLinkKeep: { zh: "分享链接已损坏或不完整，当前演出保持不变。点此关闭。", en: "The share link is damaged or incomplete; the current show is unchanged. Tap to dismiss." },
 
+  // U2 sample-only preview
+  sampleIdle: { zh: "用心形灯光感受所选效果", en: "Try the selected effects on a heart" },
+  sampleLoading: { zh: "正在准备示例", en: "Preparing sample" },
+  samplePlaying: { zh: "正在演绎 · 仅示例", en: "Playing · sample only" },
+  sampleStatic: { zh: "低动态模式 · 静态预览", en: "Reduced motion · still preview" },
+  sampleFinished: { zh: "演绎结束 · 可再次预览", en: "Finished · play again" },
+  sampleError: { zh: "暂时无法预览，请重试", en: "Preview unavailable; try again" },
+  samplePlay: { zh: "预览动画", en: "Preview" },
+  sampleStop: { zh: "停止预览", en: "Stop preview" },
   // editor validation (editorState.ts)
   textEmpty: { zh: "请输入要显示的文字", en: "Enter the words to show" },
   textTooLong: { zh: "文字太长了，最多 {max} 个字符（当前 {count} 个）", en: "Too long: at most {max} characters ({count} now)" },

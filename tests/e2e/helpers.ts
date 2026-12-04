@@ -46,6 +46,6 @@ export async function openEditorPane(page: Page, pane: "write" | "scene" | "moti
   await expect(content).toBeVisible();
   if (advanced) {
     const details = content.locator("details.advanced");
-    if (!(await details.evaluate((el: HTMLDetailsElement) => el.open))) await details.locator("summary").click();
+    if (await details.isVisible() && !(await details.evaluate((el: HTMLDetailsElement) => el.open))) await details.locator("summary").click();
   }
 }

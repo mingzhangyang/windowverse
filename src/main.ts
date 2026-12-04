@@ -9,6 +9,10 @@
 
 import { Player } from "./app/player";
 import { wireEditorChrome } from "./app/editorChrome";
+import covers from "virtual:skyletter-theme-covers";
+import { THEME_MOODS, PRESET_MOODS } from "./app/creativeCopy";
+import { isCustomTriple } from "./app/creativeSamples";
+import { wireMotionPreview } from "./app/motionPreview";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
@@ -73,6 +77,7 @@ let loaded = false;
 let hasLoadedOnce = false;
 let loadRevision = 0;
 let scrubbing = false;
+let motionPreview: ReturnType<typeof wireMotionPreview> | null = null;
 
 // ---------------------------------------------------------------------------
 // Player + status line
@@ -118,14 +123,30 @@ function buildThemeCards(): void {
     const b = document.createElement("button");
     b.className = "theme-card";
     b.dataset.theme = t.id;
-    b.style.background = `linear-gradient(180deg, ${t.sky.top} 0%, ${t.sky.horizon} 72%, ${t.water.bottom} 100%)`;
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.style.background = t.textColor;
-    dot.style.color = t.textColor;
+    b.type = "button";
+    const cover = document.createElement("span");
+    cover.className = "theme-cover-wrap";
+    // Honest, decorative fallback if a thumbnail fails to load.
+    cover.style.background = `linear-gradient(180deg, ${t.sky.top}, ${t.sky.horizon}, ${t.water.bottom})`;
+    const image = document.createElement("img");
+    image.width = 384;
+    image.height = 216;
+    image.alt = "";
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.addEventListener("error", () => { image.hidden = true; });
+    image.src = covers[t.id];
+    cover.append(image);
+    const copy = document.createElement("span");
+    copy.className = "theme-copy";
     const name = document.createElement("span");
+    name.className = "theme-name";
     name.textContent = localName(t);
-    b.append(dot, name);
+    const mood = document.createElement("span");
+    mood.className = "theme-mood";
+    mood.textContent = localName(THEME_MOODS[t.id]);
+    copy.append(name, mood);
+    b.append(cover, copy);
     b.onclick = () => {
       // A theme carries a default animation preset (§9): adopt it and its
       // effect triple, like the M3 harness did.
@@ -137,6 +158,47 @@ function buildThemeCards(): void {
     };
     grid.appendChild(b);
   }
+}
+
+function buildPresetCards(): void {
+  const grid = $("presetGrid");
+  grid.replaceChildren();
+  for (const p of ANIMATION_PRESETS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset-card";
+    b.dataset.preset = p.id;
+    const name = document.createElement("span");
+    name.className = "preset-name";
+    name.textContent = localName(p);
+    const mood = document.createElement("span");
+    mood.className = "preset-mood";
+    const description = PRESET_MOODS[p.id];
+    mood.textContent = description ? localName(description) : "";
+    b.append(name, mood);
+    b.addEventListener("click", () => {
+      // One existing state write path, including explicit preset re-selection
+      // to restore the default triple after customizing advanced effects.
+      select("preset").value = p.id;
+      select("preset").dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    grid.append(b);
+  }
+}
+
+function syncCreativeChoices(): void {
+  for (const card of document.querySelectorAll<HTMLElement>("#presetGrid .preset-card")) {
+    const on = card.dataset.preset === state.preset;
+    card.classList.toggle("active", on);
+    card.setAttribute("aria-pressed", String(on));
+  }
+  $("presetCustom").hidden = !isCustomTriple(state);
+  const scroll = state.mode === "scroll";
+  const segmented = state.mode === "per-word" || state.mode === "per-line";
+  $("scrollSettings").hidden = !scroll;
+  $("separatorSettings").hidden = !segmented;
+  $("writeAdvanced").hidden = !scroll && !segmented;
+  motionPreview?.sync(state);
 }
 
 function buildAspectSeg(): void {
@@ -206,6 +268,7 @@ function readDomIntoState(): void {
     // textColor is managed by its own handlers (color input / theme reset)
   };
   updateRangeLabels();
+  syncCreativeChoices();
 }
 
 function fmtMs(ms: number): string {
@@ -273,6 +336,7 @@ function syncDomFromState(): void {
     : t("colorTheme", { theme: localName(theme) });
   updateRangeLabels();
   updateCharCount();
+  syncCreativeChoices();
 }
 
 // ---------------------------------------------------------------------------
@@ -1103,6 +1167,7 @@ function relocalizeEditor(): void {
   fillOptions(select("holdFx"), HOLD_IDS);
   fillOptions(select("exitFx"), EXIT_IDS);
   buildThemeCards();
+  buildPresetCards();
   buildAspectSeg();
 }
 
@@ -1168,6 +1233,7 @@ async function init(): Promise<void> {
     state = draft;
   }
 
+  motionPreview = wireMotionPreview(covers);
   syncDomFromState();
   wireEditorChrome();
 

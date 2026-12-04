@@ -105,6 +105,14 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     const nav = await offline.goto(`${origin}/`);
     expect(nav?.fromServiceWorker()).toBe(true);
     await editorReady(offline);
+    // U2 covers belong to the installed, fingerprinted asset graph.
+    await offline.locator('[data-pane="scene"]').click();
+    const covers = offline.locator("#themeGrid img");
+    await expect(covers).toHaveCount(6);
+    for (const cover of await covers.all()) {
+      await cover.scrollIntoViewIfNeeded();
+      await expect.poll(() => cover.evaluate(el => el.complete && el.naturalWidth === 384 && el.naturalHeight === 216)).toBe(true);
+    }
     const play = await context.newPage();
     await play.goto(playUrl.replace(/^https?:\/\/[^/]+/, origin));
     await expect(play.locator("#playChrome")).toBeVisible();

@@ -10,8 +10,8 @@
 - [ ] M7 Creative extensions (multi-scene timeline, SDK) — future, not started
 
 ## UI/UX refinement (U series)
-- [ ] U1 Cinematic editor shell: design tokens, three panes, mobile dock, stage transport; see [U1-PR-NOTES.md](milestones/U1-PR-NOTES.md). Pending CI and visual acceptance.
-- [ ] U2 Visual theme and animation selection
+- [x] U1 Cinematic editor shell: design tokens, three panes, mobile dock, stage transport; merged in #12. See [U1-PR-NOTES.md](milestones/U1-PR-NOTES.md).
+- [ ] U2 Visual theme and animation selection — engine-rendered covers, eight preset cards, single opt-in sample preview, mode-specific settings; see [U2-PR-NOTES.md](milestones/U2-PR-NOTES.md). Pending CI and visual acceptance.
 - [ ] U3 Cinematic scene art direction
 - [ ] U4 Sharing, recipient experience and poster design
 - [ ] U5 Microinteractions, bilingual copy, accessibility and visual acceptance
