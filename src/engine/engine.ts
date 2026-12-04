@@ -1,3 +1,5 @@
+import { hushedAmbientScale, hushLevelAt, meanLit } from "./animation/hush";
+import { ART_DIRECTION } from "./themes/artDirection";
 import {
   validateShowConfig,
   aspectRatioValue,
@@ -55,6 +57,19 @@ import type { CanvasLike } from "./renderer/canvasFactory";
 import { getTheme, type Theme } from "./themes/themes";
 import { cameraAt, isCameraMode, type CameraTransform } from "./renderer/camera";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
+
+/** U8: mean brightness of a unit's lit text windows (cached per unit). */
+const textMeanCache = new WeakMap<object, number>();
+function unitTextMean(unit: PlaybackUnit): number {
+  let v = textMeanCache.get(unit);
+  if (v === undefined) {
+    v = unit.kind === "firework" ? 1
+      : unit.kind === "scroll" && unit.strip ? meanLit(unit.strip.data.flat(), 1)
+      : meanLit(unit.map.placements.map((p) => p.brightness), 1);
+    textMeanCache.set(unit, v);
+  }
+  return v;
+}
 
 export interface PlaybackUnit {
   text: string;
@@ -366,7 +381,16 @@ export class CityLightEngineImpl implements CityLightEngine {
     const at = scheduleAt(this.schedule, timeMs);
     const unit = this.units[at.segment.index];
     const reduced = this.reducedMotion;
-    const ambientScale = (0.25 + cfg.lighting.ambient * 0.6) * this.theme.ambientScale;
+    // U8: the city holds its breath while a unit is lit.
+    const idx = at.segment.index;
+    const hasPrevious = idx > 0 || (cfg.playback.loop && timeMs >= this.durationMs);
+    const hasNext = idx < this.schedule.segments.length - 1 || cfg.playback.loop;
+    const ambientScale = hushedAmbientScale(
+      (0.25 + cfg.lighting.ambient * 0.6) * this.theme.ambientScale,
+      hushLevelAt(at, hasPrevious, hasNext),
+      ART_DIRECTION[this.theme.id].hush,
+      cfg.lighting.brightness * (unit ? unitTextMean(unit) : 1),
+    );
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {
         map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,

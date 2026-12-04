@@ -115,6 +115,22 @@ export function computeFrame(
   };
 }
 
+// U8 glow levels. The reflection keeps the calibrated 0.55 : 0.85 ratio of
+// its halo to the facade halo (pinned by the review regression suite).
+export const TEXT_GLOW_ALPHA = 1;
+const SHIMMER_COLOR = "#fffaf0";
+/** A tower needs this many lit text windows before its wall catches light. */
+const SPILL_MIN_WINDOWS = 8;
+export const REFLECTION_GLOW_ALPHA = TEXT_GLOW_ALPHA * (0.55 / 0.85);
+
+/** U8 reflection shimmer: a sparse, travelling glint on mirrored text
+ *  windows. Closed-form in time and position (0..1). */
+export function reflectionShimmer(x: number, y: number, timeMs: number, seedPhase: number): number {
+  const wave = Math.sin(timeMs / 360 - x * 0.075 + y * 0.21 + seedPhase) *
+    Math.sin(timeMs / 910 + x * 0.031 + seedPhase * 1.7);
+  return wave > 0.35 ? ((wave - 0.35) / 0.65) ** 2 : 0;
+}
+
 // ---------------------------------------------------------------------------
 // Canvas sizing (§14): DPR cap + total-pixel cap for high-DPR devices.
 // ---------------------------------------------------------------------------
@@ -817,6 +833,8 @@ export class CanvasRenderer {
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
+    // U8: warm light spilled on the walls around lit text, under the windows.
+    if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
     this.drawAviationLights(ctx, city, geom, timeMs, theme);
     // A tall skyline can leave no usable sky; its bounded fallback stays visible.
@@ -874,6 +892,56 @@ export class CanvasRenderer {
     this.stats.framesDrawn++;
   }
 
+  /** U8 wall spill: one soft glow sprite per tower, sized to the lit text
+   *  on that tower and weighted by its brightness, added onto the wall
+   *  (clipped to the tower) before the windows are drawn over it. */
+  private drawWallSpill(ctx: any, frame: FrameResult, geom: SceneGeom, theme: Theme, bloom: number): void {
+    const level = ART_DIRECTION[theme.id].wallSpill;
+    if (level <= 0) return;
+    const boxes = new Map<string, { minX: number; minY: number; maxX: number; maxY: number; sum: number; n: number; color: string }>();
+    for (const [key, fw] of frame.lit) {
+      if (!fw.isText) continue;
+      const g = geom.winGeom.get(key);
+      if (!g) continue;
+      const id = key.slice(0, key.indexOf(":"));
+      const b = boxes.get(id);
+      if (!b) boxes.set(id, { minX: g.x, minY: g.y, maxX: g.x + g.w, maxY: g.y + g.h, sum: Math.min(1, fw.brightness), n: 1, color: fw.color });
+      else {
+        b.minX = Math.min(b.minX, g.x); b.minY = Math.min(b.minY, g.y);
+        b.maxX = Math.max(b.maxX, g.x + g.w); b.maxY = Math.max(b.maxY, g.y + g.h);
+        b.sum += Math.min(1, fw.brightness); b.n++;
+      }
+    }
+    if (!boxes.size) return;
+    const prev = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = "lighter";
+    for (const [id, b] of boxes) {
+      const rect = geom.buildingRects.get(id);
+      if (!rect || b.n < SPILL_MIN_WINDOWS) continue;
+      // Light grows with how much of the letter is lit (a faint stroke
+      // spills little), saturating around a full glyph.
+      const amount = Math.min(1, b.sum / 40) * (b.sum / b.n);
+      const a = level * amount * (0.6 + 0.4 * Math.min(1, bloom));
+      if (a <= 0.005) continue;
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const rw = Math.max(b.maxX - b.minX, rect.w * 0.5) * 1.9;
+      const rh = Math.max(b.maxY - b.minY, rect.w * 0.5) * 1.9;
+      const clip = typeof ctx.clip === "function" && typeof ctx.rect === "function";
+      if (clip) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rect.x, rect.top, rect.w, rect.h);
+        ctx.clip();
+      }
+      ctx.globalAlpha = a;
+      ctx.drawImage(this.glowFor(b.color), cx - rw / 2, cy - rh / 2, rw, rh);
+      if (clip) ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    if (prev !== undefined) ctx.globalCompositeOperation = prev;
+  }
+
   private drawLitWindows(
     ctx: any,
     frame: FrameResult,
@@ -891,8 +959,9 @@ export class CanvasRenderer {
         if (quality < 2 && bloom > 0) {
           // Glow scale follows the window WIDTH (the horizontal pitch is
           // what separates strokes; scaling by height merges them).
-          const gs = g.w * (quality === 0 ? 3.1 : 2.3) * (0.55 + 0.65 * bloom);
-          ctx.globalAlpha = Math.min(1, fw.brightness) * 0.85;
+          // U8: a wider, fuller halo so lit text clearly outshines the city.
+          const gs = g.w * (quality === 0 ? 3.7 : 2.7) * (0.55 + 0.65 * bloom);
+          ctx.globalAlpha = Math.min(1, fw.brightness) * TEXT_GLOW_ALPHA;
           ctx.drawImage(this.glowFor(fw.color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
         }
         ctx.globalAlpha = Math.min(1, fw.brightness);
@@ -1044,13 +1113,25 @@ export class CanvasRenderer {
       const y = horizon + (horizon - (g.y + g.h)) * squash + ripple;
       if (fw.isText) {
         if (quality < 2 && bloom > 0) {
-          const gs = g.w * (quality === 0 ? 2.8 : 2.1) * (0.55 + 0.65 * bloom);
-          ctx.globalAlpha = Math.min(1, fw.brightness) * 0.55 * strength;
+          const gs = g.w * (quality === 0 ? 3.3 : 2.4) * (0.55 + 0.65 * bloom);
+          ctx.globalAlpha = Math.min(1, fw.brightness) * REFLECTION_GLOW_ALPHA * strength;
           ctx.drawImage(this.glowFor(fw.color), g.x + g.w / 2 - gs / 2, y + (g.h * squash) / 2 - gs / 2, gs, gs);
         }
         ctx.globalAlpha = Math.min(1, fw.brightness) * 0.6 * strength;
         ctx.fillStyle = fw.color;
         ctx.fillRect(g.x, y, g.w, Math.max(1, g.h * squash));
+        // U8: light shimmer — a short horizontal glint sliding across the
+        // mirrored letter, like the water catching it.
+        if (quality === 0) {
+          const s = reflectionShimmer(g.x, g.y, timeMs, seedPhase);
+          if (s > 0.02) {
+            const gw = g.w * (1.2 + 0.9 * s);
+            const gh = Math.max(0.6, g.h * squash * 0.32);
+            ctx.globalAlpha = Math.min(1, fw.brightness) * 0.5 * s * strength;
+            ctx.fillStyle = SHIMMER_COLOR;
+            ctx.fillRect(g.x + g.w / 2 - gw / 2, y + (g.h * squash - gh) / 2, gw, gh);
+          }
+        }
       } else {
         ctx.globalAlpha = fw.brightness * 0.45 * strength;
         ctx.fillStyle = fw.color;

@@ -87,3 +87,11 @@ Distant architecture and detailing scale by aspect/height, rather than
 fixed screen pixels, and are independently seeded. Art direction applies
 to the editor, recipient, export, preview canvas and generated theme
 covers through the common renderer; no new user settings or codec fields.
+
+## U8 hush and wall spill
+
+Each art profile also sets `hush` (ambient level while text is lit:
+neon 0.58, harbor 0.60, winter 0.55, midnight and moonlit 0.50, noir 0.45)
+and `wallSpill` (warm light on the tower around lit text: 0.14 noir to
+0.28 midnight/winter). See RENDERING.md, "U8 · Letter prominence".
+
