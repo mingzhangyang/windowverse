@@ -149,9 +149,9 @@ after, it spans ~91px with correct proportions.
   buildings as before. Horizontal scroll still passes glyphs through the
   gaps while they move.
 - An untouched starter keeps following the language after a reload or
-  Back/Forward: the
-  editor tags the `#c=` it mirrors into the address bar in `history.state`,
-  so a reload can tell its own fragment from an opened link.
+  Back/Forward: the editor tags the `#c=` it mirrors into the address bar
+  in `history.state`, so a reload or a history step can tell its own
+  fragment from an opened link.
 - Play links carry no UI language: the recipient's browser decides. The
   poster uses the sender's UI language. Share links and the show itself are
   unchanged by the language.
