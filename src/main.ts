@@ -99,7 +99,11 @@ const player = new Player(canvas, {
     if (unitLine.textContent !== lighting) unitLine.textContent = lighting;
     $("metaLine").textContent =
       t("metaLine", { quality: t(QUALITY_KEYS[s.quality] ?? "qualityHigh"), layout: layoutLabel(s.layout), font: s.font });
-    $("noteLine").textContent = s.note;
+    // A facade word that the city cannot hold blooms as a firework (U7):
+    // say so in the interface language; other notes stay as they are.
+    $("noteLine").textContent = s.skyWords?.length
+      ? t("wordsToSky", { words: s.skyWords.join(", ") })
+      : s.note;
     if (!scrubbing && s.durationMs > 0) {
       input("seek").value = String(Math.round((s.timeMs / s.durationMs) * 1000));
     }

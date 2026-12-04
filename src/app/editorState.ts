@@ -21,6 +21,12 @@ import {
 } from "../engine/config/showConfig";
 import { segmentGraphemes } from "../engine/glyph/glyph";
 import { getPreset } from "../engine/animation/presets";
+import { tokenizeLatin } from "../engine/glyph/latinWords";
+
+/** True when the text has at least one Latin word (letters or digits). */
+export function hasLatinWords(text: string): boolean {
+  return tokenizeLatin(text).some((t) => t.kind === "latin");
+}
 
 export type QualityChoice = "auto" | "high" | "medium" | "low";
 
@@ -131,6 +137,13 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
       scrollDirection: state.scrollDirection,
     },
   };
+  // U7: a new or edited message lights English words whole (fireworks
+  // past eight letters). Unchanged text keeps what the show had, so an
+  // older letter-by-letter link replays the same after unrelated edits.
+  if (!sameText) {
+    if (hasLatinWords(text)) candidate.playback.latinUnits = "word";
+    else delete candidate.playback.latinUnits;
+  }
   if (state.textColor) candidate.textColor = state.textColor;
   else delete candidate.textColor;
   // Glyph snapshots (M5) were rasterized for the shared text; once the text
@@ -185,17 +198,16 @@ export function defaultEditorState(): EditorState {
 /**
  * The show a new visitor starts with (and 「恢复默认」/ Reset returns to),
  * in their interface language. Chinese is the engine default; English
- * lights "Miss you ♡" letter by letter (the spaces become short pauses).
- * Letter by letter keeps every glyph whole on a single display building:
- * a word spanning several buildings can have a letter cut by the street
- * gap between two of them (see docs/EDITOR.md).
+ * lights "Miss you ♡" word by word (U7): "Miss", "you" and "♡" are three
+ * units, each word lit whole across neighbouring display buildings with
+ * no letter cut by a street (see docs/ANIMATION.md).
  * Share-link encoding is unaffected: it diffs against the engine default.
  */
 export function starterShowConfig(lang: Lang = getLang()): ShowConfig {
   const cfg = createDefaultShowConfig();
   if (lang !== "en") return cfg;
   const text = "Miss you ♡";
-  return { ...cfg, title: text, scenes: [{ text }] };
+  return { ...cfg, title: text, scenes: [{ text }], playback: { ...cfg.playback, latinUnits: "word" } };
 }
 
 export function starterEditorState(lang: Lang = getLang()): EditorState {

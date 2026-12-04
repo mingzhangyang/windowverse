@@ -39,6 +39,7 @@ const EXITS = ["fade", "random-dissolve", "reverse-scan", "gravity-fall", "rippl
 const SCROLL = ["rtl", "ltr", "btt", "ttb"];
 const ASPECTS = ["16:9", "9:16", "1:1", "4:5"];
 const VERSIONS = ["0.4.0", "embedded-16-v1"];
+const LATIN = ["letter", "word"];
 
 class Writer {
   bytes: number[] = [];
@@ -192,6 +193,8 @@ const FIELDS: Field[] = [
   path("city", "layout", ...en(LAYOUTS)),
   path("rendererVersion", undefined, ...en(VERSIONS)),
   path("glyphVersion", undefined, ...en(VERSIONS)),
+  // U7 (appended): absent = letter by letter, as every older link.
+  path("playback", "latinUnits", ...en(LATIN)),
 ];
 // Fields are decoded in FIELDS order. Title and snapshot chars need the
 // scene text: scenes is field 0, so it is always read first. Default
@@ -201,7 +204,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 /** Canonical form of every config key the field table covers. */
-const KNOWN: Record<string, string[] | null> = { schemaVersion: null, rendererVersion: null, glyphVersion: null, seed: null, title: null, scenes: null, theme: null, city: ["layout", "buildingCount"], typography: ["matrixSize", "letterSpacing", "lineSpacing"], lighting: ["brightness", "glow", "ambient"], weather: ["kind", "intensity"], camera: ["mode"], playback: ["mode", "loop", "enterMs", "holdMs", "exitMs", "speed", "preset", "enter", "hold", "exit", "segmentSeparator", "scrollDirection", "lowMotion"], aspectRatio: null, textColor: null, glyphSnapshots: null };
+const KNOWN: Record<string, string[] | null> = { schemaVersion: null, rendererVersion: null, glyphVersion: null, seed: null, title: null, scenes: null, theme: null, city: ["layout", "buildingCount"], typography: ["matrixSize", "letterSpacing", "lineSpacing"], lighting: ["brightness", "glow", "ambient"], weather: ["kind", "intensity"], camera: ["mode"], playback: ["mode", "loop", "enterMs", "holdMs", "exitMs", "speed", "preset", "enter", "hold", "exit", "segmentSeparator", "scrollDirection", "lowMotion", "latinUnits"], aspectRatio: null, textColor: null, glyphSnapshots: null };
 
 /** Deep equality that ignores key order. */
 function equal(a: unknown, b: unknown): boolean {

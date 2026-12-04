@@ -3,12 +3,14 @@
 // durations on a single show-time axis. The frame state at time t is a pure
 // function of this schedule — no wall clock anywhere.
 import { segmentGraphemes } from "../glyph/glyph";
-import type { PlaybackMode, Scene, ShowConfig } from "../config/showConfig";
+import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
 import { CityGenerator, resolveLayout } from "../city/city";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
 import type { AnimationTriple } from "./effects";
-import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./effects";
+import { ENTER_IDS, EXIT_IDS, HOLD_IDS, MAX_PLAYBACK_SPEED } from "./effects";
+import { FIREWORK_PAGE_DWELL_MS, maxFireworkPages } from "../renderer/fireworks";
+import { MAX_FACADE_WORD_LETTERS, longestFacadeWord, longestLatinWord, tokenizeLatin, type TextToken } from "../glyph/latinWords";
 
 /**
  * Split one scene's text into playback segments for a mode (§6):
@@ -36,6 +38,78 @@ export function segmentSceneText(text: string, mode: PlaybackMode, separator?: s
     default:
       return [text];
   }
+}
+
+/** One playback unit of a scene (U7): `glyph` units are lit grapheme by
+ *  grapheme on whole-glyph cells as before; a `word` is a Latin word of at
+ *  most MAX_FACADE_WORD_LETTERS letters lit whole across display buildings;
+ *  a `firework` is a longer Latin word written in the sky. */
+export interface SceneUnit {
+  text: string;
+  kind: "glyph" | "word" | "firework";
+}
+
+/**
+ * Typed playback units of a scene. With `latinUnits` "word" (U7), in
+ * per-char and per-word modes Latin words become one word/firework unit and
+ * whitespace is a separator rather than a blank unit; CJK, emoji and
+ * symbols keep per-grapheme units (per-char) or their segment (per-word).
+ * Without it — every config made before U7 — this is exactly
+ * segmentSceneText with every unit a glyph unit.
+ */
+export function segmentSceneUnits(
+  text: string,
+  mode: PlaybackMode,
+  separator?: string,
+  latinUnits?: string,
+): SceneUnit[] {
+  const glyphs = (list: string[]): SceneUnit[] => list.map((t) => ({ text: t, kind: "glyph" }));
+  if (latinUnits !== "word" || (mode !== "per-char" && mode !== "per-word")) {
+    return glyphs(segmentSceneText(text, mode, separator));
+  }
+  const wordUnit = (t: TextToken): SceneUnit => ({
+    text: t.text,
+    kind: t.letters > MAX_FACADE_WORD_LETTERS ? "firework" : "word",
+  });
+  if (mode === "per-char") {
+    const out: SceneUnit[] = [];
+    for (const t of tokenizeLatin(text)) {
+      if (t.kind === "space") continue;
+      out.push(t.kind === "latin" ? wordUnit(t) : { text: t.text, kind: "glyph" });
+    }
+    return out;
+  }
+  // per-word: the user's separator, else whitespace, decides the segments;
+  // text with neither is tokenized directly (graphemes + Latin words).
+  const sep = separator && separator.length > 0 ? separator : undefined;
+  const segments = sep && text.includes(sep)
+    ? text.split(sep)
+    : /\s/.test(text) ? text.split(/\s+/) : null;
+  const out: SceneUnit[] = [];
+  if (!segments) {
+    for (const t of tokenizeLatin(text)) {
+      if (t.kind === "space") continue;
+      out.push(t.kind === "latin" ? wordUnit(t) : { text: t.text, kind: "glyph" });
+    }
+    return out;
+  }
+  for (const seg of segments) {
+    if (!seg.length) continue;
+    const tokens = tokenizeLatin(seg);
+    if (!tokens.some((t) => t.kind === "latin")) { out.push({ text: seg, kind: "glyph" }); continue; }
+    // Mixed segment: Latin words stand alone, the runs between them stay
+    // together as one glyph segment (whitespace inside a custom-separator
+    // segment is a separator too).
+    let run = "";
+    const flush = () => { if (run.trim().length) out.push({ text: run.trim(), kind: "glyph" }); run = ""; };
+    for (const t of tokens) {
+      if (t.kind === "latin") { flush(); out.push(wordUnit(t)); }
+      else if (t.kind === "space") flush();
+      else run += t.text;
+    }
+    flush();
+  }
+  return out;
 }
 
 export interface SegmentTiming {
@@ -130,10 +204,40 @@ export function segmentTiming(config: ShowConfig, scene: Scene | undefined): Seg
   };
 }
 
+/** Reserve enough show-time for every possible page at MAX_PLAYBACK_SPEED,
+ * even if speed changes during playback. The bound depends only on
+ * grapheme count, not rasterization or whether a word fits the facade. */
+export function latinWordTiming(timing: SegmentTiming, text: string): SegmentTiming {
+  const pages = maxFireworkPages(segmentGraphemes(text).length);
+  if (pages <= 1) return timing;
+  const total = timing.enterMs + timing.holdMs + timing.exitMs;
+  const extra = Math.max(0, pages * FIREWORK_PAGE_DWELL_MS * MAX_PLAYBACK_SPEED - total);
+  return { ...timing, holdMs: timing.holdMs + extra };
+}
+
 /** Scroll speed: facade columns per second at playback speed 1 (§6.5). */
 export const SCROLL_COLS_PER_SEC = 9;
 export function scrollDurationMs(stripLen: number, facadeLen: number, colsPerSec = SCROLL_COLS_PER_SEC): number {
   return Math.max(1, Math.round(((stripLen + facadeLen) / colsPerSec) * 1000));
+}
+
+/** Minimum facade columns of a display tower in a show with facade words. */
+export const WORD_DISPLAY_COLS = 19;
+
+/** What the `auto` city layout is chosen from (engine and timeline use
+ *  the same context, so both build the same city). */
+export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: string; facadeWordLetters: number; skyWords: boolean; minDisplayCols: number } {
+  const mode = cfg.playback.mode;
+  const words = cfg.playback.latinUnits === "word" && (mode === "per-char" || mode === "per-word");
+  return {
+    totalGraphemes: cfg.scenes.reduce((n, s) => n + segmentGraphemes(s.text).length, 0),
+    mode,
+    facadeWordLetters: words ? Math.max(0, ...cfg.scenes.map((s) => longestFacadeWord(s.text))) : 0,
+    skyWords: words && cfg.scenes.some((s) => longestLatinWord(s.text) > MAX_FACADE_WORD_LETTERS),
+    // Facade words (U7) want two ordinary letters (2 × 8 + 1 columns) on a
+    // building: display towers get at least WORD_DISPLAY_COLS columns.
+    minDisplayCols: words && cfg.scenes.some((s) => longestFacadeWord(s.text) > 0) ? WORD_DISPLAY_COLS : 0,
+  };
 }
 
 /** Exact schedule duration without glyph rasterization (both glyph sources
@@ -142,9 +246,10 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
   const mode = cfg.playback.mode;
   const size = cfg.typography.matrixSize;
   const spacing = cfg.typography.letterSpacing;
-  const totalGraphemes = cfg.scenes.reduce((n, s) => n + segmentGraphemes(s.text).length, 0);
+  const ctx = layoutContext(cfg);
   const city = mode === "per-char" ? null : new CityGenerator().generate(
-    cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, { totalGraphemes, mode }), size,
+    cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, ctx), size,
+    aspectRatioValue(cfg.aspectRatio), { minDisplayCols: ctx.minDisplayCols },
   );
   const facade = city ? facadeColumns(city) : undefined;
   const wide = city ? widestDisplayBuilding(city) : undefined;
@@ -166,8 +271,14 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
       total += size > extent ? count * unitMs : scrollDurationMs(stripLen, length);
       continue;
     }
-    for (const segment of segmentSceneText(scene.text, mode, cfg.playback.segmentSeparator)) {
-      const count = segmentGraphemes(segment).length;
+    for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {
+      // Reserve the same conservative page dwell for facade and sky words.
+      if (unit.kind !== "glyph") {
+        const word = latinWordTiming(timing, unit.text);
+        total += word.enterMs + word.holdMs + word.exitMs;
+        continue;
+      }
+      const count = segmentGraphemes(unit.text).length;
       const fits = eligible.length > 0 && size <= rows &&
         size * count + spacing * Math.max(0, count - 1) <= cols;
       total += (mode !== "per-char" && count > 1 && !fits ? count : 1) * unitMs;

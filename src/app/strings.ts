@@ -42,6 +42,7 @@ export const HTML_EN: Record<string, string> = {
   "文字": "Text",
   "想要点亮的话": "Your message",
   "例如：我想你了": "e.g. Miss you",
+  "英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。": "English words light up whole; words over 8 letters bloom as fireworks.",
   // U2 creative choices
   "已自定义动画效果": "Custom animation effects",
   "示例演绎": "Motion sample",
@@ -184,6 +185,7 @@ export const MESSAGES = {
   seconds: { zh: "{n} 秒", en: "{n} s" },
   buildings: { zh: "{n} 栋", en: "{n}" },
   charCount: { zh: "{chars} 字 · {units}/500", en: "{chars} chars · {units}/500" },
+  wordsToSky: { zh: "这座城市的楼放不下「{words}」，改以烟花在夜空绽放。", en: "The buildings can't hold \u201c{words}\u201d, so it blooms as a firework instead." },
   colorCustom: { zh: "自定义颜色 {color}", en: "Custom color {color}" },
   colorTheme: { zh: "跟随主题 · {theme}", en: "Theme color · {theme}" },
   playFailed: { zh: "无法播放：{error}", en: "Can't play: {error}" },

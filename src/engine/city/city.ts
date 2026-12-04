@@ -156,12 +156,18 @@ export class CityGenerator {
    * target, the world stays that wide. Omitting `aspect` keeps the exact
    * pre-M4 composition.
    */
-  generate(seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16, aspect?: number): City {
+  generate(
+    seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16, aspect?: number,
+    opts: { minDisplayCols?: number } = {},
+  ): City {
     const rnd = mulberry32(seed);
-    // A display facade must fit a complete configured glyph, not half of one.
+    // A display facade must fit a complete configured glyph, not half of
+    // one — and, in a show with English words (U7), at least
+    // minDisplayCols columns so two ordinary letters share a facade.
+    const displayCols = Math.max(matrixSize, opts.minDisplayCols ?? 0);
     let specs = this.planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
       ...spec,
-      width: Math.max(spec.width, MARGIN_X * 2 + matrixSize * PITCH_X - GAP_X),
+      width: Math.max(spec.width, MARGIN_X * 2 + displayCols * PITCH_X - GAP_X),
       height: Math.max(spec.height, MARGIN_Y * 2 + matrixSize * PITCH_Y - GAP_Y),
     } : spec);
     if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0) {
@@ -362,9 +368,21 @@ export class CityGenerator {
 export function recommendLayout(opts: {
   totalGraphemes: number;
   mode: string;
+  /** longest Latin word lit whole on the facade (U7), in letters */
+  facadeWordLetters?: number;
+  /** U7: some word blooms as a firework and wants open sky */
+  skyWords?: boolean;
 }): LayoutMode {
   const { totalGraphemes, mode } = opts;
+  const word = opts.facadeWordLetters ?? 0;
   if (mode === "scroll") return "skyline";
+  if ((mode === "per-char" || mode === "per-word") && (word > 0 || opts.skyWords)) {
+    // Proportional letters, 2–3 per building: longer words (up to 8
+    // letters, so up to 4 towers) need the 4–5 building group; short words fit the twin towers, whose tall roofs
+    // leave little sky — a show with fireworks takes the lower skyline.
+    if (word > 2) return "continuous-group";
+    return opts.skyWords ? "skyline" : "twin-towers";
+  }
   if (mode === "per-char" || mode === "per-word") {
     return totalGraphemes <= 2 ? "single-tower" : "twin-towers";
   }
@@ -385,7 +403,7 @@ export function isLayoutMode(v: string): v is LayoutMode {
 /** Resolve a ShowConfig city.layout value ('auto' or a mode) to a concrete mode. */
 export function resolveLayout(
   layout: string,
-  ctx: { totalGraphemes: number; mode: string },
+  ctx: { totalGraphemes: number; mode: string; facadeWordLetters?: number; skyWords?: boolean },
 ): LayoutMode {
   if (isLayoutMode(layout)) return layout;
   return recommendLayout(ctx); // 'auto' and any unknown value

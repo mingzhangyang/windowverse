@@ -74,6 +74,59 @@ Static segments that cannot fit the facade degrade to per-char segments of
 the same text with the reason surfaced in `engine.autoFallbackNote` —
 glyphs are never silently shrunk (§5.2).
 
+### English words (U7)
+
+With `playback.latinUnits: "word"` (every show written since U7; see
+docs/SHOW-CONFIG.md), **per-char** and **per-word** treat Latin words as
+units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
+`{ text, kind: "glyph" | "word" | "firework" }` from `tokenizeLatin`
+(`glyph/latinWords.ts`):
+
+- A Latin word is a run of Latin letters and ASCII digits, including inner
+  `'`, `’` and `-` (don't, well-being). Trailing `! ? . ,` stay with the word
+  but are not counted. "2026" counts 4.
+- **≤ 8 letters → `word`**: one unit, lit whole on the facade. Letters are
+  proportional (`trimGlyphColumns`: the square glyph minus its empty side
+  columns; the 16 rows and the shared baseline are kept), packed greedily in
+  reading order by `mapWord` (`mapping/mapper.ts`): whole letters per display
+  building, one column between letters on a facade, the street between two
+  buildings is the word space. A letter is never cut by a street; every
+  letter sits at one world height (`rows.ts`). Shows with facade words get
+  display towers of at least 19 columns (`WORD_DISPLAY_COLS`), so two
+  ordinary letters share a tower (2–3 per building).
+- **> 8 letters → `firework`**: the word is written in the sky
+  (`renderer/fireworks.ts`, docs/RENDERING.md). A `word` the facade cannot
+  hold (e.g. a 9:16 stage) becomes a firework too; the engine records it in
+  `autoFallbackNote`/`skyFallbackWords` and the editor says so.
+- Whitespace separates units (it is not a blank unit); CJK, emoji and
+  symbols keep per-grapheme units in per-char and their segment in
+  per-word. 「我 love 你 forever, wonderful」 → 我 · love · 你 · forever · wonderful (firework).
+  The plan said 6; 8 was chosen before release so most names (Michael,
+  Jennifer, Xiaoming…) stay on the facade: in a 159-name sample ≤6 covered
+  73%, ≤8 covered 96%, and every 7-letter and 12 of 14 8-letter names fit
+  four 19-column towers (all fit the 5-tower group).
+- `auto` layout: facade words of 3+ letters → `continuous-group` (4–5
+  towers); 1–2 letters → `twin-towers`, or `skyline` when the show also has a
+  firework (more sky).
+- Units keep their configured timing unless a Latin word may require
+  multiple pages. A grapheme-count upper bound reserves at least 300 ms
+  wall-clock per page at 4×, adding only the necessary hold time. Both
+  facade and sky words use it, so `effectiveTimelineMs` remains exact
+  without rasterization and speed changes do not alter the schedule.
+
+Firework phases inside the unit's time: launch ~30%, burst ~20%, form ~50%
+of the build time `max(enterMs, min(2000, enterMs + holdMs/2))`; the hold
+twinkles slowly (per-spark periods 1.7–2.6 s) with a small droop; the exit
+is a willow fall and fade. Split shells prefer a 450 ms stagger, compressed
+when needed so every shell forms before exit. Flash permission is separate:
+flashes must be at least 333 ms apart in wall-clock time, including the gap
+from a segment’s final flash to its end, protecting adjacent units and loops.
+Reduced motion and oversized-word pages use no burst flashes. Pages divide
+the reserved unit duration equally and fade only at the outer edges.
+
+Configs without `latinUnits` (all links made before U7) keep letter by
+letter: same units, same city, identical frames (tested).
+
 `buildSchedule` lays segments back-to-back on one show-time axis with
 explicit enter/hold/exit durations (preset `timingScale` × configured
 durations; a scene's `durationMs` overrides its hold). `scheduleAt` is a
