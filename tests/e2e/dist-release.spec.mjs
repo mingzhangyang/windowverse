@@ -61,12 +61,17 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     const page = await context.newPage();
     const res = await page.goto(`${origin}/`);
     const h = res.headers();
-    expect(h["content-security-policy"]).toContain("script-src 'self'");
+    expect(h["content-security-policy"]).toContain("script-src 'self' https://static.cloudflareinsights.com;");
+    const scriptSrc = h["content-security-policy"].split(";").find((d) => d.trim().startsWith("script-src"));
+    expect(scriptSrc).not.toMatch(/unsafe-inline|unsafe-eval|\*/); // no inline or wildcard scripts
     expect(h["content-security-policy"]).toContain("object-src 'none'");
     expect(h["x-content-type-options"]).toBe("nosniff");
     expect(h["cache-control"]).toBe("no-cache");
     await editorReady(page);
     const asset = await page.evaluate(() => document.querySelector('script[type="module"]').getAttribute("src"));
+    // Social and canonical meta point at the production origin, whatever host serves the build.
+    expect(await page.locator('link[rel="canonical"]').getAttribute("href")).toBe("https://skyletter.orangely.xyz/");
+    expect(await page.locator('meta[property="og:image"]').getAttribute("content")).toBe("https://skyletter.orangely.xyz/og-image.jpg");
     for (const icon of ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/og-image.jpg"]) {
       expect((await page.request.get(origin + icon)).status(), icon).toBe(200);
     }

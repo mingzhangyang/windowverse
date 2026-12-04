@@ -15,7 +15,7 @@
 - **中英双语界面**：跟随浏览器语言自动选择（中文浏览器显示中文，其他显示英文），编辑器右上角可手动切换并记住选择；英文用户的默认演出是 “Miss you ♡”；收件人打开播放页时按**自己**浏览器的语言显示，海报文案跟随发件人的界面语言。
 - **无障碍与移动端**：所有控件有可读名称，键盘可完成全部操作（含底部抽屉与分享面板焦点管理），尊重系统「减少动态效果」；手机上每个可见控件 ≥44px。
 - **PWA**：可安装到主屏幕独立运行；离线壳缓存（导航 network-first，永不卡旧版）。
-- **隐私**：零后端、零账号、零运行时第三方请求；演出内容只存在于链接的 `#` 片段里，不经过任何服务器。
+- **隐私**：零后端、零账号、无 Cookie。应用本身从不上传演出内容：它只存在于链接的 `#` 片段里，浏览器不会把片段发给服务器。线上站点加载了 Cloudflare Web Analytics 的匿名统计脚本（唯一的第三方脚本）。它在页面内运行，技术上读得到页面地址；我们信任它的上报行为，并在每次部署后用 `scripts/check-analytics-privacy.mjs` 抽查完整上报内容中不含信件内容（目前实测只上报不带 `#` 的地址）。
 
 ## 本地开发
 
@@ -34,7 +34,7 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 
 ## 部署（Cloudflare Pages）
 
-仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`，生产环境变量 `SITE_URL=https://skyletter.orangely.xyz`（社交预览图需要绝对地址）。完整清单（自定义域名、图标/OG 资产、安全头、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)；发布前逐项核对 [docs/RELEASE.md](docs/RELEASE.md)。
+仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`，构建默认把分享预览图和 canonical 指向 `https://skyletter.orangely.xyz`（换域名时设 `SITE_URL`）。完整清单（自定义域名、图标/OG 资产、安全头、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)；发布前逐项核对 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 文档
 

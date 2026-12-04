@@ -13,14 +13,14 @@
 | 类型检查、单元测试（178 项 + 7 项 SW 回归） | `npm run typecheck` / `npm test` |
 | 生产构建与产物清单 | `npm run build`；检查 `dist/` 里 index / sw / sw-build / `_headers` / manifest / 全部图标 / `og-image.jpg` |
 | 包体预算 | HTML + JS + CSS gzip ≤150 KiB（当前约 47 KiB） |
-| 社交预览图 | `og-image.jpg` ≤200 KiB（当前 76 KB）且被 `og:image` 引用；`SITE_URL` 改写为绝对地址有单测 |
+| 社交预览图 | `og-image.jpg` ≤200 KiB（当前 76 KB）且被 `og:image` 引用；构建默认以正式域名生成绝对地址与 canonical，非法的 `SITE_URL` 让构建失败，均有单测 |
 | 编辑器、主题、播放模式、画幅、草稿与 URL 同步 | Playwright e2e（44 项） |
 | 粘贴新链接到已打开的标签页（hashchange）、前进/后退 | `release-regressions.spec.ts`（编辑后 0 / 450 / 800 ms 三种时机） |
 | 手机 390×844：所有可见控件 ≥44×44 px，竖屏画幅不被底部抽屉遮挡 | `release-regressions.spec.ts` |
 | 可访问性：控件名称、地标、h1、`aria-pressed`、键盘可操作的抽屉把手与坏链接提示 | `release-regressions.spec.ts`；发布前另用 axe-core 扫过五个视图，零违规 |
 | 控制台零错误 / 零警告（编辑器、分享面板、播放页） | `release-regressions.spec.ts` |
 | 分享链接、二维码、海报、帧图、录制（含 WebM 时长元数据）、坏链接友好报错 | `smoke.spec.ts`、`m6-regressions.spec.ts`、`release-regressions.spec.ts` |
-| 真实构建 + `_headers`：安全头与缓存头、CSP 零违规、SW 注册后**断网**重开编辑器与播放页 | `dist-release.spec.mjs` |
+| 真实构建 + `_headers`：安全头与缓存头、CSP 零违规（本地服务，无 Cloudflare 边缘注入）、canonical 与绝对 `og:image`、SW 注册后**断网**重开编辑器与播放页 | `dist-release.spec.mjs` |
 | SW 在 `/index.html` → `/` 重定向的主机上首次离线启动 | `sw-offline.spec.mjs` |
 
 ## 2. 只能在真机 / 线上确认
@@ -59,8 +59,11 @@
 
 - [ ] `curl -sI https://skyletter.orangely.xyz/`：`cache-control: no-cache`、`content-security-policy`、`x-content-type-options: nosniff`、`x-frame-options: DENY`。
 - [ ] `curl -sI https://skyletter.orangely.xyz/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
-- [ ] 浏览器 Console 无 CSP 报错（Pages 可能注入的分析脚本若被 CSP 拦截，应在 Pages 里关闭该功能而不是放宽 CSP）。
-- [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`（确认 Pages 生产环境设置了 `SITE_URL`）。
+- [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`，并有 `<link rel="canonical" href="https://skyletter.orangely.xyz/">`。
+- [ ] 控制台 CSP 报错只允许一类：Bot Fight Mode 注入的 `/cdn-cgi/challenge-platform` 内联脚本被拦截（预期，见 [DEPLOY.md](DEPLOY.md#cloudflare-区域设置orangelyxyz)）；`static.cloudflareinsights.com` 的统计脚本能加载，Web Analytics 面板有访问数据。不要为消除该报错放宽 `script-src`。
+- [ ] 部署后对正式域名运行 `node scripts/check-analytics-privacy.mjs`，以退出码 0 结束并输出 `RESULT: PASS`：统计脚本在线上 CSP 下能加载，编辑器、粘贴分享链接、播放页三个场景各有上报，且所有上报都不含信件内容。`--bypass-csp` 是诊断模式，不算验收。
+- [ ] `curl -sI https://skyletter-7pq.pages.dev/` 返回 `301` 跳到 `https://skyletter.orangely.xyz/`（若暂未配置跳转，至少应带 `x-robots-tag: noindex`）；`curl -sI https://skyletter.orangely.xyz/` 不带 `x-robots-tag`；`/robots.txt` 与 `/sitemap.xml` 返回文本而不是首页 HTML。
+- [ ] `curl -sI https://skyletter.orangely.xyz/sw.js` 应为 `cache-control: no-cache`；若是 `max-age=14400`，把区域的浏览器缓存 TTL 改为遵循现有标头。
 - [ ] 用各平台的分享调试工具（Facebook Sharing Debugger、X Card Validator）及微信内发送链接，预览图与标题正确。
 
 ### 2.5 跨设备分享
@@ -72,7 +75,7 @@
 ## 3. 发布步骤
 
 1. 确认 main 上最新提交 CI 全绿。
-2. Pages 生产环境变量设置 `SITE_URL=https://skyletter.orangely.xyz`（只需一次）。
+2. Pages 构建环境变量设置 `NODE_VERSION=22`（只需一次；`SITE_URL` 默认即正式域名，无需设置）。
 3. 合并到 main → Pages 自动构建并部署。
 4. 部署完成后按第 2 节逐项核对，记录设备与结果。
 5. 出问题：Pages → Deployments → 上一个成功部署 → Rollback（见 [DEPLOY.md](DEPLOY.md#回滚)）。
