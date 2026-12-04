@@ -49,6 +49,12 @@ jobs:
         run: |
           total=$(cat dist/index.html dist/assets/*.js $(ls dist/assets/*.css 2>/dev/null) | gzip -9 | wc -c)
           echo "gzip total: $total bytes"
+          echo "### Bundle size: $total bytes gzip (limit 153600)" >> "$GITHUB_STEP_SUMMARY"
+          for file in dist/index.html dist/assets/*.js dist/assets/*.css; do
+            test -f "$file" || continue
+            bytes=$(gzip -9c "$file" | wc -c)
+            echo "- $(basename "$file"): $bytes bytes gzip" >> "$GITHUB_STEP_SUMMARY"
+          done
           test "$total" -le 153600 || { echo "::error::bundle is $total bytes gzip (budget 150 KiB)"; exit 1; }
 
   e2e:
@@ -80,6 +86,15 @@ jobs:
           path: test-results/**/u4-*.png
           if-no-files-found: warn
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: u5-final-visual-review
+          path: |
+            test-results/**/u5-*.png
+            test-results/**/u4-*.png
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

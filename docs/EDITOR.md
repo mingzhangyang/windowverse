@@ -180,3 +180,18 @@ and all persisted show data remain independent.
 
 Scroll direction and segment separator appear only in the modes that use
 them. Their values remain in EditorState when the controls are hidden.
+
+
+## U5 finishing details
+
+Chrome uses one token set in index.html, distinct from the six artwork palettes.
+The obsolete fixed mobile sheet / peek rules are removed. Narrow portrait uses the
+dock; short wide screens from 600px use the side panel (same DOM and state).
+The visual viewport is consulted only for a focused compact editable field and a
+contracted viewport, not pinch zoom. On a keyboard-sized viewport the editor can
+scroll instead of squeezing the stage and fields into unusable rows.
+Canvas dimensions are never animated by CSS. Pane visibility and focus update
+synchronously; brief entry and feedback transitions are disabled under system
+reduced motion, including the loading shimmer. Icons share a stroke family and
+retain the existing accessible labels. Aspect buttons display the ratio with
+a localized descriptive accessible name. See U5-PR-NOTES for acceptance gates.
