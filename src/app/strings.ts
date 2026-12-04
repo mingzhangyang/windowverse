@@ -22,6 +22,14 @@ export const HTML_EN: Record<string, string> = {
   "播放": "Play",
   "打开编辑器，点亮一座城": "Open the editor and light up a city",
   "正在点亮城市": "Lighting up the city",
+  // U1 editor chrome
+  "写信": "Write",
+  "场景": "Scene",
+  "演绎": "Motion",
+  "创作工具": "Creative tools",
+  "更多设置": "More settings",
+  "收起编辑面板": "Collapse editor panel",
+  "播放控制": "Playback controls",
   // transport
   "展开或收起编辑面板": "Expand or collapse the editor panel",
   "▶ 播放": "▶ Play",

@@ -89,7 +89,7 @@ button:hover{border-color:var(--accent)}
 .rangeRow{display:flex;align-items:center;gap:10px}
 .rangeVal{font-size:12.5px;color:var(--muted);min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
 .fieldMeta{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px}
-#charCount{color:var(--muted);white-space:nowrap}
+#charCount{color:var(--muted);white-space:nowrap;margin-left:auto}
 #textError{color:var(--danger)}
 .checkRow{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;cursor:pointer}
 .checkRow input{width:18px;height:18px;accent-color:var(--accent)}
@@ -177,6 +177,137 @@ body.play-mode #btnExitImmersive{display:none}
   .checkRow{min-height:44px}
   .checkRow input{width:22px;height:22px}
 }
+
+/* ---------- U1: cinematic editor chrome ---------- */
+:root {
+  --bg: #080b12; --panel: #11151e; --panel2: #171c26;
+  --line: #303541; --text: #f1e9da; --muted: #a5adba;
+  --accent: #e5c38c; --danger: #ffb4b4;
+  --header-h: 56px; --transport-space: 82px;
+}
+[hidden] { display: none !important; }
+button:focus-visible, select:focus-visible, input:focus-visible,
+textarea:focus-visible, summary:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+#app { display: grid; grid-template-columns: minmax(0, 1fr) 328px;
+  grid-template-rows: var(--header-h) minmax(0, 1fr); height: 100dvh; }
+#editorHeader { grid-column: 1 / -1; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; padding: 0 18px;
+  background: var(--bg); border-bottom: 1px solid #ffffff10; min-width: 0; }
+#editorHeader .brand { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+#editorHeader .brand h1 { margin: 0; font-size: 15px; font-weight: 600;
+  letter-spacing: .06em; white-space: nowrap; }
+#editorHeader .brand p { margin: 0; padding: 0; letter-spacing: .08em;
+  font-size: 12px; white-space: nowrap; color: var(--muted); }
+#headerActions { display: flex; align-items: center; gap: 8px; flex: none; }
+#langToggle { position: static; min-width: 44px; min-height: 44px; }
+#headerActions button { background: transparent; border-color: transparent; }
+#headerActions #btnShare { background: var(--accent); border-color: var(--accent);
+  color: #241b10; font-weight: 600; min-width: 86px; border-radius: 999px; }
+#btnReset { color: var(--muted); font-size: 12px; }
+body:not(.play-mode) #stageWrap { grid-row: 2; grid-column: 1;
+  padding: 12px 12px var(--transport-space); background: #080b12; }
+body:not(.play-mode) #stage { border-radius: 4px; box-shadow: 0 12px 44px #0006; }
+#panel { grid-row: 2; grid-column: 2; width: auto; min-width: 0;
+  background: var(--panel); border-color: #ffffff10; }
+#editorNav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: none; padding: 8px 12px 0; gap: 4px; border-bottom: 1px solid #ffffff10; }
+#editorNav button { display: flex; justify-content: center; align-items: center;
+  gap: 7px; border: 0; background: transparent; border-radius: 0;
+  color: var(--muted); min-height: 44px; padding: 5px 2px 11px;
+  border-bottom: 2px solid transparent; font-weight: 500; }
+#editorNav button[aria-pressed="true"], #editorNav button[aria-expanded="true"] {
+  color: var(--accent); border-bottom-color: var(--accent); }
+#editorNav .nav-icon { font-size: 18px; line-height: 1; }
+#panelScroll { min-height: 0; padding: 22px 20px 24px; overscroll-behavior: contain; }
+.paneHeading { font-size: 20px; font-weight: 500; margin: 0 0 22px; letter-spacing: .035em; }
+.fieldHeading { color: var(--muted); font-size: 13px; font-weight: 500; margin: 0; }
+[data-editor-pane] .flabel { margin: 18px 0 7px; }
+[data-editor-pane] > .flabel:first-of-type { margin-top: 0; }
+#text { min-height: 124px; padding: 14px; font-size: 19px; line-height: 1.65; background: #0c1018; }
+#text::placeholder { color: #8d95a3; }
+[data-editor-pane] .hint { margin: 18px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+[data-editor-pane] .advanced { margin: 24px 0 0; padding: 8px 0 12px; border-color: #ffffff12; }
+[data-editor-pane] .advanced > summary { color: var(--muted); letter-spacing: .03em; }
+#editorFeedback { position: absolute; z-index: 6; top: 10px; left: 50%;
+  transform: translateX(-50%); width: min(90%, 520px); pointer-events: none; }
+#editorFeedback > div:not(:empty) { background: #131722ed; border: 1px solid #ffffff18;
+  border-radius: 8px; margin: 4px 0; padding: 8px 12px; font-size: 12px; }
+#editorFeedback > div:empty { padding: 0; margin: 0; border: 0; }
+#noteLine { color: var(--muted); }
+#transport { position: absolute; z-index: 6; bottom: 8px; left: 50%;
+  transform: translateX(-50%); width: min(460px, calc(100% - 20px));
+  display: grid; grid-template-columns: 44px 44px minmax(44px, 1fr) auto 44px 44px;
+  grid-template-rows: 44px auto; align-items: center; gap: 0 3px;
+  border: 1px solid #ffffff14; border-radius: 16px; padding: 4px 6px;
+  background: #151a24; box-shadow: 0 6px 20px #0003; }
+#transport button { width: 44px; height: 44px; padding: 0; border: 0;
+  background: transparent; color: var(--muted); font-size: 0; border-radius: 10px; }
+#transport button:hover { background: #ffffff0c; color: var(--text); }
+#transport button::before { font-size: 19px; line-height: 1; }
+#transport #btnPlayPause { color: var(--accent); }
+#btnPlayPause::before { content: "\25b6"; }
+#btnPlayPause[data-playing="true"]::before { content: "\2161"; }
+#btnReplay::before { content: "\21ba"; }
+#btnImmersive::before { content: "\25a1"; }
+#btnFullscreen::before { content: "\26f6"; }
+#transport #seek { width: 100%; min-width: 44px; height: 44px; margin: 0; }
+#transport #clock { font-size: 10px; color: var(--muted); }
+#transport #unitLine { grid-column: 1 / -1; text-align: center;
+  min-height: 14px; font-size: 11px; line-height: 14px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+body.immersive #app, body.play-mode #app {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+body.immersive #editorHeader, body.play-mode #editorHeader,
+body.immersive #transport, body.play-mode #transport,
+body.immersive #editorFeedback, body.play-mode #editorFeedback { display: none; }
+body.immersive #stageWrap, body.play-mode #stageWrap {
+  grid-row: 1; grid-column: 1; padding: 0; }
+body.immersive:not(.play-mode) #stageWrap, #stageWrap:fullscreen { padding: 0; }
+#stageWrap:fullscreen #transport, #stageWrap:fullscreen #editorFeedback { display: none; }
+body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
+@media (max-width: 1050px) { #editorHeader .brand p { display: none; } }
+@media (max-width: 760px) {
+  :root { --header-h: 52px; --transport-space: 80px; }
+  #app { grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--header-h) minmax(0, 1fr) auto; }
+  #editorHeader { padding: 0 10px; gap: 4px; }
+  #editorHeader .brand h1 { font-size: 13px; }
+  #headerActions { gap: 0; }
+  #headerActions button { padding: 6px; min-height: 44px; }
+  #btnReset { font-size: 11px; min-width: 44px; }
+  body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) { padding: 0 0 var(--transport-space); }
+  #panel { position: relative; left: auto; right: auto; bottom: auto;
+    grid-row: 3; grid-column: 1; width: 100%; max-height: min(52dvh, 420px);
+    border: 0; border-top: 1px solid #ffffff16; border-radius: 16px 16px 0 0;
+    transform: none; transition: none; box-shadow: none;
+    padding-bottom: env(safe-area-inset-bottom); overflow: hidden; }
+  #editorNav { order: 2; grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 4px 8px 6px; gap: 3px; border: 0; }
+  #editorNav button { flex-direction: column; gap: 3px; min-height: 52px;
+    padding: 4px 0; border-bottom: 0; border-radius: 10px; font-size: 11px; }
+  #editorNav button[aria-expanded="true"] { background: #ffffff0c; }
+  #editorNav #btnShare { background: var(--accent); color: #241b10;
+    font-size: 13px; font-weight: 600; border-radius: 12px; }
+  #panelScroll { order: 1; padding: 0 16px 14px; }
+  #sheetHandle { display: flex; height: 44px; min-height: 44px; margin: 0 0 4px;
+    align-items: center; justify-content: center; border: 0; background: transparent; }
+  #sheetHandle::before { background: #858d9c; }
+  .paneHeading { font-size: 18px; margin: 0 0 16px; }
+  #panelScroll:not([hidden]) { border-bottom: 1px solid #ffffff10; }
+  body:not(.editor-chrome-ready) #panelScroll { display: none; }
+  #text { min-height: 80px; font-size: 17px; }
+  #transport { bottom: 6px; }
+  #editorFeedback { top: 4px; }
+  #editorNav .nav-icon { font-size: 19px; }
+}
+@media (max-width: 340px) {
+  #editorHeader .brand h1 { font-size: 12px; letter-spacing: 0; }
+  #transport { width: calc(100% - 8px); gap: 0 1px; padding-inline: 3px; }
+  #transport #clock { font-size: 9px; }
+}
+
 </style>
 </head>
 <body>
@@ -185,9 +316,28 @@ body.play-mode #btnExitImmersive{display:none}
   <symbol id="slMark" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0a1834" stroke="#f3ecd9" stroke-opacity=".16"/><rect x="3" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="8.4" y="3" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="19.2" y="3" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="3" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="8.4" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="3" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="8.4" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="3" y="19.2" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="8.4" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="19.2" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="3" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="8.4" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="13.8" y="24.6" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="24.6" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/></symbol>
 </svg>
 <div id="app">
+  <header id="editorHeader">
+    <div class="brand"><h1><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
+        <p>有些话，值得点亮一座城</p></div>
+    <div id="headerActions"><button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnReset">恢复默认</button><button id="btnShare">分享</button></div>
+  </header>
   <main id="stageWrap">
     <canvas id="stage" width="960" height="540" role="img" aria-label="天际来信灯光秀"></canvas>
     <button id="btnExitImmersive" hidden aria-controls="panel" title="退出沉浸模式 (H)">退出沉浸</button>
+    <div id="editorFeedback">
+      <div id="textError" aria-live="polite"></div>
+      <div id="statusLine" role="status"></div>
+      <div id="noteLine"></div>
+    </div>
+    <div id="transport" role="group" aria-label="播放控制">
+      <button id="btnPlayPause" data-playing="false" title="播放或暂停" aria-label="▶ 播放">▶ 播放</button>
+      <button id="btnReplay" title="重播 (R)" aria-label="重播">↺ 重播</button>
+      <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度"/>
+      <span id="clock">0.0s / 0.0s</span>
+      <button id="btnImmersive" title="沉浸模式 (H)" aria-label="沉浸" aria-pressed="false">沉浸</button>
+      <button id="btnFullscreen" title="全屏 (F)" aria-label="全屏">全屏</button>
+      <div id="unitLine"></div>
+    </div>
     <!-- recipient play view chrome (M5) -->
     <div id="playChrome" hidden>
       <div id="playProgress"><span id="playProgressFill"></span></div>
@@ -220,41 +370,18 @@ body.play-mode #btnExitImmersive{display:none}
     </div>
   </main>
   <aside id="panel">
-    <button id="sheetHandle" type="button" aria-label="展开或收起编辑面板" aria-expanded="false" aria-controls="panelScroll"></button>
-    <div id="transport">
-      <div class="tRow">
-        <button id="btnPlayPause">▶ 播放</button>
-        <button id="btnReplay" title="重播 (R)">↺ 重播</button>
-        <button id="btnImmersive" title="沉浸模式 (H)" aria-pressed="false">沉浸</button>
-        <button id="btnFullscreen" title="全屏 (F)">全屏</button>
-      </div>
-      <div class="tRow">
-        <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="播放进度"/>
-        <span id="clock">0.0s / 0.0s</span>
-      </div>
-      <div id="unitLine"></div>
-    </div>
+    <nav id="editorNav" aria-label="创作工具">
+      <button type="button" data-pane="write" aria-controls="pane-write" aria-pressed="true"><span class="nav-icon" aria-hidden="true">✎</span><span>写信</span></button>
+      <button type="button" data-pane="scene" aria-controls="pane-scene" aria-pressed="false"><span class="nav-icon" aria-hidden="true">▧</span><span>场景</span></button>
+      <button type="button" data-pane="motion" aria-controls="pane-motion" aria-pressed="false"><span class="nav-icon" aria-hidden="true">✧</span><span>演绎</span></button>
+    </nav>
     <div id="panelScroll">
-      <header class="brand">
-        <h1><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
-        <p>有些话，值得点亮一座城</p>
-        <button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button>
-      </header>
-
-      <details class="group" open>
-        <summary>文字</summary>
+      <button id="sheetHandle" type="button" aria-label="收起编辑面板" aria-controls="panelScroll" hidden></button>
+      <section id="pane-write" data-editor-pane="write" aria-labelledby="writeHeading">
+        <h2 id="writeHeading" class="paneHeading">写信</h2>
         <label class="flabel" for="text">想要点亮的话</label>
-        <textarea id="text" rows="3" placeholder="例如：我想你了"></textarea>
-        <div class="fieldMeta"><span id="textError"></span><span id="charCount"></span></div>
-      </details>
-
-      <details class="group" open>
-        <summary>主题</summary>
-        <div id="themeGrid" role="group" aria-label="主题"></div>
-      </details>
-
-      <details class="group" open>
-        <summary>动画</summary>
+        <textarea id="text" rows="3" placeholder="例如：我想你了" aria-describedby="textError"></textarea>
+        <div class="fieldMeta"><span id="charCount"></span></div>
         <label class="flabel" for="pbMode">播放模式</label>
         <select id="pbMode">
           <option value="per-char">逐字</option>
@@ -263,69 +390,26 @@ body.play-mode #btnExitImmersive{display:none}
           <option value="per-line">逐句</option>
           <option value="scroll">滚动</option>
         </select>
-        <label class="flabel" for="preset">动画预设</label>
-        <select id="preset"></select>
-        <div class="row2">
-          <div><label class="flabel" for="enterFx">入场效果</label><select id="enterFx"></select></div>
-          <div><label class="flabel" for="holdFx">停留效果</label><select id="holdFx"></select></div>
-        </div>
-        <div class="row2">
-          <div><label class="flabel" for="exitFx">退场效果</label><select id="exitFx"></select></div>
-          <div><label class="flabel" for="speed">播放速度</label>
-            <select id="speed">
-              <option value="0.5">0.5×</option>
-              <option value="0.75">0.75×</option>
-              <option value="1">1×</option>
-              <option value="1.25">1.25×</option>
-              <option value="1.5">1.5×</option>
-              <option value="2">2×</option>
-            </select>
-          </div>
-        </div>
-        <label class="flabel" for="enterMs">入场时长 <span class="rangeVal" id="enterMsVal"></span></label>
-        <div class="rangeRow"><input id="enterMs" type="range" min="200" max="4000" step="100"/></div>
-        <label class="flabel" for="holdMs">停留时长 <span class="rangeVal" id="holdMsVal"></span></label>
-        <div class="rangeRow"><input id="holdMs" type="range" min="200" max="4000" step="100"/></div>
-        <label class="flabel" for="exitMs">退场时长 <span class="rangeVal" id="exitMsVal"></span></label>
-        <div class="rangeRow"><input id="exitMs" type="range" min="200" max="4000" step="100"/></div>
-        <div class="row2">
-          <div><label class="flabel" for="scrollDir">滚动方向</label>
+        <details class="group advanced" id="writeAdvanced">
+          <summary>更多设置</summary>
+          <label class="flabel" for="scrollDir">滚动方向</label>
             <select id="scrollDir">
               <option value="rtl">右 → 左</option>
               <option value="ltr">左 → 右</option>
               <option value="btt">下 → 上</option>
               <option value="ttb">上 → 下</option>
             </select>
-          </div>
-          <div><label class="flabel" for="separator">分段分隔符</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/></div>
-        </div>
-        <label class="checkRow"><input id="loop" type="checkbox"/> 循环播放</label>
-      </details>
-
-      <details class="group" open>
-        <summary>城市</summary>
-        <label class="flabel" for="layout">城市布局</label>
-        <select id="layout">
-          <option value="auto">自动推荐</option>
-          <option value="single-tower">单栋</option>
-          <option value="twin-towers">双子塔</option>
-          <option value="continuous-group">连续楼群</option>
-          <option value="skyline">天际线</option>
-        </select>
-        <div class="row2">
-          <div><label class="flabel" for="seed">城市种子</label><input id="seed" type="number"/></div>
-          <div><label class="flabel">&nbsp;</label><button id="btnRandomSeed" style="width:100%">🎲 随机一座城</button></div>
-        </div>
-        <label class="flabel" for="buildingCount">建筑数量 <span class="rangeVal" id="buildingCountVal"></span></label>
-        <div class="rangeRow"><input id="buildingCount" type="range" min="4" max="40" step="1"/></div>
-      </details>
-
-      <details class="group" open>
-        <summary>画面</summary>
+          <label class="flabel" for="separator">分段分隔符</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/>
+        </details>
+        <p class="hint">快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式<br/>草稿会自动保存在这台设备上；链接会随编辑实时更新，复制地址栏即可分享。</p>
+      </section>
+      <section id="pane-scene" data-editor-pane="scene" aria-labelledby="sceneHeading" hidden>
+        <h2 id="sceneHeading" class="paneHeading">场景</h2>
+        <h3 class="fieldHeading">主题</h3>
+        <div id="themeGrid" role="group" aria-label="主题"></div>
         <div class="flabel" id="aspectLabel">画幅</div>
         <div id="aspectSeg" role="group" aria-labelledby="aspectLabel"></div>
-        <div class="row2">
-          <div><label class="flabel" for="weatherKind">天气</label>
+        <label class="flabel" for="weatherKind">天气</label>
             <select id="weatherKind">
               <option value="auto">主题默认</option>
               <option value="clear">晴空</option>
@@ -334,8 +418,55 @@ body.play-mode #btnExitImmersive{display:none}
               <option value="snow">落雪</option>
               <option value="fog">薄雾</option>
             </select>
-          </div>
-          <div><label class="flabel" for="camera">镜头</label>
+        <label class="flabel" for="weatherIntensity">天气强度 <span class="rangeVal" id="weatherIntensityVal"></span></label>
+        <div class="rangeRow"><input id="weatherIntensity" type="range" min="0" max="1" step="0.05"/></div>
+        <details class="group advanced" id="sceneAdvanced">
+          <summary>更多设置</summary>
+          <label class="flabel" for="layout">城市布局</label>
+        <select id="layout">
+          <option value="auto">自动推荐</option>
+          <option value="single-tower">单栋</option>
+          <option value="twin-towers">双子塔</option>
+          <option value="continuous-group">连续楼群</option>
+          <option value="skyline">天际线</option>
+        </select>
+          <div class="row2">
+          <div><label class="flabel" for="seed">城市种子</label><input id="seed" type="number"/></div>
+          <div><label class="flabel">&nbsp;</label><button id="btnRandomSeed" style="width:100%">🎲 随机一座城</button></div>
+        </div>
+          <label class="flabel" for="buildingCount">建筑数量 <span class="rangeVal" id="buildingCountVal"></span></label>
+        <div class="rangeRow"><input id="buildingCount" type="range" min="4" max="40" step="1"/></div>
+          <label class="flabel" for="textColor">文字颜色</label>
+        <div class="colorRow">
+          <input id="textColor" type="color" value="#ffe9b0"/>
+          <span id="textColorNow"></span>
+          <button id="btnTextColorReset">跟随主题</button>
+        </div>
+          <label class="flabel" for="quality">画质</label>
+            <select id="quality">
+              <option value="auto">自动</option>
+              <option value="high">高</option>
+              <option value="medium">中</option>
+              <option value="low">低</option>
+            </select>
+          <label class="checkRow" style="margin-top:4px"><input id="lowMotion" type="checkbox"/> 低动态模式</label>
+          <div id="metaLine" class="hint"></div>
+        </details>
+      </section>
+      <section id="pane-motion" data-editor-pane="motion" aria-labelledby="motionHeading" hidden>
+        <h2 id="motionHeading" class="paneHeading">演绎</h2>
+        <label class="flabel" for="preset">动画预设</label>
+        <select id="preset"></select>
+        <label class="flabel" for="speed">播放速度</label>
+            <select id="speed">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+        <label class="flabel" for="camera">镜头</label>
             <select id="camera">
               <option value="auto">主题默认</option>
               <option value="fixed">固定</option>
@@ -344,41 +475,20 @@ body.play-mode #btnExitImmersive{display:none}
               <option value="pan">横移</option>
               <option value="rise">升降</option>
             </select>
-          </div>
-        </div>
-        <label class="flabel" for="weatherIntensity">天气强度 <span class="rangeVal" id="weatherIntensityVal"></span></label>
-        <div class="rangeRow"><input id="weatherIntensity" type="range" min="0" max="1" step="0.05"/></div>
-        <div class="row2">
-          <div><label class="flabel" for="quality">画质</label>
-            <select id="quality">
-              <option value="auto">自动</option>
-              <option value="high">高</option>
-              <option value="medium">中</option>
-              <option value="low">低</option>
-            </select>
-          </div>
-          <div><label class="flabel">动态</label>
-            <label class="checkRow" style="margin-top:4px"><input id="lowMotion" type="checkbox"/> 低动态模式</label>
-          </div>
-        </div>
-        <label class="flabel" for="textColor">文字颜色</label>
-        <div class="colorRow">
-          <input id="textColor" type="color" value="#ffe9b0"/>
-          <span id="textColorNow"></span>
-          <button id="btnTextColorReset">跟随主题</button>
-        </div>
-      </details>
-
-      <div class="panelFooter">
-        <div id="metaLine"></div>
-        <div id="noteLine"></div>
-        <div id="statusLine" role="status"></div>
-        <div class="tRow">
-          <button id="btnShare">分享</button>
-          <button id="btnReset">恢复默认</button>
-        </div>
-        <p class="hint">快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式<br/>草稿会自动保存在这台设备上；链接会随编辑实时更新，复制地址栏即可分享。</p>
-      </div>
+        <label class="checkRow"><input id="loop" type="checkbox"/> 循环播放</label>
+        <details class="group advanced" id="motionAdvanced">
+          <summary>更多设置</summary>
+          <label class="flabel" for="enterFx">入场效果</label><select id="enterFx"></select>
+          <label class="flabel" for="enterMs">入场时长 <span class="rangeVal" id="enterMsVal"></span></label>
+        <div class="rangeRow"><input id="enterMs" type="range" min="200" max="4000" step="100"/></div>
+          <label class="flabel" for="holdFx">停留效果</label><select id="holdFx"></select>
+          <label class="flabel" for="holdMs">停留时长 <span class="rangeVal" id="holdMsVal"></span></label>
+        <div class="rangeRow"><input id="holdMs" type="range" min="200" max="4000" step="100"/></div>
+          <label class="flabel" for="exitFx">退场效果</label><select id="exitFx"></select>
+          <label class="flabel" for="exitMs">退场时长 <span class="rangeVal" id="exitMsVal"></span></label>
+        <div class="rangeRow"><input id="exitMs" type="range" min="200" max="4000" step="100"/></div>
+        </details>
+      </section>
     </div>
   </aside>
 </div>

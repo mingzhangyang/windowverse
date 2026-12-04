@@ -1,3 +1,4 @@
+import { openEditorPane } from "./helpers";
 import { test, expect } from "@playwright/test";
 import { decodeShowConfig } from "../../src/sharing/codec/codec";
 
@@ -9,8 +10,11 @@ test("editor loads with stage, transport and all control groups", async ({ page 
   await expect(page.locator("#seek")).toBeVisible();
   await expect(page.locator("#themeGrid .theme-card")).toHaveCount(6);
   await expect(page.locator("#aspectSeg button")).toHaveCount(4);
-  await expect(page.locator("#preset")).toBeVisible();
+  await expect(page.locator("#pane-scene")).toBeHidden();
+  await openEditorPane(page, "scene");
   await expect(page.locator("#weatherKind")).toBeVisible();
+  await openEditorPane(page, "motion");
+  await expect(page.locator("#preset")).toBeVisible();
   await expect(page.locator("#camera")).toBeVisible();
 });
 
@@ -19,8 +23,11 @@ test("mobile viewport collapses the panel into a bottom sheet", async ({ page })
   await page.goto("/");
   await expect(page.locator("#stage")).toBeVisible();
   await expect(page.locator("#btnPlayPause")).toBeVisible();
-  await page.locator("#sheetHandle").click();
+  await expect(page.locator("#panelScroll")).toBeHidden();
+  await openEditorPane(page, "write");
   await expect(page.locator("#text")).toBeVisible();
+  await page.locator('[data-pane="write"]').click();
+  await expect(page.locator("#panelScroll")).toBeHidden();
 });
 
 test("share sheet offers link variants, QR and poster export", async ({ page }) => {

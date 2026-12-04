@@ -20,7 +20,7 @@ test.describe("English browser", () => {
     await editorReady(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page).toHaveTitle(/^SkyLetter/);
-    await expect(page.locator("details.group > summary").first()).toHaveText("Text");
+    await expect(page.locator("#writeHeading")).toHaveText("Write");
     await expect(page.locator("#btnShare")).toHaveText("Share");
     await expect(page.locator("#btnPlayPause")).toHaveText(/Pause|Play/);
     await expect(page.locator("#unitLine")).toContainText("Lighting:");
@@ -37,7 +37,7 @@ test.describe("English browser", () => {
     await expect(toggle).toHaveText("中文");
     await toggle.click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
-    await expect(page.locator("details.group > summary").first()).toHaveText("文字");
+    await expect(page.locator("#writeHeading")).toHaveText("写信");
     await expect(page.locator("#btnShare")).toHaveText("分享");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("午夜鎏金");
     await expect(page.locator("#unitLine")).toContainText("正在点亮");
