@@ -448,7 +448,8 @@ html[lang="en"] .paneHeading,html[lang="en"] #shareSheet h2{letter-spacing:0}
   .export-section .poster-export{display:grid;grid-template-columns:minmax(0,1fr)}
   .poster-export button{width:100%}
 }
-@media (min-width:600px) and (max-width:950px) and (max-height:540px) and (orientation:landscape){
+/* Compact columns depend on available stage width, not viewport height. */
+@media (min-width:600px) and (max-width:950px) and (orientation:landscape){
   :root{--header-h:calc(52px + env(safe-area-inset-top))}
   #app{grid-template-columns:minmax(0,1fr) clamp(236px,35vw,328px)}
   #editorHeader{padding-top:env(safe-area-inset-top)}
@@ -458,9 +459,13 @@ html[lang="en"] .paneHeading,html[lang="en"] #shareSheet h2{letter-spacing:0}
   body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen){padding-top:4px;padding-left:max(4px,env(safe-area-inset-left));padding-right:4px}
   body.play-mode #app,body.immersive #app{grid-template-columns:minmax(0,1fr)}
 }
-body.keyboard-editing:not(.immersive):not(.play-mode){overflow-y:auto}
-body.keyboard-editing:not(.immersive):not(.play-mode) #app{min-height:460px}
-body.keyboard-editing #panel{max-height:min(258px,calc(max(460px,var(--app-height)) * .57))}
+/* Only the Dock needs an extended page to keep the stage and sheet reachable.
+   In side-panel mode the app fits the visible viewport and the panel scrolls. */
+@media (max-width:760px) and (orientation:portrait), (max-width:599px){
+  body.keyboard-editing:not(.immersive):not(.play-mode){overflow-y:auto}
+  body.keyboard-editing:not(.immersive):not(.play-mode) #app{min-height:460px}
+  body.keyboard-editing #panel{max-height:min(258px,calc(max(460px,var(--app-height)) * .57))}
+}
 body.keyboard-editing #panelScroll{overscroll-behavior:auto}
 @keyframes chrome-in{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @keyframes sheet-in{from{opacity:.6;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
