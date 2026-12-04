@@ -29,7 +29,7 @@ Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapp
 Boots when the route carries the play flag (`src/app/playView.ts`):
 - No editor panel; the show autoplays immediately (there is no audio, so no muted-autoplay constraint applies).
 - `prefers-reduced-motion` (or the config's own `lowMotion`) starts it **paused** behind a big play button.
-- Minimal chrome: tap the stage to play/pause, replay, fullscreen, a progress hairline, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
+- U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot; tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
 - CTA 「我也来点亮一座城 ✦」 reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots).
 - A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
 
@@ -73,7 +73,31 @@ With the bundled font (browser, Chromium), links carry snapshots only for uncove
 `src/sharing/qr/qr.ts` is a vendored, dependency-free QR encoder (byte mode, ECC level M, automatic version 1–40, penalty-scored mask selection). The level-M RS block table and alignment positions are QR-spec data transcribed from qrcode-generator 1.4.4 (MIT, Kazuhiko Arase) with attribution in the file header. Verification: structural tests (finder/timing/format-info BCH/version-info BCH), zero-syndrome checks on every RS block, and an authoring-time independent decode of rendered codes with jsQR — including the full-length 1707-char default play link (version 34), which decoded byte-exact. If a link ever exceeds V40-M capacity, the share sheet hides the QR and says so (「链接过长，二维码不可用，请复制链接分享」).
 
 ## Poster
-「保存海报」 composes the **current stage frame** into 1080×1350 (4:5) or 1080×1080 (1:1): frame cover-cropped on top, then the show text's first line (serif), the tagline, the brand, and a white QR card (play link) with 「扫码看灯光秀」. Layout is a pure function (`src/sharing/poster.ts`, unit-tested for bounds/overlaps); export is a PNG download via `canvas.toBlob`.
+「保存海报」 composes the fixed stage capture shown at the top of the Send dialog into 1080×1350 (4:5) or 1080×1080 (1:1). A restrained gallery preserves the complete original aspect instead of cropping it; the first-line headline, tagline, brand, public site host and optional white recipient QR card are laid out below. Layout is pure and unit-tested for bounds/overlaps; export is PNG via canvas.toBlob.
 
 ## Meta / OG
 `index.html` carries static OG/Twitter meta (title/description/theme-color) with `og:image` → `/og-image.jpg` (plus `og:image:type/width/height/alt`), a branded 1200×630 JPEG (q85, ~76 KB — CI fails the build above 200 KiB) generated from a real engine frame by `scripts/render-m5.mjs` and committed under `public/` (Vite copies it to the dist root). Crawlers need absolute URLs: `vite.config.ts` rewrites both image tags to absolute URLs on the production origin (`https://skyletter.orangely.xyz`, overridable with `SITE_URL`) and adds `og:url` plus `<link rel="canonical">`, as the preferred host for search engines. Canonical is a signal, not an exclusion: the `*.pages.dev` host is also kept out with `X-Robots-Tag: noindex` (`public/_headers`) and a 301 redirect (docs/DEPLOY.md). `robots.txt` and `sitemap.xml` are generated at build time from the same origin.
+
+
+## U4 — send a letter
+
+The Send button opens the existing share dialog, with the recipient link
+as default, an editable-copy alternative, a link-access note (anyone with
+the link can open it), and an exact recipient preview in a new tab. The
+preview always targets the play link regardless of selected copy variant.
+No account, delivery receipt, server posting or access restriction is added.
+The original link/snapshot length warning and QR fallback remain.
+
+Current stage pixels are captured once when link generation completes.
+That same canvas is the preview and poster source and is released on close;
+current-frame image and recording exports retain their existing semantics.
+Posters keep the entire frame and contain the public host, not the encoded
+message in the footer. Maximum-version QR has room for two physical pixels
+per module including the quiet zone; if no QR is encodable the text uses
+the full available width and no empty QR card is printed.
+
+Recipient autoplay and reduced-motion paused startup remain. A dedicated
+measured stage slot keeps header/footer outside the artwork, including
+portrait screens and fullscreen. The edit CTA retains the exact payload;
+a render failure shows a friendly error. All original routes and codecs
+remain compatible.

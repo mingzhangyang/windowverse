@@ -115,6 +115,18 @@ export const HTML_EN: Record<string, string> = {
   "恢复默认": "Reset to default",
   "快捷键：空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式": "Shortcuts: Space play / pause · ← → back / forward 5 s · R replay · F fullscreen · H focus mode",
   "草稿会自动保存在这台设备上；链接会随编辑实时更新，复制地址栏即可分享。": "Drafts are saved on this device automatically. The address bar link updates as you edit, so you can share it as is.",
+  // U4 letter presentation
+  "寄出": "Send",
+  "一封来自城市的信": "A letter from the city",
+  "寄出这封信": "Send this letter",
+  "此刻的城市": "The city, at this moment",
+  "收件人预览": "Preview recipient view",
+  "暂时无法预览海报，链接仍可寄出。": "Poster preview unavailable; you can still share the link.",
+  "寄给对方": "Send to someone",
+  "持有链接的人都可以打开这封信。": "Anyone with the link can open this letter.",
+  "扫码收信": "Scan to open",
+  "保存作品": "Keep a copy",
+  "海报保留上方预览的完整画幅。": "The poster preserves the full frame shown above.",
   // share sheet
   "分享这场灯光秀": "Share this light show",
   "关闭分享面板": "Close the share panel",
@@ -127,6 +139,7 @@ export const HTML_EN: Record<string, string> = {
   "复制链接": "Copy link",
   "系统分享…": "Share…",
   "扫码在手机上看播放页": "Scan to watch on your phone",
+  "屏幕太窄，无法完整显示二维码，请复制链接分享。": "Not enough room to show the full QR code; copy the link instead.",
   "链接过长，二维码不可用，请复制链接分享": "The link is too long for a QR code; copy the link instead.",
   "海报尺寸": "Poster size",
   "海报 4:5 · 1080×1350": "Poster 4:5 · 1080×1350",
@@ -192,6 +205,12 @@ export const MESSAGES = {
 
   // share sheet
   shareGenerating: { zh: "正在生成链接…", en: "Creating link…" },
+  sharePlayHint: { zh: "对方打开即可欣赏，无需编辑。", en: "Opens directly in the viewing experience." },
+  shareEditHint: { zh: "对方可以打开并编辑自己的副本。", en: "Opens an editable copy for the recipient." },
+  recipientPlay: { zh: "播放", en: "Play" },
+  recipientPause: { zh: "暂停", en: "Pause" },
+  recipientRenderFailed: { zh: "暂时无法点亮这座城市。请刷新页面重试，或打开编辑器。", en: "The city couldn't light up. Refresh to try again, or open the editor." },
+  posterKicker: { zh: "一封来自城市的信", en: "A letter from the city" },
   shareNotLoaded: { zh: "当前演出尚未加载", en: "the show hasn't finished loading" },
   shareFailed: { zh: "无法生成分享链接：{error}", en: "Couldn't create a share link: {error}" },
   copied: { zh: "已复制", en: "Copied" },
@@ -216,7 +235,7 @@ export const MESSAGES = {
   playEmpty: { zh: "这封天际来信打不开：链接里没有演出内容。", en: "This SkyLetter can't be opened: the link has no show in it." },
 
   // poster
-  posterTagline: { zh: "有 些 话 ， 值 得 点 亮 一 座 城", en: "Some words deserve a whole city's light" },
+  posterTagline: { zh: "有些话，值得点亮一座城", en: "Some words deserve a whole city's light" },
   posterQrCaption: { zh: "扫码看灯光秀", en: "Scan to watch" },
 
   // effect names

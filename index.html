@@ -341,6 +341,109 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
   #presetGrid .preset-card { min-height: 66px; }
 }
 
+
+/* U4: the letter and its artwork, with chrome outside the picture. */
+body.play-mode #stageWrap { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto;
+  place-items:stretch; gap:0; padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background:#080b12; overflow:hidden; }
+body.play-mode #stageWrap > #stage { display:none; }
+#playLetterHeader { grid-column:1; grid-row:1; width:100%; max-width:900px; justify-self:center;
+  text-align:center; min-width:0; padding:18px 18px 12px; }
+#playBrand { margin:0; color:var(--accent); font-weight:500; font-size:12px; letter-spacing:.12em; }
+.letter-kicker { color:var(--muted); font-size:11px; letter-spacing:.13em; margin:0; line-height:1.5; }
+html[lang="en"] .letter-kicker { letter-spacing:.035em; }
+#playLetterHeader .letter-kicker { margin-top:8px; }
+#playTitle { display:block; margin:6px auto 0; max-width:100%;
+  font:500 clamp(15px,2.2vw,22px)/1.5 Georgia,"Songti SC",serif;
+  color:var(--text); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#playStageSlot { grid-column:1; grid-row:2; position:relative; display:grid; place-items:center;
+  min-width:0; min-height:0; overflow:hidden; }
+#playStageSlot #stage { max-width:100%; max-height:100%; border-radius:3px; box-shadow:none; cursor:pointer; }
+#playStageSlot #bigPlay { width:68px; height:68px; background:#101721e8; color:var(--accent);
+  border:1px solid var(--accent); font-size:25px; }
+#playChrome { grid-column:1; grid-row:3; position:relative; inset:auto; z-index:1;
+  width:min(100%,680px); min-width:0; justify-self:center; background:none;
+  padding:8px 16px calc(10px + env(safe-area-inset-bottom)); }
+#playProgress { margin:0 0 8px; background:#ffffff18; height:2px; }
+.playBar { display:block; min-width:0; }
+.playBtns { display:grid; grid-template-columns:44px 44px auto minmax(0,1fr); align-items:center; gap:6px; }
+.playBtns button { background:transparent; border:1px solid #ffffff19; color:var(--muted);
+  min-height:44px; min-width:44px; padding:8px 10px; }
+#playToggle { color:var(--accent); }
+#playCta { justify-content:center; min-width:0; background:#ffffff05; border:1px solid #ffffff25;
+  font-size:13px; color:var(--accent); text-align:center; padding:4px 8px; white-space:normal; overflow-wrap:anywhere; }
+body.play-mode #loadingOverlay { z-index:8; }
+body.play-mode #playError { z-index:9; }
+body.play-mode #stageWrap:fullscreen { padding:0; background:#000; }
+body.play-mode #stageWrap:fullscreen #playLetterHeader { display:none; }
+@media (prefers-reduced-motion:reduce) { #playProgressFill { transition:none; } }
+
+/* U4: a send-first modal, with one scroll container and no extra dialogs. */
+#shareSheet { grid-template-rows:minmax(0,1fr);
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
+#shareSheet .sheetCard { width:min(100%,520px); max-height:100%; min-height:0; background:#11151e;
+  border-color:#ffffff1a; border-radius:18px; padding:20px; overscroll-behavior:contain; scrollbar-width:thin; }
+#shareSheet .sheetHead { gap:12px; margin:0 0 18px; }
+#shareSheet .sheetHead h2 { margin:3px 0 0; font-size:21px; font-weight:500; letter-spacing:.035em; }
+#shareClose { background:transparent; color:var(--muted); border:1px solid transparent; }
+#shareLetter { display:grid; grid-template-columns:minmax(100px,.9fr) minmax(0,1.1fr); gap:14px; align-items:center;
+  background:#0a0e16; border:1px solid #ffffff14; border-radius:12px; padding:12px; margin-bottom:18px; }
+.letter-artwork { position:relative; aspect-ratio:16/10; min-width:0; overflow:hidden; background:#080b12; border-radius:5px; }
+#shareArtwork { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:contain; }
+.letter-copy { min-width:0; }
+#shareLetterTitle { margin:4px 0; font:500 16px/1.5 Georgia,"Songti SC",serif; overflow-wrap:anywhere; }
+#sharePreview { display:inline-flex; align-items:center; min-height:44px; min-width:44px; color:var(--accent);
+  font-size:12px; text-decoration:underline; text-underline-offset:4px; }
+.shareSection h3 { margin:0; color:var(--text); font-size:13px; font-weight:600; }
+.shareSection .segRow { margin:10px 0 6px; gap:6px; }
+.shareSection .segRow .seg { min-height:44px; background:#151a24; border-color:#ffffff10; }
+.shareSection .segRow .seg.active { border-color:var(--accent); color:var(--accent); background:#e5c38c0c; }
+.share-help { margin:6px 0 10px; font-size:12px; line-height:1.5; color:var(--muted); }
+#shareLinkText,#shareUrlFallback { font-size:12px; min-height:44px; }
+.send-actions #shareCopy { flex:1; background:var(--accent); color:#241b10; border-color:var(--accent); font-weight:600; min-height:44px; }
+.send-actions #shareNative { flex:1; min-height:44px; }
+#qrBlock { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:16px; text-align:left;
+  padding:10px; margin:12px 0 0; border:1px solid #ffffff12; border-radius:10px; container:send-qr / inline-size; overflow-x:auto; }
+/* Never shrink the module-aligned width assigned by openShareSheet. */
+#qrBlock canvas { display:block; flex:none; width:196px; height:auto; image-rendering:pixelated; background:white; border-radius:0; }
+.qr-copy { flex:1 1 120px; min-width:0; }
+#qrBlock .qr-size-note { display:none; margin:0; }
+@container send-qr (width < 332px) {
+  #qrBlock .qr-copy { flex-basis:100%; text-align:center; }
+}
+@container send-qr (width < 196px) {
+  #qrBlock canvas, #qrBlock .qr-copy { display:none; }
+  #qrBlock .qr-size-note { display:block; }
+}
+.qr-heading { margin:0; color:var(--text); font-weight:500; font-size:13px; }
+.qrCaption { margin:6px 0 0; font-size:12px; line-height:1.5; }
+.export-section { border-top:1px solid #ffffff18; margin-top:20px; padding-top:16px; }
+.export-section .tRow { gap:6px; margin:8px 0; }
+.export-section .tRow select { min-height:44px; font-size:12px; padding-inline:6px; }
+.export-section .tRow button { min-height:44px; background:#171c26; border-color:#ffffff18; font-size:13px; padding-inline:9px; }
+#shareStatus { position:sticky; bottom:0; background:#11151e; color:var(--accent); line-height:1.5; margin:8px 0 0;
+  padding:8px 0 0; overflow-wrap:anywhere; }
+#shareStatus:empty { padding:0; min-height:0; }
+@media (max-width:760px) {
+  #shareSheet .sheetCard { padding:14px; border-radius:14px; }
+  #shareLetter { gap:10px; padding:10px; }
+  #playLetterHeader { padding:14px 12px 10px; }
+  #playChrome { padding-inline:10px; }
+  #playCta { font-size:12px; }
+}
+@media (max-width:350px) {
+  #shareSheet .sheetCard { padding:12px; }
+  #shareLetter { grid-template-columns:minmax(88px,.85fr) minmax(0,1.15fr); }
+  #playChrome { padding-inline:6px; }
+  .playBtns { gap:4px; }
+  .playBtns button { padding-inline:7px; }
+}
+@media (max-height:420px) {
+  #playLetterHeader { padding:5px 12px; }
+  #playLetterHeader .letter-kicker { display:none; }
+  #playTitle { margin-top:2px; font-size:13px; }
+  #playChrome { padding-top:4px; padding-bottom:calc(4px + env(safe-area-inset-bottom)); }
+}
 </style>
 </head>
 <body>
@@ -352,7 +455,7 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
   <header id="editorHeader">
     <div class="brand"><h1><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
         <p>有些话，值得点亮一座城</p></div>
-    <div id="headerActions"><button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnReset">恢复默认</button><button id="btnShare">分享</button></div>
+    <div id="headerActions"><button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnReset">恢复默认</button><button id="btnShare">寄出</button></div>
   </header>
   <main id="stageWrap">
     <canvas id="stage" width="960" height="540" role="img" aria-label="天际来信灯光秀"></canvas>
@@ -371,12 +474,18 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
       <button id="btnFullscreen" title="全屏 (F)" aria-label="全屏">全屏</button>
       <div id="unitLine"></div>
     </div>
-    <!-- recipient play view chrome (M5) -->
+    <!-- U4: recipient artwork and chrome occupy separate grid rows. -->
+    <header id="playLetterHeader" hidden>
+      <h1 id="playBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
+      <p class="letter-kicker">一封来自城市的信</p>
+      <p id="playTitle" dir="auto"></p>
+    </header>
+    <div id="playStageSlot" hidden>
+      <button id="bigPlay" hidden aria-label="播放">▶</button>
+    </div>
     <div id="playChrome" hidden>
-      <div id="playProgress"><span id="playProgressFill"></span></div>
+      <div id="playProgress" role="progressbar" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="playProgressFill"></span></div>
       <div class="playBar">
-        <h1 id="playBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
-        <span id="playTitle"></span>
         <span class="playBtns">
           <button id="playToggle" aria-label="播放或暂停">⏸</button>
           <button id="playReplay" aria-label="重播">↺</button>
@@ -385,7 +494,6 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
         </span>
       </div>
     </div>
-    <button id="bigPlay" hidden aria-label="播放">▶</button>
     <div id="playError" hidden>
       <div class="playErrorCard">
         <h1 class="playErrorBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
@@ -540,54 +648,73 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
     </div>
   </aside>
 </div>
-<!-- share sheet (M5) -->
-<div id="shareSheet" hidden role="dialog" aria-modal="true" aria-label="分享这场灯光秀">
+<!-- U4: one send surface, link actions first, export tools second. -->
+<div id="shareSheet" hidden role="dialog" aria-modal="true" aria-labelledby="shareHeading">
   <div class="sheetCard">
     <div class="sheetHead">
-      <h2>分享这场灯光秀</h2>
+      <div><p class="letter-kicker">天际来信 · SkyLetter</p><h2 id="shareHeading">寄出这封信</h2></div>
       <button id="shareClose" aria-label="关闭分享面板">✕</button>
     </div>
-    <div class="segRow" role="group" aria-label="链接类型">
-      <button id="shareVariantPlay" class="seg active" aria-pressed="true">播放链接</button>
-      <button id="shareVariantEdit" class="seg" aria-pressed="false">编辑链接</button>
+    <div id="shareLetter" hidden>
+      <div class="letter-artwork"><canvas id="shareArtwork" width="1" height="1" aria-hidden="true" hidden></canvas></div>
+      <div class="letter-copy">
+        <p class="letter-kicker">此刻的城市</p>
+        <p id="shareLetterTitle" dir="auto"></p>
+        <a id="sharePreview" target="_blank" rel="noopener noreferrer" hidden>收件人预览</a>
+        <p id="shareArtworkNote" class="share-help" hidden>暂时无法预览海报，链接仍可寄出。</p>
+      </div>
     </div>
-    <input id="shareLinkText" type="text" readonly aria-label="分享链接"/>
-    <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
-    <p id="shareSnapshotNote" class="shareNote" hidden>链接过长，已省略字形快照，不同设备字体可能略有差异</p>
-    <div class="tRow">
-      <button id="shareCopy">复制链接</button>
-      <button id="shareNative" hidden>系统分享…</button>
-    </div>
+    <section class="shareSection" aria-labelledby="sendHeading">
+      <h3 id="sendHeading">寄给对方</h3>
+      <div class="segRow" role="group" aria-label="链接类型">
+        <button id="shareVariantPlay" class="seg active" aria-pressed="true">播放链接</button>
+        <button id="shareVariantEdit" class="seg" aria-pressed="false">编辑链接</button>
+      </div>
+      <p id="shareVariantHint" class="share-help"></p>
+      <input id="shareLinkText" type="text" readonly aria-label="分享链接"/>
+      <input id="shareUrlFallback" type="text" aria-label="手动复制分享链接" readonly hidden/>
+      <p id="shareSnapshotNote" class="shareNote" hidden>链接过长，已省略字形快照，不同设备字体可能略有差异</p>
+      <div class="tRow send-actions">
+        <button id="shareCopy">复制链接</button>
+        <button id="shareNative" hidden>系统分享…</button>
+      </div>
+      <p class="share-help">持有链接的人都可以打开这封信。</p>
+      <div id="qrBlock" hidden>
+        <canvas id="shareQr" width="196" height="196" aria-hidden="true"></canvas>
+        <div class="qr-copy"><p class="qr-heading">扫码收信</p><p class="qrCaption">扫码在手机上看播放页</p></div>
+        <p class="shareNote qr-size-note">屏幕太窄，无法完整显示二维码，请复制链接分享。</p>
+      </div>
+      <p id="qrUnavailable" class="shareNote" hidden>链接过长，二维码不可用，请复制链接分享</p>
+    </section>
+    <section class="shareSection export-section" aria-labelledby="exportHeading">
+      <h3 id="exportHeading">保存作品</h3>
+      <p class="share-help">海报保留上方预览的完整画幅。</p>
+      <div class="tRow">
+        <select id="posterSize" aria-label="海报尺寸">
+          <option value="4:5">海报 4:5 · 1080×1350</option>
+          <option value="1:1">海报 1:1 · 1080×1080</option>
+        </select>
+        <button id="sharePoster">保存海报</button>
+      </div>
+      <div class="tRow">
+        <select id="exportScale" aria-label="帧图倍率">
+          <option value="1">帧图 ×1</option>
+          <option value="2">帧图 ×2</option>
+        </select>
+        <select id="exportFormat" aria-label="帧图格式">
+          <option value="png">PNG</option>
+          <option value="jpeg">JPG</option>
+        </select>
+        <button id="shareFrame">导出当前帧</button>
+      </div>
+      <div class="tRow">
+        <button id="shareRecord" style="flex:1">录制演出</button>
+        <button id="recordCancel" hidden>取消录制</button>
+      </div>
+      <p id="recordProgress" class="shareNote" role="status"></p>
+      <p id="recordNote" class="shareNote" hidden>此浏览器不支持录制（部分浏览器缺少 MediaRecorder），可用帧图 / 海报导出。</p>
+    </section>
     <div id="shareStatus" role="status"></div>
-    <div id="qrBlock">
-      <canvas id="shareQr" width="184" height="184"></canvas>
-      <p class="qrCaption">扫码在手机上看播放页</p>
-    </div>
-    <p id="qrUnavailable" class="shareNote" hidden>链接过长，二维码不可用，请复制链接分享</p>
-    <div class="tRow">
-      <select id="posterSize" aria-label="海报尺寸">
-        <option value="4:5">海报 4:5 · 1080×1350</option>
-        <option value="1:1">海报 1:1 · 1080×1080</option>
-      </select>
-      <button id="sharePoster">保存海报</button>
-    </div>
-    <div class="tRow">
-      <select id="exportScale" aria-label="帧图倍率">
-        <option value="1">帧图 ×1</option>
-        <option value="2">帧图 ×2</option>
-      </select>
-      <select id="exportFormat" aria-label="帧图格式">
-        <option value="png">PNG</option>
-        <option value="jpeg">JPG</option>
-      </select>
-      <button id="shareFrame">导出当前帧</button>
-    </div>
-    <div class="tRow">
-      <button id="shareRecord" style="flex:1">录制演出</button>
-      <button id="recordCancel" hidden>取消录制</button>
-    </div>
-    <p id="recordProgress" class="shareNote" role="status"></p>
-    <p id="recordNote" class="shareNote" hidden>此浏览器不支持录制（部分浏览器缺少 MediaRecorder），可用帧图 / 海报导出。</p>
   </div>
 </div>
 <script type="module" src="/src/main.ts"></script>

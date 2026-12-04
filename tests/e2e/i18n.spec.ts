@@ -21,7 +21,7 @@ test.describe("English browser", () => {
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page).toHaveTitle(/^SkyLetter/);
     await expect(page.locator("#writeHeading")).toHaveText("Write");
-    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#btnPlayPause")).toHaveText(/Pause|Play/);
     await expect(page.locator("#unitLine")).toContainText("Lighting:");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("Midnight Gold");
@@ -38,7 +38,7 @@ test.describe("English browser", () => {
     await toggle.click();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     await expect(page.locator("#writeHeading")).toHaveText("写信");
-    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("午夜鎏金");
     await expect(page.locator("#unitLine")).toContainText("正在点亮");
     await expect(toggle).toHaveText("EN");
@@ -49,9 +49,9 @@ test.describe("English browser", () => {
     // The choice sticks across reloads, then switches back cleanly.
     await page.reload();
     await editorReady(page);
-    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#btnShare")).toHaveText("寄出");
     await toggle.click();
-    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     expect(await panelCopy(page)).not.toMatch(CJK);
   });
@@ -62,7 +62,7 @@ test.describe("English browser", () => {
     await page.locator("#text").fill("Happy birthday");
     await page.waitForTimeout(600);
     await page.locator("#langToggle").click();
-    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("Happy birthday");
     await page.locator("#btnReset").click();
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
@@ -116,11 +116,11 @@ test.describe("English browser", () => {
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(starterHash);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     await toggle.click();
-    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await expect.poll(() => page.evaluate(() => location.hash)).not.toBe(starterHash);
     await toggle.click();
-    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(starterHash);
     // Forward: the opened link, which a language switch never replaces.
@@ -128,9 +128,9 @@ test.describe("English browser", () => {
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#c=b.AAA");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await toggle.click();
-    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#btnShare")).toHaveText("寄出");
     await toggle.click();
-    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     // ...and Back once more still finds the starter's own entry.
     await page.goBack();
@@ -147,10 +147,10 @@ test.describe("English browser", () => {
     await page.reload();
     await editorReady(page);
     await page.locator("#langToggle").click();
-    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await page.locator("#langToggle").click();
-    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
   });
 
@@ -183,7 +183,7 @@ test.describe("English browser", () => {
     await page.goto("/");
     await editorReady(page);
     await page.locator("#btnShare").click();
-    await expect(page.locator("#shareSheet h2")).toHaveText("Share this light show");
+    await expect(page.locator("#shareSheet h2")).toHaveText("Send this letter");
     await expect(page.locator("#shareCopy")).toHaveText("Copy link");
     await expect(page.locator("#sharePoster")).toHaveText("Save poster");
   });

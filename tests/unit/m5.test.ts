@@ -8,7 +8,7 @@ import { CanvasGlyphSource, EmbeddedGlyphSource, snapshotToMatrix } from "../../
 import { configFromState, stateFromConfig } from "../../src/app/editorState";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { buildBlocks, encodeQr, drawQr, rsCheck, byteCapacity } from "../../src/sharing/qr/qr";
-import { POSTER_SIZES, posterLayout, posterHeadline, coverCrop } from "../../src/sharing/poster";
+import { POSTER_SIZES, posterLayout, posterHeadline, coverCrop, containFrame } from "../../src/sharing/poster";
 
 setCanvasFactory((w, h) => createCanvas(w, h));
 
@@ -289,7 +289,13 @@ describe("poster layout (M5 §11)", () => {
       const L = posterLayout(size.width, size.height);
       const inside = (r: { x: number; y: number; w: number; h: number }) =>
         r.x >= 0 && r.y >= 0 && r.x + r.w <= size.width && r.y + r.h <= size.height;
-      for (const r of [L.image, L.text, L.tagline, L.brand, L.qrCard, L.qr, L.qrCaption]) expect(inside(r)).toBe(true);
+      for (const r of [L.image, L.kicker, L.text, L.tagline, L.brand, L.site, L.qrCard, L.qr, L.qrCaption]) expect(inside(r)).toBe(true);
+      const ordered = [L.image, L.kicker, L.text, L.tagline, L.brand, L.site];
+      for (let i = 1; i < ordered.length; i++) {
+        expect(ordered[i-1]!.y + ordered[i-1]!.h).toBeLessThanOrEqual(ordered[i]!.y);
+      }
+      expect(Math.floor(L.qr.w / (177 + 8))).toBeGreaterThanOrEqual(2);
+      expect(posterLayout(size.width, size.height, false).text.w).toBeGreaterThan(L.text.w);
       // text column and QR card are horizontally disjoint
       expect(L.text.x + L.text.w).toBeLessThanOrEqual(L.qrCard.x);
       expect(L.tagline.x + L.tagline.w).toBeLessThanOrEqual(L.qrCard.x);
@@ -312,6 +318,20 @@ describe("poster layout (M5 §11)", () => {
     const tall = coverCrop(540, 960, { x: 0, y: 0, w: 1080, h: 670 });
     expect(tall.w).toBe(540);
     expect(tall.h).toBeLessThan(960);
+  });
+
+  it("contains the entire frame at all four aspects without stretching", () => {
+    const dst = { x: 56, y: 34, w: 968, h: 500 };
+    for (const [w, h] of [[960, 540], [540, 960], [600, 600], [480, 600]] as const) {
+      const fit = containFrame(w, h, dst);
+      expect(fit.w / fit.h).toBeCloseTo(w / h, 10);
+      expect(fit.x).toBeGreaterThanOrEqual(dst.x - 0.001);
+      expect(fit.y).toBeGreaterThanOrEqual(dst.y - 0.001);
+      expect(fit.x + fit.w).toBeLessThanOrEqual(dst.x + dst.w + 0.001);
+      expect(fit.y + fit.h).toBeLessThanOrEqual(dst.y + dst.h + 0.001);
+      expect(fit.x + fit.w / 2).toBeCloseTo(dst.x + dst.w / 2, 10);
+      expect(fit.y + fit.h / 2).toBeCloseTo(dst.y + dst.h / 2, 10);
+    }
   });
 
   it("posterHeadline takes the first line and truncates by grapheme", () => {
