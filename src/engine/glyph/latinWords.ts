@@ -17,7 +17,7 @@ export interface TextToken {
   /** "latin": a Latin word (+ trailing punctuation); "space": whitespace;
    *  "glyph": any other single grapheme */
   kind: "latin" | "space" | "glyph";
-  /** letters + digits counted for the 6-letter rule (latin tokens only) */
+  /** letters + digits counted for the facade-word limit (latin tokens only) */
   letters: number;
 }
 
@@ -68,4 +68,17 @@ export function longestFacadeWord(text: string): number {
     if (t.kind === "latin" && t.letters <= MAX_FACADE_WORD_LETTERS && t.letters > max) max = t.letters;
   }
   return max;
+}
+
+/** Facade renderings of a Latin word, tried in order when it does not fit:
+ *  the word as written, then its trailing ! ? . , run shortened to the first
+ *  mark, then without the run. Punctuation is not counted as letters, so it
+ *  should not by itself push a short word off the facade into the sky. */
+export function facadeWordCandidates(word: string): string[] {
+  const m = /^(.*?)([!?.,]+)$/su.exec(word);
+  if (!m || !m[1]) return [word];
+  const out = [word];
+  if (m[2]!.length > 1) out.push(m[1] + m[2]![0]);
+  out.push(m[1]);
+  return out;
 }

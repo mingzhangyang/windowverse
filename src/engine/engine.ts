@@ -21,6 +21,7 @@ import {
   type GlyphSnapshot,
 } from "./glyph/glyph";
 import { bundledGlyphReady } from "./glyph/bundledFont";
+import { facadeWordCandidates } from "./glyph/latinWords";
 import { FacadeMapper, mapWord, type MapResult } from "./mapping/mapper";
 import { fireworkAt, planFirework, type FireworkPlan } from "./renderer/fireworks";
 import {
@@ -296,10 +297,17 @@ export class CityLightEngineImpl implements CityLightEngine {
       items.push({ sceneIndex, text, kind: "unit", ...latinWordTiming(segmentTiming(cfg, scene), text) });
     };
     const pushWord = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
-      this.stats.mappings++;
-      const map = mapWord(this.city!, matricesFor(segmentGraphemes(text)).map((m) => trimGlyphColumns(m)));
-      if (map.fallback !== "none") {
-        notes.push(`word "${text}" does not fit the ${this.layout} facade (${map.reason}); it blooms as a firework instead`);
+      // A word whose trailing punctuation alone overflows the facade keeps
+      // fewer marks rather than leaving for the sky; the unit (and its
+      // timing) still carries the word as written.
+      let map: MapResult | undefined;
+      for (const candidate of facadeWordCandidates(text)) {
+        this.stats.mappings++;
+        map = mapWord(this.city!, matricesFor(segmentGraphemes(candidate)).map((m) => trimGlyphColumns(m)));
+        if (map.fallback === "none") break;
+      }
+      if (!map || map.fallback !== "none") {
+        notes.push(`word "${text}" does not fit the ${this.layout} facade (${map?.reason}); it blooms as a firework instead`);
         skyWords.push(text);
         pushFirework(text, sceneIndex, scene);
         return;

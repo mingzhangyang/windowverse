@@ -9,7 +9,7 @@ reading this file. Do not parallelise U7 and U8 (both change
 | Milestone | Scope | Size |
 | --- | --- | --- |
 | **U6** | Quick fixes: no spoiler on the play page, remove debug text, safe Reset, mobile send sheet, slim mobile transport | S |
-| **U7** | English words: ≤6 letters lit as a whole word across buildings, longer words bloom as fireworks | L |
+| **U7** | English words: ≤8 letters lit as a whole word across buildings, longer words bloom as fireworks | L |
 | **U8** | Letter prominence: city dims while text is lit, stronger glow, reflection shimmer | M |
 | **U9** | Recipient full-bleed on phones, ending scene | M |
 | **U10** | Polish: serif subset, stage frame, theme-adaptive chrome accent, optional sound | M |
@@ -75,10 +75,11 @@ both locales, each inspected.
 - A Latin word is a run of Latin letters and digits, including inner
   `'`, `’` and `-` (don't, well-being). Trailing `! ? . ,` stay with the
   word but are not counted. Digits count as letters ("2026" = 4).
-- **≤ 6 letters:** one unit, lit as a whole word. Letters may spread over
+- **≤ 8 letters** (6 in the first draft; raised to 8 with the owner before
+  release, see [U7-PR-NOTES.md](U7-PR-NOTES.md)): one unit, lit as a whole word. Letters may spread over
   several buildings, **2–3 letters per building**; a word does not need to
   fit on one building. A letter is never cut by a street.
-- **> 6 letters:** a firework unit — the word is written in the sky above
+- **> 8 letters:** a firework unit — the word is written in the sky above
   the skyline by firework sparks.
 - CJK, emoji and symbols keep per-grapheme units. Mixed text works:
   「我 love 你 forever」→ 我, love (word), 你, forever (firework).
@@ -147,13 +148,13 @@ is why per-word mode falls back to per-char for English.
    - Budget: ~300–600 sparks per word, reusing glow sprites; no new
      render loop.
 7. **Editor:** one line under the message field: "English words light
-   up whole; words over 6 letters bloom as fireworks." / 「英文单词会整词点亮，超过 6 个字母的单词以烟花绽放。」
+   up whole; words over 8 letters bloom as fireworks." / 「英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。」
 8. **Docs:** `ANIMATION.md`, `SHOW-CONFIG.md`, `RENDERING.md`.
 
 ### Tests
 
 Unit: tokenizer (mixed text, punctuation, digits, hyphen, apostrophe,
-6 vs 7 letters); packing never cuts a letter and keeps one baseline;
+8 vs 9 letters); packing never cuts a letter and keeps one baseline;
 `auto` layout supplies enough buildings; aspect fallback to firework;
 firework determinism across seek; reduced motion; old config without the
 field is letter-by-letter and frame-identical; `effectiveTimelineMs`

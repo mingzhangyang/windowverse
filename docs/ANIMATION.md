@@ -97,7 +97,11 @@ units. `segmentSceneUnits` (`animation/schedule.ts`) emits typed units
 - **> 8 letters → `firework`**: the word is written in the sky
   (`renderer/fireworks.ts`, docs/RENDERING.md). A `word` the facade cannot
   hold (e.g. a 9:16 stage) becomes a firework too; the engine records it in
-  `autoFallbackNote`/`skyFallbackWords` and the editor says so.
+  `autoFallbackNote`/`skyFallbackWords` and the editor says so. Before that,
+  trailing punctuation gives way (`facadeWordCandidates`): "there!!!" tries
+  "there!!!", then "there!", then "there", so marks that are not counted as
+  letters never push a short word into the sky by themselves. The unit keeps
+  the word as written (its text and timing are unchanged).
 - Whitespace separates units (it is not a blank unit); CJK, emoji and
   symbols keep per-grapheme units in per-char and their segment in
   per-word. 「我 love 你 forever, wonderful」 → 我 · love · 你 · forever · wonderful (firework).

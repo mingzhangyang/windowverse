@@ -6,7 +6,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, validateShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
-import { tokenizeLatin } from "../../src/engine/glyph/latinWords";
+import { tokenizeLatin, facadeWordCandidates } from "../../src/engine/glyph/latinWords";
 import { effectiveTimelineMs, segmentSceneText, segmentSceneUnits } from "../../src/engine/animation/schedule";
 import { CityGenerator, recommendLayout, type City } from "../../src/engine/city/city";
 import { mapWord } from "../../src/engine/mapping/mapper";
@@ -169,6 +169,26 @@ describe("English shows on the engine", () => {
       const e = await load(cfg);
       expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
     }
+  });
+  it("trailing punctuation alone never sends a short word to the sky", async () => {
+    expect(facadeWordCandidates("there!!!")).toEqual(["there!!!", "there!", "there"]);
+    expect(facadeWordCandidates("end.")).toEqual(["end.", "end"]);
+    expect(facadeWordCandidates("Miss")).toEqual(["Miss"]);
+    const cfg = show("Hi, there" + "!".repeat(24), {}, { city: { layout: "auto", buildingCount: 18 } });
+    const e = await load(cfg);
+    expect(e.skyFallbackWords).toEqual([]);
+    expect(e.units.map((u) => [u.text, u.kind])).toEqual([["Hi,", "unit"], ["there" + "!".repeat(24), "unit"]]);
+    // the word as written keeps its timing, so the link's timeline is exact
+    expect(e.durationMs).toBe(effectiveTimelineMs(cfg));
+    // shorter marks are what the facade shows: the run is cut, never a letter
+    const fits = await load(show("there!", {}, { city: { layout: "auto", buildingCount: 18 } }));
+    expect([...e.units[1]!.map.placements].length).toBeGreaterThan(0);
+    expect(e.units[1]!.map.placements.length).toBeLessThanOrEqual(fits.units[0]!.map.placements.length);
+  });
+  it("a word too wide without its punctuation still blooms", async () => {
+    const e = await load(show("MWMWMW!!!", {}, { city: { layout: "auto", buildingCount: 18 } }));
+    expect(e.skyFallbackWords).toEqual(["MWMWMW!!!"]);
+    expect(e.units[0]!.kind).toBe("firework");
   });
   it("a config without latinUnits stays letter by letter and frame-identical to 'letter'", async () => {
     const old: ShowConfig = { ...show("Miss you"), playback: { ...base.playback } };
