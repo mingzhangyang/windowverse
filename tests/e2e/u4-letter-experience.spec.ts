@@ -2,7 +2,9 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { editorReady, decodeLink, openEditorPane } from "./helpers";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
+import { DEFAULT_FONT_ID } from "../../src/engine/glyph/glyph";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
+import { encodeQr } from "../../src/sharing/qr/qr";
 
 function pngSize(path: string): [number, number] {
   const bytes = readFileSync(path);
@@ -84,4 +86,61 @@ test("U4 recipient: portrait canvas is clear of chrome, reduced motion starts pa
   await editorReady(page);
   await openEditorPane(page, "scene");
   await expect(page.locator('[data-aspect="9:16"]')).toHaveAttribute("aria-pressed", "true");
+});
+
+test.describe("dense recipient QR at DPR 1", () => {
+  test.use({ viewport: { width: 320, height: 844 }, deviceScaleFactor: 1 });
+
+  test("keeps every QR module and quiet zone visible, with a copy fallback if too narrow", async ({ page }, info) => {
+    const base = createDefaultShowConfig();
+    const chars = [..."ABCDEFGHI"];
+    // High-entropy, deterministic incoming glyph snapshots make a dense but
+    // valid recipient link independently of installed fonts or network speed.
+    let seed = 0x31415926;
+    const cfg = {
+      ...base, title: chars.join(""), scenes: chars.map(text => ({ text })),
+      glyphSnapshots: chars.map(char => ({
+        char, size: 16, width: 16, height: 16, fontId: DEFAULT_FONT_ID, glyphVersion: base.glyphVersion,
+        data: Array.from({ length: 256 }, () => {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+          return (seed >>> 28) / 15;
+        }),
+      })),
+    };
+    await page.goto("/#c=" + encodeURIComponent(await encodeShowConfig(cfg)));
+    await editorReady(page);
+    await page.locator("#btnShare").click();
+    await expect(page.locator("#shareCopy")).toBeEnabled();
+    const play = await page.locator("#shareLinkText").inputValue();
+    expect((await decodeLink(play)).glyphSnapshots).toHaveLength(chars.length);
+    const modules = encodeQr(play).size + 8;
+    expect(modules).toBeGreaterThan(140); // old 53% rule gave only ~131px
+    const qr = page.locator("#shareQr");
+    const caption = page.locator("#qrBlock .qr-copy");
+    const fallback = page.locator("#qrBlock .qr-size-note");
+    await expect(qr).toBeVisible();
+    await qr.scrollIntoViewIfNeeded();
+    const box = (await qr.boundingBox())!;
+    const block = (await page.locator("#qrBlock").boundingBox())!;
+    expect(await qr.evaluate(() => devicePixelRatio)).toBe(1);
+    expect(box.width).toBeGreaterThanOrEqual(modules);
+    expect(box.width % modules).toBe(0);
+    expect(box.height).toBe(box.width);
+    expect(await qr.evaluate((el: HTMLCanvasElement) => el.width)).toBe(box.width * 2);
+    expect(box.x).toBeGreaterThanOrEqual(block.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(block.x + block.width);
+    expect((await caption.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
+    await expect(fallback).toBeHidden();
+    await qr.screenshot({ path: info.outputPath("u4-dense-qr-dpr1.png") });
+
+    await page.setViewportSize({ width: 240, height: 844 });
+    await expect(qr).toBeHidden();
+    await expect(fallback).toBeVisible();
+    await expect(page.locator("#shareCopy")).toBeEnabled();
+    await expect(page.locator("#qrUnavailable")).toBeHidden();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await expect(qr).toBeVisible();
+    await expect(fallback).toBeHidden();
+    expect((await qr.boundingBox())!.width).toBe(box.width);
+  });
 });

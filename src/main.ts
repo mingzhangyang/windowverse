@@ -686,10 +686,15 @@ async function openShareSheet(): Promise<void> {
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
     const qr = encodeQr(shareLinks.playUrl);
-    const scale = Math.max(1, Math.floor(392 / (qr.size + 8)));
-    const dim = (qr.size + 8) * scale;
+    // Fit whole CSS pixels per module (including the quiet zone) at DPR 1.
+    // A 2x backing store also preserves sharp modules on high-DPR displays.
+    const modules = qr.size + 8;
+    const cssScale = Math.max(1, Math.floor(196 / modules));
+    const scale = cssScale * 2;
+    const dim = modules * scale;
     qrCanvas.width = dim;
     qrCanvas.height = dim;
+    qrCanvas.style.width = `${modules * cssScale}px`;
     const ctx = qrCanvas.getContext("2d")!;
     drawQr(ctx, qr, 0, 0, scale);
     $("qrBlock").hidden = false;

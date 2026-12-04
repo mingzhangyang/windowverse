@@ -402,10 +402,19 @@ body.play-mode #stageWrap:fullscreen #playLetterHeader { display:none; }
 #shareLinkText,#shareUrlFallback { font-size:12px; min-height:44px; }
 .send-actions #shareCopy { flex:1; background:var(--accent); color:#241b10; border-color:var(--accent); font-weight:600; min-height:44px; }
 .send-actions #shareNative { flex:1; min-height:44px; }
-#qrBlock { display:flex; align-items:center; gap:16px; text-align:left;
-  padding:10px; margin:12px 0 0; border:1px solid #ffffff12; border-radius:10px; }
-#qrBlock canvas { display:block; flex:none; width:min(196px,53%); height:auto; image-rendering:pixelated; background:white; border-radius:0; }
-.qr-copy { min-width:0; }
+#qrBlock { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:16px; text-align:left;
+  padding:10px; margin:12px 0 0; border:1px solid #ffffff12; border-radius:10px; container:send-qr / inline-size; overflow-x:auto; }
+/* Never shrink the module-aligned width assigned by openShareSheet. */
+#qrBlock canvas { display:block; flex:none; width:196px; height:auto; image-rendering:pixelated; background:white; border-radius:0; }
+.qr-copy { flex:1 1 120px; min-width:0; }
+#qrBlock .qr-size-note { display:none; margin:0; }
+@container send-qr (width < 332px) {
+  #qrBlock .qr-copy { flex-basis:100%; text-align:center; }
+}
+@container send-qr (width < 196px) {
+  #qrBlock canvas, #qrBlock .qr-copy { display:none; }
+  #qrBlock .qr-size-note { display:block; }
+}
 .qr-heading { margin:0; color:var(--text); font-weight:500; font-size:13px; }
 .qrCaption { margin:6px 0 0; font-size:12px; line-height:1.5; }
 .export-section { border-top:1px solid #ffffff18; margin-top:20px; padding-top:16px; }
@@ -673,6 +682,7 @@ body.play-mode #stageWrap:fullscreen #playLetterHeader { display:none; }
       <div id="qrBlock" hidden>
         <canvas id="shareQr" width="196" height="196" aria-hidden="true"></canvas>
         <div class="qr-copy"><p class="qr-heading">扫码收信</p><p class="qrCaption">扫码在手机上看播放页</p></div>
+        <p class="shareNote qr-size-note">屏幕太窄，无法完整显示二维码，请复制链接分享。</p>
       </div>
       <p id="qrUnavailable" class="shareNote" hidden>链接过长，二维码不可用，请复制链接分享</p>
     </section>

@@ -139,6 +139,7 @@ export const HTML_EN: Record<string, string> = {
   "复制链接": "Copy link",
   "系统分享…": "Share…",
   "扫码在手机上看播放页": "Scan to watch on your phone",
+  "屏幕太窄，无法完整显示二维码，请复制链接分享。": "Not enough room to show the full QR code; copy the link instead.",
   "链接过长，二维码不可用，请复制链接分享": "The link is too long for a QR code; copy the link instead.",
   "海报尺寸": "Poster size",
   "海报 4:5 · 1080×1350": "Poster 4:5 · 1080×1350",
