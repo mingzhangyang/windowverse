@@ -115,6 +115,44 @@ test("sound is off until asked for; the button starts it and notes follow the li
   await expect(btn).toHaveAttribute("aria-pressed", "false");
 });
 
+test("long editor clock never crowds out the transport controls", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const base = createDefaultShowConfig();
+  const cfg: ShowConfig = {
+    ...base,
+    playback: { ...base.playback, loop: false, enterMs: 39000, holdMs: 39000, exitMs: 41000 },
+  };
+  await openFresh(page, "/#c=" + encodeURIComponent(await encodeShowConfig(cfg)));
+  await editorReady(page);
+  const clock = page.locator("#clock");
+  await expect(clock).toHaveText(/\/ 59\d\.\ds$/);
+  const play = page.locator("#btnPlayPause");
+  await expect(play).toHaveAttribute("data-playing", "true");
+  await play.click();
+  await expect(play).toHaveAttribute("data-playing", "false");
+  await page.locator("#seek").evaluate((el: HTMLInputElement) => {
+    el.value = "990";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(clock).toHaveText(/5\d{2}\.\ds \/ 5\d{2}\.\ds/);
+
+  for (const viewport of [{ width: 375, height: 812 }, { width: 640, height: 360 }]) {
+    await page.setViewportSize(viewport);
+    await expect(clock).toBeHidden();
+    const frame = (await page.locator("#transport").boundingBox())!;
+    for (const id of ["btnPlayPause", "btnReplay", "seek", "btnSound", "btnImmersive", "btnFullscreen"]) {
+      const box = (await page.locator("#" + id).boundingBox())!;
+      expect(box.width, id).toBeGreaterThanOrEqual(44);
+      expect(box.height, id).toBeGreaterThanOrEqual(44);
+      expect(box.x, id).toBeGreaterThanOrEqual(frame.x - 1);
+      expect(box.x + box.width, id).toBeLessThanOrEqual(frame.x + frame.width + 1);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(clock).toBeVisible();
+  await expect(clock).toHaveText(/5\d{2}\.\ds \/ 5\d{2}\.\ds/);
+});
+
 test.describe("recipient on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US" });
 

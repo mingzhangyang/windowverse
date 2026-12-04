@@ -27,6 +27,12 @@ describe("letter serif subset", () => {
     expect(letterFontChars("我想你了，Miss you!")).toBe("我想你了，Mis you!");
     expect(letterFontChars("😀🎉🌙")).toBe("");
     expect(letterFontChars("生日😀快乐")).toBe("生日快乐");
+    const emoji = "\u2615\u2764\uFE0F\u2600\uFE0F";
+    expect(letterFontChars(emoji)).toBe("");
+    expect(letterFontFiles(emoji)).toEqual([]);
+    expect(letterFontChars("1\uFE0F\u20E3#\u20E3*\uFE0F\u20E3")).toBe("");
+    const ordinary = "A123#*\u2661\u2014\uFF0C\u3002";
+    expect(letterFontChars(ordinary)).toBe(ordinary);
   });
 
   it("sees every covered character although slices overlap", () => {

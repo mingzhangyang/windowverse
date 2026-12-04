@@ -7,7 +7,7 @@
 // font (see src/engine/glyph/bundledFont.ts): the faces are registered up
 // front, and the browser fetches only the slices holding characters the
 // title actually uses — a subset, loaded on demand. Emoji are left out of
-// the ranges so they keep the platform's colour emoji.
+// the registered ranges so they can fall back to the platform's emoji font.
 
 import { parseSliceTable, rangesContain, unicodeRange, unionRanges, type Range, type Slice } from "../engine/glyph/bundledFont";
 import { LETTER_FONT_DIR, LETTER_FONT_FILE, LETTER_FONT_SLICES } from "./letterFontData";
@@ -20,14 +20,38 @@ const PROBE = `500 16px "${LETTER_FAMILY}"`;
 
 let slices: Slice[] | null = null;
 let union: Range[] | null = null;
-const parsed = (): Slice[] => (slices ??= parseSliceTable(LETTER_FONT_SLICES, LETTER_FONT_FILE));
+// The table records package coverage, not the final font-face policy.
+// A unicode-range cannot distinguish a bare symbol from that symbol + VS16.
+// Leave non-ASCII emoji-capable bases (including BMP text/emoji variants)
+// to system fallback; keep plain ASCII digits, # and * for ordinary titles.
+// Variation selectors, joiners and the keycap mark are not standalone glyphs.
+const EMOJI_BASE = /\p{Emoji}/u;
+function letterRanges(ranges: Range[]): Range[] {
+  const out: Range[] = [];
+  for (const [a, b] of ranges) {
+    let start = a;
+    for (let cp = a; cp <= b; cp++) {
+      if (cp === 0xfe0e || cp === 0xfe0f || cp === 0x200d || cp === 0x20e3 ||
+          (cp > 0x7f && EMOJI_BASE.test(String.fromCodePoint(cp)))) {
+        if (start < cp) out.push([start, cp - 1]);
+        start = cp + 1;
+      }
+    }
+    if (start <= b) out.push([start, b]);
+  }
+  return out;
+}
+const parsed = (): Slice[] => (slices ??= parseSliceTable(LETTER_FONT_SLICES, LETTER_FONT_FILE)
+  .map((s) => ({ ...s, ranges: letterRanges(s.ranges) }))
+  .filter((s) => s.ranges.length > 0));
 const coverage = (): Range[] => (union ??= unionRanges(parsed()));
 
 /** The distinct characters of `text` the serif covers, in first-use order. */
 export function letterFontChars(text: string): string {
   const seen = new Set<string>();
   let out = "";
-  for (const ch of text) {
+  // Do not preload the ASCII base of a keycap emoji sequence.
+  for (const ch of text.replace(/[#*0-9]\uFE0F?\u20E3/g, "")) {
     if (seen.has(ch)) continue;
     seen.add(ch);
     if (rangesContain(coverage(), ch.codePointAt(0)!)) out += ch;

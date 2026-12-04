@@ -13,8 +13,8 @@ const FONTS = [
     out: "src/engine/glyph/bundledFontData.ts",
   },
   {
-    // Emoji code points are dropped from the serif ranges so a title's
-    // emoji keep the platform's colour emoji instead of serif outlines.
+    // Retain the historical supplementary cutoff in the package table.
+    // letterFont.ts filters the registered ranges, including BMP emoji.
     pkg: "noto-serif-sc", weight: 500, name: "Noto Serif SC", prefix: "LETTER_FONT",
     out: "src/app/letterFontData.ts", maxCodePoint: 0x1efff,
   },
