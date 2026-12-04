@@ -101,6 +101,44 @@ test.describe("English browser", () => {
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
   });
 
+  test("Back/Forward between the starter and an opened link keeps each one's provenance", async ({ page }) => {
+    await page.goto("/");
+    await editorReady(page);
+    await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#c=/);
+    const starterHash = await page.evaluate(() => location.hash);
+    const toggle = page.locator("#langToggle");
+    // Open a Chinese sender's default show in the same tab (a new entry).
+    await page.evaluate(() => { location.hash = "#c=b.AAA"; });
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await page.waitForTimeout(800); // the editor mirrors the link back
+    // Back: the untouched starter again, still following the language.
+    await page.goBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(starterHash);
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    await toggle.click();
+    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await expect.poll(() => page.evaluate(() => location.hash)).not.toBe(starterHash);
+    await toggle.click();
+    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(starterHash);
+    // Forward: the opened link, which a language switch never replaces.
+    await page.goForward();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#c=b.AAA");
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    await toggle.click();
+    await expect(page.locator("#btnShare")).toHaveText("分享");
+    await toggle.click();
+    await expect(page.locator("#btnShare")).toHaveText("Share");
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+    // ...and Back once more still finds the starter's own entry.
+    await page.goBack();
+    await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    await toggle.click();
+    await expect(page.locator("#text")).toHaveValue("我想你了♡");
+  });
+
   test("a show opened from a link stays put after a reload too", async ({ page }) => {
     await page.goto("about:blank");
     await page.goto("/#c=b.AAA");

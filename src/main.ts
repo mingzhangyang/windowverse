@@ -1080,7 +1080,11 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   hideStageError();
   const quality = state.quality;
   state = { ...stateFromConfig(next), quality };
-  showFromLink = true;
+  // Back/Forward onto a fragment this tab mirrored itself restores that
+  // entry's provenance, exactly as a reload does (init); anything else is
+  // an opened link.
+  const st: unknown = history.state;
+  showFromLink = isMirrorOf(st, destination) ? st.fromLink : true;
   syncDomFromState();
   applyLayout();
   await applyConfig("play", next);

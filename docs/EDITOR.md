@@ -148,7 +148,8 @@ after, it spans ~91px with correct proportions.
   facade centre; only text that cannot be packed that way flows across
   buildings as before. Horizontal scroll still passes glyphs through the
   gaps while they move.
-- An untouched starter keeps following the language after a reload: the
+- An untouched starter keeps following the language after a reload or
+  Back/Forward: the
   editor tags the `#c=` it mirrors into the address bar in `history.state`,
   so a reload can tell its own fragment from an opened link.
 - Play links carry no UI language: the recipient's browser decides. The
