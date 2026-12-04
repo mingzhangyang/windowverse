@@ -13,5 +13,5 @@
 - [x] U1 Cinematic editor shell: design tokens, three panes, mobile dock, stage transport; merged in #12. See [U1-PR-NOTES.md](milestones/U1-PR-NOTES.md).
 - [x] U2 Visual theme and animation selection — merged in #13; see [U2-PR-NOTES.md](milestones/U2-PR-NOTES.md).
 - [x] U3 Cinematic scene art direction — merged in #14; see [U3-PR-NOTES.md](milestones/U3-PR-NOTES.md).
-- [ ] U4 Letter delivery experience — send-first dialog, exact recipient preview, unobstructed player, aspect-preserving poster; see [U4-PR-NOTES.md](milestones/U4-PR-NOTES.md). Pending CI and visual review.
-- [ ] U5 Microinteractions, bilingual copy, accessibility and visual acceptance
+- [x] U4 Letter delivery experience — merged in #15; PR and main CI passed. See [U4-PR-NOTES.md](milestones/U4-PR-NOTES.md).
+- [ ] U5 Final refinement — implementation and regression coverage; merge gate: CI green, inspect every real-render visual artifact, verify physical devices. See [U5-PR-NOTES.md](milestones/U5-PR-NOTES.md).

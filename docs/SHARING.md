@@ -101,3 +101,15 @@ measured stage slot keeps header/footer outside the artwork, including
 portrait screens and fullscreen. The edit CTA retains the exact payload;
 a render failure shows a friendly error. All original routes and codecs
 remain compatible.
+
+
+## U5 finishing details
+
+The send surface retains U4's exact recipient link and fixed capture. Narrow
+export rows stack without compressing the QR code; integer-module width and the
+copy-only fallback are unchanged. Closing returns the capture and QR backing
+stores to 1×1; the temporary poster canvas is released after Blob creation.
+A brief entry transition is used; closing is synchronous so focus, inertness
+and recorder cleanup are not delayed. Recipient titles wrap rather than truncate,
+and corrupt-link errors focus the recovery action. No link schema, poster geometry,
+recording format or delivery backend changes.
