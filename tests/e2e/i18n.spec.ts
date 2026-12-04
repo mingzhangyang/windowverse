@@ -26,7 +26,7 @@ test.describe("English browser", () => {
     await expect(page.locator("#unitLine")).toContainText("Lighting:");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("Midnight Gold");
     await expect(page.locator("#text")).toHaveAttribute("placeholder", "e.g. Miss you");
-    // English visitors start with an English show, lit letter by letter.
+    // English visitors start with an English show, lit word by word (U7).
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     await expect(page.locator("#pbMode")).toHaveValue("per-char");
     await expect(page.locator("#unitLine")).toContainText(/Lighting: [Misyou♡ ]/);

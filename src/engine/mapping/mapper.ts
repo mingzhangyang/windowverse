@@ -1,7 +1,7 @@
 
 import type {City, Building} from "../city/city"; import type {BrightnessMatrix} from "../glyph/glyph";
 import {alignedRowStarts} from "./rows";
-export type Fallback="none"|"paginate"|"per-char"|"scroll";
+export type Fallback="none"|"paginate"|"per-char"|"scroll"|"firework";
 export interface MapResult{placements:{buildingId:string;row:number;col:number;brightness:number}[];fallback:Fallback;reason:string;usedCols:number;usedRows:number}
 export class FacadeMapper{
  map(city:City, glyphs:BrightnessMatrix[], opts={letterSpacing:2}):MapResult{
@@ -69,4 +69,58 @@ function packWhole(display:Building[],glyphs:BrightnessMatrix[],gw:number,gh:num
       for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,brightness:v}); } }
   });
   return placements;
+}
+
+/** Columns between two letters of a word on the same building (U7). */
+export const WORD_LETTER_SPACING = 1;
+
+/**
+ * Map one Latin word (U7) onto the display facade: proportional letters
+ * (trimmed matrices, one shared row height and baseline) packed greedily in
+ * reading order, whole letters per building, WORD_LETTER_SPACING columns
+ * between letters on one facade; the street between two buildings is the
+ * word spacing. A letter is never cut by a street. Of every run of
+ * neighbouring buildings that holds the word, the one whose text centre is
+ * nearest the facade centre wins; each building's letters are centred on
+ * it and sit at the same world height on every building (rows.ts).
+ * fallback "firework" when no run of buildings can hold the word.
+ */
+export function mapWord(city:City, letters:BrightnessMatrix[], spacing=WORD_LETTER_SPACING):MapResult{
+  const allDisplay=city.buildings.filter(b=>b.isDisplay);
+  const gh=Math.max(0,...letters.map(m=>m.length));
+  const display=allDisplay.filter(b=>b.windowRows>=gh);
+  const widths=letters.map(m=>m[0]?.length??0);
+  const usedCols=widths.reduce((s,w)=>s+w,0)+spacing*Math.max(0,letters.length-1);
+  const fail=(reason:string):MapResult=>({placements:[],fallback:"firework",reason,usedCols,usedRows:gh});
+  if(!display.length||!letters.length)return fail("no display building tall enough");
+  const offsets:number[]=[]; let acc=0; for(const b of display){offsets.push(acc); acc+=b.windowCols;}
+  const blockWidth=(from:number,to:number)=>widths.slice(from,to).reduce((s,w)=>s+w,0)+spacing*Math.max(0,to-from-1);
+  let best:{start:number;ends:number[]}|null=null; let bestDist=Infinity;
+  for(let start=0;start<display.length;start++){
+    // Greedy: each building takes as many whole letters as fit, in order.
+    const ends:number[]=[]; let i=0; let ok=true;
+    for(let k=start;k<display.length&&i<letters.length;k++){
+      let j=i; while(j<letters.length&&blockWidth(i,j+1)<=display[k]!.windowCols)j++;
+      if(j===i){ ok=false; break; } // a letter wider than this facade
+      ends.push(j); i=j;
+    }
+    if(!ok)continue;
+    if(i<letters.length)break; // later starts only see fewer buildings
+    let from=Infinity, to=-Infinity, prev=0;
+    ends.forEach((end,n)=>{ const b=display[start+n]!; const w=blockWidth(prev,end); const left=offsets[start+n]!+Math.floor((b.windowCols-w)/2); from=Math.min(from,left); to=Math.max(to,left+w); prev=end; });
+    const dist=Math.abs((from+to)/2-acc/2);
+    if(dist<bestDist){bestDist=dist;best={start,ends};}
+  }
+  if(!best)return fail(`word needs ${usedCols} columns of whole letters; the facade cannot hold it`);
+  const run=display.slice(best.start,best.start+best.ends.length);
+  const rowStart=alignedRowStarts(run,gh);
+  const placements:MapResult["placements"]=[]; let prev=0;
+  best.ends.forEach((end,n)=>{
+    const b=run[n]!; const w=blockWidth(prev,end); let c0=Math.floor((b.windowCols-w)/2); const r0=rowStart.get(b.id)!;
+    for(let q=prev;q<end;q++){ const m=letters[q]!;
+      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,brightness:v}); }
+      c0+=widths[q]!+spacing; }
+    prev=end;
+  });
+  return{placements,fallback:"none",reason:`ok (word over ${run.length} building${run.length>1?"s":""})`,usedCols,usedRows:gh};
 }

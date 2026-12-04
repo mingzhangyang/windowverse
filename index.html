@@ -92,6 +92,7 @@ select:focus,input[type=text]:focus,input[type=number]:focus,textarea:focus{bord
 .rangeVal{font-size:12.5px;color:var(--muted);min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
 .fieldMeta{display:flex;justify-content:space-between;gap:8px;margin-top:5px;font-size:12px}
 #charCount{color:var(--muted);white-space:nowrap;margin-left:auto}
+.wordHint{color:var(--muted);line-height:1.5}
 #textError{color:var(--danger)}
 .checkRow{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;cursor:pointer}
 .checkRow input{width:18px;height:18px;accent-color:var(--accent)}
@@ -599,8 +600,8 @@ body.immersive #undoToast, body.play-mode #undoToast { display: none; }
       <section id="pane-write" data-editor-pane="write" aria-labelledby="writeHeading">
         <h2 id="writeHeading" class="paneHeading">写信</h2>
         <label class="flabel" for="text">想要点亮的话</label>
-        <textarea id="text" rows="3" dir="auto" placeholder="例如：我想你了" aria-describedby="textError"></textarea>
-        <div class="fieldMeta"><span id="charCount"></span></div>
+        <textarea id="text" rows="3" dir="auto" placeholder="例如：我想你了" aria-describedby="textError wordHint"></textarea>
+        <div class="fieldMeta"><span id="wordHint" class="wordHint">英文单词会整词点亮，超过 6 个字母的单词以烟花绽放。</span><span id="charCount"></span></div>
         <label class="flabel" for="pbMode">播放模式</label>
         <select id="pbMode">
           <option value="per-char">逐字</option>

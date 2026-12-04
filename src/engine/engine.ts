@@ -14,11 +14,13 @@ import {
   snapshotToMatrix,
   DEFAULT_FONT_ID,
   PATTERNS,
+  trimGlyphColumns,
   type FontStatus,
   type GlyphSnapshot,
 } from "./glyph/glyph";
 import { bundledGlyphReady } from "./glyph/bundledFont";
-import { FacadeMapper, type MapResult } from "./mapping/mapper";
+import { FacadeMapper, mapWord, type MapResult } from "./mapping/mapper";
+import { fireworkAt, planFirework, type FireworkPlan } from "./renderer/fireworks";
 import {
   buildStrip,
   facadeColumns,
@@ -30,10 +32,11 @@ import {
 } from "./mapping/scroll";
 import {
   buildSchedule,
+  layoutContext,
   resolveTriple,
   scheduleAt,
   scrollDurationMs,
-  segmentSceneText,
+  segmentSceneUnits,
   segmentTiming,
   type Schedule,
   type ScheduleAt,
@@ -55,7 +58,12 @@ import { resolveWeather, type WeatherKind } from "./renderer/weather";
 export interface PlaybackUnit {
   text: string;
   sceneIndex: number;
-  kind: "unit" | "scroll";
+  /** "firework" (U7): a Latin word written in the sky, no facade windows */
+  kind: "unit" | "scroll" | "firework";
+  /** U7: "word" when this unit is a Latin word lit whole on the facade */
+  latin?: "word";
+  /** firework-only: the sky layout of the word */
+  firework?: FireworkPlan;
   /** static facade mapping (kind "unit"); empty for scroll units */
   map: MapResult;
   fallback: string;
@@ -82,6 +90,8 @@ export class CityLightEngineImpl implements CityLightEngine {
   schedule: Schedule | null = null;
   /** set when a scene did not fit and was degraded (never silently shrunk) */
   autoFallbackNote = "";
+  /** U7: facade words that did not fit and bloom as fireworks instead */
+  skyFallbackWords: string[] = [];
   fontStatus: FontStatus = { status: "unavailable", fontId: DEFAULT_FONT_ID, reason: "not loaded yet" };
   readonly glyphCache = new GlyphSnapshotCache();
   /** Every glyph the current show was drawn with, by grapheme, and whether
@@ -206,21 +216,14 @@ export class CityLightEngineImpl implements CityLightEngine {
     const source = useCanvas ? new CanvasGlyphSource({ fontId: DEFAULT_FONT_ID }) : new EmbeddedGlyphSource();
     const fontIdForCache = useCanvas ? DEFAULT_FONT_ID : "embedded";
 
-    const totalGraphemes = cfg.scenes.reduce(
-      (s, sc) => s + segmentGraphemes(sc.text).length,
-      0,
-    );
-    this.layout = resolveLayout(cfg.city.layout, {
-      totalGraphemes,
-      mode: cfg.playback.mode,
-    });
+    this.layout = resolveLayout(cfg.city.layout, layoutContext(cfg));
     const gen = new CityGenerator();
     // Compose the city for the config's stage aspect (M4): portrait stages
     // get a narrower skyline so window proportions survive the renderer's
     // anisotropic scaling; 16:9 keeps the established composition.
     this.city = gen.generate(
       cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize,
-      aspectRatioValue(cfg.aspectRatio),
+      aspectRatioValue(cfg.aspectRatio), { minDisplayCols: layoutContext(cfg).minDisplayCols },
     );
     this.stats.cityGenerations++;
 
@@ -261,6 +264,29 @@ export class CityLightEngineImpl implements CityLightEngine {
     const units: PlaybackUnit[] = [];
     const items: Parameters<typeof buildSchedule>[0] = [];
     const notes: string[] = [];
+    const skyWords: string[] = [];
+    const theme = getTheme(cfg.theme);
+    const aspect = aspectRatioValue(cfg.aspectRatio);
+    const pushFirework = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
+      const graphemes = segmentGraphemes(text);
+      const firework = planFirework(this.city!, matricesFor(graphemes).map((m) => trimGlyphColumns(m)), graphemes, {
+        seed: cfg.seed, unitIndex: units.length, aspect, waterBand: theme.water.band, moon: theme.moon,
+      });
+      units.push({ text, sceneIndex, kind: "firework", map: EMPTY_MAP, fallback: "none", triple: resolveTriple(cfg, scene), firework });
+      items.push({ sceneIndex, text, kind: "unit", ...segmentTiming(cfg, scene) });
+    };
+    const pushWord = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
+      this.stats.mappings++;
+      const map = mapWord(this.city!, matricesFor(segmentGraphemes(text)).map((m) => trimGlyphColumns(m)));
+      if (map.fallback !== "none") {
+        notes.push(`word "${text}" does not fit the ${this.layout} facade (${map.reason}); it blooms as a firework instead`);
+        skyWords.push(text);
+        pushFirework(text, sceneIndex, scene);
+        return;
+      }
+      units.push({ text, sceneIndex, kind: "unit", latin: "word", map, fallback: "none", triple: resolveTriple(cfg, scene) });
+      items.push({ sceneIndex, text, kind: "unit", ...segmentTiming(cfg, scene) });
+    };
     const pushStatic = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
       const map = mapGlyphs(segmentGraphemes(text));
       units.push({ text, sceneIndex, kind: "unit", map, fallback: map.fallback, triple: resolveTriple(cfg, scene) });
@@ -268,7 +294,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     };
 
     cfg.scenes.forEach((scene, sceneIndex) => {
-      const segments = segmentSceneText(scene.text, mode, cfg.playback.segmentSeparator);
+      const segments = segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits);
       if (mode === "scroll") {
         const direction = (cfg.playback.scrollDirection ?? "rtl") as ScrollDirection;
         const matrices = matricesFor(segmentGraphemes(scene.text));
@@ -297,7 +323,10 @@ export class CityLightEngineImpl implements CityLightEngine {
         items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0, holdMs: dur, exitMs: 0 });
         return;
       }
-      for (const segText of segments) {
+      for (const seg of segments) {
+        if (seg.kind === "word") { pushWord(seg.text, sceneIndex, scene); continue; }
+        if (seg.kind === "firework") { pushFirework(seg.text, sceneIndex, scene); continue; }
+        const segText = seg.text;
         const graphemes = segmentGraphemes(segText);
         if (mode === "per-char" || graphemes.length <= 1) {
           pushStatic(segText, sceneIndex, scene);
@@ -318,6 +347,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.units = units;
     this.schedule = schedule;
     this.autoFallbackNote = notes.join(" · ");
+    this.skyFallbackWords = [...new Set(skyWords)];
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
   }
 
@@ -345,6 +375,19 @@ export class CityLightEngineImpl implements CityLightEngine {
 
     if (!unit || at.phase === "done") {
       return { phase: at, unit, frame: emptyFrame() };
+    }
+
+    if (unit.kind === "firework" && unit.firework) {
+      const seg = at.segment;
+      const local = at.phase === "enter" ? at.progress * seg.enterMs
+        : at.phase === "hold" ? seg.enterMs + at.progress * seg.holdMs
+        : seg.enterMs + seg.holdMs + at.progress * seg.exitMs;
+      const frame = emptyFrame();
+      const fw = fireworkAt(unit.firework, Math.min(local, seg.endMs - seg.startMs - 0.001), seg, { reducedMotion: reduced, speed: this.speed });
+      const k = cfg.lighting.brightness;
+      if (k !== 1) for (const sp of fw.sparks) sp.a *= k;
+      frame.firework = { ...fw, color: this.textColor };
+      return { phase: at, unit, frame };
     }
 
     let map = unit.map;

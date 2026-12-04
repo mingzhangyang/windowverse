@@ -68,7 +68,8 @@ for (const [device, viewport] of [
     await expect(error).toHaveText("\u8bf7\u8f93\u5165\u8981\u663e\u793a\u7684\u6587\u5b57");
     await expect(error).toBeVisible();
     await expect(text).toHaveAttribute("aria-invalid", "true");
-    await expect(text).toHaveAttribute("aria-describedby", "textError");
+    // U7: the English-words hint line also describes the field.
+    await expect(text).toHaveAttribute("aria-describedby", /(^| )textError( |$)/);
     await expect(stage).toHaveAttribute("aria-label", before);
     await expect(play).toHaveAttribute("data-playing", "false");
     await play.click();

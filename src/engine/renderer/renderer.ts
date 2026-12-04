@@ -18,6 +18,7 @@ import {
   type WeatherField,
   type WeatherKind,
 } from "./weather";
+import type { FireworkFrame } from "./fireworks";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -36,6 +37,8 @@ export interface FrameResult {
   totalWindows: number;
   maxTextBrightness: number;
   maxAmbientBrightness: number;
+  /** U7: a firework word in the sky this frame (world coordinates) */
+  firework?: FireworkFrame & { color: string };
 }
 function hash01(n: number): number {
   let x = Math.imul(n ^ (n >>> 15), 2246822519);
@@ -688,8 +691,21 @@ export class CanvasRenderer {
     return out;
   }
 
+  /** Screen bounds of the frame's firework word (U7), untransformed. */
+  fireworkScreenBounds(frame: FrameResult): Bounds | null {
+    const fw = frame.firework;
+    if (!fw || !this.geom || (!fw.sparks.length && !fw.rockets.length)) return null;
+    const { scaleX, scaleY, horizon } = this.geom;
+    return {
+      minX: fw.bounds.minX * scaleX,
+      maxX: fw.bounds.maxX * scaleX,
+      minY: horizon - fw.bounds.maxY * scaleY,
+      maxY: horizon - fw.bounds.minY * scaleY,
+    };
+  }
+
   textBounds(frame: FrameResult): Bounds | null {
-    let b: Bounds | null = null;
+    let b: Bounds | null = this.fireworkScreenBounds(frame);
     for (const r of this.litScreenRects(frame)) {
       if (!r.isText) continue;
       if (!b) b = { minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h };
@@ -797,9 +813,13 @@ export class CanvasRenderer {
     // layers 3+4: structure + windows, with display parallax
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
+    // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
+    // the streets between the towers); the burst flash lights the facades.
+    if (frame.firework) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
     this.drawAviationLights(ctx, city, geom, timeMs, theme);
+    if (frame.firework) this.drawFireworkFlash(ctx, frame.firework, geom, false);
     ctx.restore();
     // layer 6: water reflection (§8.5) — offscreen mirrored lit map, faded
     // with depth, blitted in vertical strips with per-column ripple phase
@@ -890,6 +910,82 @@ export class CanvasRenderer {
     ctx.globalAlpha = 1;
   }
 
+  /** World (y up) → screen; mirrored about the horizon for reflections. */
+  private fwPoint(geom: SceneGeom, x: number, y: number, mirror: boolean, squash: number): [number, number] {
+    const sy = geom.horizon - y * geom.scaleY;
+    return [x * geom.scaleX, mirror ? geom.horizon + (geom.horizon - sy) * squash : sy];
+  }
+
+  private drawFireworkSparks(
+    ctx: any,
+    fw: NonNullable<FrameResult["firework"]>,
+    geom: SceneGeom,
+    quality: 0 | 1 | 2,
+    bloom: number,
+    mirror: boolean,
+    squash = 1,
+    strength = 1,
+    timeMs = 0,
+  ): void {
+    const pitch = Math.max(0.8, fw.pitchY * geom.scaleY);
+    const glowScale = quality === 0 ? 2.6 : quality === 1 ? 1.9 : 0;
+    const sprite = glowScale > 0 && bloom > 0 ? this.glowFor(fw.color) : null;
+    const k = mirror ? 0.5 * strength : 1;
+    const draw = (sp: { x: number; y: number; a: number; r: number }, hot: boolean) => {
+      if (sp.a <= 0.01) return;
+      let [x, y] = this.fwPoint(geom, sp.x, sp.y, mirror, squash);
+      if (mirror) {
+        if (y < geom.horizon) return;
+        x += Math.sin(timeMs / 620 + x * 0.045) * 1.2;
+      }
+      const a = Math.min(1, sp.a) * k;
+      if (sprite) {
+        const gs = pitch * glowScale * sp.r * (0.55 + 0.65 * bloom);
+        ctx.globalAlpha = a * 0.7;
+        ctx.drawImage(sprite, x - gs / 2, y - gs / 2, gs, gs);
+      }
+      const c = Math.max(0.8, pitch * 0.46 * sp.r);
+      const ch = mirror ? Math.max(0.6, c * squash) : c;
+      ctx.globalAlpha = a;
+      ctx.fillStyle = fw.color;
+      ctx.fillRect(x - c / 2, y - ch / 2, c, ch);
+      if (hot) {
+        ctx.globalAlpha = a * 0.55;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x - c / 4, y - ch / 4, c / 2, ch / 2);
+      }
+    };
+    for (const sp of fw.rockets) draw(sp, true);
+    for (const sp of fw.sparks) draw(sp, sp.r >= 1);
+    ctx.globalAlpha = 1;
+  }
+
+  private drawFireworkFlash(
+    ctx: any,
+    fw: NonNullable<FrameResult["firework"]>,
+    geom: SceneGeom,
+    mirror: boolean,
+    squash = 1,
+    strength = 1,
+  ): void {
+    if (!fw.flashes.length) return;
+    const sprite = this.glowFor(fw.color);
+    const prev = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = "lighter";
+    for (const f of fw.flashes) {
+      const [x, y] = this.fwPoint(geom, f.x, f.y, mirror, squash);
+      const r = Math.max(4, f.r * geom.scaleX);
+      ctx.globalAlpha = Math.min(1, f.a) * (mirror ? 0.3 * strength : 0.55);
+      ctx.drawImage(sprite, x - r, y - r * (mirror ? squash : 1), r * 2, r * 2 * (mirror ? squash : 1));
+      // hot core of the burst
+      const core = r * 0.09;
+      ctx.globalAlpha = Math.min(1, f.a * f.a) * (mirror ? 0.3 : 0.7);
+      ctx.drawImage(this.glowFor("#ffffff"), x - core, y - core, core * 2, core * 2);
+    }
+    ctx.globalAlpha = 1;
+    if (prev !== undefined) ctx.globalCompositeOperation = prev;
+  }
+
   private drawReflection(
     ctx: any,
     city: City,
@@ -912,6 +1008,14 @@ export class CanvasRenderer {
     const seedPhase = (city.seed % 7) * 0.9;
     ctx.save();
     this.applyLayer(ctx, cam, PARALLAX.water, W, horizon);
+    // U7: the firework reflects first, so mirrored towers stand in front.
+    if (frame.firework) {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, true, squash, strength, timeMs);
+      this.drawFireworkFlash(ctx, frame.firework, geom, true, squash, strength);
+      ctx.restore();
+    }
     // Mirrored structure in two passes (§8.5 blur approximation via layered
     // alpha offsets: a sharp pass + a vertically smeared pass). Both are
     // 3-arg drawImage calls of the cached structure layer.

@@ -116,3 +116,13 @@ export class GlyphSnapshotCache{
  get size(){return this.map.size;}
  clear(){this.map.clear();}
 }
+/** Proportional letter (U7): drop the empty columns on both sides of a
+ *  square glyph matrix. Rows are kept, so every letter keeps the shared
+ *  16-row baseline the rasterizer drew it on. An empty glyph keeps one
+ *  column. */
+export function trimGlyphColumns(m:BrightnessMatrix,threshold=0.05):BrightnessMatrix{
+ const w=m[0]?.length??0; const used=(x:number)=>m.some(row=>(row[x]??0)>threshold);
+ let a=0; while(a<w&&!used(a))a++; let b=w-1; while(b>a&&!used(b))b--;
+ if(a>=w)return m.map(row=>row.slice(0,1).map(()=>0));
+ return m.map(row=>row.slice(a,b+1));
+}

@@ -6,6 +6,8 @@ export interface PlayerStatus {
   quality: 0 | 1 | 2;
   font: string;
   note: string;
+  /** U7: words that bloom as fireworks because the facade cannot hold them */
+  skyWords?: string[];
   unit: string;
   layout: string;
   timeMs: number;
@@ -163,6 +165,7 @@ export class Player {
       quality: e.quality.level,
       font: e.fontStatus.status + " (" + e.fontStatus.fontId + ")",
       note: e.autoFallbackNote,
+      skyWords: e.skyFallbackWords,
       unit: at?.unit?.text ?? "",
       layout: e.layout,
       timeMs: e.positionMs,
