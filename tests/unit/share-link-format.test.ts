@@ -40,13 +40,26 @@ function customized(): ShowConfig {
 }
 
 describe("share link v3 numeric format", () => {
-  it("encodes settings as numbers: default show and customized shows stay tiny", async () => {
-    // The wire format diffs against a frozen base (the original per-char
-    // show), so that show still encodes to almost nothing, and the current
-    // default (scroll, one scene) only adds its two differences.
-    const classic = await encodeShowConfig(classicShowConfig());
+  it("preserves the frozen classic payload and appends the 0.4.1 version ID", async () => {
+    const frozen = { ...classicShowConfig(), rendererVersion: "0.4.0" };
+    expect(await encodeShowConfig(frozen)).toBe("b.AAA");
+    expect(await decodeShowConfig("b.AAA")).toEqual(frozen);
+    const updated = { ...frozen, rendererVersion: "0.4.1" };
+    // Field 31 in the frozen mask, no removed fields, appended version ID 3.
+    const bytes = new Uint8Array([128, 128, 128, 128, 8, 0, 3]);
+    expect(packBinary(updated)).toEqual(bytes);
+    expect(unpackBinary(bytes)).toEqual(updated);
+    expect(await decodeShowConfig(await encodeShowConfig(updated))).toEqual(updated);
+  });
+
+  it("encodes settings as numbers: current classic, default and customized shows stay tiny", async () => {
+    // The current classic show differs from the frozen base by its renderer
+    // version; the scroll default also changes its scene form and mode.
+    const currentClassic = classicShowConfig();
+    const classic = await encodeShowConfig(currentClassic);
     expect(classic).toMatch(/^[bd]\./);
-    expect(classic.length).toBeLessThan(8);
+    expect(classic.length).toBeLessThan(13);
+    expect(await decodeShowConfig(classic)).toEqual(currentClassic);
     const def = await encodeShowConfig(createDefaultShowConfig());
     expect(def).toMatch(/^[bd]\./);
     expect(def.length).toBeLessThan(40);
