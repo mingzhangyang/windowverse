@@ -22,13 +22,13 @@ export function hybridPlugin() {
     });
     build.onLoad({filter: /[\\/]src[\\/]engine[\\/]renderer[\\/]renderer\.ts$/}, async ({path}) => {
       let s = await readFile(path, "utf8");
-      s = 'import {pilotAssets, pilotStructure} from ' + JSON.stringify(helper) + ';\n' + s;
+      s = 'import {pilotAssets, drawPilotStructure} from ' + JSON.stringify(helper) + ';\n' + s;
       // Side faces go under the cached fronts, in display-layer coordinates.
       s = once(s, '    if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);\n    // U8:',
-        '    const structure = pilotAssets(theme) && !theme.silhouette ? pilotStructure(this, this.structureCache, city, geom, theme, W, H, layerTransform(effective, PARALLAX.display, W, H)) : this.structureCache;\n    if (structure) ctx.drawImage(structure, 0, 0);\n    // U8:');
+        '    if (pilotAssets(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(effective, PARALLAX.display, W, H));\n    else if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);\n    // U8:');
       // Mirror the same faces in the water, under the mirrored fronts.
       s = once(s, '        ctx.scale(1, -squash);\n        ctx.drawImage(this.structureCache, 0, 0);',
-        '        ctx.scale(1, -squash);\n        ctx.drawImage(pilotAssets(theme) && !theme.silhouette ? pilotStructure(this, this.structureCache, city, geom, theme, W, H, layerTransform(cam, PARALLAX.display, W, H)) : this.structureCache, 0, 0);');
+        '        ctx.scale(1, -squash);\n        if (pilotAssets(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(cam, PARALLAX.display, W, H));\n        else ctx.drawImage(this.structureCache, 0, 0);');
       // Sky plate only: drawn into the cached static background, under the
       // procedural moon, stars, clouds, distant skyline and everything else.
       s = once(s, '    // stars (seeded, deterministic; size is proportional to the frame)',

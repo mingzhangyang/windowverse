@@ -24,49 +24,69 @@ export function pilotVanishing(W, t) {
   };
 }
 // Sides and the cached fronts are composited into one layer, so a frame
-// still blits a single structure image (and the reflection reuses it). When
-// the vanishing point moves, only the narrow strips the old and new side
-// faces cover are cleared and repainted; everything else is left in place.
+// still blits a single structure image (and the reflection reuses it). The
+// layer only spans the band the structure can paint: from the highest roof
+// reach (antenna, stepped roof, crown or roof haze, all within
+// top - roofReach) down to the ground line just under the horizon. That makes
+// a one-off render (export) cheaper to set up, and every blit smaller than
+// the full-frame structure image it replaces. When the vanishing point moves,
+// only the narrow strips the old and new side faces cover are repainted.
 const composites = new WeakMap();
-export function pilotStructure(owner, structure, city, geom, theme, W, H, t) {
-  if (!structure) return structure;
+export function structureBand(city, geom, H) {
+  const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015)), pad = 4;
+  let top = geom.horizon;
+  for (const b of city.buildings) {
+    const r = geom.buildingRects.get(b.id);
+    top = Math.min(top, r.top - (b.antennaHeight * geom.scaleY + r.h * 0.2 + hairline * 2));
+  }
+  const y0 = Math.max(0, Math.floor(top) - pad), y1 = Math.min(H, Math.ceil(geom.horizon + hairline) + pad);
+  return { y0, h: Math.max(1, y1 - y0) };
+}
+export function drawPilotStructure(owner, ctx, structure, city, geom, theme, W, H, t) {
+  if (!structure) return;
   const { vpX, depth } = pilotVanishing(W, t);
   const base = [city.seed, city.layout, theme.id, W, H, geom.horizon].join("|");
   let c = composites.get(owner);
-  if (c && c.base === base && c.structure === structure && c.vpX === vpX && c.depth === depth) return c.canvas;
-  const canvas = c?.canvas ?? document.createElement("canvas");
-  const x = canvas.getContext("2d");
-  const faces = pilotFaces(city, geom, W, vpX, depth);
-  if (!c || c.base !== base || c.structure !== structure || canvas.width !== structure.width || canvas.height !== structure.height) {
-    if (canvas.width !== structure.width || canvas.height !== structure.height) { canvas.width = structure.width; canvas.height = structure.height; }
-    x.clearRect(0, 0, canvas.width, canvas.height);
-    drawPilotSides(x, city, geom, theme, W, H, faces);
-    x.drawImage(structure, 0, 0);
-  } else {
-    // One integer-aligned rectangle per tower (old and new face together).
-    // A single device rect clips exactly; a union of rects goes through an
-    // antialiased mask whose rounding differs from a full redraw.
-    const pad = 2, prev = new Map(c.faces.map(f => [f.b.id, f]));
-    const strips = new Map();
-    for (const f of [...faces, ...c.faces]) {
-      const o = prev.get(f.b.id), n = faces.find(g => g.b.id === f.b.id);
-      if (strips.has(f.b.id) || (o && n && o.dx === n.dx && o.ex === n.ex && o.kk === n.kk)) { strips.set(f.b.id, strips.get(f.b.id) ?? null); continue; }
-      const xs = [o, n].filter(Boolean).flatMap(g => [g.ex, g.ex + g.dx]);
-      const x0 = Math.floor(Math.min(...xs)) - pad, x1 = Math.ceil(Math.max(...xs)) + pad;
-      strips.set(f.b.id, [x0, Math.floor(f.top) - pad, x1 - x0, Math.ceil(f.horizon - f.top) + pad * 2]);
-    }
-    for (const r of strips.values()) {
-      if (!r) continue;
-      x.save();
-      x.beginPath(); x.rect(...r); x.clip();
-      x.clearRect(...r);
+  if (!c || c.base !== base || c.structure !== structure || c.vpX !== vpX || c.depth !== depth) {
+    const faces = pilotFaces(city, geom, W, vpX, depth);
+    if (!c || c.base !== base || c.structure !== structure) {
+      const band = structureBand(city, geom, H);
+      const canvas = c?.canvas ?? document.createElement("canvas");
+      const fresh = canvas.width !== structure.width || canvas.height !== band.h;
+      if (fresh) { canvas.width = structure.width; canvas.height = band.h; }
+      const x = canvas.getContext("2d");
+      if (!fresh) x.clearRect(0, 0, canvas.width, canvas.height);
+      x.save(); x.translate(0, -band.y0);
       drawPilotSides(x, city, geom, theme, W, H, faces);
-      x.drawImage(structure, 0, 0);
       x.restore();
+      x.drawImage(structure, 0, band.y0, canvas.width, band.h, 0, 0, canvas.width, band.h);
+      c = { base, structure, band, canvas };
+    } else {
+      // One integer-aligned rectangle per changed tower (old and new face).
+      // A single device rect clips exactly; a union of rects goes through an
+      // antialiased mask whose rounding differs from a full redraw.
+      const x = c.canvas.getContext("2d"), y0 = c.band.y0, pad = 2;
+      const prev = new Map(c.faces.map(f => [f.b.id, f])), next = new Map(faces.map(f => [f.b.id, f]));
+      for (const id of new Set([...prev.keys(), ...next.keys()])) {
+        const o = prev.get(id), n = next.get(id);
+        if (o && n && o.dx === n.dx && o.ex === n.ex && o.kk === n.kk) continue;
+        const g = n ?? o, xs = [o, n].filter(Boolean).flatMap(f => [f.ex, f.ex + f.dx]);
+        const x0 = Math.floor(Math.min(...xs)) - pad, x1 = Math.ceil(Math.max(...xs)) + pad;
+        const r = [x0, Math.floor(g.top) - pad - y0, x1 - x0, Math.ceil(g.horizon - g.top) + pad * 2];
+        x.save();
+        x.beginPath(); x.rect(...r); x.clip();
+        x.clearRect(...r);
+        x.save(); x.translate(0, -y0);
+        drawPilotSides(x, city, geom, theme, W, H, faces);
+        x.restore();
+        x.drawImage(structure, 0, y0, c.canvas.width, c.band.h, 0, 0, c.canvas.width, c.band.h);
+        x.restore();
+      }
     }
+    Object.assign(c, { vpX, depth, faces });
+    composites.set(owner, c);
   }
-  composites.set(owner, { base, structure, vpX, depth, faces, canvas });
-  return canvas;
+  ctx.drawImage(c.canvas, 0, c.band.y0);
 }
 // Geometry only: which edge each tower recedes from and how far.
 export function pilotFaces(city, geom, W, vpX, depthScale = 1) {
