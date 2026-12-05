@@ -19,6 +19,8 @@ import {
   type WeatherKind,
 } from "./weather";
 import type { FireworkFrame } from "./fireworks";
+import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
+import { planForeground, type ForegroundPlan } from "./foreground";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -239,6 +241,25 @@ function windowLightColor(color: string): string {
 /** Pre-rendered radial glow sprite (§8.1/§14): core color → soft falloff.
  *  Sprites are drawn scaled to several radii; the hot loop never touches
  *  shadowBlur or per-window gradients. */
+/** U12 aerial perspective: haze alpha for one building. Display towers
+ *  (nearest, carrying the message) get none; mid-ground towers get more the
+ *  farther back they stand (city depth 0.25 = far … 0.55 = near). The value
+ *  is an alpha, independent of the frame resolution. */
+export function atmosphericHaze(b: Building, theme: Theme): number {
+  if (b.isDisplay) return 0;
+  const far = Math.max(0, Math.min(1, (0.6 - b.depth) / 0.35));
+  return ART_DIRECTION[theme.id].atmosphere * (0.45 + 0.55 * far);
+}
+
+/** U12: the colour of the air near the horizon — the sky's horizon tone
+ *  lifted toward the theme's haze light. */
+export function airRgb(theme: Theme): [number, number, number] {
+  const [hr, hg, hb] = hexToRgb(theme.sky.horizon);
+  const [lr, lg, lb] = theme.haze.rgb.split(",").map(Number) as [number, number, number];
+  const mix = (a: number, b: number) => Math.round(a * 0.75 + b * 0.25);
+  return [mix(hr, lr), mix(hg, lg), mix(hb, lb)];
+}
+
 export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
   const c = createCanvas(size, size);
   const ctx = c.getContext("2d");
@@ -252,7 +273,12 @@ export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
   return c;
 }
 
-interface ScreenWin { x: number; y: number; w: number; h: number }
+interface ScreenWin {
+  x: number; y: number; w: number; h: number;
+  /** U12 aerial perspective: ambient light on far towers is seen through
+   *  air (1 = display towers, untouched). */
+  fade: number;
+}
 interface LightBloom {
   /** quarter-size image of all bloom tiers, folded together */
   image: CanvasLike;
@@ -269,6 +295,8 @@ interface SceneGeom {
   horizon: number;
   winGeom: Map<string, ScreenWin>;
   buildingRects: Map<string, { x: number; top: number; w: number; h: number }>;
+  /** U12: haze alpha per building (0 for display towers) */
+  haze: Map<string, number>;
 }
 
 export interface RenderFrameOpts {
@@ -328,6 +356,7 @@ export class CanvasRenderer {
     this.geom = null;
     this.vignetteCache = null;
     this.vignetteKey = "";
+    this.foregroundCache = null;
   }
 
   /** Build/refresh cached layers for a city. Safe to call every frame —
@@ -360,22 +389,28 @@ export class CanvasRenderer {
     const scaleY = (H * 0.74) / city.worldHeight;
     const winGeom = new Map<string, ScreenWin>();
     const buildingRects = new Map<string, { x: number; top: number; w: number; h: number }>();
+    const haze = new Map<string, number>();
     for (const b of city.buildings) {
       const bx = b.x * scaleX;
       const bw = b.width * scaleX;
       const bh = b.height * scaleY;
       const top = horizon - bh;
       buildingRects.set(b.id, { x: bx, top, w: bw, h: bh });
+      const hz = atmosphericHaze(b, theme);
+      haze.set(b.id, hz);
+      // Far ambient lights lose some of their punch through the air.
+      const fade = 1 - hz * 0.9;
       for (const win of b.windows) {
         winGeom.set(`${b.id}:${win.row}:${win.col}`, {
           x: bx + win.x * scaleX,
           y: top + win.y * scaleY,
           w: Math.max(1, win.width * scaleX),
           h: Math.max(1, win.height * scaleY),
+          fade,
         });
       }
     }
-    return { scaleX, scaleY, horizon, winGeom, buildingRects };
+    return { scaleX, scaleY, horizon, winGeom, buildingRects, haze };
   }
 
   // -- Layer 1+2: sky, celestial, far skyline, haze, water base (static) --
@@ -537,6 +572,16 @@ export class CanvasRenderer {
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
     const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
+    // U12 materials: one seamless grain tile per material, as a pattern.
+    const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
+    // U12 aerial perspective: the air colour and a low mist band at the
+    // foot of the city (alpha, so independent of the frame resolution).
+    const [ar, ag, ab] = airRgb(theme);
+    const mistTop = horizon - H * 0.075;
+    const mistAlpha = art.atmosphere * 0.5;
+    const mist = s.createLinearGradient(0, mistTop, 0, horizon);
+    mist.addColorStop(0, `rgba(${ar},${ag},${ab},0)`);
+    mist.addColorStop(1, `rgba(${ar},${ag},${ab},${mistAlpha.toFixed(3)})`);
     let bIndex = 0;
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
@@ -551,6 +596,14 @@ export class CanvasRenderer {
         s.fillRect(bx, top, bw, hairline);
         if (b.antennaHeight > 0) {
           s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
+        }
+        // U12: even a flat silhouette sits back a little in the air.
+        const hz = geom.haze.get(b.id) ?? 0;
+        if (hz > 0 && typeof s.globalCompositeOperation === "string") {
+          s.globalCompositeOperation = "source-atop";
+          s.fillStyle = `rgba(${ar},${ag},${ab},${hz.toFixed(3)})`;
+          s.fillRect(bx - hairline, top - b.antennaHeight * scaleY - hairline, bw + hairline * 2, bh + b.antennaHeight * scaleY + hairline);
+          s.globalCompositeOperation = "source-over";
         }
         bIndex++;
         continue;
@@ -598,6 +651,18 @@ export class CanvasRenderer {
       sheen.addColorStop(1, "rgba(0,0,0,0.15)");
       s.fillStyle = sheen;
       s.fillRect(bx, top, bw, bh);
+      // U12 grain: mottled concrete, uneven glass, brushed metal. The
+      // pattern is shifted per building so neighbours never repeat.
+      const pat = grain?.[b.material as MaterialKind];
+      if (pat) {
+        const ox = Math.floor(hash01(bIndex * 7 + 3) * 997);
+        const oy = Math.floor(hash01(bIndex * 13 + 5) * 991);
+        s.save();
+        s.translate(ox, oy);
+        s.fillStyle = pat;
+        s.fillRect(bx - ox, top - oy, bw + sideW, bh);
+        s.restore();
+      }
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
@@ -661,12 +726,81 @@ export class CanvasRenderer {
           s.fillRect(bx, gy, bw, hairline);
         }
       }
+      // U12 floor slabs: a faint shadow under every spandrel, so floors
+      // read as horizontal courses rather than a printed grid.
+      if (grain && b.windowRows > 1) {
+        s.fillStyle = "rgba(0,0,0,0.16)";
+        const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
+        const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));
+        for (let r = 1; r < b.windowRows; r++) {
+          const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY - slab;
+          if (gy > horizon - pitchY * 0.2) break;
+          s.fillRect(bx, gy, bw, slab);
+        }
+      }
+      // U12 aerial perspective: mid-ground towers sit back in the air —
+      // lighter, flatter, nearer the sky — the farther back they stand.
+      // source-atop keeps the haze on the tower (roof included), never on
+      // the sky around it. Display towers get no haze over their windows.
+      const hz = geom.haze.get(b.id) ?? 0;
+      const roofReach = b.antennaHeight * scaleY + bh * 0.2 + hairline * 2;
+      if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
+      if (hz > 0) {
+        const air = s.createLinearGradient(0, top - roofReach, 0, horizon);
+        air.addColorStop(0, `rgba(${ar},${ag},${ab},${(hz * 0.72).toFixed(3)})`);
+        air.addColorStop(1, `rgba(${ar},${ag},${ab},${hz.toFixed(3)})`);
+        s.fillStyle = air;
+        s.fillRect(bx - hairline, top - roofReach, bw + sideW + hairline * 2, bh + roofReach);
+      }
+      // low mist at the foot of every tower; on display towers it stays
+      // below the window grid (never over a letter).
+      let mistFrom = mistTop;
+      if (b.isDisplay) {
+        let lowest = top;
+        for (const win of b.windows) lowest = Math.max(lowest, top + (win.y + win.height) * scaleY);
+        mistFrom = Math.max(mistTop, lowest + hairline);
+      }
+      if (mistAlpha > 0 && mistFrom < horizon) {
+        s.fillStyle = mist;
+        s.fillRect(bx - hairline, mistFrom, bw + sideW + hairline * 2, horizon - mistFrom);
+      }
+      if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-over";
       // ground shadow line
       s.fillStyle = "rgba(0,0,0,0.35)";
       s.fillRect(bx - hairline, horizon - hairline, bw + sideW + hairline * 2, hairline * 2);
       bIndex++;
     }
     return sc;
+  }
+
+  /** U12: one repeating grain pattern per material, from tiles generated
+   *  in code (seeded, resolution-relative). Tiles are cached per
+   *  (seed, size, strength); null when the canvas can't make patterns. */
+  private grainTiles: { key: string; tiles: Record<MaterialKind, CanvasLike> } | null = null;
+  private grainPatternsFor(s: any, seed: number, H: number, strength: number): Record<MaterialKind, unknown> | null {
+    if (typeof s.createPattern !== "function") return null;
+    const size = grainTileSize(H);
+    const key = `${seed}|${size}|${strength}`;
+    if (!this.grainTiles || this.grainTiles.key !== key) {
+      const tiles = {} as Record<MaterialKind, CanvasLike>;
+      for (const kind of ["glass", "metal", "concrete"] as const) {
+        const c = createCanvas(size, size);
+        const cx = c.getContext("2d");
+        if (typeof cx?.createImageData !== "function" || typeof cx.putImageData !== "function") return null;
+        const img = cx.createImageData(size, size);
+        img.data.set(grainTilePixels(kind, seed, size, strength));
+        cx.putImageData(img, 0, 0);
+        tiles[kind] = c;
+      }
+      this.grainTiles = { key, tiles };
+    }
+    const out = {} as Record<MaterialKind, unknown>;
+    for (const kind of ["glass", "metal", "concrete"] as const) {
+      const p = s.createPattern(this.grainTiles.tiles[kind], "repeat");
+      if (!p) return null;
+      out[kind] = p;
+    }
+    return out;
   }
 
   private glowFor(color: string): CanvasLike {
@@ -904,7 +1038,7 @@ export class CanvasRenderer {
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective, timeMs, seedPhase);
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
-    this.drawForeground(ctx, city, geom, theme, effective, timeMs);
+    this.drawForeground(ctx, city, geom, theme, effective);
     // fog front pass (halved) + rain/snow (§8.4, text-protected)
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5);
     if (field.kind !== "clear" && field.kind !== "fog") {
@@ -1009,6 +1143,9 @@ export class CanvasRenderer {
     quality: 0 | 1 | 2,
     bloom: number,
   ): void {
+    // fillStyle parsing is the hot-loop cost: only set it when it changes.
+    let style = "";
+    const fill = (c: string) => { if (c !== style) { ctx.fillStyle = c; style = c; } };
     for (const [key, fw] of frame.lit) {
       const g = geom.winGeom.get(key);
       if (!g) continue;
@@ -1026,16 +1163,16 @@ export class CanvasRenderer {
           ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
         }
         ctx.globalAlpha = Math.min(1, fw.brightness);
-        ctx.fillStyle = color;
+        fill(color);
         ctx.fillRect(g.x, g.y, g.w, g.h);
         ctx.globalAlpha = Math.min(1, fw.brightness) * 0.38;
-        ctx.fillStyle = "#f5f5f5";
+        fill("#f5f5f5");
         const iw = g.w * 0.44;
         const ih = g.h * 0.44;
         ctx.fillRect(g.x + (g.w - iw) / 2, g.y + (g.h - ih) / 2, iw, ih);
       } else {
-        ctx.globalAlpha = fw.brightness * 0.75;
-        ctx.fillStyle = fw.color;
+        ctx.globalAlpha = fw.brightness * 0.75 * g.fade;
+        fill(fw.color);
         ctx.fillRect(g.x, g.y, g.w, g.h);
       }
     }
@@ -1510,53 +1647,168 @@ export class CanvasRenderer {
     }
   }
 
+  /** U12 near shore, baked once per (city, size, theme): a stone quay,
+   *  railing, parapet blocks, lamp posts with halos, and a tree / low
+   *  boathouse beside — never in front of — the message. */
+  private foregroundCache: { key: string; canvas: CanvasLike; x0: number; y0: number; plan: ForegroundPlan } | null = null;
+
+  /** The near-shore plan for the current scene (QA / tests). */
+  foregroundPlan(city: City): ForegroundPlan | null {
+    if (!this.geom) return null;
+    return this.foregroundFor(city, this.geom, this.theme).plan;
+  }
+
+  private foregroundFor(city: City, geom: SceneGeom, theme: Theme) {
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const sig = city.foreground.map((f) => `${f.x},${f.width},${f.height}`).join(";");
+    const key = `${structureCacheKey(city, W, H, theme.id)}|${sig}`;
+    if (this.foregroundCache && this.foregroundCache.key === key) return this.foregroundCache;
+    let min = Infinity;
+    let max = -Infinity;
+    for (const b of city.buildings) {
+      if (!b.isDisplay) continue;
+      const r = geom.buildingRects.get(b.id)!;
+      min = Math.min(min, r.x);
+      max = Math.max(max, r.x + r.w);
+    }
+    const plan = planForeground(city.seed, this.foregroundScreenRects(city), W, H,
+      Number.isFinite(min) ? { min, max } : null, theme.silhouette);
+    const ext = Math.max(40, W * 0.08);
+    const x0 = Math.floor(-ext);
+    const y0 = Math.floor(plan.top - H * 0.04);
+    const cw = Math.ceil(W + ext * 2);
+    const ch = Math.ceil(H + Math.max(40, H * 0.08) - y0);
+    const canvas = createCanvas(cw, ch);
+    const c = canvas.getContext("2d");
+    c.translate(-x0, -y0);
+    this.paintForeground(c, plan, W, H, theme, ext);
+    this.foregroundCache = { key, canvas, x0, y0, plan };
+    return this.foregroundCache;
+  }
+
+  private paintForeground(c: any, plan: ForegroundPlan, W: number, H: number, theme: Theme, ext: number): void {
+    const art = ART_DIRECTION[theme.id];
+    const rim = Math.max(0.5, H * 0.0014);
+    const line = Math.max(0.6, H * 0.0013);
+    const left = -ext;
+    const width = W + ext * 2;
+    const bottom = H + Math.max(40, H * 0.08);
+    const { shoreTop, railTop } = plan;
+    const lampRgb = art.distantLightRgb;
+    // lamp halos first, so posts and railing stand dark against them
+    for (const l of plan.lamps) {
+      const hx = l.x + l.arm * H * 0.012;
+      const hy = l.top + H * 0.006;
+      const r = H * 0.034;
+      const halo = c.createRadialGradient(hx, hy, 0, hx, hy, r);
+      halo.addColorStop(0, `rgba(${lampRgb},${(art.shoreLight * 0.62).toFixed(3)})`);
+      halo.addColorStop(0.3, `rgba(${lampRgb},${(art.shoreLight * 0.18).toFixed(3)})`);
+      halo.addColorStop(1, `rgba(${lampRgb},0)`);
+      c.fillStyle = halo;
+      c.fillRect(hx - r, hy - r, r * 2, r * 2);
+    }
+    // trees and the low boathouse
+    c.fillStyle = theme.foreground.fill;
+    for (const tr of plan.trees) {
+      c.fillRect(tr.x - line, tr.trunkTop - H * 0.01, line * 2, shoreTop - tr.trunkTop + H * 0.012);
+      c.beginPath();
+      for (const [px, py, pr] of tr.puffs) {
+        c.moveTo(px + pr, py);
+        c.arc(px, py, pr, 0, Math.PI * 2);
+      }
+      c.fill();
+    }
+    for (const sh of plan.sheds) {
+      // walls, then a pitched roof whose eaves overhang the walls
+      const eave = H * 0.008;
+      const inner = sh.ridgeX < sh.x + sh.w / 2 ? sh.x + sh.w : sh.x;
+      const wl = Math.min(sh.x, inner) + (inner > sh.x ? 0 : eave);
+      const wr = Math.max(sh.x + sh.w, inner) - (inner > sh.x ? eave : 0);
+      c.fillRect(wl, sh.wallTop, wr - wl, shoreTop - sh.wallTop + 1);
+      c.beginPath();
+      c.moveTo(sh.x - eave, sh.wallTop + eave * 0.5);
+      c.lineTo(sh.ridgeX, sh.ridge);
+      c.lineTo(sh.x + sh.w + eave, sh.wallTop + eave * 0.5);
+      c.closePath();
+      c.fill();
+    }
+    // railing: posts, top rail and a mid rail
+    for (const x of plan.posts) c.fillRect(x, railTop, line, shoreTop - railTop + 1);
+    c.fillRect(left, railTop, width, line * 1.2);
+    c.globalAlpha = 0.7;
+    c.fillRect(left, railTop + (shoreTop - railTop) * 0.5, width, line * 0.8);
+    c.globalAlpha = 1;
+    // lamp posts and lanterns
+    for (const l of plan.lamps) {
+      c.fillRect(l.x - line * 0.75, l.top, line * 1.5, shoreTop - l.top + 1);
+      const ax = l.arm > 0 ? l.x : l.x - H * 0.012;
+      c.fillRect(ax, l.top, H * 0.012, line);
+      const hx = l.x + l.arm * H * 0.012;
+      c.fillRect(hx - H * 0.003, l.top, H * 0.006, H * 0.004);
+    }
+    // the quay: opaque from the coping down (it hides the water's light)
+    c.fillStyle = theme.foreground.shore;
+    c.fillRect(left, shoreTop, width, bottom - shoreTop);
+    // parapet blocks (the city's foreground shapes): solid wall segments
+    c.fillStyle = theme.foreground.fill;
+    for (const b of plan.blocks) {
+      c.fillRect(b.x, b.y, b.w, shoreTop - b.y + 1);
+      c.fillRect(b.x - rim, b.y, b.w + rim * 2, rim * 1.5);
+    }
+    // coping: a lit edge and a slightly paler cap stone, shadow beneath
+    const cap = Math.max(1, H * 0.006);
+    c.fillStyle = `rgba(${art.edgeRgb},${(art.edgeAlpha * 0.32).toFixed(3)})`;
+    c.fillRect(left, shoreTop, width, cap);
+    c.fillStyle = `rgba(${art.edgeRgb},${(art.edgeAlpha * 0.6).toFixed(3)})`;
+    c.fillRect(left, shoreTop, width, rim);
+    for (const b of plan.blocks) c.fillRect(b.x, b.y, b.w, rim);
+    c.fillStyle = "rgba(0,0,0,0.35)";
+    c.fillRect(left, shoreTop + cap, width, Math.max(0.5, H * 0.003));
+    // stone courses on the quay face, fading into the dark below
+    const face = shoreTop + cap + H * 0.003;
+    if (!theme.silhouette && face < H) {
+      c.fillStyle = `rgba(${art.edgeRgb},${(art.edgeAlpha * 0.16).toFixed(3)})`;
+      const mid = face + (H - face) * 0.48;
+      c.fillRect(left, mid, width, rim * 0.8);
+      plan.joints.forEach((x, i) => {
+        const y0 = i % 2 ? face : mid;
+        const y1 = i % 2 ? mid : H;
+        c.fillRect(x, y0, rim * 0.8, y1 - y0);
+      });
+    }
+    // light pools on the coping under each lamp
+    for (const l of plan.lamps) {
+      const hx = l.x + l.arm * H * 0.012;
+      const r = H * 0.05;
+      const pool = c.createRadialGradient(hx, shoreTop, 0, hx, shoreTop, r);
+      pool.addColorStop(0, `rgba(${lampRgb},${(art.shoreLight * 0.3).toFixed(3)})`);
+      pool.addColorStop(1, `rgba(${lampRgb},0)`);
+      c.fillStyle = pool;
+      c.fillRect(hx - r, shoreTop, r * 2, cap + H * 0.004);
+    }
+    // lantern glass and the boathouse window, last
+    c.fillStyle = `rgba(${lampRgb},${Math.min(0.95, art.shoreLight * 1.7).toFixed(3)})`;
+    for (const l of plan.lamps) {
+      const hx = l.x + l.arm * H * 0.012;
+      c.fillRect(hx - H * 0.0022, l.top + H * 0.004, H * 0.0044, H * 0.0045);
+    }
+    c.fillStyle = `rgba(${lampRgb},${(art.shoreLight * 0.55).toFixed(3)})`;
+    for (const sh of plan.sheds) if (sh.window) c.fillRect(...sh.window);
+  }
+
   private drawForeground(
     ctx: any,
     city: City,
     geom: SceneGeom,
     theme: Theme,
     cam: CameraTransform,
-    timeMs: number,
   ): void {
     const W = this.canvas.width;
-    const H = this.canvas.height;
-    const horizon = geom.horizon;
-    const art = ART_DIRECTION[theme.id];
-    const rim = Math.max(0.5, H * 0.0014);
+    const fg = this.foregroundFor(city, geom, theme);
     ctx.save();
-    this.applyLayer(ctx, cam, PARALLAX.foreground, W, horizon);
-    // near shore band: a dark strip along the bottom the rooftops stand on,
-    // so foreground masses sit on land at the frame edge — never in open
-    // water (M3 fix for the M1 "pillars in water" read).
-    const rects = this.foregroundScreenRects(city);
-    const shoreTop = rects.length ? Math.min(...rects.map((r) => r.y)) + H * 0.008 : H * 0.964;
-    ctx.fillStyle = theme.foreground.shore;
-    ctx.fillRect(-40, shoreTop, W + 80, H - shoreTop + 40);
-    ctx.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.55})`;
-    ctx.fillRect(-40, shoreTop, W + 80, rim);
-    ctx.fillStyle = theme.foreground.fill;
-    city.foreground.forEach((f, i) => {
-      const fx = f.x * geom.scaleX;
-      const fw = f.width * geom.scaleX;
-      const fh = f.height * geom.scaleY;
-      const fy = H - fh;
-      ctx.fillRect(fx, fy, fw, fh + 40);
-      // rooftop furniture: water tank / parapet notch on some blocks
-      if (i % 2 === 0) ctx.fillRect(fx + fw * 0.18, fy - fh * 0.16, fw * 0.2, fh * 0.16);
-      if (i % 3 === 0) ctx.fillRect(fx + fw * 0.72, fy - fh * 0.25, rim, fh * 0.25);
-      // A discreet, theme-colored window in some near silhouettes.
-      ctx.fillStyle = `rgba(${art.distantLightRgb},${art.shoreLight * 0.38})`;
-      if (i % 2 === 1) ctx.fillRect(fx + fw * 0.3, fy + fh * 0.4, Math.max(0.7, H * 0.003), Math.max(1, H * 0.004));
-      ctx.fillStyle = theme.foreground.fill;
-    });
-    // street lights along the shore edge
-    ctx.fillStyle = `rgba(${art.distantLightRgb},${art.shoreLight})`;
-    const lamp = Math.max(0.6, H * 0.0026);
-    for (const f of city.foreground) {
-      const lx = (f.x + f.width * 0.5) * geom.scaleX;
-      ctx.fillRect(lx, shoreTop - lamp, lamp, lamp);
-    }
-    void timeMs;
+    this.applyLayer(ctx, cam, PARALLAX.foreground, W, geom.horizon);
+    ctx.drawImage(fg.canvas, fg.x0, fg.y0);
     ctx.restore();
   }
 

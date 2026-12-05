@@ -197,3 +197,63 @@ Cost (headless software rasteriser, `renderAt`, default show mid-scroll):
 browser canvases the up-scaled blits are nearly free; the CPU cost is the
 fill count, which the column-merged pillars keep to roughly one dash run
 per lit column. Headless Chromium editor: 59–60 fps desktop and phone.
+
+## U12 · Material: near shore, air and grain
+
+U12 gives the scene material without adding any art assets or an external
+pipeline. Everything is generated in code from the show seed and baked into
+cached layers.
+
+- **Near shore** (`renderer/foreground.ts` → `planForeground`, painted by
+  `paintForeground`). The loose black boxes are now a stone quay along the
+  bottom edge: a pale coping edge with a shadow under it, staggered block
+  joints on the quay face, and an iron railing (posts plus top and mid
+  rails). The city's foreground shapes are unchanged in geometry: they
+  become solid parapet segments in the railing, with their base exactly at
+  H (`foregroundScreenRects`, M3 test unchanged). The opaque quay still
+  starts where it did (tallest shape + 0.008 H, or 0.964 H with no
+  shapes), so the U11 water-occlusion contract holds. Lamp posts (a lantern
+  core, a small radial halo and a light pool on the coping), one seeded
+  tree and one low boathouse roof stand **only beside** the display towers.
+  The x-range of the display towers plus a 0.045 H margin is kept clear
+  (unit-tested), so nothing tall covers the message or its reflection and
+  pillars. All sizes are fractions of H. minimal-noir keeps only the quay
+  and railing. The near shore is baked into its own cache (`foregroundFor`,
+  keyed by structure key + shape signature) and drawn with one 3-argument
+  `drawImage` per frame under the foreground parallax. Before U12 it was
+  a handful of per-frame rects.
+- **Aerial perspective** (`atmosphericHaze`, `airRgb`). Each mid-ground
+  tower gets a haze of the air colour (the sky's horizon tone with 25%
+  of the theme haze light): `ART_DIRECTION.atmosphere × (0.45 + 0.55 ×
+  far)`, where far comes from the city depth (0.25 far … 0.55 near). It
+  goes on top of the tower `source-atop` in the structure cache, so the
+  roof and antenna are included and the sky around them is not. The haze
+  is a vertical gradient (72% at the roof, 100% at the foot). A low mist
+  band (`atmosphere × 0.5`, the bottom 7.5% H above the horizon) sits at
+  the foot of every tower. On display towers it starts below the lowest
+  window, never over a letter. **Display towers get no haze** (tested on
+  pixels: their wall luminance is unchanged), and ambient lights on hazed
+  towers are drawn at `1 − 0.9 × haze` (`ScreenWin.fade`), so text
+  outshines the city a little more than before. All values are alphas,
+  independent of resolution. The mirrored structure in the water carries
+  the same air.
+- **Facade grain** (`renderer/materials.ts`). One seamless tile per
+  material, generated at load from integer hashes and periodic value
+  noise (no `Math.random`): concrete is mottled with speckle and sparse
+  vertical weather stains; glass has tall uneven reflection patches and a
+  faint ripple; metal is brushed in fine horizontal streaks over soft
+  panels. Texels are a *signed* overlay (white or black with alpha), so one
+  pattern fill both lightens and darkens. Tile size is 0.3 H (48–384 px),
+  so features scale with the frame. Each tower fills its body with the
+  material pattern, offset per tower so neighbours never repeat. Every
+  floor gets a faint slab shadow under its spandrel. All of it is in the
+  structure cache. Canvases without `createPattern` / `putImageData` skip
+  the grain (typeof-guarded). Same seed + same size → identical pixels
+  (tested).
+- **Hot loop**: `drawLitWindows` now sets `fillStyle` only when the colour
+  changes.
+
+Cost: the structure and near-shore caches are rebuilt only on a
+seed/size/theme change. Per frame, the only additions are one blit for the
+near shore (≈0.05–0.08 ms at 1280×720, measured against the old per-frame
+rects at ≈0.04–0.05 ms) and a multiply per ambient window.
