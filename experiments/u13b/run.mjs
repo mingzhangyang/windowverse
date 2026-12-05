@@ -1,7 +1,7 @@
 import { build } from "esbuild";
 import { chromium } from "@playwright/test";
 import { createServer } from "node:http";
-import { mkdir, readFile, writeFile, cp, stat } from "node:fs/promises";
+import { mkdir, readFile, writeFile, cp, stat, rm } from "node:fs/promises";
 import { resolve, join, extname, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
@@ -10,6 +10,8 @@ import { CASES, PERF_PROFILES } from "../../scripts/u13a-cases.mjs";
 import { hybridPlugin } from "./bundle-plugin.mjs";
 const here=dirname(fileURLToPath(import.meta.url)),root=resolve(here,"../.."),out=join(root,"test-results/u13b-pilot"),site=join(out,"site");
 const blind=join(out,"blind-review"),evidence=join(out,"evidence");
+// Remove only prior generated visual evidence to prevent stale files.
+await rm(join(evidence,"visual"),{recursive:true,force:true});
 for(const p of [site,blind,evidence])await mkdir(p,{recursive:true});
 await build({entryPoints:[join(here,"browser-entry.mjs")],plugins:[hybridPlugin()],bundle:true,format:"esm",platform:"browser",target:"es2022",outfile:join(site,"lab.mjs")});
 await cp(join(here,"index.html"),join(site,"index.html"));
@@ -60,7 +62,7 @@ async function run(args,throttle=false){
     }
     await page.goto(url,{waitUntil:"load"});
     await page.waitForFunction(()=>typeof window.runPilot==="function");
-    return await page.evaluate(args=>window.runPilot(args),args);
+    return args.preflight?await page.evaluate(()=>window.validatePilotAssets()):await page.evaluate(args=>window.runPilot(args),args);
   }finally{await context.close();}
 }
 function checkPair(a,b,shot){
@@ -69,18 +71,47 @@ function checkPair(a,b,shot){
   if(shot.theme==="midnight-gold"&&a.hash===b.hash)throw Error("Pilot did not change pixels "+shot.key);
 }
 function compact(v){
-  const {png,city,mapping,lit,...rest}=v;
+  const {png,city,mapping,lit,files,...rest}=v;
   return rest;
 }
+// The browser has decoded these exact blobs; verify byte-for-byte persistence
+// and keep the variant names, files and checksums outside the blind artifact.
+async function saveArtifacts(shot,variant,files,record){
+  const expected=new Set(["camera-0.png","camera-25.png","camera-50.png","camera-75.png","camera-100.png","export-1x.png","export-1x.jpg","export-2x.png","export-2x.jpg"]);
+  if(record){
+    const motion=files.filter(f=>/^motion\.(webm|mp4)$/.test(f.name));
+    if(motion.length!==1)throw Error("Missing/duplicate motion evidence");
+    expected.add(motion[0].name);
+  }
+  const dir=join(evidence,"visual",shot.key,variant),saved=[];
+  await mkdir(dir,{recursive:true});
+  for(const file of files){
+    if(!expected.delete(file.name))throw Error("Unexpected/duplicate evidence file "+file.name);
+    const bytes=Buffer.from(file.base64,"base64"),path=join(dir,file.name);
+    if(!bytes.length||bytes.length!==file.bytes)throw Error("Evidence byte count mismatch "+file.name);
+    await writeFile(path,bytes);
+    if(!(await readFile(path)).equals(bytes))throw Error("Evidence persistence mismatch "+file.name);
+    saved.push({path:"visual/"+shot.key+"/"+variant+"/"+file.name,mime:file.mime,bytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")});
+  }
+  if(expected.size)throw Error("Missing evidence files: "+[...expected].join(", "));
+  return saved;
+}
+let preflight=null;
+const visual=[];
 function reviewPage(){
   const rows=keyRows.map(r=>'<section><h2>'+r.key+'</h2><div class="pair"><figure><img src="'+r.key+'-A.png"><figcaption>A</figcaption></figure><figure><img src="'+r.key+'-B.png"><figcaption>B</figcaption></figure></div><p>Score both: composition, depth, material realism, emotional atmosphere, legibility (each 1–5).</p></section>').join("");
   return '<!doctype html><html lang="en"><meta charset="utf-8"><title>Blind review</title><style>body{margin:24px;background:#141821;color:#eee;font:16px system-ui}section{margin:28px 0}.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;text-align:center}img{width:100%;height:min(65vh,600px);object-fit:contain;background:#090d16}</style><h1>Blind A/B review</h1><p>Do not open the evidence folder or inspect implementation before scoring. Complete scores.csv independently.</p>'+rows+'</html>';
 }
 try{
+  preflight=await run({preflight:true});
   // Seven unchanged golden fixtures. Compare identical snapshots and time.
   for(const [i,shot] of shots.entries()){
     const v={};
-    for(const variant of order(i))v[variant]=await run({key:shot.key,variant,measure:false,record:shot.id==="mixed-scroll"});
+    const record=shot.id==="mixed-scroll",retain=record||shot.id==="wallpaper";
+    for(const variant of order(i)){
+      v[variant]=await run({key:shot.key,variant,measure:false,record,retain});
+      if(retain)visual.push(...await saveArtifacts(shot,variant,v[variant].files,record));
+    }
     checkPair(v.procedural,v.hybrid,shot);
     const left=randomBytes(1)[0]%2?"hybrid":"procedural",right=left==="hybrid"?"procedural":"hybrid";
     await writeFile(join(blind,shot.key+"-A.png"),Buffer.from(v[left].png,"base64"));
@@ -111,7 +142,7 @@ finally{
   const dimensions=["composition","depth","material","atmosphere","legibility"];
   await writeFile(join(blind,"scores.csv"),"reviewer,fixture,side,"+dimensions.join(",")+"\n"+keyRows.flatMap(r=>["A","B"].map(side=>","+r.key+","+side+",,,,," )).join("\n")+"\n");
   await writeFile(join(evidence,"reveal-key.json"),JSON.stringify(keyRows,null,2));
-  await writeFile(join(evidence,"report.json"),JSON.stringify({metadata,assets,totalAssetBytes,labJsBytes:(await stat(join(site,"lab.mjs"))).size,results,nonPilotExpected:other.length,perf,cold,reviewRequired,errors,verdict:"pending human blind review, physical devices, and export/motion visual inspection"},null,2));
+  await writeFile(join(evidence,"report.json"),JSON.stringify({metadata,assets,totalAssetBytes,preflight,visual,labJsBytes:(await stat(join(site,"lab.mjs"))).size,results,nonPilotExpected:other.length,perf,cold,reviewRequired,errors,verdict:"pending human blind review, physical devices, and export/motion visual inspection"},null,2));
   await browser.close();server.close();
   console.log("U13b pilot: "+results.length+" paired golden cases, "+totalAssetBytes+" bytes, performance review required: "+reviewRequired);
   if(errors.length)console.error(errors.join("\n"));

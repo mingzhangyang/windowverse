@@ -2,7 +2,7 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
 import { CASES, configFor, timeFor } from "../../scripts/u13a-cases.mjs";
-import { setPilotAssets } from "./hybrid.mjs";
+import { setPilotAssets, assertTileScale } from "./hybrid.mjs";
 const runtime = { createDefaultShowConfig };
 const names = {sky:"sky.webp",far:"far.webp",near:"near.webp",wall:"wall.webp",water:"water.webp",crown:"crown.svg"};
 const canvas = (w,h) => Object.assign(document.createElement("canvas"), {width:w,height:h});
@@ -19,28 +19,64 @@ async function loadAssets() {
     img.src=new URL("assets/"+name,document.baseURI).href;
     await img.decode();
     if(!img.naturalWidth||!img.naturalHeight)throw Error("Empty asset "+name);
-    if(key==="far"||key==="near"){
+    return [key,img];
+  }));
+  return {images:Object.fromEntries(values),ms:performance.now()-start};
+}
+// Run once in a separate browser context, never in a timed cold trial.
+window.validatePilotAssets=async ()=>{
+  const {images,ms}=await loadAssets();
+  const start=performance.now();
+  for(const key of ["far","near"]){
+      const img=images[key],name=names[key];
       const probe=canvas(img.naturalWidth,img.naturalHeight);
       const ctx=probe.getContext("2d");ctx.drawImage(img,0,0);
       const pixels=raw(probe);let clear=0,solid=0,bottom=0;
       for(let i=3;i<pixels.length;i+=4){if(pixels[i]===0)clear++;if(pixels[i]>128)solid++;if(i>=pixels.length-img.naturalWidth*4&&pixels[i]>128)bottom++;}
       if(!clear||!solid||bottom<img.naturalWidth*.98)throw Error("Invalid transparent, bottom-anchored skyline "+name);
-    }
-    return [key,img];
-  }));
-  return {images:Object.fromEntries(values),ms:performance.now()-start};
-}
+  }
+  const tileScaleSamples=assertTileScale(canvas);
+  return {assetLoadDecodeMs:ms,validationMs:performance.now()-start,tileScaleSamples};
+};
 const flush=c=>c.getContext("2d").getImageData(0,0,1,1);
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
 async function blob(c,type) {
   const data=await new Promise(resolve=>c.toBlob(resolve,type,.92));
   if(!data||!data.size||data.type!==type)throw Error("Invalid "+type+" export");
   const image=await createImageBitmap(data);
-  if(image.width!==c.width||image.height!==c.height)throw Error("Export dimensions changed");
-  image.close();
-  return data.size;
+  try{if(image.width!==c.width||image.height!==c.height)throw Error("Export dimensions changed");}
+  finally{image.close();}
+  return data;
 }
-window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,measure=true})=>{
+async function artifact(name,data){
+  const base64=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(data);
+  });
+  return {name,mime:data.type,bytes:data.size,base64};
+}
+// Decode and play a recording before handing its exact bytes to the runner.
+async function verifyVideo(data,w,h){
+  const video=document.createElement("video"),url=URL.createObjectURL(data);
+  video.muted=true;video.preload="auto";
+  let timer;
+  try{
+    await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error("Recording decode timeout")),10000);
+      video.onloadeddata=resolve;video.onerror=()=>reject(Error("Recording decode failed"));video.src=url;
+    });
+    clearTimeout(timer);
+    if(video.videoWidth!==w||video.videoHeight!==h||video.readyState<2)throw Error("Recording dimensions/decode mismatch");
+    await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error("Recording playback timeout")),10000);
+      video.ontimeupdate=()=>{if(video.currentTime>0)resolve();};
+      video.onerror=()=>reject(Error("Recording playback failed"));
+      video.play().catch(reject);
+    });
+  }finally{clearTimeout(timer);video.pause();video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
+}
+window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,measure=true,retain=false})=>{
+  if(retain&&(coldOnly||measure))throw Error("Evidence must be collected outside timed trials");
+  const files=[];
   const shot=CASES.find(s=>s.key===key);
   if(!shot)throw Error("Unknown fixture "+key);
   const asset=variant==="hybrid"?await loadAssets():{images:null,ms:0};
@@ -73,22 +109,23 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
       const pixels=raw(c);
       for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255)throw Error("Transparent edge during camera move");
       cameras.push({time,hash:await hash(c),camera:e.cameraAtTime(time)});
+      if(retain)files.push(await artifact("camera-"+Math.round(f*100)+".png",await blob(c,"image/png")));
     }
     e.renderAt(t);
     if(await hash(c)!==still)throw Error("Seek changed pixels "+key);
     const exportMs=[];
     const exports=[];
     for(const scale of [1,2]){
-      const start=performance.now();
       const off=await renderFrameExportCanvas(cfg,t,c.width,c.height,scale,{quality:0,reducedMotion:e.lowMotion});
-      const size=await blob(off,"image/png"),jpegSize=await blob(off,"image/jpeg");
+      const pngBlob=await blob(off,"image/png"),jpegBlob=await blob(off,"image/jpeg");
+      if(retain){files.push(await artifact("export-"+scale+"x.png",pngBlob),await artifact("export-"+scale+"x.jpg",jpegBlob));}
       if(scale===1&&await hash(off)!==still)throw Error("Stage and offscreen PNG pixels differ "+key);
       const direct=canvas(c.width*scale,c.height*scale),fresh=new CityLightEngineImpl(direct);
       try {
         await fresh.load(cfg);fresh.quality.level=0;fresh.lowMotion=e.lowMotion;fresh.renderAt(t);
         if(await hash(direct)!==await hash(off))throw Error("Independent export mismatch "+key);
       }finally{fresh.destroy();}
-      exports.push({scale,pngBytes:size,jpegBytes:jpegSize});
+      exports.push({scale,pngBytes:pngBlob.size,jpegBytes:jpegBlob.size});
     }
     const samples=[];
     if(measure){
@@ -110,9 +147,13 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
         rec.stop();await ended;
         const data=new Blob(chunks,{type:rec.mimeType});
         if(!data.size)throw Error("Empty recording");
-        capture={bytes:data.size,mime:rec.mimeType};
+        await verifyVideo(data,c.width,c.height);
+        const format=data.type.split(";")[0],ext=format==="video/webm"?"webm":format==="video/mp4"?"mp4":null;
+        if(!ext)throw Error("Unsupported recording format "+data.type);
+        if(retain)files.push(await artifact("motion."+ext,data));
+        capture={bytes:data.size,mime:data.type};
       }finally{stream.getTracks().forEach(tr=>tr.stop());}
     }
-    return {key,t,durationMs:e.durationMs,city,mapping,lit,hash:still,png,cameras,firstFrameMs,assetLoadDecodeMs:asset.ms,resources,samples,exportMs,exports,capture,textCount:frame.textCount,fireworkCount:frame.firework?.sparks.length??0};
+    return {key,t,durationMs:e.durationMs,city,mapping,lit,hash:still,png,cameras,files,firstFrameMs,assetLoadDecodeMs:asset.ms,resources,samples,exportMs,exports,capture,textCount:frame.textCount,fireworkCount:frame.firework?.sparks.length??0};
   }finally{e.destroy();c.remove();setPilotAssets(null);}
 };
