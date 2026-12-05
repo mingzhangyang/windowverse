@@ -1,0 +1,14 @@
+{
+  "provenance": "AI-generated Midnight Gold sky plate, postprocessed and compressed. Wall/water textures, skyline strips and SVG crown were removed after review (recoverable at 936cfa7).",
+  "assets": {
+    "sky.webp": {
+      "width": 1024,
+      "height": 512,
+      "bytes": 13028,
+      "sha256": "9a0f5c9e0e7677f03834395edfa48b9883e244c54b5ede5977d94b9a574edcbb",
+      "generationId": "8fa56014-5d08-42b6-b9f3-ef23debd454d",
+      "sourceSha256": "f3bb26f92208503fb7148128ef5916dbf613ee4c1f002293d6cba4331820c00b",
+      "encoding": "WebP lossy quality 82"
+    }
+  }
+}

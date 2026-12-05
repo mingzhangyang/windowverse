@@ -1,0 +1,39 @@
+// Compile the actual engine, with independent guarded changes in a disposable experiment
+// bundle. This avoids production bundle bytes and rendererVersion changes.
+// Fail closed if the upstream insertion point moves; never patch main files.
+import { readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+const helper = fileURLToPath(new URL("./hybrid.mjs", import.meta.url));
+function once(source, before, after) {
+  if (source.split(before).length !== 2) throw Error("U13b insertion point changed: " + before.slice(0, 100));
+  return source.replace(before, after);
+}
+export function hybridPlugin() {
+  return { name: "u13b-sky-pilot", setup(build) {
+    build.onLoad({filter: /[\\/]src[\\/]engine[\\/]renderer[\\/]architecturePainter\.ts$/}, async ({path}) => {
+      let s = await readFile(path, "utf8");
+      s = 'import {pilotPerspective} from ' + JSON.stringify(helper) + ';\n' + s;
+      s = once(s, '    let bIndex = 0;', '    const pilot = pilotPerspective(theme) && !theme.silhouette;\n    let bIndex = 0;');
+      // Per-frame perspective side faces (renderer.ts) replace the old flat
+      // right-hand extrusion that was baked into the cached structure.
+      s = once(s, '      const sideW = Math.min(bw * 0.18,', '      const sideW = pilot ? 0 : Math.min(bw * 0.18,');
+      return { contents: s, loader: "ts", resolveDir: dirname(path) };
+    });
+    build.onLoad({filter: /[\\/]src[\\/]engine[\\/]renderer[\\/]renderer\.ts$/}, async ({path}) => {
+      let s = await readFile(path, "utf8");
+      s = 'import {pilotAssets, pilotPerspective, drawPilotStructure} from ' + JSON.stringify(helper) + ';\n' + s;
+      // Side faces go under the cached fronts, in display-layer coordinates.
+      s = once(s, '    if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);\n    // U8:',
+        '    if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(effective, PARALLAX.display, W, H));\n    else if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);\n    // U8:');
+      // Mirror the same faces in the water, under the mirrored fronts.
+      s = once(s, '        ctx.scale(1, -squash);\n        ctx.drawImage(this.structureCache, 0, 0);',
+        '        ctx.scale(1, -squash);\n        if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(cam, PARALLAX.display, W, H));\n        else ctx.drawImage(this.structureCache, 0, 0);');
+      // Sky plate only: drawn into the cached static background, under the
+      // procedural moon, stars, clouds, distant skyline and everything else.
+      s = once(s, '    // stars (seeded, deterministic; size is proportional to the frame)',
+        '    const pilot = pilotAssets(theme);\n    if (pilot) s.drawImage(pilot.sky, 0, 0, W, horizon);\n    // stars (seeded, deterministic; size is proportional to the frame)');
+      return { contents: s, loader: "ts", resolveDir: dirname(path) };
+    });
+  }};
+}
