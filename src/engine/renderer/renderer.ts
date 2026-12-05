@@ -253,6 +253,16 @@ export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
 }
 
 interface ScreenWin { x: number; y: number; w: number; h: number }
+interface LightBloom {
+  /** quarter-size image of all bloom tiers, folded together */
+  image: CanvasLike;
+  frame: FrameResult;
+  textSum: number;
+  /** 0..1: how much of a full sentence is lit (drives the wide tier) */
+  fill: number;
+  /** texels of `image` that can hold light (null = nothing to add) */
+  region: { sx: number; sy: number; sw: number; sh: number } | null;
+}
 interface SceneGeom {
   scaleX: number;
   scaleY: number;
@@ -295,6 +305,8 @@ export class CanvasRenderer {
   private reflectionFadeCache: { key: string; grad: any } | null = null;
   private weatherField: WeatherField | null = null;
   private weatherKey = "";
+  /** Light-bloom chain (1/4 → 1/8 → 1/16 of the frame): see buildLightBloom. */
+  private bloomBufs: { key: string; bufs: CanvasLike[] } | null = null;
   themeId = "midnight-gold";
   /** result of the last camera clamp (§8.6): what was asked vs what was used */
   lastCameraClamp: { clamped: boolean; requested: CameraTransform; effective: CameraTransform } | null = null;
@@ -443,9 +455,16 @@ export class CanvasRenderer {
           s.beginPath();
           s.arc(mx, my, mr, 0, Math.PI * 2);
           s.clip();
-          s.beginPath();
-          s.arc(dx, dy, mr * 0.92, 0, Math.PI * 2);
-          s.fill();
+          // A feathered terminator: a hard-edged shadow disc read as a bite
+          // taken out of the moon, not as its phase.
+          const [sr, sg, sb] = hexToRgb(theme.sky.top);
+          const shade = s.createRadialGradient(dx, dy, mr * 0.55, dx, dy, mr * 1.12);
+          shade.addColorStop(0, `rgba(${sr},${sg},${sb},0.62)`);
+          shade.addColorStop(0.6, `rgba(${sr},${sg},${sb},0.4)`);
+          shade.addColorStop(1, `rgba(${sr},${sg},${sb},0)`);
+          s.globalAlpha = 1;
+          s.fillStyle = shade;
+          s.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
           s.restore();
         } else {
           s.globalAlpha = 0.22;
@@ -455,10 +474,17 @@ export class CanvasRenderer {
         }
         s.globalAlpha = 1;
       }
-      s.fillStyle = "rgba(120,115,95,0.18)";
-      s.beginPath();
-      s.arc(mx - mr * 0.3, my - mr * 0.15, mr * 0.16, 0, Math.PI * 2);
-      s.fill();
+      // Maria: a few soft, overlapping low-contrast patches instead of one
+      // grey dot — the face of the moon, not a sticker.
+      for (const [ox, oy, rr, al] of [
+        [-0.32, -0.22, 0.26, 0.10], [-0.08, -0.34, 0.18, 0.08], [0.12, 0.12, 0.22, 0.07],
+        [-0.36, 0.2, 0.14, 0.06], [-0.18, 0.02, 0.12, 0.09],
+      ] as const) {
+        s.fillStyle = `rgba(110,106,92,${al})`;
+        s.beginPath();
+        s.arc(mx + ox * mr, my + oy * mr, rr * mr, 0, Math.PI * 2);
+        s.fill();
+      }
     }
     // Layer 2: aerial perspective. Two bounded silhouette tiers, with
     // independently seeded height/width/roof variations and sparse lamps.
@@ -606,8 +632,14 @@ export class CanvasRenderer {
       for (const win of b.windows) {
         const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
         const jitter = hash01((bIndex + 1) * 100003 + wIndex * 131);
+        // Unlit glass is mostly dark: a uniform pale grid read as wallpaper
+        // and flattened the city. Whole floors vary (blinds, tint, sky
+        // reflection) and a few panes catch the sky, so the facade has
+        // grain and the lit message has real darkness to stand against.
+        const floor = hash01((bIndex + 1) * 7919 + win.row * 104729);
+        const catchLight = jitter > 0.93 ? 0.35 : 0;
         // Values above 1 are ignored by Canvas2D, causing stale alpha.
-        s.globalAlpha = 0.55 + jitter * 0.45;
+        s.globalAlpha = Math.min(1, 0.2 + floor * 0.28 + jitter * jitter * 0.22 + catchLight);
         s.fillStyle = mat.glass;
         s.fillRect(g.x, g.y, g.w, g.h);
         wIndex++;
@@ -849,6 +881,16 @@ export class CanvasRenderer {
     if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
     // U8: warm light spilled on the walls around lit text, under the windows.
     if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
+    ctx.restore();
+    // light bloom: the halo goes UNDER the opaque window bodies
+    // (same display transform is re-applied right after).
+    const seedPhase = (city.seed % 7) * 0.9;
+    const lightBloom = quality < 2 && bloom > 0
+      ? this.buildLightBloom(frame, geom, theme, quality, bloom, effective, timeMs, seedPhase)
+      : null;
+    if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "sky", effective, horizon);
+    ctx.save();
+    this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
     this.drawAviationLights(ctx, city, geom, timeMs, theme);
     // A tall skyline can leave no usable sky; its bounded fallback stays visible.
@@ -860,6 +902,9 @@ export class CanvasRenderer {
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
     this.drawForeground(ctx, city, geom, theme, effective, timeMs);
+    // light pillars + sparkle on the water, over the reflection
+    if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
+    if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective, timeMs, seedPhase);
     // fog front pass (halved) + rain/snow (§8.4, text-protected)
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5);
     if (field.kind !== "clear" && field.kind !== "fog") {
@@ -994,6 +1039,281 @@ export class CanvasRenderer {
         ctx.fillRect(g.x, g.y, g.w, g.h);
       }
     }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Light bloom, part 1: the lit message actually EMITS light. Every lit
+   *  window (and, below the horizon, its broken light pillar on the water)
+   *  is painted into a quarter-size buffer, which is halved twice with
+   *  bilinear filtering — a cheap, portable wide blur (no ctx.filter, which
+   *  Safari lacks). Black is the identity of additive blending, so the
+   *  buffers need no alpha. Purely a function of (frame, camera, time):
+   *  exports stay frame-exact. Composited by compositeLightBloom. */
+  private buildLightBloom(
+    frame: FrameResult,
+    geom: SceneGeom,
+    theme: Theme,
+    quality: 0 | 1 | 2,
+    bloom: number,
+    cam: CameraTransform,
+    timeMs: number,
+    seedPhase: number,
+  ): LightBloom | null {
+    if (!frame.textCount) return null;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const horizon = geom.horizon;
+    const levels = quality === 0 ? 3 : 2;
+    const key = `${W}x${H}|${levels}`;
+    if (!this.bloomBufs || this.bloomBufs.key !== key) {
+      const bufs: CanvasLike[] = [];
+      for (let i = 0; i < levels; i++) {
+        const d = 4 << i;
+        bufs.push(createCanvas(Math.max(1, Math.ceil(W / d)), Math.max(1, Math.ceil(H / d))));
+      }
+      // + the accumulation target the tiers are folded into
+      bufs.push(createCanvas(bufs[0]!.width, bufs[0]!.height));
+      this.bloomBufs = { key, bufs };
+    }
+    const bufs = this.bloomBufs.bufs;
+    const base = bufs[0]!;
+    const a: any = base.getContext("2d");
+    if (!a || typeof a.setTransform !== "function") return null;
+    a.setTransform(1, 0, 0, 1, 0, 0);
+    a.globalCompositeOperation = "source-over";
+    a.globalAlpha = 1;
+    a.fillStyle = "#000";
+    a.fillRect(0, 0, base.width, base.height);
+    a.scale(base.width / W, base.height / H);
+
+    // Facade: the message windows only (ambient light stays local, which
+    // also lets the composite touch just the region that actually glows).
+    a.save();
+    this.applyLayer(a, cam, PARALLAX.display, W, horizon);
+    let textSum = 0;
+    let style = "";
+    const tb = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    for (const [k, fw] of frame.lit) {
+      const g = geom.winGeom.get(k);
+      if (!g) continue;
+      if (fw.isText && fw.brightness > 0.01) {
+        const b = Math.min(1, fw.brightness);
+        textSum += b;
+        if (g.x < tb.minX) tb.minX = g.x;
+        if (g.x + g.w > tb.maxX) tb.maxX = g.x + g.w;
+        if (g.y < tb.minY) tb.minY = g.y;
+        if (g.y + g.h > tb.maxY) tb.maxY = g.y + g.h;
+        a.globalAlpha = b;
+        // Parsing a colour string per fill dominated this pass: set it only
+        // when it changes (text windows share one colour).
+        if (fw.color !== style) { style = fw.color; a.fillStyle = windowLightColor(style); }
+        a.fillRect(g.x, g.y, g.w, g.h);
+      }
+    }
+    a.restore();
+
+    // Water: each lit text window throws a broken, swaying pillar of light
+    // down the water — the classic night-harbour streak.
+    const strength = theme.water.reflectionAlpha / 0.5;
+    if (textSum > 0 && strength > 0) {
+      a.save();
+      this.applyLayer(a, cam, PARALLAX.water, W, horizon);
+      style = "";
+      this.forEachPillarDash(frame, geom, theme, timeMs, seedPhase, (_g, fw, x, y, w, h, depth, glint) => {
+        a.globalAlpha = Math.min(1, Math.min(1, fw.brightness) * strength * (1 - depth * 0.85) * glint);
+        if (fw.color !== style) { style = fw.color; a.fillStyle = windowLightColor(style); }
+        a.fillRect(x, y, w, h);
+      });
+      a.restore();
+    }
+    a.globalAlpha = 1;
+
+    // Halve twice: each step averages 2×2 texels — no aliasing shimmer.
+    for (let i = 1; i < levels; i++) {
+      const d: any = bufs[i]!.getContext("2d");
+      if (!d) return null;
+      d.setTransform(1, 0, 0, 1, 0, 0);
+      d.globalAlpha = 1;
+      d.globalCompositeOperation = "source-over";
+      d.imageSmoothingEnabled = true;
+      d.drawImage(bufs[i - 1]!, 0, 0, bufs[i]!.width, bufs[i]!.height);
+    }
+    // Fold the tiers into one quarter-size image (tight core glow + medium
+    // halo + wide atmospheric bloom; the wide tier grows with how much of
+    // the message is lit), so the frame pays for ONE full-size additive
+    // blit per region instead of one per tier.
+    const fill = Math.min(1, textSum / 120);
+    const acc = bufs[levels]!;
+    const c: any = acc.getContext("2d");
+    if (!c) return null;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    c.globalAlpha = 1;
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, acc.width, acc.height);
+    c.globalCompositeOperation = "lighter";
+    c.imageSmoothingEnabled = true;
+    const weights = [0.2, 0.5, 0.75 + 0.55 * fill];
+    for (let i = 0; i < levels; i++) {
+      c.globalAlpha = Math.min(1, weights[i]! * bloom);
+      c.drawImage(bufs[i]!, 0, 0, acc.width, acc.height);
+    }
+    // Light dome: a lit sentence warms the night air around the skyline —
+    // a broad, low ellipse of the theme's glow colour, in the display
+    // layer. Drawn at quarter size: a full-frame gradient fill per frame
+    // was the costliest single step on software-rasterised canvases.
+    if (textSum > 0 && typeof c.createRadialGradient === "function") {
+      c.save();
+      c.scale(acc.width / W, acc.height / H);
+      this.applyLayer(c, cam, PARALLAX.display, W, horizon);
+      const rx = Math.max(tb.maxX - tb.minX, H * 0.3) * 0.95;
+      const ry = Math.max(tb.maxY - tb.minY, H * 0.2) * 1.6;
+      const [gr, gg, gb] = hexToRgb(theme.glowColor);
+      const dome = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      const peak = Math.min(0.3, 0.07 + 0.16 * fill) * Math.min(1.2, bloom);
+      dome.addColorStop(0, `rgba(${gr},${gg},${gb},${peak.toFixed(3)})`);
+      dome.addColorStop(0.45, `rgba(${gr},${gg},${gb},${(peak * 0.35).toFixed(3)})`);
+      dome.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
+      c.translate((tb.minX + tb.maxX) / 2, (tb.minY + tb.maxY) / 2);
+      c.scale(rx, ry);
+      c.globalAlpha = 1;
+      c.fillStyle = dome;
+      c.fillRect(-1, -1, 2, 2);
+      c.restore();
+    }
+    c.globalCompositeOperation = "source-over";
+    c.globalAlpha = 1;
+    // The only part of the buffer that can be non-black: text + blur reach,
+    // the dome and (below the horizon) the pillars. Blitting just that
+    // region keeps the full-size additive pass proportional to the light.
+    let region: LightBloom["region"] = null;
+    if (textSum > 0) {
+      const margin = 48;
+      const rx = Math.max(tb.maxX - tb.minX, H * 0.3) * 0.95;
+      const ry = Math.max(tb.maxY - tb.minY, H * 0.2) * 1.6;
+      const cx = (tb.minX + tb.maxX) / 2;
+      const cy = (tb.minY + tb.maxY) / 2;
+      const world: Bounds = {
+        minX: Math.min(tb.minX - margin, cx - rx),
+        maxX: Math.max(tb.maxX + margin, cx + rx),
+        minY: Math.min(tb.minY - margin, cy - ry),
+        maxY: Math.max(cy + ry, strength > 0 ? H : tb.maxY + margin),
+      };
+      const scr = transformBounds(world, layerTransform(cam, PARALLAX.display, W, H), W / 2, horizon);
+      const kx = acc.width / W;
+      const ky = acc.height / H;
+      const sx = Math.max(0, Math.floor(scr.minX * kx) - 1);
+      const sy = Math.max(0, Math.floor(scr.minY * ky) - 1);
+      const ex = Math.min(acc.width, Math.ceil(scr.maxX * kx) + 1);
+      const ey = Math.min(acc.height, Math.ceil(scr.maxY * ky) + 1);
+      if (ex > sx && ey > sy) region = { sx, sy, sw: ex - sx, sh: ey - sy };
+    }
+    return { image: acc, frame, textSum, fill, region };
+  }
+
+  /** Walk the dashes of every text window's water pillar (closed form in
+   *  time): dashes break with depth, sway wider and fade as they near. */
+  private forEachPillarDash(
+    frame: FrameResult,
+    geom: SceneGeom,
+    theme: Theme,
+    timeMs: number,
+    seedPhase: number,
+    draw: (g: ScreenWin, fw: FrameWindow, x: number, y: number, w: number, h: number, depth: number, glint: number, crest: number) => void,
+  ): void {
+    const H = this.canvas.height;
+    const horizon = geom.horizon;
+    const band = H - horizon;
+    const squash = theme.water.squash;
+    // One pillar per lit facade COLUMN (a column's mirrored lights merge
+    // into a single streak on real water): it starts under the column's
+    // lowest lit window and reaches past its highest one's mirror image.
+    const cols = new Map<string, { g: ScreenWin; top: number; fw: FrameWindow; n: number }>();
+    for (const [k, fw] of frame.lit) {
+      if (!fw.isText) continue;
+      const g = geom.winGeom.get(k);
+      if (!g) continue;
+      const ck = k.slice(0, k.indexOf(":")) + ":" + k.slice(k.lastIndexOf(":") + 1);
+      const c = cols.get(ck);
+      if (!c) cols.set(ck, { g, top: g.y, fw, n: 1 });
+      else {
+        c.n++;
+        if (g.y + g.h > c.g.y + c.g.h) c.g = g;
+        if (g.y < c.top) c.top = g.y;
+        if (fw.brightness > c.fw.brightness) c.fw = fw;
+      }
+    }
+    for (const { g, top, fw: brightest, n } of cols.values()) {
+      const fw: FrameWindow = { ...brightest, brightness: brightest.brightness * Math.min(1, 0.75 + 0.08 * n) };
+      const y0 = horizon + (horizon - (g.y + g.h)) * squash;
+      const dash = Math.max(1, g.h * squash);
+      const span = (g.y + g.h - top) * squash;
+      const reach = Math.min(band * 0.9, Math.max(dash * 14, span + dash * 6));
+      for (let d = 0; d < reach; d += dash * 1.3) {
+        const depth = d / reach;
+        const y = y0 + d;
+        const sway = Math.sin(timeMs / 760 + y * 0.11 + seedPhase) * g.w * (0.35 + depth * 0.9);
+        const crest = Math.sin(timeMs / 430 - y * 0.19 + g.x * 0.05 + seedPhase);
+        const glint = 0.6 + 0.4 * Math.max(0, crest);
+        const w = g.w * (1.1 + depth * 0.8);
+        draw(g, fw, g.x + g.w / 2 - w / 2 + sway, y, w, dash * 1.1, depth, glint, crest);
+      }
+    }
+  }
+
+  /** Light bloom, part 2: add the folded bloom onto the frame. The sky
+   *  half runs BEFORE the lit windows are drawn, so their opaque bodies sit
+   *  on top of the halo — light spills around each window but never clips
+   *  its centre to flat white. The water half runs after the reflection
+   *  pass, so the pillars ride on top of the mirrored city. */
+  private compositeLightBloom(ctx: any, lb: LightBloom, half: "sky" | "water", cam: CameraTransform, horizon: number): void {
+    const region = lb.region;
+    if (!region) return;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const kx = W / lb.image.width;
+    const ky = H / lb.image.height;
+    // Split the source rect at the screen horizon (display and water share
+    // one parallax factor): no clip needed, each texel row is added once.
+    const split = Math.round((horizon + layerTransform(cam, PARALLAX.display, W, H).ty) / ky);
+    const top = half === "sky" ? region.sy : Math.max(region.sy, split);
+    const bottom = half === "sky" ? Math.min(region.sy + region.sh, split) : region.sy + region.sh;
+    if (bottom <= top) return;
+    const r = { sx: region.sx, sy: top, sw: region.sw, sh: bottom - top };
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(lb.image, r.sx, r.sy, r.sw, r.sh, r.sx * kx, r.sy * ky, r.sw * kx, r.sh * ky);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  /** Crisp specular glints riding the water pillars: the bright crests of
+   *  the same travelling wave, a near-white sparkle the eye catches first.
+   *  Drawn after the reflection pass (quality 0 only). */
+  private drawWaterGlints(
+    ctx: any,
+    lb: LightBloom,
+    geom: SceneGeom,
+    theme: Theme,
+    cam: CameraTransform,
+    timeMs: number,
+    seedPhase: number,
+  ): void {
+    const strength = theme.water.reflectionAlpha / 0.5;
+    if (lb.textSum <= 0 || strength <= 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    this.applyLayer(ctx, cam, PARALLAX.water, this.canvas.width, geom.horizon);
+    ctx.fillStyle = SHIMMER_COLOR;
+    this.forEachPillarDash(lb.frame, geom, theme, timeMs, seedPhase, (_g, fw, x, y, w, h, depth, _glint, crest) => {
+      if (crest < 0.82) return;
+      const gw = w * 0.6 * (crest - 0.6) * 2.5;
+      ctx.globalAlpha = Math.min(1, Math.min(1, fw.brightness) * Math.min(1.2, strength) * 0.6 * (1 - depth));
+      ctx.fillRect(x + w / 2 - gw / 2, y + h * 0.3, gw, Math.max(0.6, h * 0.4));
+    });
+    ctx.restore();
     ctx.globalAlpha = 1;
   }
 
@@ -1359,6 +1679,7 @@ export class CanvasRenderer {
     this.cityRef = null;
     this.bloomGradientCache = null;
     this.reflectionFadeCache = null;
+    this.bloomBufs = null;
     this.glowSprites.clear();
     this.cloudSprites = null;
     this.vignetteCache = null;

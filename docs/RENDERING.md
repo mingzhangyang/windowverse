@@ -158,3 +158,42 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
 - Visual QA: `node scripts/render-u8.mjs [dir]` renders every theme at
   rest, at the hold of 我 and of "Miss", plus a contact sheet.
 
+
+## U11 · Light that emits
+
+The U11 acceptance review found the scene correct but matte: lit windows
+were cream rectangles composited `source-over`, unlit glass was a uniform
+pale grid (the city read as wallpaper), and the water held a crisp mirror.
+U11 makes the message *emit* light:
+
+- **Light bloom** (`buildLightBloom` / `compositeLightBloom`, quality ≤ 1).
+  Lit text windows are painted into a ¼-size buffer, halved twice with
+  bilinear filtering (a portable wide blur — no `ctx.filter`, which Safari
+  lacks), and the three tiers (weights 0.2 / 0.5 / 0.75 + 0.55·fill, where
+  fill = how much of a full sentence is lit) are folded into one ¼-size
+  image together with a **light dome** — a low ellipse of the theme's glow
+  colour around the text. The image is added with `lighter` in two halves
+  split at the screen horizon: the sky half goes **before** the opaque
+  window bodies (halo around each window, centres never clip to white — the
+  M3/U8 blowout tests still hold), the water half goes **after** the
+  reflection pass. Only the texel region that can hold light is blitted.
+- **Water light pillars.** One broken, swaying streak per lit facade
+  column (`forEachPillarDash`, closed form in time), drawn into the bloom
+  buffer; at quality 0 the wave crests add crisp near-white glints
+  (`drawWaterGlints`) over the reflection.
+- **Darker, grainier facades.** Unlit glass alpha is now
+  `0.2 + floor·0.28 + jitter²·0.22` (+0.35 on ~7% of panes that catch the
+  sky): whole floors vary, most glass is dark, so ambient lights read as
+  individual lights and the message has real darkness behind it.
+- **Moon.** The phase shadow is a feathered radial terminator (a hard disc
+  read as a bite), and the single grey dot became five faint maria.
+- **Editor ambient light** (`src/app/stageAmbient.ts`): a 32-texel copy of
+  the stage, refreshed every 160 ms and CSS-blurred behind the canvas, so
+  the show's light spills onto the page. Hidden in play view, immersive
+  mode and fullscreen; never part of exports.
+
+Cost (headless software rasteriser, `renderAt`, default show mid-scroll):
+1280×720 ≈ 22–24 → 24–26 ms, 1920×1080 ≈ 35–38 → 42–44 ms. On GPU-backed
+browser canvases the up-scaled blits are nearly free; the CPU cost is the
+fill count, which the column-merged pillars keep to roughly one dash run
+per lit column. Headless Chromium editor: 59–60 fps desktop and phone.

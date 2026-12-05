@@ -29,7 +29,10 @@ test("U6 recipient: the message is named only after the city has shown it", asyn
   await expect(page.locator("#playCta")).toHaveClass(/\bquiet\b/);
   expect(await title.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
   // The first full pass ends; the loop goes on, the title stays revealed.
-  await expect(title).not.toHaveClass(/\bconcealed\b/, { timeout: 10_000 });
+  // The pass is 9.78 s long: a 10 s wait left ~50–100 ms for the frame that
+  // reveals it, which a loaded parallel run could miss. The concealment
+  // asserts above already pin "not before the pass ends".
+  await expect(title).not.toHaveClass(/\bconcealed\b/, { timeout: 15_000 });
   await expect(page).toHaveTitle(/^Only after · (天际来信|SkyLetter)$/);
   await expect(page.locator("#playCta")).toHaveClass(/\brevealed\b/);
   await page.locator("#playReplay").click();

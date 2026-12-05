@@ -20,3 +20,4 @@
 - [x] U8 Letter prominence: city dims while text is lit, stronger glow and reflection. Notes: [U8-PR-NOTES.md](milestones/U8-PR-NOTES.md).
 - [x] U9 Recipient full-bleed on phones and ending scene. Notes: [U9-PR-NOTES.md](milestones/U9-PR-NOTES.md).
 - [x] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound. Notes: [U10-PR-NOTES.md](milestones/U10-PR-NOTES.md).
+- [x] U11 Light that emits: additive light bloom with a sky dome, water light pillars and glints, darker facades, soft moon terminator, live editor ambient light. See [RENDERING.md § U11](RENDERING.md#u11--light-that-emits).
