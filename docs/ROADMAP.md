@@ -22,3 +22,15 @@
 - [x] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound. Notes: [U10-PR-NOTES.md](milestones/U10-PR-NOTES.md).
 - [x] U11 Light that emits: additive light bloom with a sky dome, water light pillars and glints, darker facades, soft moon terminator, live editor ambient light. See [RENDERING.md § U11](RENDERING.md#u11--light-that-emits).
 - [x] U12 Material: a quay-and-railing near shore with lamps, aerial perspective on the mid-ground towers, seeded facade grain per material. See [RENDERING.md § U12](RENDERING.md#u12--material-near-shore-air-and-grain).
+
+### The Art of Light (U13–U19)
+
+Planned, not implemented. Full design charter, illustrated reference boards, dependencies, engineering constraints and acceptance gates: [U13–U19 ART OF LIGHT](milestones/U13-U19-ART-OF-LIGHT.md). [Local visual references](assets/art-of-light/README.md).
+
+- [ ] U13 Architecture — independent city identities and architecture.
+- [ ] U14 Cinematography — layered scenes, lighting and water.
+- [ ] U15 Immersion — artwork-first desktop and mobile studio.
+- [ ] U16 Light Typography — legible, expressive window and firework typography.
+- [ ] U17 Collectible Art — refined art, letter and share posters.
+- [ ] U18 Emotional Experience — complete delivery and recipient narrative.
+- [ ] U19 Masterpiece — cross-platform refinement and visual acceptance.
