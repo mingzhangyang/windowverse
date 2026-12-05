@@ -193,7 +193,7 @@ U13 建立城市，U14 让城市成为艺术。升级必须相互协调，不以
 ### 基线复现
 
 - U12 基线 [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47468836863) 与 [合并前同树 CI](https://github.com/mingzhangyang/windowverse/actions/runs/47462951433)。Actions 临时 artifacts 会过期，不作为永久图床。
-- 固定到上面 U12 提交后，执行 `npm ci`、`npm run build`、`node scripts/render-u3.mjs` 生成真实六主题横竖屏和 contact sheet；执行 `npx playwright install chromium` 和 `npx playwright test tests/e2e/u5-final-review.spec.ts tests/e2e/u4-letter-experience.spec.ts` 生成代表性中英桌面/移动、收件、分享和海报截图。真实结果在 `test-results/`。
+- 固定到上面 U12 提交后，先执行 `npm ci`、`npm run build`、`npx playwright install chromium` 和 `npx playwright test tests/e2e/u5-final-review.spec.ts tests/e2e/u4-letter-experience.spec.ts`，生成代表性中英桌面/移动、收件、分享和海报截图；**再**执行 `node scripts/render-u3.mjs`，生成真实六主题横竖屏和 contact sheet（`test-results/u3-art-direction/`）。顺序不能颠倒：Playwright 每次运行前会清空其默认输出目录 `test-results/`，先渲染再跑测试会删掉 render-u3 的结果。真实结果均在 `test-results/`，需保留时请先复制到别处。
 - [素材索引、出处与原始搜索描述](../assets/art-of-light/README.md)。插图为原创概念示意，**不是现有应用截图**，亦不是要求逐像素照抄的设计稿。对原始网页参考图未取得原文件及授权，故使用本地可编辑概念板替代；原始检索描述保留以便寻找更深入参考。
 
 **从 U13 开始：先把城市的灵魂建立起来。**
