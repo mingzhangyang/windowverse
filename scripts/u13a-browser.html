@@ -5,6 +5,8 @@
 <h1>SkyLetter device baseline</h1>
 <p>Use an idle physical device, plugged in if practical. Close other tabs. Select a fixed pixel profile; this does not classify your device's performance.</p>
 <label>Profile <select id="profile"><option value="desktop-1080p">Desktop 1920 × 1080</option><option value="mobile-portrait">Portrait 540 × 960</option></select></label>
-<button id="run">Run both engines</button> <button id="download" disabled>Save JSON</button>
+<p><label>Device model and OS <input id="device" required></label></p>
+<p><label>Power / thermal conditions <input id="conditions" required></label></p>
+<button id="run">Run adjacent and U13a comparisons</button> <button id="download" disabled>Save JSON</button>
 <pre id="result" aria-live="polite"></pre>
 <script type="module" src="./u13a-browser.mjs"></script></html>

@@ -4,12 +4,13 @@ import { build } from "esbuild";
 import { createCanvas } from "@napi-rs/canvas";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync, cpSync, symlinkSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, cpSync, symlinkSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir, cpus, platform, arch, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CASES, U12_SHA, configFor, timeFor } from "./u13a-cases.mjs";
 import { benchmarkPair } from "./u13a-perf.mjs";
+import { U13A_REFERENCE_SHA, referenceReport } from "./u13a-reference.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const output=join(root,"test-results","u13a-golden");
@@ -20,6 +21,7 @@ const baseSha=git("rev-parse",baseRef+"^{commit}");
 const headSha=git("rev-parse","HEAD");
 const tmp=mkdtempSync(join(tmpdir(),"skyletter-u13a-"));
 const baseRoot=join(tmp,"base");
+const referenceRoot=join(tmp,"reference");
 mkdirSync(output,{recursive:true});
 const entry = 'export {CityLightEngineImpl} from "./src/engine/engine.ts";\n'+
  'export {createDefaultShowConfig} from "./src/engine/config/showConfig.ts";\n'+
@@ -64,6 +66,11 @@ let failures=0;
 try {
   git("worktree","add","--detach",baseRoot,baseSha);
   symlinkSync(join(root,"node_modules"),join(baseRoot,"node_modules"),"dir");
+  // The fixed reference must remain available even after a squash merge.
+  try { git("cat-file","-e",U13A_REFERENCE_SHA+"^{commit}"); }
+  catch { git("fetch","--no-tags","origin",U13A_REFERENCE_SHA); }
+  git("worktree","add","--detach",referenceRoot,U13A_REFERENCE_SHA);
+  symlinkSync(join(root,"node_modules"),join(referenceRoot,"node_modules"),"dir");
   await bundle(baseRoot,join(tmp,"base.mjs"),"node");
   await bundle(root,join(tmp,"head.mjs"),"node");
   const base=await import(pathToFileURL(join(tmp,"base.mjs")).href);
@@ -110,9 +117,17 @@ try {
   writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
+    await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");
+    const reference=await import(pathToFileURL(join(tmp,"reference.mjs")).href);
+    reference.setCanvasFactory(createCanvas);
+    // Load the pinned fixture AND measurement protocol, never the current PR's.
+    const frozen=await import(pathToFileURL(join(referenceRoot,"scripts","u13a-perf.mjs")).href);
+    const cumulative=referenceReport(await frozen.benchmarkPair(reference,head,createCanvas,c=>c.toBuffer("image/png")));
     const env={node:process.version,platform:platform(),arch:arch(),cpu:cpus()[0]?.model,logicalCpus:cpus().length,ramBytes:totalmem(),backend:"@napi-rs/canvas",note:"Both viewport profiles measured on the SAME host; not physical mobile data."};
-    writeFileSync(join(output,"performance.json"),JSON.stringify({baseSha,headSha,env,reviewThresholdPct:10,rows:perf},null,2)+"\n");
+    writeFileSync(join(output,"performance.json"),JSON.stringify({baseSha,headSha,env,dependencyLockSha256:digest(readFileSync(join(root,"package-lock.json"))),reviewThresholdPct:10,rows:perf,cumulative},null,2)+"\n");
     for(const p of perf)console.log(p.before.profile,p.before.key,"frame p95",p.frameP95ChangePct.toFixed(1)+"%","export p95",p.exportP95ChangePct.toFixed(1)+"%",p.frameP95ChangePct>10||p.exportP95ChangePct>10?"REVIEW":"");
+    for(const p of cumulative.rows)console.log("U13a reference",p.before.profile,p.before.key,"frame p95",p.frameP95ChangePct.toFixed(1)+"%","export p95",p.exportP95ChangePct.toFixed(1)+"%");
+    if(cumulative.reviewRequired)console.warn("::warning::U13a cumulative p95 regression exceeds 10%; controlled rerun and explicit PR review required: "+JSON.stringify(cumulative.findings));
   }
   // A real browser/device harness: the exact same case and measurement code,
   // compiled against both engine versions, with the production font files.
@@ -120,13 +135,18 @@ try {
   mkdirSync(browser,{recursive:true});
   await bundle(baseRoot,join(browser,"base.mjs"),"browser");
   await bundle(root,join(browser,"head.mjs"),"browser");
-  for(const f of ["u13a-browser.html","u13a-browser.mjs","u13a-cases.mjs","u13a-perf.mjs"])
+  await bundle(referenceRoot,join(browser,"reference.mjs"),"browser");
+  mkdirSync(join(browser,"reference"),{recursive:true});
+  for(const f of ["u13a-cases.mjs","u13a-perf.mjs"])
+    cpSync(join(referenceRoot,"scripts",f),join(browser,"reference",f));
+  for(const f of ["u13a-browser.html","u13a-browser.mjs","u13a-cases.mjs","u13a-perf.mjs","u13a-reference.mjs"])
     cpSync(join(root,"scripts",f),join(browser,f));
   if(existsSync(join(root,"dist","fonts")))cpSync(join(root,"dist","fonts"),join(browser,"fonts"),{recursive:true});
-  writeFileSync(join(browser,"source.json"),JSON.stringify({baseSha,headSha},null,2)+"\n");
+  writeFileSync(join(browser,"source.json"),JSON.stringify({baseSha,headSha,referenceSha:U13A_REFERENCE_SHA,dependencyLockSha256:digest(readFileSync(join(root,"package-lock.json")))},null,2)+"\n");
   console.log("U13a: "+rows.length+" cases, "+failures+" strict failures. "+output);
   if(failures)process.exitCode=1;
 } finally {
+  if(existsSync(referenceRoot))git("worktree","remove","--force",referenceRoot);
   if(existsSync(baseRoot))git("worktree","remove","--force",baseRoot);
   rmSync(tmp,{recursive:true,force:true});
 }
