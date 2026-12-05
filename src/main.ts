@@ -7,6 +7,7 @@
 // into the URL hash (#c=..., M0 codec) so a refresh or a copied link
 // restores exactly what is on stage. Full share page is M5.
 
+import { mountStageAmbient, type StageAmbient } from "./app/stageAmbient";
 import { Player } from "./app/player";
 import { wireEditorChrome } from "./app/editorChrome";
 import covers from "virtual:skyletter-theme-covers";
@@ -514,6 +515,8 @@ async function syncUrl(): Promise<void> {
 // Layout: stage box from the aspect preset, letterboxed by CSS grid
 // ---------------------------------------------------------------------------
 
+let stageAmbient: StageAmbient | null = null;
+
 function applyLayout(): void {
   // Content box: on phones the wrap is padded so the stage clears the sheet.
   const cs = getComputedStyle(stageWrap);
@@ -524,6 +527,7 @@ function applyLayout(): void {
   canvas.style.height = `${box.height}px`;
   player.aspectRatio = aspectValue(state.aspectRatio);
   player.fit();
+  stageAmbient?.sync();
 }
 
 // ---------------------------------------------------------------------------
@@ -1253,6 +1257,7 @@ function wireControls(): void {
     });
   });
   ro.observe(stageWrap);
+  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap);
 }
 
 // ---------------------------------------------------------------------------
