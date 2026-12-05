@@ -86,6 +86,23 @@ jobs:
       # dist-release.spec.mjs serves the real production build with _headers.
       - run: npm run build
       - run: npx playwright test
+      - name: U13b isolated Midnight Gold image-pipeline pilot
+        if: github.event_name == 'pull_request'
+        run: node experiments/u13b/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: u13b-blind-review
+          path: test-results/u13b-pilot/blind-review/
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: u13b-evidence-do-not-open-before-scoring
+          path: test-results/u13b-pilot/evidence/
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:

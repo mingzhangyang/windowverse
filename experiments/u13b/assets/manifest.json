@@ -1,0 +1,35 @@
+{
+  "provenance": "Original offline raster art; not AI-generated. Celestial bodies and live light geometry remain procedural.",
+  "assets": {
+    "sky.png": {
+      "width": 1024,
+      "height": 512,
+      "bytes": 202487
+    },
+    "far.png": {
+      "width": 1536,
+      "height": 192,
+      "bytes": 12448
+    },
+    "near.png": {
+      "width": 1536,
+      "height": 256,
+      "bytes": 14876
+    },
+    "wall.png": {
+      "width": 128,
+      "height": 128,
+      "bytes": 12873
+    },
+    "water.png": {
+      "width": 128,
+      "height": 64,
+      "bytes": 3766
+    },
+    "crown.svg": {
+      "width": 160,
+      "height": 100,
+      "bytes": 784
+    }
+  }
+}
