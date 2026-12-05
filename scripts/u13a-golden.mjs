@@ -76,7 +76,11 @@ try {
   const base=await import(pathToFileURL(join(tmp,"base.mjs")).href);
   const head=await import(pathToFileURL(join(tmp,"head.mjs")).href);
   base.setCanvasFactory(createCanvas);head.setCanvasFactory(createCanvas);
-  const sameVersion=base.createDefaultShowConfig().rendererVersion===head.createDefaultShowConfig().rendererVersion;
+  const baseVersion=base.createDefaultShowConfig().rendererVersion, headVersion=head.createDefaultShowConfig().rendererVersion;
+  const sameVersion=baseVersion===headVersion;
+  // U13c-1 changes winter art only. Keep the historical transition narrow
+  // without weakening the normal same-version strict contract.
+  const winterTransition=baseVersion==="0.4.0"&&headVersion==="0.4.1";
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
   for (const folder of ["baseline","candidate","diff","thumbnails"])mkdirSync(join(output,folder),{recursive:true});
@@ -102,6 +106,13 @@ try {
       shot.id==="firework-hold"?a.fireworkSparks>0:a.textWindows>0;
     if(!expectVisible)throw Error("Baseline fixture has unexpected content: "+shot.key);
     if(strict&&(changed||!sameGeometry||!sameMapping||!sameTime))failures++;
+    if(winterTransition){
+      const sameContent=a.textWindows===b.textWindows&&a.fireworkSparks===b.fireworkSparks;
+      const scopeOk=shot.theme==="winter-letter"?changed>0:changed===0&&sameGeometry;
+      if(!scopeOk||!sameMapping||!sameTime||!sameContent){
+        failures++;console.error("U13c-1 scope/mapping/content violation: "+shot.key);
+      }
+    }
     const y=40+i*180;
     ctx.fillStyle="#fff";ctx.font="14px sans-serif";ctx.fillText(shot.theme,12,y+28);ctx.fillText(shot.id,12,y+48);
     ctx.fillText(changed+" px changed",12,y+70);
@@ -114,7 +125,7 @@ try {
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
   png(join(output,"contact-sheet.png"),sheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");

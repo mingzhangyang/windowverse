@@ -1,6 +1,8 @@
 import { buildBuilding } from "./building";
 import { planLayout, type BuildingSpec } from "./layoutPlan";
 import { fitDisplayBounds } from "./windowGrid";
+import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
+import type { ThemeId } from "../config/showConfig";
 export { AMBIENT_COLORS } from "./building";
 
 // Seeded RNG: mulberry32 (32-bit, deterministic across JS engines for integer ops)
@@ -84,6 +86,10 @@ export interface Building {
   roof: RoofType;
   /** antenna mast height in world px (0 when roof is not antenna/spire) */
   antennaHeight: number;
+  /** U13c winter houses: visible roof above the facade; the old, conservative
+   * obstacle envelope preserves existing firework targets and timing. */
+  winterRoof?: WinterRoof;
+  fireworkRoofEnvelope?: number;
   /** pseudo-depth 0..1 — drives parallax factor + side shading */
   depth: number;
   stratum: Stratum;
@@ -127,7 +133,7 @@ export class CityGenerator {
    */
   generate(
     seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16, aspect?: number,
-    opts: { minDisplayCols?: number } = {},
+    opts: { minDisplayCols?: number; theme?: ThemeId } = {},
   ): City {
     const rnd = mulberry32(seed);
     // A display facade must fit a complete configured glyph, not half of
@@ -181,6 +187,19 @@ export class CityGenerator {
       });
     }
     const worldHeight = Math.max(WORLD_HEIGHT, ...buildings.map((b) => b.height + b.antennaHeight));
+    // Derive winter's neighbourhood after the legacy layout, edge trimming
+    // and RNG sequence have finished. Every display building and every plot
+    // retains its coordinates, IDs, grid and ambient stream; even the city
+    // scale and firework obstacle envelope remain unchanged.
+    if (opts.theme === "winter-letter") {
+      for (const [i, b] of buildings.entries()) {
+        const houseRnd = mulberry32(`${seed}|u13c-winter|${b.id}`);
+        const plan = planWinterHouse(b, houseRnd);
+        if (!plan) continue;
+        const house = buildBuilding(houseRnd, b.id, b.x, plan.spec);
+        buildings[i] = { ...house, depth: b.depth, winterRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
+      }
+    }
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };
   }
 

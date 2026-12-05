@@ -245,7 +245,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     // anisotropic scaling; 16:9 keeps the established composition.
     this.city = gen.generate(
       cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize,
-      aspectRatioValue(cfg.aspectRatio), { minDisplayCols: layoutContext(cfg).minDisplayCols },
+      aspectRatioValue(cfg.aspectRatio), { minDisplayCols: layoutContext(cfg).minDisplayCols, theme: cfg.theme },
     );
     this.stats.cityGenerations++;
 

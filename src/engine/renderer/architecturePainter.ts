@@ -5,6 +5,7 @@ import { createCanvas, type CanvasLike } from "./canvasFactory";
 import type { SceneGeom } from "./sceneGeometry";
 import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
+import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -25,6 +26,7 @@ export class ArchitecturePainter {
     const s = sc.getContext("2d");
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
+    const winter = theme.id === "winter-letter";
     const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
@@ -40,7 +42,8 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const mat = theme.materials[b.material];
+      const material = winter && b.isDisplay ? "concrete" : b.material;
+      const mat = theme.materials[material];
       if (theme.silhouette) {
         // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
         // only the window dots (drawn per frame) carry information.
@@ -98,7 +101,7 @@ export class ArchitecturePainter {
       // Directional material finish, cached with the facade. One subtle
       // broad sheen for glass; metal/concrete get restrained lateral falloff.
       const sheen = s.createLinearGradient(bx, top, bx + bw, top + bh * 0.3);
-      const edge = art.edgeAlpha * (b.material === "glass" ? 0.62 : 0.28);
+      const edge = art.edgeAlpha * (material === "glass" ? 0.62 : 0.28);
       sheen.addColorStop(0, `rgba(${art.edgeRgb},${edge})`);
       sheen.addColorStop(0.38, `rgba(${art.edgeRgb},0)`);
       sheen.addColorStop(0.77, "rgba(0,0,0,0.015)");
@@ -107,7 +110,7 @@ export class ArchitecturePainter {
       s.fillRect(bx, top, bw, bh);
       // U12 grain: mottled concrete, uneven glass, brushed metal. The
       // pattern is shifted per building so neighbours never repeat.
-      const pat = grain?.[b.material as MaterialKind];
+      const pat = grain?.[material as MaterialKind];
       if (pat) {
         const ox = Math.floor(hash01(bIndex * 7 + 3) * 997);
         const oy = Math.floor(hash01(bIndex * 13 + 5) * 991);
@@ -129,7 +132,9 @@ export class ArchitecturePainter {
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
-      if (b.roof === "crown") {
+      if (winter && b.winterRoof) {
+        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, mat.top, mat.bottom);
+      } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = mat.top;
         const crownH = Math.min(bw * 0.24, 12 * scaleY);
@@ -154,6 +159,7 @@ export class ArchitecturePainter {
       }
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
       s.fillRect(bx, top, bw, hairline);
+      if (winter) paintWinterCornice(s, bx, top, bw, scaleY);
       // unlit window glass with seeded per-window reflection variation
       // (§8.1: subtle glass reflection differs window to window)
       let wIndex = 0;
@@ -206,7 +212,7 @@ export class ArchitecturePainter {
       // source-atop keeps the haze on the tower (roof included), never on
       // the sky around it. Display towers get no haze over their windows.
       const hz = geom.haze.get(b.id) ?? 0;
-      const roofReach = b.antennaHeight * scaleY + bh * 0.2 + hairline * 2;
+      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY) + hairline * 2;
       if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
       if (hz > 0) {
         const air = s.createLinearGradient(0, top - roofReach, 0, horizon);

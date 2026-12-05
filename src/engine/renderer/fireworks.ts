@@ -181,7 +181,7 @@ export function planFirework(
   city: City, letters: BrightnessMatrix[], letterTexts: string[], opts: FireworkOptions,
 ): FireworkPlan {
   const pages: FireworkPlan[] = [];
-  const tallestRoof = city.buildings.reduce((h, b) => Math.max(h, b.height + b.antennaHeight), 0);
+  const tallestRoof = city.buildings.reduce((h, b) => Math.max(h, (b.fireworkRoofEnvelope ?? (b.height + b.antennaHeight))), 0);
   const crowdedSky = skyTopWorld(city, opts.waterBand) * 0.95 - tallestRoof < 10 + (MIN_GLYPH_ROWS + 1) * MIN_FIT_PITCH;
   const addPage = (glyphs: BrightnessMatrix[], texts: string[]) => {
     const pageOpts = { ...opts, unitIndex: opts.unitIndex + pages.length };
@@ -250,7 +250,7 @@ function planFireworkPage(
     let h = 0;
     for (const b of city.buildings) {
       if (b.x + b.width < from || b.x > to) continue;
-      h = Math.max(h, b.height + b.antennaHeight);
+      h = Math.max(h, (b.fireworkRoofEnvelope ?? (b.height + b.antennaHeight)));
     }
     return h;
   };
