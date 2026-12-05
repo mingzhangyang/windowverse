@@ -1,4 +1,4 @@
-import type { Building } from "../city/city";
+import type { DisplayFacade } from "../city/displayFacade";
 
 /**
  * First facade row, per building, for text that spans several display
@@ -11,7 +11,7 @@ import type { Building } from "../city/city";
  * height difference. Display heights are snapped to whole row pitches
  * (CityGenerator), so the rows line up exactly.
  */
-export function alignedRowStarts(buildings: readonly Building[], glyphRows: number): Map<string, number> {
+export function alignedRowStarts(buildings: readonly DisplayFacade[], glyphRows: number): Map<string, number> {
   const starts = new Map<string, number>();
   if (!buildings.length) return starts;
   let ref = buildings[0]!;

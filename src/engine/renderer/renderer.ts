@@ -19,7 +19,11 @@ import {
   type WeatherKind,
 } from "./weather";
 import type { FireworkFrame } from "./fireworks";
-import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
+import { ArchitecturePainter } from "./architecturePainter";
+import { computeSceneGeometry, type SceneGeom, type ScreenWin } from "./sceneGeometry";
+import { hash01, hexToRgb } from "./renderMath";
+export { atmosphericHaze } from "./sceneGeometry";
+export { airRgb } from "./architecturePainter";
 import { planForeground, type ForegroundPlan } from "./foreground";
 
 // ---------------------------------------------------------------------------
@@ -41,10 +45,6 @@ export interface FrameResult {
   maxAmbientBrightness: number;
   /** U7: a firework word in the sky this frame (world coordinates) */
   firework?: FireworkFrame & { color: string };
-}
-function hash01(n: number): number {
-  let x = Math.imul(n ^ (n >>> 15), 2246822519);
-  return ((x ^ (x >>> 13)) >>> 0) / 4294967296;
 }
 /** Deterministic ambient state of one window at a moment in time:
  *  slow breathing flicker + occasional on/off toggling per period cycle. */
@@ -220,13 +220,6 @@ export function structureCacheKey(city: City, w: number, h: number, theme: strin
   return `struct|${city.seed}|${city.layout}|${city.worldWidth}x${city.worldHeight}|${city.buildings.length}|${w}x${h}|${theme}`;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return [255, 217, 138];
-  const n = parseInt(m[1]!, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
 /** Give very light neutral text a little compositing headroom. The same
  * display color feeds its body and halo, so overlapping glows cannot push
  * a white glyph to flat white. Keep chromatic colors and frame data intact. */
@@ -241,25 +234,6 @@ function windowLightColor(color: string): string {
 /** Pre-rendered radial glow sprite (§8.1/§14): core color → soft falloff.
  *  Sprites are drawn scaled to several radii; the hot loop never touches
  *  shadowBlur or per-window gradients. */
-/** U12 aerial perspective: haze alpha for one building. Display towers
- *  (nearest, carrying the message) get none; mid-ground towers get more the
- *  farther back they stand (city depth 0.25 = far … 0.55 = near). The value
- *  is an alpha, independent of the frame resolution. */
-export function atmosphericHaze(b: Building, theme: Theme): number {
-  if (b.isDisplay) return 0;
-  const far = Math.max(0, Math.min(1, (0.6 - b.depth) / 0.35));
-  return ART_DIRECTION[theme.id].atmosphere * (0.45 + 0.55 * far);
-}
-
-/** U12: the colour of the air near the horizon — the sky's horizon tone
- *  lifted toward the theme's haze light. */
-export function airRgb(theme: Theme): [number, number, number] {
-  const [hr, hg, hb] = hexToRgb(theme.sky.horizon);
-  const [lr, lg, lb] = theme.haze.rgb.split(",").map(Number) as [number, number, number];
-  const mix = (a: number, b: number) => Math.round(a * 0.75 + b * 0.25);
-  return [mix(hr, lr), mix(hg, lg), mix(hb, lb)];
-}
-
 export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
   const c = createCanvas(size, size);
   const ctx = c.getContext("2d");
@@ -273,12 +247,6 @@ export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
   return c;
 }
 
-interface ScreenWin {
-  x: number; y: number; w: number; h: number;
-  /** U12 aerial perspective: ambient light on far towers is seen through
-   *  air (1 = display towers, untouched). */
-  fade: number;
-}
 interface LightBloom {
   /** quarter-size image of all bloom tiers, folded together */
   image: CanvasLike;
@@ -289,16 +257,6 @@ interface LightBloom {
   /** texels of `image` that can hold light (null = nothing to add) */
   region: { sx: number; sy: number; sw: number; sh: number } | null;
 }
-interface SceneGeom {
-  scaleX: number;
-  scaleY: number;
-  horizon: number;
-  winGeom: Map<string, ScreenWin>;
-  buildingRects: Map<string, { x: number; top: number; w: number; h: number }>;
-  /** U12: haze alpha per building (0 for display towers) */
-  haze: Map<string, number>;
-}
-
 export interface RenderFrameOpts {
   timeMs?: number;
   quality?: 0 | 1 | 2;
@@ -313,6 +271,7 @@ export interface RenderFrameOpts {
 }
 
 export class CanvasRenderer {
+  private readonly architecture = new ArchitecturePainter();
   private staticCache: CanvasLike | null = null;
   private staticKey = "";
   private structureCache: CanvasLike | null = null;
@@ -375,42 +334,12 @@ export class CanvasRenderer {
     }
     const gKey = structureCacheKey(city, W, H, theme);
     if (this.structureKey !== gKey) {
-      this.geom = this.computeGeom(city, W, H, th);
-      this.structureCache = this.buildStructureLayer(city, this.geom, W, H, th);
+      this.geom = computeSceneGeometry(city, W, H, th);
+      this.structureCache = this.architecture.buildStructureLayer(city, this.geom, W, H, th);
       this.structureKey = gKey;
       this.stats.structureBuilds++;
     }
     this.cityRef = city;
-  }
-
-  private computeGeom(city: City, W: number, H: number, theme: Theme): SceneGeom {
-    const horizon = H * (1 - theme.water.band);
-    const scaleX = W / city.worldWidth;
-    const scaleY = (H * 0.74) / city.worldHeight;
-    const winGeom = new Map<string, ScreenWin>();
-    const buildingRects = new Map<string, { x: number; top: number; w: number; h: number }>();
-    const haze = new Map<string, number>();
-    for (const b of city.buildings) {
-      const bx = b.x * scaleX;
-      const bw = b.width * scaleX;
-      const bh = b.height * scaleY;
-      const top = horizon - bh;
-      buildingRects.set(b.id, { x: bx, top, w: bw, h: bh });
-      const hz = atmosphericHaze(b, theme);
-      haze.set(b.id, hz);
-      // Far ambient lights lose some of their punch through the air.
-      const fade = 1 - hz * 0.9;
-      for (const win of b.windows) {
-        winGeom.set(`${b.id}:${win.row}:${win.col}`, {
-          x: bx + win.x * scaleX,
-          y: top + win.y * scaleY,
-          w: Math.max(1, win.width * scaleX),
-          h: Math.max(1, win.height * scaleY),
-          fade,
-        });
-      }
-    }
-    return { scaleX, scaleY, horizon, winGeom, buildingRects, haze };
   }
 
   // -- Layer 1+2: sky, celestial, far skyline, haze, water base (static) --
@@ -563,253 +492,6 @@ export class CanvasRenderer {
     s.fillStyle = water;
     s.fillRect(0, horizon, W, H - horizon);
     return sc;
-  }
-
-  // -- Layers 3+4 structure: bodies, materials, roofs, unlit glass (§8.2) --
-  private buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number, theme: Theme): CanvasLike {
-    const sc = createCanvas(W, H);
-    const s = sc.getContext("2d");
-    const { scaleY, horizon } = geom;
-    const art = ART_DIRECTION[theme.id];
-    const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
-    // U12 materials: one seamless grain tile per material, as a pattern.
-    const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
-    // U12 aerial perspective: the air colour and a low mist band at the
-    // foot of the city (alpha, so independent of the frame resolution).
-    const [ar, ag, ab] = airRgb(theme);
-    const mistTop = horizon - H * 0.075;
-    const mistAlpha = art.atmosphere * 0.5;
-    const mist = s.createLinearGradient(0, mistTop, 0, horizon);
-    mist.addColorStop(0, `rgba(${ar},${ag},${ab},0)`);
-    mist.addColorStop(1, `rgba(${ar},${ag},${ab},${mistAlpha.toFixed(3)})`);
-    let bIndex = 0;
-    for (const b of city.buildings) {
-      const rect = geom.buildingRects.get(b.id)!;
-      const { x: bx, top, w: bw, h: bh } = rect;
-      const mat = theme.materials[b.material];
-      if (theme.silhouette) {
-        // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
-        // only the window dots (drawn per frame) carry information.
-        s.fillStyle = mat.bottom;
-        s.fillRect(bx, top, bw, bh);
-        s.fillStyle = mat.top;
-        s.fillRect(bx, top, bw, hairline);
-        if (b.antennaHeight > 0) {
-          s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
-        }
-        // U12: even a flat silhouette sits back a little in the air.
-        const hz = geom.haze.get(b.id) ?? 0;
-        if (hz > 0 && typeof s.globalCompositeOperation === "string") {
-          s.globalCompositeOperation = "source-atop";
-          s.fillStyle = `rgba(${ar},${ag},${ab},${hz.toFixed(3)})`;
-          s.fillRect(bx - hairline, top - b.antennaHeight * scaleY - hairline, bw + hairline * 2, bh + b.antennaHeight * scaleY + hairline);
-          s.globalCompositeOperation = "source-over";
-        }
-        bIndex++;
-        continue;
-      }
-      // side face (pseudo-depth shading, §8.2)
-      // Scale side depth with the frame and facade width. Fixed pixel
-      // extrusion overwhelmed narrow buildings in mobile/theme covers.
-      const sideW = Math.min(bw * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
-      s.fillStyle = mat.bottom;
-      s.beginPath();
-      s.moveTo(bx + bw, top + sideW * 0.5);
-      s.lineTo(bx + bw + sideW, top);
-      s.lineTo(bx + bw + sideW, horizon);
-      s.lineTo(bx + bw, horizon);
-      s.closePath();
-      s.fill();
-      s.fillStyle = "rgba(0,0,0,0.38)";
-      s.fill();
-      // A dark, subdued lateral edge; no stroke/glow on text windows.
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.34})`;
-      s.fillRect(bx + bw + Math.max(0, sideW - hairline), top + sideW * 0.25, Math.min(hairline, sideW), Math.max(0, bh - sideW * 0.25));
-      // body with material gradient
-      if (b.roof === "stepped" || b.type === "stepped") {
-        const g2 = s.createLinearGradient(0, top, 0, top + bh);
-        g2.addColorStop(0, mat.top);
-        g2.addColorStop(1, mat.bottom);
-        s.fillStyle = g2;
-        s.fillRect(bx, top, bw, bh);
-        s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
-        s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
-      } else {
-        const g = s.createLinearGradient(0, top, 0, top + bh);
-        g.addColorStop(0, mat.top);
-        g.addColorStop(1, mat.bottom);
-        s.fillStyle = g;
-        s.fillRect(bx, top, bw, bh);
-      }
-      // Directional material finish, cached with the facade. One subtle
-      // broad sheen for glass; metal/concrete get restrained lateral falloff.
-      const sheen = s.createLinearGradient(bx, top, bx + bw, top + bh * 0.3);
-      const edge = art.edgeAlpha * (b.material === "glass" ? 0.62 : 0.28);
-      sheen.addColorStop(0, `rgba(${art.edgeRgb},${edge})`);
-      sheen.addColorStop(0.38, `rgba(${art.edgeRgb},0)`);
-      sheen.addColorStop(0.77, "rgba(0,0,0,0.015)");
-      sheen.addColorStop(1, "rgba(0,0,0,0.15)");
-      s.fillStyle = sheen;
-      s.fillRect(bx, top, bw, bh);
-      // U12 grain: mottled concrete, uneven glass, brushed metal. The
-      // pattern is shifted per building so neighbours never repeat.
-      const pat = grain?.[b.material as MaterialKind];
-      if (pat) {
-        const ox = Math.floor(hash01(bIndex * 7 + 3) * 997);
-        const oy = Math.floor(hash01(bIndex * 13 + 5) * 991);
-        s.save();
-        s.translate(ox, oy);
-        s.fillStyle = pat;
-        s.fillRect(bx - ox, top - oy, bw, bh);
-        // side face: only inside its sloped quadrilateral, never the
-        // transparent wedge above it
-        s.beginPath();
-        s.moveTo(bx + bw - ox, top + sideW * 0.5 - oy);
-        s.lineTo(bx + bw + sideW - ox, top - oy);
-        s.lineTo(bx + bw + sideW - ox, horizon - oy);
-        s.lineTo(bx + bw - ox, horizon - oy);
-        s.closePath();
-        s.fill();
-        s.restore();
-      }
-      // Rooftops read as dark architecture with a slim rim, not bright
-      // triangles or thick neon outlines. Mapped facade geometry is unchanged.
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
-      if (b.roof === "crown") {
-        s.beginPath();
-        s.fillStyle = mat.top;
-        const crownH = Math.min(bw * 0.24, 12 * scaleY);
-        s.moveTo(bx, top);
-        s.lineTo(bx + bw * 0.30, top - crownH);
-        s.lineTo(bx + bw * 0.70, top - crownH);
-        s.lineTo(bx + bw, top);
-        s.closePath();
-        s.fill();
-        s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
-        s.fillRect(bx + bw * 0.30, top - crownH, bw * 0.40, hairline);
-      } else if (b.roof === "spire" || b.roof === "antenna") {
-        s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
-        s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
-        if (b.roof === "antenna") {
-          const crossW = Math.min(bw * 0.28, H * 0.014);
-          s.fillRect(bx + bw / 2 - crossW / 2, top - b.antennaHeight * scaleY * 0.6, crossW, hairline);
-        }
-      } else if (b.roof === "stepped" || b.type === "stepped") {
-        s.fillRect(bx + bw * 0.30, top - bh * 0.17, bw * 0.40, hairline);
-        s.fillRect(bx + bw * 0.14, top - bh * 0.10, bw * 0.72, hairline);
-      }
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
-      s.fillRect(bx, top, bw, hairline);
-      // unlit window glass with seeded per-window reflection variation
-      // (§8.1: subtle glass reflection differs window to window)
-      let wIndex = 0;
-      for (const win of b.windows) {
-        const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
-        const jitter = hash01((bIndex + 1) * 100003 + wIndex * 131);
-        // Unlit glass is mostly dark: a uniform pale grid read as wallpaper
-        // and flattened the city. Whole floors vary (blinds, tint, sky
-        // reflection) and a few panes catch the sky, so the facade has
-        // grain and the lit message has real darkness to stand against.
-        const floor = hash01((bIndex + 1) * 7919 + win.row * 104729);
-        const catchLight = jitter > 0.93 ? 0.35 : 0;
-        // Values above 1 are ignored by Canvas2D, causing stale alpha.
-        s.globalAlpha = Math.min(1, 0.2 + floor * 0.28 + jitter * jitter * 0.22 + catchLight);
-        s.fillStyle = mat.glass;
-        s.fillRect(g.x, g.y, g.w, g.h);
-        wIndex++;
-      }
-      s.globalAlpha = 1;
-      // facade treatments: mullion grid for curtain glass, floor banding
-      // for banded facades and concrete (§8.2)
-      if (b.facade === "curtain-glass") {
-        s.fillStyle = mat.overlay;
-        for (let c = 0; c <= b.windowCols; c += 3) {
-          const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
-          s.fillRect(gx, top, hairline, bh);
-        }
-      }
-      if (b.facade === "banded" || b.material === "concrete") {
-        s.fillStyle = mat.overlay;
-        for (let r = 0; r <= b.windowRows; r += 4) {
-          const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
-          s.fillRect(bx, gy, bw, hairline);
-        }
-      }
-      // U12 floor slabs: a faint shadow under every spandrel, so floors
-      // read as horizontal courses rather than a printed grid.
-      if (grain && b.windowRows > 1) {
-        s.fillStyle = "rgba(0,0,0,0.16)";
-        const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
-        const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));
-        for (let r = 1; r < b.windowRows; r++) {
-          const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY - slab;
-          if (gy > horizon - pitchY * 0.2) break;
-          s.fillRect(bx, gy, bw, slab);
-        }
-      }
-      // U12 aerial perspective: mid-ground towers sit back in the air —
-      // lighter, flatter, nearer the sky — the farther back they stand.
-      // source-atop keeps the haze on the tower (roof included), never on
-      // the sky around it. Display towers get no haze over their windows.
-      const hz = geom.haze.get(b.id) ?? 0;
-      const roofReach = b.antennaHeight * scaleY + bh * 0.2 + hairline * 2;
-      if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
-      if (hz > 0) {
-        const air = s.createLinearGradient(0, top - roofReach, 0, horizon);
-        air.addColorStop(0, `rgba(${ar},${ag},${ab},${(hz * 0.72).toFixed(3)})`);
-        air.addColorStop(1, `rgba(${ar},${ag},${ab},${hz.toFixed(3)})`);
-        s.fillStyle = air;
-        s.fillRect(bx - hairline, top - roofReach, bw + sideW + hairline * 2, bh + roofReach);
-      }
-      // low mist at the foot of every tower; on display towers it stays
-      // below the window grid (never over a letter).
-      let mistFrom = mistTop;
-      if (b.isDisplay) {
-        let lowest = top;
-        for (const win of b.windows) lowest = Math.max(lowest, top + (win.y + win.height) * scaleY);
-        mistFrom = Math.max(mistTop, lowest + hairline);
-      }
-      if (mistAlpha > 0 && mistFrom < horizon) {
-        s.fillStyle = mist;
-        s.fillRect(bx - hairline, mistFrom, bw + sideW + hairline * 2, horizon - mistFrom);
-      }
-      if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-over";
-      // ground shadow line
-      s.fillStyle = "rgba(0,0,0,0.35)";
-      s.fillRect(bx - hairline, horizon - hairline, bw + sideW + hairline * 2, hairline * 2);
-      bIndex++;
-    }
-    return sc;
-  }
-
-  /** U12: one repeating grain pattern per material, from tiles generated
-   *  in code (seeded, resolution-relative). Tiles are cached per
-   *  (seed, size, strength); null when the canvas can't make patterns. */
-  private grainTiles: { key: string; tiles: Record<MaterialKind, CanvasLike> } | null = null;
-  private grainPatternsFor(s: any, seed: number, H: number, strength: number): Record<MaterialKind, unknown> | null {
-    if (typeof s.createPattern !== "function") return null;
-    const size = grainTileSize(H);
-    const key = `${seed}|${size}|${strength}`;
-    if (!this.grainTiles || this.grainTiles.key !== key) {
-      const tiles = {} as Record<MaterialKind, CanvasLike>;
-      for (const kind of ["glass", "metal", "concrete"] as const) {
-        const c = createCanvas(size, size);
-        const cx = c.getContext("2d");
-        if (typeof cx?.createImageData !== "function" || typeof cx.putImageData !== "function") return null;
-        const img = cx.createImageData(size, size);
-        img.data.set(grainTilePixels(kind, seed, size, strength));
-        cx.putImageData(img, 0, 0);
-        tiles[kind] = c;
-      }
-      this.grainTiles = { key, tiles };
-    }
-    const out = {} as Record<MaterialKind, unknown>;
-    for (const kind of ["glass", "metal", "concrete"] as const) {
-      const p = s.createPattern(this.grainTiles.tiles[kind], "repeat");
-      if (!p) return null;
-      out[kind] = p;
-    }
-    return out;
   }
 
   private glowFor(color: string): CanvasLike {
@@ -1933,6 +1615,7 @@ export class CanvasRenderer {
   }
 
   destroy(): void {
+    this.architecture.destroy();
     this.staticCache = null;
     this.structureCache = null;
     this.staticKey = "";

@@ -1,3 +1,8 @@
+import { buildBuilding } from "./building";
+import { planLayout, type BuildingSpec } from "./layoutPlan";
+import { fitDisplayBounds } from "./windowGrid";
+export { AMBIENT_COLORS } from "./building";
+
 // Seeded RNG: mulberry32 (32-bit, deterministic across JS engines for integer ops)
 export function hashSeed(seed: number | string): number {
   let h = 2166136261 >>> 0;
@@ -106,42 +111,6 @@ export interface City {
 /** Design-space height the renderer scales from. */
 export const WORLD_HEIGHT = 540;
 
-// Window geometry (world px). Pitch 10x14 — a 16x16 glyph needs a facade
-// at least ~170px wide / ~230px tall, which the layout builders guarantee
-// for display buildings.
-const WIN_W = 7;
-const WIN_H = 10;
-const GAP_X = 3;
-const GAP_Y = 4;
-const MARGIN_X = 4;
-const MARGIN_Y = 5;
-const PITCH_X = WIN_W + GAP_X;
-const PITCH_Y = WIN_H + GAP_Y;
-
-export const AMBIENT_COLORS = ["#ffd9a0", "#ffc98a", "#fff0c8", "#f7b267", "#ffe4b3"];
-
-const TYPE_STYLE: Record<
-  BuildingType,
-  { material: Material; facade: FacadeType; roofs: RoofType[]; ambientLit: number }
-> = {
-  "modern-glass": { material: "glass", facade: "curtain-glass", roofs: ["flat", "crown", "antenna"], ambientLit: 0.16 },
-  office: { material: "metal", facade: "grid", roofs: ["flat", "antenna"], ambientLit: 0.12 },
-  residential: { material: "concrete", facade: "punched", roofs: ["flat"], ambientLit: 0.3 },
-  twin: { material: "glass", facade: "curtain-glass", roofs: ["crown", "flat", "spire"], ambientLit: 0.16 },
-  stepped: { material: "metal", facade: "banded", roofs: ["stepped"], ambientLit: 0.14 },
-  tower: { material: "glass", facade: "curtain-glass", roofs: ["spire", "antenna"], ambientLit: 0.15 },
-  "low-rise": { material: "concrete", facade: "punched", roofs: ["flat"], ambientLit: 0.32 },
-  futuristic: { material: "metal", facade: "banded", roofs: ["crown", "spire"], ambientLit: 0.18 },
-};
-
-interface BuildingSpec {
-  type: BuildingType;
-  width: number;
-  height: number;
-  isDisplay: boolean;
-  stratum: Stratum;
-}
-
 export class CityGenerator {
   /**
    * @param aspect optional stage aspect (width/height) the city is composed
@@ -165,10 +134,9 @@ export class CityGenerator {
     // one — and, in a show with English words (U7), at least
     // minDisplayCols columns so two ordinary letters share a facade.
     const displayCols = Math.max(matrixSize, opts.minDisplayCols ?? 0);
-    let specs = this.planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
+    let specs = planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
       ...spec,
-      width: Math.max(spec.width, MARGIN_X * 2 + displayCols * PITCH_X - GAP_X),
-      height: Math.max(spec.height, MARGIN_Y * 2 + matrixSize * PITCH_Y - GAP_Y),
+      ...fitDisplayBounds(spec.width, spec.height, displayCols, matrixSize),
     } : spec);
     if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0) {
       const plannedHeight = Math.max(WORLD_HEIGHT, ...specs.map(s => s.height));
@@ -197,7 +165,7 @@ export class CityGenerator {
     specs.forEach((spec, i) => {
       const gap = spec.stratum === "foreground" ? 26 : 6 + Math.floor(rnd() * 14);
       if (i > 0) x += gap;
-      buildings.push(this.buildBuilding(rnd, `b${i}`, x, spec));
+      buildings.push(buildBuilding(rnd, `b${i}`, x, spec));
       x += spec.width;
     });
     const worldWidth = Math.max(1, x);
@@ -216,149 +184,7 @@ export class CityGenerator {
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };
   }
 
-  private planLayout(
-    rnd: () => number,
-    count: number,
-    layout: LayoutMode,
-  ): BuildingSpec[] {
-    const types: BuildingType[] = [
-      "modern-glass", "office", "residential", "twin",
-      "stepped", "tower", "low-rise", "futuristic",
-    ];
-    const pick = () => types[Math.floor(rnd() * types.length)]!;
-    const bg = (hMin = 90, hMax = 300): BuildingSpec => ({
-      type: pick(),
-      width: 40 + Math.floor(rnd() * 50),
-      height: hMin + Math.floor(rnd() * (hMax - hMin)),
-      isDisplay: false,
-      stratum: "mid",
-    });
-    const display = (
-      type: BuildingType,
-      width: number,
-      height: number,
-    ): BuildingSpec => ({ type, width, height, isDisplay: true, stratum: "display" });
 
-    switch (layout) {
-      case "single-tower": {
-        const specs: BuildingSpec[] = [];
-        const nBg = Math.max(4, Math.floor(count / 3));
-        for (let i = 0; i < nBg; i++) specs.push(bg(80, 240));
-        specs.push(display("tower", 210, 470));
-        for (let i = 0; i < nBg; i++) specs.push(bg(80, 240));
-        return specs;
-      }
-      case "twin-towers": {
-        const specs: BuildingSpec[] = [bg(80, 220)];
-        const h = 420 + Math.floor(rnd() * 40);
-        specs.push(display("twin", 128, h));
-        specs.push(display("twin", 128, h - Math.floor(rnd() * 24)));
-        specs.push(bg(80, 220), bg(80, 260));
-        return specs;
-      }
-      case "continuous-group": {
-        const specs: BuildingSpec[] = [bg(90, 260)];
-        const n = 4 + Math.floor(rnd() * 2); // 4-5 display buildings
-        for (let i = 0; i < n; i++)
-          specs.push(display(pick(), 104 + Math.floor(rnd() * 16), 330 + Math.floor(rnd() * 90)));
-        specs.push(bg(90, 260));
-        return specs;
-      }
-      case "skyline":
-      default: {
-        const specs: BuildingSpec[] = [];
-        const displayStart = Math.floor(count / 3);
-        const displayCount = Math.max(3, Math.floor(count / 4));
-        for (let i = 0; i < count; i++) {
-          const isDisplay = i >= displayStart && i < displayStart + displayCount;
-          if (isDisplay) {
-            // Hero towers: wide enough (>=16 window cols) to carry a full
-            // 16x16 glyph on ONE facade, so strokes are never split by a
-            // building gap (spec §5.2).
-            const width = 168 + Math.floor(rnd() * 40);
-            const height = Math.max(320, 120 + Math.floor(rnd() * 260));
-            specs.push(display(pick(), width, height));
-          } else {
-            specs.push(bg());
-          }
-        }
-        return specs;
-      }
-    }
-  }
-
-  private buildBuilding(
-    rnd: () => number,
-    id: string,
-    x: number,
-    spec: BuildingSpec,
-  ): Building {
-    const style = TYPE_STYLE[spec.type];
-    const { width } = spec;
-    const cols = Math.max(4, Math.floor((width - MARGIN_X * 2 + GAP_X) / PITCH_X));
-    const rows = Math.max(6, Math.floor((spec.height - MARGIN_Y * 2 + GAP_Y) / PITCH_Y));
-    // Display facades end exactly one margin below their last window row, so
-    // all display heights differ by whole row pitches and text spanning
-    // several of them lines up row for row (mapping/rows.ts). Same rows,
-    // the slack below the bottom row (< one pitch) is trimmed.
-    const height = spec.isDisplay ? MARGIN_Y * 2 + rows * PITCH_Y - GAP_Y : spec.height;
-    const roof =
-      spec.type === "stepped"
-        ? "stepped"
-        : style.roofs[Math.floor(rnd() * style.roofs.length)]!;
-    const antennaHeight =
-      roof === "antenna" ? 26 + Math.floor(rnd() * 22) : roof === "spire" ? 20 + Math.floor(rnd() * 14) : 0;
-    const depth =
-      spec.stratum === "display" ? 0.55 + rnd() * 0.15 : spec.stratum === "foreground" ? 0.95 : 0.25 + rnd() * 0.3;
-    const windows: WindowCell[] = [];
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const lit = rnd() < style.ambientLit;
-        windows.push({
-          row: r,
-          col: c,
-          x: MARGIN_X + c * PITCH_X,
-          y: MARGIN_Y + r * PITCH_Y,
-          width: WIN_W,
-          height: WIN_H,
-          baseBrightness: lit ? 0.3 + rnd() * 0.45 : 0,
-          currentBrightness: 0,
-          targetBrightness: 0,
-          color: AMBIENT_COLORS[Math.floor(rnd() * AMBIENT_COLORS.length)]!,
-          animState: lit ? "ambient" : "off",
-          isText: false,
-          isDisplayCandidate: spec.isDisplay,
-          ambientSeed: rnd(),
-          ambientPeriodSec: 24 + rnd() * 66,
-          ambientPhase: rnd() * Math.PI * 2,
-        });
-      }
-    }
-    return {
-      id,
-      x,
-      y: 0,
-      width,
-      height,
-      floors: rows,
-      windowRows: rows,
-      windowCols: cols,
-      windowWidth: WIN_W,
-      windowHeight: WIN_H,
-      windowGapX: GAP_X,
-      windowGapY: GAP_Y,
-      type: spec.type,
-      material: style.material,
-      facade: style.facade,
-      roof,
-      antennaHeight,
-      depth,
-      stratum: spec.stratum,
-      ambientLight: { level: style.ambientLit, tint: "#ffca7a" },
-      isDisplay: spec.isDisplay,
-      windows,
-    };
-  }
 }
 
 /**

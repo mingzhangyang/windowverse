@@ -1,11 +1,11 @@
 
-import type {City, Building} from "../city/city"; import type {BrightnessMatrix} from "../glyph/glyph";
+import {displayFacades, type FacadeCity, type DisplayFacade} from "../city/displayFacade"; import type {BrightnessMatrix} from "../glyph/glyph";
 import {alignedRowStarts} from "./rows";
 export type Fallback="none"|"paginate"|"per-char"|"scroll"|"firework";
 export interface MapResult{placements:{buildingId:string;row:number;col:number;brightness:number}[];fallback:Fallback;reason:string;usedCols:number;usedRows:number}
 export class FacadeMapper{
- map(city:City, glyphs:BrightnessMatrix[], opts={letterSpacing:2}):MapResult{
-  const allDisplay=city.buildings.filter(b=>b.isDisplay); if(!allDisplay.length) return{placements:[],fallback:"per-char",reason:"no display buildings",usedCols:0,usedRows:0};
+ map(city:FacadeCity, glyphs:BrightnessMatrix[], opts={letterSpacing:2}):MapResult{
+  const allDisplay=displayFacades(city); if(!allDisplay.length) return{placements:[],fallback:"per-char",reason:"no display buildings",usedCols:0,usedRows:0};
   const gh0=glyphs[0]?.length??0; const display=allDisplay.filter(b=>b.windowRows>=gh0).length?allDisplay.filter(b=>b.windowRows>=gh0):allDisplay;
   const gh=glyphs[0]?.length??0; const gw=glyphs[0]?.[0]?.length??0; const totalCols=gw*glyphs.length+opts.letterSpacing*Math.max(0,glyphs.length-1);
   const availCols=display.reduce((s,b)=>s+b.windowCols,0); const availRows=Math.min(...display.map(b=>b.windowRows));
@@ -45,7 +45,7 @@ export class FacadeMapper{
  * world height (rows.ts) across the run. Null when the buildings cannot
  * hold the segment that way; the caller then flows it across buildings.
  */
-function packWhole(display:Building[],glyphs:BrightnessMatrix[],gw:number,gh:number,spacing:number):MapResult["placements"]|null{
+function packWhole(display:DisplayFacade[],glyphs:BrightnessMatrix[],gw:number,gh:number,spacing:number):MapResult["placements"]|null{
   const n=glyphs.length; const caps=display.map(b=>b.windowRows>=gh?Math.max(0,Math.floor((b.windowCols+spacing)/(gw+spacing))):0);
   const offsets:number[]=[]; let acc=0; for(const b of display){offsets.push(acc); acc+=b.windowCols;}
   let best:{counts:number[];start:number}|null=null; let bestDist=Infinity;
@@ -85,8 +85,8 @@ export const WORD_LETTER_SPACING = 1;
  * it and sit at the same world height on every building (rows.ts).
  * fallback "firework" when no run of buildings can hold the word.
  */
-export function mapWord(city:City, letters:BrightnessMatrix[], spacing=WORD_LETTER_SPACING):MapResult{
-  const allDisplay=city.buildings.filter(b=>b.isDisplay);
+export function mapWord(city:FacadeCity, letters:BrightnessMatrix[], spacing=WORD_LETTER_SPACING):MapResult{
+  const allDisplay=displayFacades(city);
   const gh=Math.max(0,...letters.map(m=>m.length));
   const display=allDisplay.filter(b=>b.windowRows>=gh);
   const widths=letters.map(m=>m[0]?.length??0);
