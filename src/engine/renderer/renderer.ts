@@ -900,11 +900,11 @@ export class CanvasRenderer {
     // layer 6: water reflection (§8.5) — offscreen mirrored lit map, faded
     // with depth, blitted in vertical strips with per-column ripple phase
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
-    // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
-    this.drawForeground(ctx, city, geom, theme, effective, timeMs);
-    // light pillars + sparkle on the water, over the reflection
+    // Light pillars and sparkle ride over the reflection, but behind land.
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective, timeMs, seedPhase);
+    // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
+    this.drawForeground(ctx, city, geom, theme, effective, timeMs);
     // fog front pass (halved) + rain/snow (§8.4, text-protected)
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5);
     if (field.kind !== "clear" && field.kind !== "fog") {
