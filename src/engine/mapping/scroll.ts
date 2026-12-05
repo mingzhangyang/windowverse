@@ -10,7 +10,7 @@
 // Vertical scroll runs on the single widest display building, glyphs
 // stacked top-to-bottom, horizontally centered.
 import { alignedRowStarts } from "./rows";
-import type { City, Building } from "../city/city";
+import { displayFacades, type FacadeCity, type DisplayFacade } from "../city/displayFacade";
 import type { BrightnessMatrix } from "../glyph/glyph";
 import type { MapResult } from "./mapper";
 
@@ -77,8 +77,8 @@ export function buildStrip(matrices: BrightnessMatrix[], spacing: number, direct
 }
 
 /** Display buildings in facade order + their logical column offsets. */
-export function facadeColumns(city: City): { buildings: Building[]; offsets: number[]; totalCols: number; minRows: number } {
-  const buildings = city.buildings.filter((b) => b.isDisplay);
+export function facadeColumns<T extends DisplayFacade>(city: { readonly buildings: readonly T[] }): { buildings: T[]; offsets: number[]; totalCols: number; minRows: number } {
+  const buildings = displayFacades(city);
   const offsets: number[] = [];
   let acc = 0;
   for (const b of buildings) { offsets.push(acc); acc += b.windowCols; }
@@ -90,9 +90,9 @@ export function facadeColumns(city: City): { buildings: Building[]; offsets: num
   };
 }
 
-export function widestDisplayBuilding(city: City): Building | undefined {
-  const display = city.buildings.filter((b) => b.isDisplay);
-  return display.reduce<Building | undefined>(
+export function widestDisplayBuilding<T extends DisplayFacade>(city: { readonly buildings: readonly T[] }): T | undefined {
+  const display = displayFacades(city);
+  return display.reduce<T | undefined>(
     (best, b) => (!best || b.windowCols > best.windowCols ? b : best),
     undefined,
   );
@@ -118,14 +118,14 @@ export function scrollOffsetAt(progress: number, direction: ScrollDirection, str
  * units. `offset` may be fractional; cells land on integer facade cells via
  * floor, so equal offsets always give equal placements.
  */
-export function scrollPlacements(city: City, strip: GlyphStrip, offset: number, direction: ScrollDirection): MapResult {
+export function scrollPlacements(city: FacadeCity, strip: GlyphStrip, offset: number, direction: ScrollDirection): MapResult {
   const placements: MapResult["placements"] = [];
   if (isHorizontal(direction)) {
     const { buildings, offsets, totalCols } = facadeColumns(city);
     if (!buildings.length) return { placements, fallback: "scroll", reason: "no display buildings", usedCols: strip.cols, usedRows: strip.rows };
     // Same world height on every building, not the same row index (rows.ts).
     const rowStart = alignedRowStarts(buildings, strip.rows);
-    const locate = (logical: number): { b: Building; col: number } | null => {
+    const locate = (logical: number): { b: DisplayFacade; col: number } | null => {
       if (logical < 0 || logical >= totalCols) return null;
       for (let i = 0; i < buildings.length; i++) {
         const start = offsets[i]!;
