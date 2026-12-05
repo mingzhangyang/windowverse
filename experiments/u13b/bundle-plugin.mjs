@@ -11,6 +11,15 @@ function once(source, before, after) {
 }
 export function hybridPlugin() {
   return { name: "u13b-sky-pilot", setup(build) {
+    build.onLoad({filter: /[\\/]src[\\/]engine[\\/]renderer[\\/]architecturePainter\.ts$/}, async ({path}) => {
+      let s = await readFile(path, "utf8");
+      s = 'import {pilotAssets, drawPilotSides} from ' + JSON.stringify(helper) + ';\n' + s;
+      s = once(s, '    let bIndex = 0;',
+        '    const pilot = pilotAssets(theme);\n    if (pilot && !theme.silhouette) drawPilotSides(s, city, geom, theme, W, H);\n    let bIndex = 0;');
+      // The perspective side faces replace the old flat right-hand extrusion.
+      s = once(s, '      const sideW = Math.min(bw * 0.18,', '      const sideW = pilot ? 0 : Math.min(bw * 0.18,');
+      return { contents: s, loader: "ts", resolveDir: dirname(path) };
+    });
     build.onLoad({filter: /[\\/]src[\\/]engine[\\/]renderer[\\/]renderer\.ts$/}, async ({path}) => {
       let s = await readFile(path, "utf8");
       s = 'import {pilotAssets} from ' + JSON.stringify(helper) + ';\n' + s;
