@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -33,6 +35,18 @@ jobs:
           path: test-results/u3-art-direction/
           if-no-files-found: error
           retention-days: 7
+      - name: U13a golden frames and paired performance baseline
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/u13a-golden.mjs --baseline "$BASE_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: u13a-golden-and-performance
+          path: test-results/u13a-golden/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Check deploy artifacts referenced by manifest and meta tags
         run: |
           for f in index.html sw.js sw-build.js _headers manifest.webmanifest icon.svg \
