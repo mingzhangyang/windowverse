@@ -10,11 +10,16 @@ import { CASES, PERF_PROFILES } from "../../scripts/u13a-cases.mjs";
 import { hybridPlugin } from "./bundle-plugin.mjs";
 const here=dirname(fileURLToPath(import.meta.url)),root=resolve(here,"../.."),out=join(root,"test-results/u13b-pilot"),site=join(out,"site");
 const blind=join(out,"blind-review"),evidence=join(out,"evidence");
-// Remove only prior generated visual evidence to prevent stale files.
+// Remove prior generated blind/visual evidence to prevent stale pairs.
+await rm(blind,{recursive:true,force:true});
 await rm(join(evidence,"visual"),{recursive:true,force:true});
 for(const p of [site,blind,evidence])await mkdir(p,{recursive:true});
 await build({entryPoints:[join(here,"browser-entry.mjs")],plugins:[hybridPlugin()],bundle:true,format:"esm",platform:"browser",target:"es2022",outfile:join(site,"lab.mjs")});
-await cp(join(here,"index.html"),join(site,"index.html"));
+const baseHtml=await readFile(join(here,"index.html"),"utf8");
+const scriptTag='<script type="module"';
+if(baseHtml.includes("sky.webp")||baseHtml.split(scriptTag).length!==2)throw Error("Invalid control HTML/preload insertion point");
+await writeFile(join(site,"index.html"),baseHtml);
+await writeFile(join(site,"sky.html"),baseHtml.replace(scriptTag,'<link rel="preload" as="image" href="./assets/sky.webp" type="image/webp">'+scriptTag));
 await cp(join(here,"assets"),join(site,"assets"),{recursive:true});
 try{await cp(join(root,"dist/fonts"),join(site,"fonts"),{recursive:true});}catch(e){if(e.code!=="ENOENT")throw e;}
 const manifest=JSON.parse(await readFile(join(here,"assets/manifest.json"),"utf8"));
@@ -48,7 +53,18 @@ const keyRows=[],results=[],perf=[],panPerf=[],cold=[],errors=[];
 const quantile=(a,q)=>[...a].sort((a,b)=>a-b)[Math.ceil(a.length*q)-1];
 const stats=a=>({p50:quantile(a,.5),p95:quantile(a,.95),samples:a});
 const cmp=(a,b)=>100*(b-a)/Math.max(a,.001);
-const order=i=>i%2?["hybrid","procedural"]:["procedural","hybrid"];
+const variants=["procedural","sky-only","hybrid"];
+const contrasts=[
+  {id:"sky",control:"procedural",candidate:"sky-only"},
+  {id:"perspective",control:"sky-only",candidate:"hybrid"},
+];
+const metricContrasts=[...contrasts,{id:"combined",control:"procedural",candidate:"hybrid"}];
+// Rotate all three modes and reverse on the next cycle to balance ordering.
+const order=i=>{const seq=i%6<3?variants:[...variants].reverse();const offset=i%3;return [...seq.slice(offset),...seq.slice(0,offset)];};
+const otherOrder=i=>i%2?["hybrid","procedural"]:["procedural","hybrid"];
+const comparisons=(v,delta)=>Object.fromEntries(metricContrasts.map(({id,control,candidate})=>[id,{control,candidate,...delta(v[control],v[candidate])}]));
+// Neutral set identifiers: only the evidence artifact reveals the factor.
+const blindContrasts=randomBytes(1)[0]%2?[...contrasts].reverse():contrasts;
 const metadata={browser:browser.version(),node:process.version,platform:process.platform,arch:process.arch,source:execFileSync("git",["rev-parse","HEAD"],{cwd:root,encoding:"utf8"}).trim(),lockSha256:createHash("sha256").update(await readFile(join(root,"package-lock.json"))).digest("hex"),note:"Hosted Chromium, not physical devices; first-frame time is isolated lab navigation to painted frame."};
 async function run(args,throttle=false){
   const context=await browser.newContext({viewport:{width:args.width??960,height:args.height??960},deviceScaleFactor:1});
@@ -60,9 +76,16 @@ async function run(args,throttle=false){
       await cdp.send("Network.setCacheDisabled",{cacheDisabled:true});
       await cdp.send("Network.emulateNetworkConditions",{offline:false,latency:40,downloadThroughput:10*1024*1024/8,uploadThroughput:2*1024*1024/8});
     }
-    await page.goto(url,{waitUntil:"load"});
+    const mode=args.preflight?"sky-only":args.variant;
+    if(!variants.includes(mode))throw Error("Unknown pilot variant "+mode);
+    const wantsSky=mode!=="procedural",skyRequests=[];
+    page.on("request",request=>{if(new URL(request.url()).pathname==="/assets/sky.webp")skyRequests.push("sky.webp");});
+    await page.goto(new URL(wantsSky?"sky.html":"index.html",url).href,{waitUntil:"load"});
     await page.waitForFunction(()=>typeof window.runPilot==="function");
-    return args.preflight?await page.evaluate(()=>window.validatePilotAssets()):await page.evaluate(args=>window.runPilot(args),args);
+    const result=args.preflight?await page.evaluate(()=>window.validatePilotAssets()):await page.evaluate(args=>window.runPilot(args),args);
+    if(wantsSky!==Boolean(skyRequests.length))throw Error("Unexpected sky network requests for "+mode+": "+skyRequests.length);
+    if(args.coldOnly&&wantsSky!==result.resources.some(x=>x.name==="sky.webp"))throw Error("Unexpected cold sky resource entries for "+mode);
+    return {...result,skyRequests};
   }finally{await context.close();}
 }
 function checkPair(a,b,shot){
@@ -112,42 +135,46 @@ try{
       v[variant]=await run({key:shot.key,variant,measure:false,record,retain});
       if(retain)visual.push(...await saveArtifacts(shot,variant,v[variant].files,record));
     }
-    checkPair(v.procedural,v.hybrid,shot);
-    const left=randomBytes(1)[0]%2?"hybrid":"procedural",right=left==="hybrid"?"procedural":"hybrid";
-    await writeFile(join(blind,shot.key+"-A.png"),Buffer.from(v[left].png,"base64"));
-    await writeFile(join(blind,shot.key+"-B.png"),Buffer.from(v[right].png,"base64"));
-    keyRows.push({key:shot.key,A:left,B:right});
-    results.push({key:shot.key,procedural:compact(v.procedural),hybrid:compact(v.hybrid)});
+    for(const [j,{id,control,candidate}] of blindContrasts.entries()){
+      checkPair(v[control],v[candidate],shot);
+      const left=randomBytes(1)[0]%2?candidate:control,right=left===candidate?control:candidate;
+      const key="set-"+(j+1)+"-"+shot.key;
+      await writeFile(join(blind,key+"-A.png"),Buffer.from(v[left].png,"base64"));
+      await writeFile(join(blind,key+"-B.png"),Buffer.from(v[right].png,"base64"));
+      keyRows.push({key,fixture:shot.key,contrast:id,A:left,B:right});
+    }
+    results.push({key:shot.key,...Object.fromEntries(variants.map(mode=>[mode,compact(v[mode])]))});
   }
   // Other themes remain identical in the experiment build even when the pack is loaded.
   for(const [i,shot] of other.entries()){
-    const v={};for(const variant of order(i))v[variant]=await run({key:shot.key,variant,measure:false});
+    const v={};for(const variant of otherOrder(i))v[variant]=await run({key:shot.key,variant,measure:false});
     checkPair(v.procedural,v.hybrid,shot);
   }
   // Fixed high quality, same golden mixed-scroll fixture at both existing profiles.
   for(const [i,p] of PERF_PROFILES.entries()){
     const v={};
     for(const variant of order(i))v[variant]=await run({key:"midnight-gold-mixed-scroll",variant,width:p.width,height:p.height});
-    const a={frame:stats(v.procedural.samples),export:stats(v.procedural.exportMs),exportRender:stats(v.procedural.exportRenderMs)},b={frame:stats(v.hybrid.samples),export:stats(v.hybrid.exportMs),exportRender:stats(v.hybrid.exportRenderMs)};
-    perf.push({profile:p,procedural:a,hybrid:b,frameP95ChangePct:cmp(a.frame.p95,b.frame.p95),exportP95ChangePct:cmp(a.export.p95,b.export.p95),exportRenderP95ChangePct:cmp(a.exportRender.p95,b.exportRender.p95)});
+    const modes=Object.fromEntries(variants.map(mode=>[mode,{frame:stats(v[mode].samples),export:stats(v[mode].exportMs),exportRender:stats(v[mode].exportRenderMs)}]));
+    perf.push({profile:p,modes,comparisons:comparisons(modes,(a,b)=>({frameP95ChangePct:cmp(a.frame.p95,b.frame.p95),exportP95ChangePct:cmp(a.export.p95,b.export.p95),exportRenderP95ChangePct:cmp(a.exportRender.p95,b.exportRender.p95)}))});
     // Panning shot, frame by frame through the whole camera move.
     const pan={};
     for(const variant of order(i+1))pan[variant]=await run({key:"midnight-gold-word-hold",variant,width:p.width,height:p.height,sweep:true});
-    const pa=stats(pan.procedural.samples),pb=stats(pan.hybrid.samples);
-    panPerf.push({profile:p,fixture:"midnight-gold-word-hold",procedural:pa,hybrid:pb,frameP50ChangePct:cmp(pa.p50,pb.p50),frameP95ChangePct:cmp(pa.p95,pb.p95)});
-    const c={procedural:[],hybrid:[]};
+    const panModes=Object.fromEntries(variants.map(mode=>[mode,stats(pan[mode].samples)]));
+    panPerf.push({profile:p,fixture:"midnight-gold-word-hold",modes:panModes,comparisons:comparisons(panModes,(a,b)=>({frameP50ChangePct:cmp(a.p50,b.p50),frameP95ChangePct:cmp(a.p95,b.p95)}))});
+    const c=Object.fromEntries(variants.map(mode=>[mode,[]]));
     for(let repeat=0;repeat<5;repeat++)for(const variant of order(repeat+i))c[variant].push(await run({key:"midnight-gold-mixed-scroll",variant,width:p.width,height:p.height,coldOnly:true},true));
-    const med=variant=>quantile(c[variant].map(x=>x.firstFrameMs),.5);
-    cold.push({profile:p,network:{latencyMs:40,downloadMbps:10,uploadMbps:2},runs:c,firstFrameP50ChangeMs:med("hybrid")-med("procedural"),firstFrameP50ChangePct:cmp(med("procedural"),med("hybrid"))});
+    const med=Object.fromEntries(variants.map(mode=>[mode,quantile(c[mode].map(x=>x.firstFrameMs),.5)]));
+    cold.push({profile:p,network:{latencyMs:40,downloadMbps:10,uploadMbps:2},runs:c,comparisons:comparisons(med,(a,b)=>({firstFrameP50ChangeMs:b-a,firstFrameP50ChangePct:cmp(a,b)}))});
   }
 }catch(e){errors.push(String(e.stack??e));process.exitCode=1;}
 finally{
-  const reviewRequired=perf.some(x=>x.frameP95ChangePct>10||x.exportP95ChangePct>10)||panPerf.some(x=>x.frameP95ChangePct>10)||cold.some(x=>x.firstFrameP50ChangeMs>150||x.firstFrameP50ChangePct>10);
+  const exceeds=(rows,predicate)=>rows.some(row=>Object.values(row.comparisons).some(predicate));
+  const reviewRequired=exceeds(perf,x=>x.frameP95ChangePct>10||x.exportP95ChangePct>10)||exceeds(panPerf,x=>x.frameP95ChangePct>10)||exceeds(cold,x=>x.firstFrameP50ChangeMs>150||x.firstFrameP50ChangePct>10);
   await writeFile(join(blind,"index.html"),reviewPage());
   const dimensions=["composition","depth","material","atmosphere","legibility"];
   await writeFile(join(blind,"scores.csv"),"reviewer,fixture,side,"+dimensions.join(",")+"\n"+keyRows.flatMap(r=>["A","B"].map(side=>","+r.key+","+side+",,,,," )).join("\n")+"\n");
   await writeFile(join(evidence,"reveal-key.json"),JSON.stringify(keyRows,null,2));
-  await writeFile(join(evidence,"report.json"),JSON.stringify({metadata,assets,totalAssetBytes,preflight,visual,labJsBytes:(await stat(join(site,"lab.mjs"))).size,results,nonPilotExpected:other.length,perf,panPerf,cold,reviewRequired,errors,verdict:"pending human blind review, physical devices, and export/motion visual inspection"},null,2));
+  await writeFile(join(evidence,"report.json"),JSON.stringify({metadata,variants,contrasts:metricContrasts,assets,totalAssetBytes,preflight,visual,labJsBytes:(await stat(join(site,"lab.mjs"))).size,results,nonPilotExpected:other.length,perf,panPerf,cold,reviewRequired,errors,verdict:"pending human blind review, physical devices, and export/motion visual inspection"},null,2));
   await browser.close();server.close();
   console.log("U13b pilot: "+results.length+" paired golden cases, "+totalAssetBytes+" bytes, performance review required: "+reviewRequired);
   if(errors.length)console.error(errors.join("\n"));

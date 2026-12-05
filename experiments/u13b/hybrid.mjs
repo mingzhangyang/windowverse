@@ -1,8 +1,12 @@
 // Experimental bundle only. The sky plate is decoded before an engine is
 // constructed; no fetch, promises or decoding in the renderer's hot loop.
-let assets = null;
-export function setPilotAssets(value) { assets = value; }
+let assets = null, perspective = false;
+export function setPilotOptions(value, enablePerspective = false) {
+  assets = value;
+  perspective = enablePerspective;
+}
 export function pilotAssets(theme) { return theme.id === "midnight-gold" ? assets : null; }
+export function pilotPerspective(theme) { return theme.id === "midnight-gold" && perspective; }
 
 // Prototype: one-point perspective side faces, redrawn every frame so the
 // vanishing point follows the camera. All facades share one front plane, so

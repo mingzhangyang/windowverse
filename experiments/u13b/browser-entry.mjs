@@ -2,7 +2,7 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
 import { CASES, configFor, timeFor } from "../../scripts/u13a-cases.mjs";
-import { setPilotAssets } from "./hybrid.mjs";
+import { setPilotOptions } from "./hybrid.mjs";
 const runtime = { createDefaultShowConfig };
 const names = {sky:"sky.webp"};
 const canvas = (w,h) => Object.assign(document.createElement("canvas"), {width:w,height:h});
@@ -75,8 +75,9 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
   const files=[];
   const shot=CASES.find(s=>s.key===key);
   if(!shot)throw Error("Unknown fixture "+key);
-  const asset=variant==="hybrid"?await loadAssets():{images:null,ms:0};
-  setPilotAssets(asset.images);
+  if(!["procedural","sky-only","hybrid"].includes(variant))throw Error("Unknown pilot variant "+variant);
+  const asset=variant!=="procedural"?await loadAssets():{images:null,ms:0};
+  setPilotOptions(asset.images,variant==="hybrid");
   const c=canvas(width??shot.width,height??shot.height);
   document.body.append(c);
   const e=new CityLightEngineImpl(c);
@@ -155,5 +156,5 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
       }finally{stream.getTracks().forEach(tr=>tr.stop());}
     }
     return {key,t,durationMs:e.durationMs,city,mapping,lit,hash:still,png,cameras,files,firstFrameMs,assetLoadDecodeMs:asset.ms,resources,samples,exportMs,exportRenderMs,exports,capture,textCount:frame.textCount,fireworkCount:frame.firework?.sparks.length??0};
-  }finally{e.destroy();c.remove();setPilotAssets(null);}
+  }finally{e.destroy();c.remove();setPilotOptions(null);}
 };
