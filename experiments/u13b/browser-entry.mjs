@@ -4,7 +4,7 @@ import { renderFrameExportCanvas } from "../../src/app/frameExport";
 import { CASES, configFor, timeFor } from "../../scripts/u13a-cases.mjs";
 import { setPilotAssets } from "./hybrid.mjs";
 const runtime = { createDefaultShowConfig };
-const names = {sky:"sky.png",far:"far.png",near:"near.png",wall:"wall.png",water:"water.png",crown:"crown.svg"};
+const names = {sky:"sky.webp",far:"far.webp",near:"near.webp",wall:"wall.webp",water:"water.webp",crown:"crown.svg"};
 const canvas = (w,h) => Object.assign(document.createElement("canvas"), {width:w,height:h});
 const raw = c => c.getContext("2d").getImageData(0,0,c.width,c.height).data;
 async function hash(c) {
@@ -19,6 +19,13 @@ async function loadAssets() {
     img.src=new URL("assets/"+name,document.baseURI).href;
     await img.decode();
     if(!img.naturalWidth||!img.naturalHeight)throw Error("Empty asset "+name);
+    if(key==="far"||key==="near"){
+      const probe=canvas(img.naturalWidth,img.naturalHeight);
+      const ctx=probe.getContext("2d");ctx.drawImage(img,0,0);
+      const pixels=raw(probe);let clear=0,solid=0,bottom=0;
+      for(let i=3;i<pixels.length;i+=4){if(pixels[i]===0)clear++;if(pixels[i]>128)solid++;if(i>=pixels.length-img.naturalWidth*4&&pixels[i]>128)bottom++;}
+      if(!clear||!solid||bottom<img.naturalWidth*.98)throw Error("Invalid transparent, bottom-anchored skyline "+name);
+    }
     return [key,img];
   }));
   return {images:Object.fromEntries(values),ms:performance.now()-start};

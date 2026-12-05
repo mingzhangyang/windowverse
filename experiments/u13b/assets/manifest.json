@@ -1,35 +1,62 @@
 {
-  "provenance": "Original offline raster art; not AI-generated. Celestial bodies and live light geometry remain procedural.",
+  "provenance": "AI-generated independent Midnight Gold layers, postprocessed and compressed; original SVG crown retained.",
   "assets": {
-    "sky.png": {
+    "far.webp": {
+      "width": 1536,
+      "height": 182,
+      "bytes": 25910,
+      "sha256": "7e8c6d365d218d8f2131c080c6ce841742148ff43a7238015fd0baa44c3665d8",
+      "generationId": "ef1f41a4-7499-4877-929c-e9149dcb47aa",
+      "sourceSha256": "5b7bbdb7105b59c1971f2713dfe992e1a6b9a14d9aad01dc8b3b7630e171eb28",
+      "alphaCoverage": 0.3377,
+      "encoding": "WebP lossy quality 82; lossless alpha"
+    },
+    "near.webp": {
+      "width": 1536,
+      "height": 405,
+      "bytes": 54300,
+      "sha256": "3a11d3a01e280d75c48f5f59ddd2d52bcabf24684797bf8b82caa25424938e50",
+      "generationId": "1efc4411-5e22-45ac-a8c1-ad0a22ed3908",
+      "sourceSha256": "69e5ef77f676313e951107e23f892b40462253001110c888531bcb5fa4a137c3",
+      "alphaCoverage": 0.3483,
+      "encoding": "WebP lossy quality 82; lossless alpha"
+    },
+    "sky.webp": {
       "width": 1024,
       "height": 512,
-      "bytes": 202487
+      "bytes": 13028,
+      "sha256": "9a0f5c9e0e7677f03834395edfa48b9883e244c54b5ede5977d94b9a574edcbb",
+      "generationId": "8fa56014-5d08-42b6-b9f3-ef23debd454d",
+      "sourceSha256": "f3bb26f92208503fb7148128ef5916dbf613ee4c1f002293d6cba4331820c00b",
+      "encoding": "WebP lossy quality 82"
     },
-    "far.png": {
-      "width": 1536,
-      "height": 192,
-      "bytes": 12448
-    },
-    "near.png": {
-      "width": 1536,
+    "wall.webp": {
+      "width": 256,
       "height": 256,
-      "bytes": 14876
+      "bytes": 2442,
+      "sha256": "69b818cad71f0d426c2f5516db39f3f7a6643b365bdb4802377a2119843b3616",
+      "generationId": "75270a72-4ee2-40ee-822d-27b6ddc0e2d5",
+      "sourceSha256": "e7b06ec5cfdb4e003c1ad90d5dd917ccc479cb35803f5170e759a8c246038f2e",
+      "encoding": "WebP lossy quality 82",
+      "horizontalSeamMeanAbs": 1.86,
+      "verticalSeamMeanAbs": 1.73
     },
-    "wall.png": {
-      "width": 128,
+    "water.webp": {
+      "width": 256,
       "height": 128,
-      "bytes": 12873
-    },
-    "water.png": {
-      "width": 128,
-      "height": 64,
-      "bytes": 3766
+      "bytes": 1976,
+      "sha256": "701c0609dce1a675e579e893009431a835f4541bcf7ffd612769aa64410091f4",
+      "generationId": "a217721d-c9e1-4a1e-959b-72546bc137da",
+      "sourceSha256": "412d95c17d7649847f2ca2d0c146b00c9eff49f8eefd3d5b98b077432522d544",
+      "encoding": "WebP lossy quality 82",
+      "horizontalSeamMeanAbs": 1.1,
+      "verticalSeamMeanAbs": 1.72
     },
     "crown.svg": {
       "width": 160,
       "height": 100,
-      "bytes": 784
+      "bytes": 784,
+      "encoding": "Existing SVG path unchanged"
     }
   }
 }

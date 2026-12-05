@@ -4,7 +4,7 @@ Status: **experimental / not accepted**. Base: #26, `00a3d0c`. The U13a document
 
 ## Art pack
 
-`experiments/u13b/assets/`: sky (no baked stars, moon, city or text), transparent far and near skyline strips, a hand-authored SVG-path stepped Art Deco crown, seamless wall and water tiles. PNGs are original offline algorithmically generated art, **not AI-generated**; generator and measured file sizes are checked in. These exercise the image pipeline, not the upper bound of AI art. Replace the pack with independently generated high-quality artwork in a later controlled run if warranted. All six files total 247,234 bytes (~241 KiB); 300 KiB initial experimental budget (not a production budget).
+The candidate uses five independent **AI-generated** art plates (sky, transparent far and near skyline, wall and water) plus the unchanged hand-authored SVG-path Art Deco crown. The initial procedural PNG pack remains recoverable at commit [94a8e57](https://github.com/mingzhangyang/windowverse/commit/94a8e57bf886df832b4c0009ec517ccf9d892b04); it is no longer loaded by the experiment. Pure procedural rendering remains the same A/B control. All assets total **98,440 bytes (96.1 KiB)**, down from 247,234 bytes (60.2% smaller), under the original 300 KiB experimental limit. WebP quality 82, lossless alpha for skyline strips; SVG for the crown. Source generation IDs, source and optimized SHA-256, byte counts, dimensions and seam measurements are in `assets/manifest.json`. Original full-resolution PNG generation sources are not shipped in the experiment. Postprocessing: resize, darken/desaturate skyline, crop empty top/clean stray alpha while retaining a fully grounded bottom edge, restrain the sky's amber horizon, crossfade tile borders before encoding. Wall and water decoded edge mean absolute differences are below 2 RGB levels; inspect repeated tiles visually before signoff. No baked water reflections, letters or live foreground windows. CI now checks asset format/hash and decoded skyline transparency/bottom coverage.
 
 | Layer | Implementation |
 | --- | --- |
@@ -35,10 +35,10 @@ At least three independent human raters, without knowing which side is hybrid; s
 
 Technical gates: no mapping/seed/time/seek, unaffected-theme or export mismatch; inspect camera endpoints and motion clips for seams, wrong horizon, crown overlap, reflection misalignment and text occlusion; verify PNG/JPEG, poster, production video and recipient when integrating; repeat on actual desktop and mid-range phone. Provisional budgets: pack <=300 KiB; no confirmed frame/PNG p95 increase >10%; cold first-frame median increase <=150 ms AND <=10% on comparable controlled runs. Hosted noise triggers review, not a fabricated pass. Check production initial load and the U13a fixed-reference cumulative performance on an integration branch before accepting. If any gate is pending or fails, do not promote to other themes. If the static image pack is not clearly superior, keep procedural rendering or revise the pack.
 
-## AI artwork brief (future controlled replacement)
+## AI artwork brief (implemented candidate; visual review pending)
 
 - Sky: deep indigo midnight, restrained distant amber horizon glow, soft stratified wisps, no moon/stars/city/text, wide overscan, low contrast where letters appear.
 - Far/near strips: independent transparent waterfront Art Deco skyline silhouettes, near strip darker with restrained warm pinlights, horizon flush at bottom, no reflections/text; no repeating obvious landmarks.
-- Wall: seamless neutral fine dark stone/brushed metal microtexture, no windows, low contrast.
+- Wall: dark stone and subdued Art Deco metal inlay, no windows, low contrast.
 - Water: seamless dark navy horizontal micro-ripples, no baked reflection or light pillars.
-- Keep the vector crown as a separate path and preserve the same asset dimensions/roles; record generation provenance and optimize file size, never replace the message windows with baked text.
+- Keep the vector crown as a separate path and preserve the asset roles; record generation provenance and optimize file size, never replace the message windows with baked text.

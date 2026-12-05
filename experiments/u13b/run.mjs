@@ -20,11 +20,14 @@ const assets=[];
 for(const [name,info] of Object.entries(manifest.assets)){
   const bytes=await readFile(join(site,"assets",name));
   if(bytes.length!==info.bytes)throw Error("Asset manifest mismatch "+name);
-  assets.push({name,...info,sha256:createHash("sha256").update(bytes).digest("hex")});
+  const sha256=createHash("sha256").update(bytes).digest("hex");
+  if(info.sha256&&sha256!==info.sha256)throw Error("Asset checksum mismatch "+name);
+  if(name.endsWith(".webp")&&(bytes.toString("ascii",0,4)!=="RIFF"||bytes.toString("ascii",8,12)!=="WEBP"))throw Error("Wrong asset format "+name);
+  assets.push({name,...info,sha256});
 }
 const totalAssetBytes=assets.reduce((a,b)=>a+b.bytes,0);
 if(totalAssetBytes>300*1024)throw Error("Pilot raster budget >300 KiB");
-const mime={".html":"text/html",".mjs":"text/javascript",".png":"image/png",".svg":"image/svg+xml",".woff2":"font/woff2",".css":"text/css",".json":"application/json"};
+const mime={".html":"text/html",".mjs":"text/javascript",".png":"image/png",".webp":"image/webp",".svg":"image/svg+xml",".woff2":"font/woff2",".css":"text/css",".json":"application/json"};
 const server=createServer(async(req,res)=>{
   try{
     const rel=new URL(req.url,"http://localhost").pathname;
