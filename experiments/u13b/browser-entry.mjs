@@ -70,7 +70,7 @@ async function verifyVideo(data,w,h){
     });
   }finally{clearTimeout(timer);video.pause();video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
 }
-window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,measure=true,retain=false})=>{
+window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,measure=true,retain=false,sweep=false})=>{
   if(retain&&(coldOnly||measure))throw Error("Evidence must be collected outside timed trials");
   const files=[];
   const shot=CASES.find(s=>s.key===key);
@@ -109,7 +109,7 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
     }
     e.renderAt(t);
     if(await hash(c)!==still)throw Error("Seek changed pixels "+key);
-    const exportMs=[];
+    const exportMs=[],exportRenderMs=[];
     const exports=[];
     for(const scale of [1,2]){
       const off=await renderFrameExportCanvas(cfg,t,c.width,c.height,scale,{quality:0,reducedMotion:e.lowMotion});
@@ -126,8 +126,12 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
     const samples=[];
     if(measure){
       for(let i=0;i<5;i++){e.renderAt(t+i*16);flush(c);}
-      for(let i=0;i<30;i++){const start=performance.now();e.renderAt(t+i*16);flush(c);samples.push(performance.now()-start);}
-      for(let i=-1;i<10;i++){const start=performance.now();const off=await renderFrameExportCanvas(cfg,t,c.width,c.height,1,{quality:0,reducedMotion:e.lowMotion});await blob(off,"image/png");if(i>=0)exportMs.push(performance.now()-start);}
+      // Held frame by default; sweep renders 60 frames across the whole shot so
+      // camera-dependent caches are exercised as the camera actually moves.
+      for(let i=0;i<(sweep?60:30);i++){const time=sweep?e.durationMs*i/59:t+i*16;const start=performance.now();e.renderAt(time);flush(c);samples.push(performance.now()-start);}
+      // Total export time, split into render and PNG encode: a richer image
+      // encodes more slowly even when rendering costs the same.
+      for(let i=-1;i<10;i++){const start=performance.now();const off=await renderFrameExportCanvas(cfg,t,c.width,c.height,1,{quality:0,reducedMotion:e.lowMotion});flush(off);const mid=performance.now();await blob(off,"image/png");if(i>=0){exportMs.push(performance.now()-start);exportRenderMs.push(mid-start);}}
     }
     // Smoke-test browser capture of moving frames; not a substitute for
     // recorder UI, poster, Safari or real-device export review.
@@ -150,6 +154,6 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
         capture={bytes:data.size,mime:data.type};
       }finally{stream.getTracks().forEach(tr=>tr.stop());}
     }
-    return {key,t,durationMs:e.durationMs,city,mapping,lit,hash:still,png,cameras,files,firstFrameMs,assetLoadDecodeMs:asset.ms,resources,samples,exportMs,exports,capture,textCount:frame.textCount,fireworkCount:frame.firework?.sparks.length??0};
+    return {key,t,durationMs:e.durationMs,city,mapping,lit,hash:still,png,cameras,files,firstFrameMs,assetLoadDecodeMs:asset.ms,resources,samples,exportMs,exportRenderMs,exports,capture,textCount:frame.textCount,fireworkCount:frame.firework?.sparks.length??0};
   }finally{e.destroy();c.remove();setPilotAssets(null);}
 };

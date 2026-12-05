@@ -44,7 +44,7 @@ const url="http://127.0.0.1:"+server.address().port+"/";
 const browser=await chromium.launch({headless:true});
 const shots=CASES.filter(s=>s.theme==="midnight-gold");
 const other=CASES.filter(s=>s.theme!=="midnight-gold");
-const keyRows=[],results=[],perf=[],cold=[],errors=[];
+const keyRows=[],results=[],perf=[],panPerf=[],cold=[],errors=[];
 const quantile=(a,q)=>[...a].sort((a,b)=>a-b)[Math.ceil(a.length*q)-1];
 const stats=a=>({p50:quantile(a,.5),p95:quantile(a,.95),samples:a});
 const cmp=(a,b)=>100*(b-a)/Math.max(a,.001);
@@ -107,7 +107,7 @@ try{
   // Seven unchanged golden fixtures. Compare identical snapshots and time.
   for(const [i,shot] of shots.entries()){
     const v={};
-    const record=shot.id==="mixed-scroll",retain=record||shot.id==="wallpaper";
+    const record=shot.id==="mixed-scroll",retain=record||shot.id==="wallpaper"||shot.id==="word-hold";
     for(const variant of order(i)){
       v[variant]=await run({key:shot.key,variant,measure:false,record,retain});
       if(retain)visual.push(...await saveArtifacts(shot,variant,v[variant].files,record));
@@ -128,8 +128,13 @@ try{
   for(const [i,p] of PERF_PROFILES.entries()){
     const v={};
     for(const variant of order(i))v[variant]=await run({key:"midnight-gold-mixed-scroll",variant,width:p.width,height:p.height});
-    const a={frame:stats(v.procedural.samples),export:stats(v.procedural.exportMs)},b={frame:stats(v.hybrid.samples),export:stats(v.hybrid.exportMs)};
-    perf.push({profile:p,procedural:a,hybrid:b,frameP95ChangePct:cmp(a.frame.p95,b.frame.p95),exportP95ChangePct:cmp(a.export.p95,b.export.p95)});
+    const a={frame:stats(v.procedural.samples),export:stats(v.procedural.exportMs),exportRender:stats(v.procedural.exportRenderMs)},b={frame:stats(v.hybrid.samples),export:stats(v.hybrid.exportMs),exportRender:stats(v.hybrid.exportRenderMs)};
+    perf.push({profile:p,procedural:a,hybrid:b,frameP95ChangePct:cmp(a.frame.p95,b.frame.p95),exportP95ChangePct:cmp(a.export.p95,b.export.p95),exportRenderP95ChangePct:cmp(a.exportRender.p95,b.exportRender.p95)});
+    // Panning shot, frame by frame through the whole camera move.
+    const pan={};
+    for(const variant of order(i+1))pan[variant]=await run({key:"midnight-gold-word-hold",variant,width:p.width,height:p.height,sweep:true});
+    const pa=stats(pan.procedural.samples),pb=stats(pan.hybrid.samples);
+    panPerf.push({profile:p,fixture:"midnight-gold-word-hold",procedural:pa,hybrid:pb,frameP50ChangePct:cmp(pa.p50,pb.p50),frameP95ChangePct:cmp(pa.p95,pb.p95)});
     const c={procedural:[],hybrid:[]};
     for(let repeat=0;repeat<5;repeat++)for(const variant of order(repeat+i))c[variant].push(await run({key:"midnight-gold-mixed-scroll",variant,width:p.width,height:p.height,coldOnly:true},true));
     const med=variant=>quantile(c[variant].map(x=>x.firstFrameMs),.5);
@@ -137,12 +142,12 @@ try{
   }
 }catch(e){errors.push(String(e.stack??e));process.exitCode=1;}
 finally{
-  const reviewRequired=perf.some(x=>x.frameP95ChangePct>10||x.exportP95ChangePct>10)||cold.some(x=>x.firstFrameP50ChangeMs>150||x.firstFrameP50ChangePct>10);
+  const reviewRequired=perf.some(x=>x.frameP95ChangePct>10||x.exportP95ChangePct>10)||panPerf.some(x=>x.frameP95ChangePct>10)||cold.some(x=>x.firstFrameP50ChangeMs>150||x.firstFrameP50ChangePct>10);
   await writeFile(join(blind,"index.html"),reviewPage());
   const dimensions=["composition","depth","material","atmosphere","legibility"];
   await writeFile(join(blind,"scores.csv"),"reviewer,fixture,side,"+dimensions.join(",")+"\n"+keyRows.flatMap(r=>["A","B"].map(side=>","+r.key+","+side+",,,,," )).join("\n")+"\n");
   await writeFile(join(evidence,"reveal-key.json"),JSON.stringify(keyRows,null,2));
-  await writeFile(join(evidence,"report.json"),JSON.stringify({metadata,assets,totalAssetBytes,preflight,visual,labJsBytes:(await stat(join(site,"lab.mjs"))).size,results,nonPilotExpected:other.length,perf,cold,reviewRequired,errors,verdict:"pending human blind review, physical devices, and export/motion visual inspection"},null,2));
+  await writeFile(join(evidence,"report.json"),JSON.stringify({metadata,assets,totalAssetBytes,preflight,visual,labJsBytes:(await stat(join(site,"lab.mjs"))).size,results,nonPilotExpected:other.length,perf,panPerf,cold,reviewRequired,errors,verdict:"pending human blind review, physical devices, and export/motion visual inspection"},null,2));
   await browser.close();server.close();
   console.log("U13b pilot: "+results.length+" paired golden cases, "+totalAssetBytes+" bytes, performance review required: "+reviewRequired);
   if(errors.length)console.error(errors.join("\n"));

@@ -11,9 +11,20 @@ The asset is one opaque WebP (1024×512, 13,028 bytes, quality 82). Generation I
 | Layer | Implementation |
 | --- | --- |
 | Sky | AI plate drawn once into the existing cached static background, under the procedural moon, stars and clouds |
+| Side faces | one-point perspective toward the horizon centre, following the camera (see below) |
 | Distant skyline, facades, water, roofs | unchanged procedural renderer |
 
 Because the sky is only drawn into the static cache, the per-frame code path is identical to the control; frame p95 differences in this lab are measurement noise unless they reproduce.
+
+### Perspective side faces (camera-linked)
+
+Towers left of the vanishing point show a right side face and towers right of it a left one. Faces recede along the true ray to the vanishing point, carry converging floor courses and dim foreshortened windows, and are lit or shaded by the moon's side. All faces sit behind the shared front plane: they are painted before the unchanged cached fronts, so they only show in gaps and above lower neighbours. Facade rects, windows and glyph mapping never move. The old flat right-hand extrusion is disabled in the pilot.
+
+The vanishing point follows the camera: physically it stays at the screen centre, i.e. moves by −tx/s in display-layer coordinates. The shipped camera only pans about ±3% and zooms ≤7%, which would change a face by 1–2 px, so `SIDE_GAIN` exaggerates pan (×4) and dolly depth (×6); gain 1 is the literal projection.
+
+Cost control: faces and the cached fronts are composited into one layer, so a frame still blits a single structure image and both reflection passes reuse it. The vanishing point is quantised to 2 px and depth to 0.5% (≤0.3 px face jump). When it changes, only one integer-aligned strip per changed tower (old and new face) is cleared and repainted; a single device rect clips exactly, whereas a union-of-rects clip rounds differently from a full redraw and broke seek determinism. The experiment's seek, export and independent-render checks pass.
+
+The runner also measures a panning shot (`word-hold`, 60 frames across the whole camera move, about 4× the per-frame camera change of real 60 fps playback), records export render time separately from PNG encoding, and keeps `word-hold` camera endpoint frames as evidence. Local hosted-Chromium samples (6 alternating rounds, 360 frames each): pan p95 +2% desktop, +8% mobile; held-frame and export differences within noise; cold first frame +3–6%. Re-confirm in CI.
 
 Open visual risks to judge in blind review: amber-lit clouds sit behind sky-placed text (for example `firework-hold`'s CELEBRATION) and reduce contrast; the painterly clouds differ in style from the flat vector buildings; the procedural moon always draws in front of the clouds; the warm clear sky is also used for rain, snow and fog.
 
