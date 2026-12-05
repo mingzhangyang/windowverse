@@ -21,3 +21,4 @@
 - [x] U9 Recipient full-bleed on phones and ending scene. Notes: [U9-PR-NOTES.md](milestones/U9-PR-NOTES.md).
 - [x] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound. Notes: [U10-PR-NOTES.md](milestones/U10-PR-NOTES.md).
 - [x] U11 Light that emits: additive light bloom with a sky dome, water light pillars and glints, darker facades, soft moon terminator, live editor ambient light. See [RENDERING.md § U11](RENDERING.md#u11--light-that-emits).
+- [x] U12 Material: a quay-and-railing near shore with lamps, aerial perspective on the mid-ground towers, seeded facade grain per material. See [RENDERING.md § U12](RENDERING.md#u12--material-near-shore-air-and-grain).
