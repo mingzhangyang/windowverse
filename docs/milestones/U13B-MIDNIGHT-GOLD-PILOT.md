@@ -4,17 +4,20 @@ Status: **experimental / not accepted**. Base: #26, `00a3d0c`. The U13a document
 
 ## Art pack
 
-The candidate uses five independent **AI-generated** art plates (sky, transparent far and near skyline, wall and water) plus the unchanged hand-authored SVG-path Art Deco crown. The initial procedural PNG pack remains recoverable at commit [94a8e57](https://github.com/mingzhangyang/windowverse/commit/94a8e57bf886df832b4c0009ec517ccf9d892b04); it is no longer loaded by the experiment. Pure procedural rendering remains the same A/B control. All assets total **98,440 bytes (96.1 KiB)**, down from 247,234 bytes (60.2% smaller), under the original 300 KiB experimental limit. WebP quality 82, lossless alpha for skyline strips; SVG for the crown. Source generation IDs, source and optimized SHA-256, byte counts, dimensions and seam measurements are in `assets/manifest.json`. Original full-resolution PNG generation sources are not shipped in the experiment. Postprocessing: resize, darken/desaturate skyline, crop empty top/clean stray alpha while retaining a fully grounded bottom edge, restrain the sky's amber horizon, crossfade tile borders before encoding. Wall and water decoded edge mean absolute differences are below 2 RGB levels; inspect repeated tiles visually before signoff. No baked water reflections, letters or live foreground windows. CI now checks asset format/hash and decoded skyline transparency/bottom coverage.
+**Scope reduced after first review (sky only).** The first candidate (`936cfa7`) also loaded transparent far/near skyline strips, wall and water tiles and an SVG crown. Review found the wall tile flattened the U12 facade colour variety into grey with visible vertical streaks, the crown read as a faint pasted outline, and the pack cost ~+29% cold first-frame time on both profiles. Those layers are removed; only the AI-generated sky plate remains. The removed assets are recoverable at `936cfa7`; the earlier procedural pack at [94a8e57](https://github.com/mingzhangyang/windowverse/commit/94a8e57bf886df832b4c0009ec517ccf9d892b04).
+
+The asset is one opaque WebP (1024×512, 13,028 bytes, quality 82). Generation ID and SHA-256 are in `assets/manifest.json`; CI checks format, hash and full opacity. The lab page preloads it in parallel with the bundle so it adds no extra round trip before the first frame.
 
 | Layer | Implementation |
 | --- | --- |
-| Sky | cached image, with original procedural moon, stars, clouds |
-| Distant silhouettes | separate transparent strips, bounded horizontal parallax, anchored at waterline; mirrored before existing building reflection |
-| Crown | one eligible non-display flat/crown tower, SVG path image baked into existing cached structure, reflected with that structure |
-| Wall | low-alpha repeat on facade before windows, never replaces a window or glyph |
-| Water | low-alpha repeat cached under live reflections |
+| Sky | AI plate drawn once into the existing cached static background, under the procedural moon, stars and clouds |
+| Distant skyline, facades, water, roofs | unchanged procedural renderer |
 
-The experiment is compiled using a fail-closed esbuild transform of the real renderer/architecture painter. Production source, ShowConfig, rendererVersion, service worker, share, player and theme covers remain unchanged. Each test loads all images before engine creation; no async rendering, external URLs or silent asset fallback. The test-only bundle is never deployed. Existing seeded geometry, windows, glyph snapshots, camera and reflection remain authoritative. Sky is intentionally fixed, like the existing static background; silhouettes move separately. The distant strips vary crop by seed; the mid-ground remains seeded.
+Because the sky is only drawn into the static cache, the per-frame code path is identical to the control; frame p95 differences in this lab are measurement noise unless they reproduce.
+
+Open visual risks to judge in blind review: amber-lit clouds sit behind sky-placed text (for example `firework-hold`'s CELEBRATION) and reduce contrast; the painterly clouds differ in style from the flat vector buildings; the procedural moon always draws in front of the clouds; the warm clear sky is also used for rain, snow and fog.
+
+The experiment is compiled using a fail-closed esbuild transform of the real renderer (one insertion point). Production source, ShowConfig, rendererVersion, service worker, share, player and theme covers remain unchanged. Each test loads all images before engine creation; no async rendering, external URLs or silent asset fallback. The test-only bundle is never deployed. Existing seeded geometry, windows, glyph snapshots, camera and reflection remain authoritative. Sky is intentionally fixed, like the existing static background.
 
 ## Reproduce
 
@@ -33,12 +36,8 @@ The browser lab reports actual file bytes, transfer sizes, load/decode duration,
 
 At least three independent human raters, without knowing which side is hybrid; score each of seven pairs from 1–5 on composition, depth, material realism, emotional atmosphere and text legibility. Average the five dimensions per image and then average across raters and fixtures. Hybrid must improve the overall mean by at least 0.5/5 and win at least five of seven fixtures by mean score; no fixture may lose text legibility on average. Resolve ties against rollout. Archive anonymized CSV and decoded scores. Do not let performance substitute for art review.
 
-Technical gates: no mapping/seed/time/seek, unaffected-theme or export mismatch; inspect camera endpoints and motion clips for seams, wrong horizon, crown overlap, reflection misalignment and text occlusion; verify PNG/JPEG, poster, production video and recipient when integrating; repeat on actual desktop and mid-range phone. Provisional budgets: pack <=300 KiB; no confirmed frame/PNG p95 increase >10%; cold first-frame median increase <=150 ms AND <=10% on comparable controlled runs. Hosted noise triggers review, not a fabricated pass. Check production initial load and the U13a fixed-reference cumulative performance on an integration branch before accepting. If any gate is pending or fails, do not promote to other themes. If the static image pack is not clearly superior, keep procedural rendering or revise the pack.
+Technical gates: no mapping/seed/time/seek, unaffected-theme or export mismatch; inspect camera endpoints and motion clips for seams, wrong horizon, sky contrast behind text and text occlusion; verify PNG/JPEG, poster, production video and recipient when integrating; repeat on actual desktop and mid-range phone. Provisional budgets: pack <=300 KiB; no confirmed frame/PNG p95 increase >10%; cold first-frame median increase <=150 ms AND <=10% on comparable controlled runs. Hosted noise triggers review, not a fabricated pass. Check production initial load and the U13a fixed-reference cumulative performance on an integration branch before accepting. If any gate is pending or fails, do not promote to other themes. If the static image pack is not clearly superior, keep procedural rendering or revise the pack.
 
 ## AI artwork brief (implemented candidate; visual review pending)
 
-- Sky: deep indigo midnight, restrained distant amber horizon glow, soft stratified wisps, no moon/stars/city/text, wide overscan, low contrast where letters appear.
-- Far/near strips: independent transparent waterfront Art Deco skyline silhouettes, near strip darker with restrained warm pinlights, horizon flush at bottom, no reflections/text; no repeating obvious landmarks.
-- Wall: dark stone and subdued Art Deco metal inlay, no windows, low contrast.
-- Water: seamless dark navy horizontal micro-ripples, no baked reflection or light pillars.
-- Keep the vector crown as a separate path and preserve the asset roles; record generation provenance and optimize file size, never replace the message windows with baked text.
+- Sky: deep indigo midnight, restrained distant amber horizon glow, soft stratified wisps, no moon/stars/city/text, wide overscan, low contrast where letters appear. Never replace message windows with baked text.

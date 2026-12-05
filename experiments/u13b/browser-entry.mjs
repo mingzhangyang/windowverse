@@ -2,9 +2,9 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
 import { CASES, configFor, timeFor } from "../../scripts/u13a-cases.mjs";
-import { setPilotAssets, assertTileScale } from "./hybrid.mjs";
+import { setPilotAssets } from "./hybrid.mjs";
 const runtime = { createDefaultShowConfig };
-const names = {sky:"sky.webp",far:"far.webp",near:"near.webp",wall:"wall.webp",water:"water.webp",crown:"crown.svg"};
+const names = {sky:"sky.webp"};
 const canvas = (w,h) => Object.assign(document.createElement("canvas"), {width:w,height:h});
 const raw = c => c.getContext("2d").getImageData(0,0,c.width,c.height).data;
 async function hash(c) {
@@ -27,16 +27,12 @@ async function loadAssets() {
 window.validatePilotAssets=async ()=>{
   const {images,ms}=await loadAssets();
   const start=performance.now();
-  for(const key of ["far","near"]){
-      const img=images[key],name=names[key];
-      const probe=canvas(img.naturalWidth,img.naturalHeight);
-      const ctx=probe.getContext("2d");ctx.drawImage(img,0,0);
-      const pixels=raw(probe);let clear=0,solid=0,bottom=0;
-      for(let i=3;i<pixels.length;i+=4){if(pixels[i]===0)clear++;if(pixels[i]>128)solid++;if(i>=pixels.length-img.naturalWidth*4&&pixels[i]>128)bottom++;}
-      if(!clear||!solid||bottom<img.naturalWidth*.98)throw Error("Invalid transparent, bottom-anchored skyline "+name);
-  }
-  const tileScaleSamples=assertTileScale(canvas);
-  return {assetLoadDecodeMs:ms,validationMs:performance.now()-start,tileScaleSamples};
+  // Opaque sky plate: every pixel must cover the background it replaces.
+  const img=images.sky,probe=canvas(img.naturalWidth,img.naturalHeight),ctx=probe.getContext("2d");
+  ctx.drawImage(img,0,0);
+  const pixels=raw(probe);
+  for(let i=3;i<pixels.length;i+=4)if(pixels[i]!==255)throw Error("Sky plate is not opaque");
+  return {assetLoadDecodeMs:ms,validationMs:performance.now()-start};
 };
 const flush=c=>c.getContext("2d").getImageData(0,0,1,1);
 const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
