@@ -9,16 +9,14 @@ export function percentiles(samples) {
 /** End-to-end synchronous rendering plus a one-pixel readback to flush
  * deferred canvas draws. Export includes new engine, load, render and PNG
  * encoding; it deliberately excludes writing to disk/network. */
-export async function measure(runtime, shot, profile, makeCanvas, encodePNG) {
+export async function measure(runtime, shot, profile, makeCanvas, encodePNG, cfg, time) {
   const {width,height} = profile;
-  const cfg = configFor(runtime, {...shot, aspect: width + ":" + height});
   const canvas = makeCanvas(width,height);
   const engine = new runtime.CityLightEngineImpl(canvas);
   const frames = [], exports = [];
   try {
     await engine.load(cfg);
     engine.quality.level = 0;
-    const time = timeFor(engine, shot);
     const paint = t => { engine.renderAt(t); canvas.getContext("2d").getImageData(0,0,1,1); };
     for (let i=0;i<5;i++) paint(time + i * 16);
     for (let i=0;i<30;i++) {
@@ -44,14 +42,18 @@ export async function benchmarkPair(base, head, makeCanvas, encodePNG, profiles=
   const rows=[];
   for (const profile of profiles) {
     for (const shot of PERF_SHOTS) {
+      const cfg=configFor(base,{...shot,aspect:profile.width+":"+profile.height});
+      const timingEngine=new base.CityLightEngineImpl();
+      let time;
+      try{await timingEngine.load(cfg);time=timeFor(timingEngine,shot);}finally{timingEngine.destroy();}
       // Alternate order to reduce systematic warmup/thermal bias.
       let before, after;
       if (rows.length%2) {
-        after=await measure(head,shot,profile,makeCanvas,encodePNG);
-        before=await measure(base,shot,profile,makeCanvas,encodePNG);
+        after=await measure(head,shot,profile,makeCanvas,encodePNG,cfg,time);
+        before=await measure(base,shot,profile,makeCanvas,encodePNG,cfg,time);
       } else {
-        before=await measure(base,shot,profile,makeCanvas,encodePNG);
-        after=await measure(head,shot,profile,makeCanvas,encodePNG);
+        before=await measure(base,shot,profile,makeCanvas,encodePNG,cfg,time);
+        after=await measure(head,shot,profile,makeCanvas,encodePNG,cfg,time);
       }
       const change = (a,b) => (b/a-1)*100;
       rows.push({before,after, frameP95ChangePct:change(before.frameMs.p95,after.frameMs.p95),

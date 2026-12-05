@@ -11,7 +11,8 @@ run.onclick=async()=>{
   try{
     const profile=PERF_PROFILES.find(p=>p.id===document.querySelector("#profile").value);
     const rows=await benchmarkPair(base,head,makeCanvas,encodePNG,[profile]);
-    report={backend:"browser Canvas2D",userAgent:navigator.userAgent,dpr:devicePixelRatio,hardwareConcurrency:navigator.hardwareConcurrency,viewport:{width:innerWidth,height:innerHeight},deviceMemory:navigator.deviceMemory,recordedAt:new Date().toISOString(),rows};
+    const source=await (await fetch("./source.json")).json();
+    report={...source,backend:"browser Canvas2D",userAgent:navigator.userAgent,dpr:devicePixelRatio,hardwareConcurrency:navigator.hardwareConcurrency,viewport:{width:innerWidth,height:innerHeight},deviceMemory:navigator.deviceMemory,recordedAt:new Date().toISOString(),rows};
     result.textContent=JSON.stringify(report,null,2);download.disabled=false;
   }catch(e){result.textContent=String(e);}finally{run.disabled=false;}
 };

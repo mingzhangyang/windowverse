@@ -123,6 +123,7 @@ try {
   for(const f of ["u13a-browser.html","u13a-browser.mjs","u13a-cases.mjs","u13a-perf.mjs"])
     cpSync(join(root,"scripts",f),join(browser,f));
   if(existsSync(join(root,"dist","fonts")))cpSync(join(root,"dist","fonts"),join(browser,"fonts"),{recursive:true});
+  writeFileSync(join(browser,"source.json"),JSON.stringify({baseSha,headSha},null,2)+"\n");
   console.log("U13a: "+rows.length+" cases, "+failures+" strict failures. "+output);
   if(failures)process.exitCode=1;
 } finally {
