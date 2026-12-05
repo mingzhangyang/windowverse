@@ -660,7 +660,16 @@ export class CanvasRenderer {
         s.save();
         s.translate(ox, oy);
         s.fillStyle = pat;
-        s.fillRect(bx - ox, top - oy, bw + sideW, bh);
+        s.fillRect(bx - ox, top - oy, bw, bh);
+        // side face: only inside its sloped quadrilateral, never the
+        // transparent wedge above it
+        s.beginPath();
+        s.moveTo(bx + bw - ox, top + sideW * 0.5 - oy);
+        s.lineTo(bx + bw + sideW - ox, top - oy);
+        s.lineTo(bx + bw + sideW - ox, horizon - oy);
+        s.lineTo(bx + bw - ox, horizon - oy);
+        s.closePath();
+        s.fill();
         s.restore();
       }
       // Rooftops read as dark architecture with a slim rim, not bright
@@ -1608,7 +1617,8 @@ export class CanvasRenderer {
           }
         }
       } else {
-        ctx.globalAlpha = fw.brightness * 0.45 * strength;
+        // Same air as the facade: keeps the ambient reflection-to-facade ratio.
+        ctx.globalAlpha = fw.brightness * 0.45 * strength * g.fade;
         ctx.fillStyle = fw.color;
         ctx.fillRect(g.x, y, g.w, Math.max(1, g.h * squash));
       }
@@ -1752,7 +1762,7 @@ export class CanvasRenderer {
     c.fillRect(left, shoreTop, width, bottom - shoreTop);
     // parapet blocks (the city's foreground shapes): solid wall segments
     c.fillStyle = theme.foreground.fill;
-    for (const b of plan.blocks) {
+    for (const b of plan.parapets) {
       c.fillRect(b.x, b.y, b.w, shoreTop - b.y + 1);
       c.fillRect(b.x - rim, b.y, b.w + rim * 2, rim * 1.5);
     }
@@ -1762,7 +1772,7 @@ export class CanvasRenderer {
     c.fillRect(left, shoreTop, width, cap);
     c.fillStyle = `rgba(${art.edgeRgb},${(art.edgeAlpha * 0.6).toFixed(3)})`;
     c.fillRect(left, shoreTop, width, rim);
-    for (const b of plan.blocks) c.fillRect(b.x, b.y, b.w, rim);
+    for (const b of plan.parapets) c.fillRect(b.x, b.y, b.w, rim);
     c.fillStyle = "rgba(0,0,0,0.35)";
     c.fillRect(left, shoreTop + cap, width, Math.max(0.5, H * 0.003));
     // stone courses on the quay face, fading into the dark below

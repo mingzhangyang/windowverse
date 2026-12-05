@@ -22,6 +22,9 @@ export interface ForegroundPlan {
   posts: number[];
   /** parapet blocks: the city's foreground shapes, base exactly at H */
   blocks: ForegroundRect[];
+  /** the blocks that rise above the coping (shorter ones are hidden in the
+   *  quay: they are neither drawn nor interrupt the railing) */
+  parapets: ForegroundRect[];
   joints: number[];
   lamps: ForegroundLamp[];
   trees: ForegroundTree[];
@@ -42,6 +45,7 @@ export function planForeground(
   // Unchanged M3 geometry: the quay meets the tallest parapet block.
   const shoreTop = blocks.length ? Math.min(...blocks.map((r) => r.y)) + H * 0.008 : H * 0.964;
   const railTop = shoreTop - H * 0.017;
+  const parapets = blocks.filter((b) => b.y < shoreTop);
   const margin = H * 0.045;
   const span = textSpan ?? { min: W * 0.3, max: W * 0.7 };
   const keepClear = { min: span.min - margin, max: span.max + margin };
@@ -52,7 +56,7 @@ export function planForeground(
   const posts: number[] = [];
   const pitch = Math.max(3, H * 0.024);
   for (let x = -ext + rand() * pitch; x < W + ext; x += pitch) {
-    if (blocks.some((b) => x > b.x - pitch * 0.3 && x < b.x + b.w + pitch * 0.3)) continue;
+    if (parapets.some((b) => x > b.x - pitch * 0.3 && x < b.x + b.w + pitch * 0.3)) continue;
     posts.push(x);
   }
   // quay face joints (staggered stone blocks)
@@ -111,5 +115,5 @@ export function planForeground(
     if (treeLeft) { placeTree(left, true); placeShed(right, false); }
     else { placeShed(left, true); placeTree(right, false); }
   }
-  return { shoreTop, top, railTop, posts, blocks, joints, lamps, trees, sheds, keepClear };
+  return { shoreTop, top, railTop, posts, blocks, parapets, joints, lamps, trees, sheds, keepClear };
 }

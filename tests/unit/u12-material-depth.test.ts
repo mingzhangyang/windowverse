@@ -12,6 +12,9 @@ import { ART_DIRECTION } from "../../src/engine/themes/artDirection";
 import { CanvasRenderer, atmosphericHaze } from "../../src/engine/renderer/renderer";
 import { grainTilePixels, grainTileSize, grainValue } from "../../src/engine/renderer/materials";
 import { getTheme } from "../../src/engine/themes/themes";
+import { CityGenerator, type City } from "../../src/engine/city/city";
+import { planForeground } from "../../src/engine/renderer/foreground";
+import type { FrameResult } from "../../src/engine/renderer/renderer";
 
 setCanvasFactory((w, h) => createCanvas(w, h));
 
@@ -192,6 +195,98 @@ describe("U12 near shore", () => {
     const sky = lum(data, ((Math.round(l.top - H * 0.03)) * W + hx) * 4);
     expect(head).toBeGreaterThan(sky + THRESH.lampLift);
     engine.destroy();
+  });
+});
+
+describe("U12 review regressions", () => {
+  it("ambient reflections fade with the same air as their facade window", () => {
+    // Recording ctx: fills by style, with the alpha at draw time.
+    const fills: { style: unknown; alpha: number }[] = [];
+    const noop = () => {};
+    const grad = () => ({ addColorStop: noop });
+    const ctx: Record<string, unknown> = {
+      globalAlpha: 1, fillStyle: "", createRadialGradient: grad, createLinearGradient: grad,
+      beginPath: noop, arc: noop, fill: noop, moveTo: noop, lineTo: noop, closePath: noop,
+      translate: noop, scale: noop, fillText: noop, drawImage: noop, save: noop, restore: noop,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      fillRect(this: { fillStyle: unknown; globalAlpha: number }) { fills.push({ style: this.fillStyle, alpha: this.globalAlpha }); },
+    };
+    const canvas = { width: 960, height: 540, getContext: () => ctx };
+    const city = new CityGenerator().generate(42, 8, "single-tower", 16, 960 / 540);
+    const theme = getTheme("moonlit-city");
+    const far = city.buildings.filter((b) => !b.isDisplay).reduce((a, b) => (a.depth < b.depth ? a : b));
+    const win = far.windows[0]!;
+    const color = "#123457";
+    const frame: FrameResult = {
+      lit: new Map([[`${far.id}:${win.row}:${win.col}`, { brightness: 0.8, color, isText: false }]]),
+      ambientCount: 1, textCount: 0, totalWindows: 1, maxTextBrightness: 0, maxAmbientBrightness: 0.8,
+    } as FrameResult;
+    new CanvasRenderer(canvas as never).renderFrame(city, frame, { theme: theme.id, weather: null, quality: 1 });
+    const own = fills.filter((f) => f.style === color);
+    expect(own).toHaveLength(2);
+    const fade = 1 - atmosphericHaze(far, theme) * 0.9;
+    expect(fade).toBeLessThan(0.95);
+    expect(own[0]!.alpha).toBeCloseTo(0.8 * 0.75 * fade);
+    const strength = theme.water.reflectionAlpha / 0.5;
+    expect(own[1]!.alpha / own[0]!.alpha).toBeCloseTo(0.6 * strength);
+  });
+
+  it("a block shorter than the coping is hidden in the quay and keeps the railing", () => {
+    const H = 720;
+    const tall = { x: 100, y: H - 45, w: 60, h: 45, bottom: H };
+    const short = { x: 400, y: H - 20, w: 60, h: 20, bottom: H };
+    const plan = planForeground(42, [tall, short], 1280, H, { min: 500, max: 800 }, false);
+    expect(plan.blocks).toEqual([tall, short]);
+    expect(plan.parapets).toEqual([tall]);
+    expect(plan.posts.some((x) => x > short.x && x < short.x + short.w)).toBe(true);
+    expect(plan.posts.some((x) => x > tall.x && x < tall.x + tall.w)).toBe(false);
+    // Painting: adding the submerged block changes no pixel at all.
+    const W = 1280;
+    const base = new CityGenerator().generate(42, 8, "single-tower", 16, W / H);
+    const scaleY = (H * 0.74) / base.worldHeight;
+    const scaleX = W / base.worldWidth;
+    const shape = (r: typeof tall) => ({ x: r.x / scaleX, width: r.w / scaleX, height: r.h / scaleY, depth: 0.95 });
+    const paint = (city: City) => {
+      const c = createCanvas(W, H);
+      new CanvasRenderer(c as never).renderFrame(city, { lit: new Map(), ambientCount: 0, textCount: 0, totalWindows: 0,
+        maxTextBrightness: 0, maxAmbientBrightness: 0 } as FrameResult, { theme: "midnight-gold", weather: null, quality: 0, timeMs: 1000 });
+      return c.getContext("2d").getImageData(0, 0, W, H).data;
+    };
+    const one = paint({ ...base, foreground: [shape(tall)] });
+    const two = paint({ ...base, foreground: [shape(tall), shape(short)] });
+    let diff = 0;
+    for (let i = 0; i < one.length; i++) if (one[i] !== two[i]) diff++;
+    expect(diff).toBe(0);
+  });
+
+  it("grain stays inside the side face, never in the wedge above it", () => {
+    const W = 1920, H = 1080;
+    const city = new CityGenerator().generate(42, 8, "single-tower", 16, W / H);
+    const wedgeAlpha = () => {
+      const r = new CanvasRenderer(createCanvas(W, H) as never);
+      r.setScene(city, "midnight-gold");
+      const s = r as unknown as { structureCache: { getContext: (k: string) => { getImageData: (x: number, y: number, w: number, h: number) => { data: Uint8ClampedArray } } };
+        geom: { buildingRects: Map<string, { x: number; top: number; w: number; h: number }> } };
+      const ctx = s.structureCache.getContext("2d");
+      let sum = 0, n = 0;
+      for (const b of city.buildings) {
+        const rect = s.geom.buildingRects.get(b.id)!;
+        const sideW = Math.min(rect.w * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
+        if (sideW < 5) continue;
+        // pixel well inside the wedge: x a quarter into the side face,
+        // y between the roofline and the slope (which sits at 0.375·sideW)
+        const x = Math.round(rect.x + rect.w + sideW * 0.25);
+        const y = Math.round(rect.top + sideW * 0.12);
+        sum += ctx.getImageData(x, y, 1, 1).data[3]!;
+        n++;
+      }
+      expect(n).toBeGreaterThan(3);
+      return sum / n;
+    };
+    const withGrain = wedgeAlpha();
+    ART_DIRECTION["midnight-gold"].grain = 0;
+    const without = wedgeAlpha();
+    expect(withGrain).toBe(without);
   });
 });
 
