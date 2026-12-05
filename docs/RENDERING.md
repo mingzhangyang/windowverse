@@ -257,3 +257,19 @@ Cost: the structure and near-shore caches are rebuilt only on a
 seed/size/theme change. Per frame, the only additions are one blit for the
 near shore (≈0.05–0.08 ms at 1280×720, measured against the old per-frame
 rects at ≈0.04–0.05 ms) and a multiply per ambient window.
+
+Measured (headless @napi-rs/canvas, `renderAt` at the hold of the default
+show, slow-zoom-out camera, quality 0; median / mean over 120 frames, two
+alternating runs each), main → U12:
+
+| frame | midnight-gold | neon-future (rain) | winter-letter (snow) |
+| --- | --- | --- | --- |
+| 1280×720 | 7.3 / 22.7 → 7.6 / 22.8 ms | 8.1 / 24.2 → 8.2 / 23.8 ms | 9.3 / 24.8 → 9.3 / 24.7 ms |
+| 1920×1080 | 10.9 / 43.5 → 9.3 / 41.0 ms | 9.8 / 44.1 → 10.2 / 45.5 ms | 10.6 / 42.7 → 11.0 / 44.4 ms |
+
+The differences are within run-to-run noise. The mean is dominated by
+occasional ~14 ms flush stalls in the software rasteriser. Headless
+Chromium production build: editor 1440×900 ≈ 39 fps on both main and U12
+(this container's software GPU); phone 390×844 and the recipient `#p=`
+page ≈ 60 fps on both; no console errors.
+
