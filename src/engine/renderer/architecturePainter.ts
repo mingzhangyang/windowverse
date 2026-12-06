@@ -7,6 +7,7 @@ import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
+import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -29,6 +30,7 @@ export class ArchitecturePainter {
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";
     const harbor = theme.id === "harbor-lights";
+    const moonlit = theme.id === "moonlit-city";
     const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
@@ -44,7 +46,7 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const material = winter && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : b.material;
+      const material = winter && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
       const mat = theme.materials[material];
       if (theme.silhouette) {
         // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
@@ -138,6 +140,8 @@ export class ArchitecturePainter {
         paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, mat.top, mat.bottom);
       } else if (harbor && b.harborRoof) {
         paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, mat.top, mat.bottom);
+      } else if (moonlit && b.moonlitRoof) {
+        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, mat.top, mat.bottom);
       } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = mat.top;
@@ -186,14 +190,14 @@ export class ArchitecturePainter {
       s.globalAlpha = 1;
       // facade treatments: mullion grid for curtain glass, floor banding
       // for banded facades and concrete (§8.2)
-      if (b.facade === "curtain-glass") {
+      if (!moonlit && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
           const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
           s.fillRect(gx, top, hairline, bh);
         }
       }
-      if (b.facade === "banded" || b.material === "concrete") {
+      if (!moonlit && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
           const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
@@ -202,7 +206,7 @@ export class ArchitecturePainter {
       }
       // U12 floor slabs: a faint shadow under every spandrel, so floors
       // read as horizontal courses rather than a printed grid.
-      if (grain && b.windowRows > 1) {
+      if (!moonlit && grain && b.windowRows > 1) {
         s.fillStyle = "rgba(0,0,0,0.16)";
         const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
         const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));
@@ -212,12 +216,14 @@ export class ArchitecturePainter {
           s.fillRect(bx, gy, bw, slab);
         }
       }
+      if (moonlit) paintMoonlitPiers(s, bx, top, bw, bh, geom.scaleX, scaleY,
+        b.windows[0]?.x ?? 4, b.windowCols, b.windowWidth, b.windowGapX);
       // U12 aerial perspective: mid-ground towers sit back in the air —
       // lighter, flatter, nearer the sky — the farther back they stand.
       // source-atop keeps the haze on the tower (roof included), never on
       // the sky around it. Display towers get no haze over their windows.
       const hz = geom.haze.get(b.id) ?? 0;
-      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY) + hairline * 2;
+      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY, (b.moonlitRoof?.rise ?? 0) * scaleY) + hairline * 2;
       if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
       if (hz > 0) {
         const air = s.createLinearGradient(0, top - roofReach, 0, horizon);

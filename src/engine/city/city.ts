@@ -3,6 +3,7 @@ import { planLayout, type BuildingSpec } from "./layoutPlan";
 import { fitDisplayBounds } from "./windowGrid";
 import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
 import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborArchitecture";
+import { planMoonlitTower, type MoonlitRoof } from "./moonlitArchitecture";
 import type { ThemeId } from "../config/showConfig";
 export { AMBIENT_COLORS } from "./building";
 
@@ -90,8 +91,11 @@ export interface Building {
   /** U13c themed decorative roof above the facade. */
   winterRoof?: WinterRoof;
   harborRoof?: HarborRoof;
+  moonlitRoof?: MoonlitRoof;
   /** The old conservative obstacle envelope preserves firework targets and timing. */
   fireworkRoofEnvelope?: number;
+  /** A narrowed decorative tower still reserves its original obstacle span. */
+  fireworkRoofSpan?: { x: number; width: number };
   /** pseudo-depth 0..1 — drives parallax factor + side shading */
   depth: number;
   stratum: Stratum;
@@ -212,6 +216,17 @@ export class CityGenerator {
         if (!plan) continue;
         const warehouse = buildBuilding(harborRnd, b.id, b.x, plan.spec);
         buildings[i] = { ...warehouse, depth: b.depth, harborRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
+      }
+    }
+    if (opts.theme === "moonlit-city") {
+      for (const [i, b] of buildings.entries()) {
+        const towerRnd = mulberry32(`${seed}|u13c-moonlit|${b.id}`);
+        const plan = planMoonlitTower(b, towerRnd);
+        if (!plan) continue;
+        const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec);
+        // Suppress legacy random antennae: the custom crown is the actual roof.
+        buildings[i] = { ...tower, roof: "flat", antennaHeight: 0, depth: b.depth,
+          moonlitRoof: plan.roof, fireworkRoofEnvelope: plan.envelope, fireworkRoofSpan: plan.span };
       }
     }
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };

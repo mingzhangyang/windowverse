@@ -249,7 +249,8 @@ function planFireworkPage(
   const roofAt = (from: number, to: number) => {
     let h = 0;
     for (const b of city.buildings) {
-      if (b.x + b.width < from || b.x > to) continue;
+      const span = b.fireworkRoofSpan ?? b;
+      if (span.x + span.width < from || span.x > to) continue;
       h = Math.max(h, (b.fireworkRoofEnvelope ?? (b.height + b.antennaHeight)));
     }
     return h;
