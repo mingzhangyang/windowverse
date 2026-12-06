@@ -464,6 +464,16 @@ export class CanvasRenderer {
       s.fillRect(x, top, bw, bh);
       if (b.roof === "step") {
         s.fillRect(x + bw * 0.18, top - bh * 0.10, bw * 0.64, bh * 0.12);
+      } else if (b.roof === "blade") {
+        // Distant futuristic roofs stay dark, with one sloping blade.
+        const high = b.detail < 0.5 ? 0.25 : 0.75;
+        s.beginPath();
+        s.moveTo(x, top);
+        s.lineTo(x + bw * high, top - bh * 0.10);
+        s.lineTo(x + bw, top - bh * 0.025);
+        s.lineTo(x + bw, top);
+        s.closePath();
+        s.fill();
       } else if (b.roof === "mast") {
         const mastW = Math.max(0.45, H * 0.0011);
         const mastH = bh * 0.14;

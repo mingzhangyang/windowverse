@@ -8,6 +8,7 @@ import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
+import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -31,6 +32,7 @@ export class ArchitecturePainter {
     const winter = theme.id === "winter-letter";
     const harbor = theme.id === "harbor-lights";
     const moonlit = theme.id === "moonlit-city";
+    const neon = theme.id === "neon-future";
     const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
@@ -48,6 +50,10 @@ export class ArchitecturePainter {
       const { x: bx, top, w: bw, h: bh } = rect;
       const material = winter && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
       const mat = theme.materials[material];
+      const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
+      const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
+        ? { x: b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
+        : undefined;
       if (theme.silhouette) {
         // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
         // only the window dots (drawn per frame) carry information.
@@ -72,7 +78,8 @@ export class ArchitecturePainter {
       // side face (pseudo-depth shading, §8.2)
       // Scale side depth with the frame and facade width. Fixed pixel
       // extrusion overwhelmed narrow buildings in mobile/theme covers.
-      const sideW = Math.min(bw * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
+      const sideLimit = neonPlot ? Math.max(0, neonPlot.x + neonPlot.w - bx - bw) : Infinity;
+      const sideW = Math.min(bw * 0.18, Math.max(H * 0.003, b.depth * H * 0.018), sideLimit);
       s.fillStyle = mat.bottom;
       s.beginPath();
       s.moveTo(bx + bw, top + sideW * 0.5);
@@ -93,8 +100,10 @@ export class ArchitecturePainter {
         g2.addColorStop(1, mat.bottom);
         s.fillStyle = g2;
         s.fillRect(bx, top, bw, bh);
-        s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
-        s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
+        if (!neon || !b.isDisplay) {
+          s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
+          s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
+        }
       } else {
         const g = s.createLinearGradient(0, top, 0, top + bh);
         g.addColorStop(0, mat.top);
@@ -142,6 +151,13 @@ export class ArchitecturePainter {
         paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, mat.top, mat.bottom);
       } else if (moonlit && b.moonlitRoof) {
         paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, mat.top, mat.bottom);
+      } else if (neon && b.neonRoof) {
+        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, mat.top, mat.bottom, neonPlot);
+      } else if (neon && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
+        // Replace only the old rooftop volume, within its existing height.
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, mat.top, mat.bottom);
+      } else if (neon && b.isDisplay && b.roof === "crown") {
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, mat.top, mat.bottom);
       } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = mat.top;
@@ -155,6 +171,11 @@ export class ArchitecturePainter {
         s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
         s.fillRect(bx + bw * 0.30, top - crownH, bw * 0.40, hairline);
       } else if (b.roof === "spire" || b.roof === "antenna") {
+        // Keep the actual mast and its aviation beacon aligned. Shoulders
+        // remain below the old tip and never change the firework envelope.
+        if (neon && b.isDisplay && b.antennaHeight > 0) {
+          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, mat.top, mat.bottom);
+        }
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
         s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
         if (b.roof === "antenna") {
@@ -190,14 +211,14 @@ export class ArchitecturePainter {
       s.globalAlpha = 1;
       // facade treatments: mullion grid for curtain glass, floor banding
       // for banded facades and concrete (§8.2)
-      if (!moonlit && b.facade === "curtain-glass") {
+      if (!moonlit && !neon && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
           const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
           s.fillRect(gx, top, hairline, bh);
         }
       }
-      if (!moonlit && (b.facade === "banded" || b.material === "concrete")) {
+      if (!moonlit && !neon && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
           const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
@@ -206,7 +227,7 @@ export class ArchitecturePainter {
       }
       // U12 floor slabs: a faint shadow under every spandrel, so floors
       // read as horizontal courses rather than a printed grid.
-      if (!moonlit && grain && b.windowRows > 1) {
+      if (!moonlit && !neon && grain && b.windowRows > 1) {
         s.fillStyle = "rgba(0,0,0,0.16)";
         const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
         const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));
@@ -218,19 +239,30 @@ export class ArchitecturePainter {
       }
       if (moonlit) paintMoonlitPiers(s, bx, top, bw, bh, geom.scaleX, scaleY,
         b.windows[0]?.x ?? 4, b.windowCols, b.windowWidth, b.windowGapX);
+      if (neon) paintNeonFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+        firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
+        cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
+        gapX: b.windowGapX, gapY: b.windowGapY,
+      }, facing);
       // U12 aerial perspective: mid-ground towers sit back in the air —
       // lighter, flatter, nearer the sky — the farther back they stand.
       // source-atop keeps the haze on the tower (roof included), never on
       // the sky around it. Display towers get no haze over their windows.
       const hz = geom.haze.get(b.id) ?? 0;
-      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY, (b.moonlitRoof?.rise ?? 0) * scaleY) + hairline * 2;
+      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY, (b.moonlitRoof?.rise ?? 0) * scaleY, (b.neonRoof?.rise ?? 0) * scaleY) + hairline * 2;
       if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
       if (hz > 0) {
         const air = s.createLinearGradient(0, top - roofReach, 0, horizon);
         air.addColorStop(0, `rgba(${ar},${ag},${ab},${(hz * 0.72).toFixed(3)})`);
         air.addColorStop(1, `rgba(${ar},${ag},${ab},${hz.toFixed(3)})`);
         s.fillStyle = air;
-        s.fillRect(bx - hairline, top - roofReach, bw + sideW + hairline * 2, bh + roofReach);
+        if (neonPlot && b.neonRoof?.kind === "cantilever") {
+          // The upper deck reaches across its reserved plot, not merely the
+          // narrow supporting core. Tint the deck as well as the body.
+          s.fillRect(neonPlot.x, top - roofReach, neonPlot.w, bh + roofReach);
+        } else {
+          s.fillRect(bx - hairline, top - roofReach, bw + sideW + hairline * 2, bh + roofReach);
+        }
       }
       // low mist at the foot of every tower; on display towers it stays
       // below the window grid (never over a letter).

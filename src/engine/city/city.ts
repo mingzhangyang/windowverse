@@ -4,6 +4,7 @@ import { fitDisplayBounds } from "./windowGrid";
 import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
 import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborArchitecture";
 import { planMoonlitTower, type MoonlitRoof } from "./moonlitArchitecture";
+import { planNeonTower, type NeonRoof } from "./neonArchitecture";
 import type { ThemeId } from "../config/showConfig";
 export { AMBIENT_COLORS } from "./building";
 
@@ -92,6 +93,7 @@ export interface Building {
   winterRoof?: WinterRoof;
   harborRoof?: HarborRoof;
   moonlitRoof?: MoonlitRoof;
+  neonRoof?: NeonRoof;
   /** The old conservative obstacle envelope preserves firework targets and timing. */
   fireworkRoofEnvelope?: number;
   /** A narrowed decorative tower still reserves its original obstacle span. */
@@ -227,6 +229,18 @@ export class CityGenerator {
         // Suppress legacy random antennae: the custom crown is the actual roof.
         buildings[i] = { ...tower, roof: "flat", antennaHeight: 0, depth: b.depth,
           moonlitRoof: plan.roof, fireworkRoofEnvelope: plan.envelope, fireworkRoofSpan: plan.span };
+      }
+    }
+    if (opts.theme === "neon-future") {
+      // The original display layout is final. Each decorative core and
+      // supported cantilever uses its own independent per-ID seed stream.
+      for (const [i, b] of buildings.entries()) {
+        const towerRnd = mulberry32(`${seed}|u13c-neon|${b.id}`);
+        const plan = planNeonTower(b, towerRnd);
+        if (!plan) continue;
+        const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec);
+        buildings[i] = { ...tower, roof: "flat", antennaHeight: 0, depth: b.depth,
+          neonRoof: plan.roof, fireworkRoofEnvelope: plan.envelope, fireworkRoofSpan: plan.span };
       }
     }
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };
