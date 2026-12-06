@@ -5,6 +5,7 @@ import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
 import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborArchitecture";
 import { planMoonlitTower, type MoonlitRoof } from "./moonlitArchitecture";
 import { planNeonTower, type NeonRoof } from "./neonArchitecture";
+import { composeNoirVolume, selectNoirMonoliths, type NoirVolume } from "./noirArchitecture";
 import type { ThemeId } from "../config/showConfig";
 export { AMBIENT_COLORS } from "./building";
 
@@ -94,6 +95,8 @@ export interface Building {
   harborRoof?: HarborRoof;
   moonlitRoof?: MoonlitRoof;
   neonRoof?: NeonRoof;
+  /** Minimal Noir decorative volumes need no window grid. */
+  noirVolume?: NoirVolume;
   /** The old conservative obstacle envelope preserves firework targets and timing. */
   fireworkRoofEnvelope?: number;
   /** A narrowed decorative tower still reserves its original obstacle span. */
@@ -241,6 +244,15 @@ export class CityGenerator {
         const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec);
         buildings[i] = { ...tower, roof: "flat", antennaHeight: 0, depth: b.depth,
           neonRoof: plan.roof, fireworkRoofEnvelope: plan.envelope, fireworkRoofSpan: plan.span };
+      }
+    }
+    if (opts.theme === "minimal-noir") {
+      // Keep the complete original display layout, city extents and
+      // firework obstacle envelopes. Sculpt only the decorative plots.
+      const anchors = selectNoirMonoliths(buildings);
+      for (const [i, b] of buildings.entries()) {
+        const noirRnd = mulberry32(`${seed}|u13c-noir|${b.id}`);
+        buildings[i] = composeNoirVolume(b, anchors.has(b.id), noirRnd);
       }
     }
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };

@@ -9,6 +9,7 @@ import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
+import { paintNoirVolume } from "./noirArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -55,21 +56,17 @@ export class ArchitecturePainter {
         ? { x: b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
         : undefined;
       if (theme.silhouette) {
-        // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
-        // only the window dots (drawn per frame) carry information.
-        s.fillStyle = mat.bottom;
-        s.fillRect(bx, top, bw, bh);
-        s.fillStyle = mat.top;
-        s.fillRect(bx, top, bw, hairline);
-        if (b.antennaHeight > 0) {
-          s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
-        }
-        // U12: even a flat silhouette sits back a little in the air.
+        // Minimal Noir: pure rectangular volumes, one secondary plane,
+        // no antennae or decorative window detail. The display grid stays
+        // intact and its message is drawn by the existing light pass.
+        paintNoirVolume(s, rect, b.isDisplay, b.noirVolume, geom.scaleX, scaleY,
+          b.windows[0]?.x ?? 4, b.windows[0]?.y ?? 5);
+        // Keep the aerial separation inside the actual new silhouette.
         const hz = geom.haze.get(b.id) ?? 0;
         if (hz > 0 && typeof s.globalCompositeOperation === "string") {
           s.globalCompositeOperation = "source-atop";
           s.fillStyle = `rgba(${ar},${ag},${ab},${hz.toFixed(3)})`;
-          s.fillRect(bx - hairline, top - b.antennaHeight * scaleY - hairline, bw + hairline * 2, bh + b.antennaHeight * scaleY + hairline);
+          s.fillRect(bx, top, bw, bh);
           s.globalCompositeOperation = "source-over";
         }
         bIndex++;

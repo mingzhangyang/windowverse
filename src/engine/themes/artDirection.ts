@@ -8,8 +8,8 @@ export interface ArtDirection {
   skylineHeight: number;
   /** Optional reduction of distant building width within its slot. */
   skylineFill?: number;
-  /** Optional theme-specific replacement for the distant step roof. */
-  skylineRoofStyle?: "blade";
+  /** Blade replaces steps; flat suppresses all distant roof ornaments. */
+  skylineRoofStyle?: "blade" | "flat";
   distantRgb: string;
   distantAlpha: number;
   skyGlowX: number;
@@ -78,10 +78,10 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     atmosphere: 0.16, grain: 1,
   },
   "minimal-noir": {
-    skylineDensity: 0.68, skylineHeight: 0.76, distantRgb: "25,25,29", distantAlpha: 0.50,
-    skyGlowX: 0.5, skyGlowAlpha: 0, edgeRgb: "146,146,155", edgeAlpha: 0.04,
-    distantLightRgb: "160,160,166", distantLightAlpha: 0,
-    waterRgb: "132,132,142", waterDetail: 0.13, weatherRgb: "177,177,190", shoreLight: 0.12,
+    skylineDensity: 0.52, skylineHeight: 0.70, skylineFill: 0.48, skylineRoofStyle: "flat", distantRgb: "25,25,25", distantAlpha: 0.50,
+    skyGlowX: 0.5, skyGlowAlpha: 0, edgeRgb: "146,146,146", edgeAlpha: 0.04,
+    distantLightRgb: "160,160,160", distantLightAlpha: 0,
+    waterRgb: "132,132,132", waterDetail: 0.13, weatherRgb: "177,177,177", shoreLight: 0.12,
     hush: 0.45, wallSpill: 0.14,
     atmosphere: 0.06, grain: 0,
   },
@@ -122,7 +122,7 @@ export function planDistantSkyline(seed: number, aspect: number, art: ArtDirecti
       const roofPick = rand();
       result.push({
         x: art.skylineFill === undefined ? left : left + (slot - width) / 2, width, height, tier,
-        roof: roofPick < 0.16 ? "mast" : roofPick < 0.46 ? (art.skylineRoofStyle ?? "step") : "flat",
+        roof: art.skylineRoofStyle === "flat" ? "flat" : roofPick < 0.16 ? "mast" : roofPick < 0.46 ? (art.skylineRoofStyle ?? "step") : "flat",
         lamps: tier === 1 && art.distantLightAlpha > 0 ? Math.floor(rand() * 3) : 0,
         detail: rand(),
       });
