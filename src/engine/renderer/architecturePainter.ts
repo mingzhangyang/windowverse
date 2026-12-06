@@ -6,6 +6,7 @@ import type { SceneGeom } from "./sceneGeometry";
 import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
+import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -27,6 +28,7 @@ export class ArchitecturePainter {
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";
+    const harbor = theme.id === "harbor-lights";
     const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
@@ -42,7 +44,7 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const material = winter && b.isDisplay ? "concrete" : b.material;
+      const material = winter && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : b.material;
       const mat = theme.materials[material];
       if (theme.silhouette) {
         // Minimal Noir: flat silhouette, crisp roofline, no facade detail —
@@ -134,6 +136,8 @@ export class ArchitecturePainter {
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
       if (winter && b.winterRoof) {
         paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, mat.top, mat.bottom);
+      } else if (harbor && b.harborRoof) {
+        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, mat.top, mat.bottom);
       } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = mat.top;
@@ -160,6 +164,7 @@ export class ArchitecturePainter {
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
       s.fillRect(bx, top, bw, hairline);
       if (winter) paintWinterCornice(s, bx, top, bw, scaleY);
+      if (harbor) paintHarborCornice(s, bx, top, bw, scaleY);
       // unlit window glass with seeded per-window reflection variation
       // (§8.1: subtle glass reflection differs window to window)
       let wIndex = 0;
@@ -212,7 +217,7 @@ export class ArchitecturePainter {
       // source-atop keeps the haze on the tower (roof included), never on
       // the sky around it. Display towers get no haze over their windows.
       const hz = geom.haze.get(b.id) ?? 0;
-      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY) + hairline * 2;
+      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY) + hairline * 2;
       if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
       if (hz > 0) {
         const air = s.createLinearGradient(0, top - roofReach, 0, horizon);

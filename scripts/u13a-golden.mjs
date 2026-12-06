@@ -78,9 +78,11 @@ try {
   base.setCanvasFactory(createCanvas);head.setCanvasFactory(createCanvas);
   const baseVersion=base.createDefaultShowConfig().rendererVersion, headVersion=head.createDefaultShowConfig().rendererVersion;
   const sameVersion=baseVersion===headVersion;
-  // U13c-1 changes winter art only. Keep the historical transition narrow
-  // without weakening the normal same-version strict contract.
+  // Each U13c transition changes one theme. Preserve historical scopes and
+  // the normal same-version strict contract.
   const winterTransition=baseVersion==="0.4.0"&&headVersion==="0.4.1";
+  const harborTransition=baseVersion==="0.4.1"&&headVersion==="0.4.2";
+  const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
   for (const folder of ["baseline","candidate","diff","thumbnails"])mkdirSync(join(output,folder),{recursive:true});
@@ -106,11 +108,11 @@ try {
       shot.id==="firework-hold"?a.fireworkSparks>0:a.textWindows>0;
     if(!expectVisible)throw Error("Baseline fixture has unexpected content: "+shot.key);
     if(strict&&(changed||!sameGeometry||!sameMapping||!sameTime))failures++;
-    if(winterTransition){
+    if(affectedTheme){
       const sameContent=a.textWindows===b.textWindows&&a.fireworkSparks===b.fireworkSparks;
-      const scopeOk=shot.theme==="winter-letter"?changed>0:changed===0&&sameGeometry;
+      const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
-        failures++;console.error("U13c-1 scope/mapping/content violation: "+shot.key);
+        failures++;console.error("U13c scope/mapping/content violation ("+affectedTheme+"): "+shot.key);
       }
     }
     const y=40+i*180;
@@ -125,7 +127,7 @@ try {
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
   png(join(output,"contact-sheet.png"),sheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");

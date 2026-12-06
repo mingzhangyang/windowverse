@@ -1,0 +1,17 @@
+# U13c-2 · Harbor Lights — waterfront architecture candidate
+
+**Draft candidate.** Started from main f78cf9d after #28 and #29 merged; [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47672353844) and [#29 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47567073865) passed. No stacked branches. See [Harbor Lights concept](../assets/art-of-light/u13-harbor-lights.svg). No promotion of the unaccepted U13b image/perspective experiment.
+
+## Architecture direction
+A waterfront district with a tapered lighthouse and warm, steady lantern room, a rhythm of low warehouses with two- or three-bay sawtooth roofs, metal terminal eaves on the message towers, and a restrained dock coping/deck and mooring bollards on the near quay. The original harbor's broad water band and moving reflections stay unchanged. No rotating beam, new raster assets, additional runtime dependencies or per-frame roof drawing.
+
+- The existing layout, crop, foreground and seeded RNG finish first. At most one lighthouse is chosen from the outermost suitable retained decorative plots; other eligible plots become low warehouses. Use independent per-ID randomness. All plot footprints, display buildings/windows, order, world scale and old firework obstacle envelopes are preserved.
+- Roof silhouettes fit entirely above the new decorative facade and below the old facade top. The cached structure image contains the roof and lantern; the original two-pass structure reflection includes them. Terminal eaves stay above the first window row. Dock furniture is entirely inside the already opaque quay and is painted before existing parapets; it cannot cover the original water or text.
+- Some narrow portrait/large-matrix layouts have no suitable decorative plot. In that case the lighthouse is omitted rather than drawn on the message; terminal eaves and near-quay detailing still apply. Undersized legacy decorative plots stay unchanged. This is a first slice, not a guarantee of a lighthouse in every layout.
+- Renderer version 0.4.2, append (never reorder) compact share-wire version ID 4; no old-renderer branch. Existing IDs and frozen classic wire payload remain stable.
+- Golden scope: 0.4.1 → 0.4.2 changes all seven Harbor Lights fixtures only, other 35 pixel/geometry identical, and all 42 retain identical glyph/firework mapping, timing, text/firework counts and deterministic seek. Fixed U13a performance reference remains unchanged.
+
+## Verification and exit
+Normal CI executes typecheck, unit tests, build budget, existing E2E, U13b isolation and paired 42-case golden/performance checks. Review actual before/after contact sheet and grayscale identity, four ratios, three seeds, dense glyphs, whole English words, firework and scroll, camera motion, weather, wallpaper, reflections, and 1x/2x PNG/JPEG, video and poster output. In particular verify the lantern does not compete with the message and the sawtooth roofs read at thumbnail size. Resolve cumulative performance warnings with repeat measurements on physical desktop and mobile; hosted CI is not human or device approval. U13b acceptance checklist still records independent blind scoring and physical-device/visual evidence as outstanding.
+
+Exit: one-theme candidate only. No rollout of later themes, renderer or performance approval, or deployment from this PR without review. Next U13c-3 Moonlit City starts after this PR merges. 

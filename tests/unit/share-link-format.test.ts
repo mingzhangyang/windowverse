@@ -40,16 +40,18 @@ function customized(): ShowConfig {
 }
 
 describe("share link v3 numeric format", () => {
-  it("preserves the frozen classic payload and appends the 0.4.1 version ID", async () => {
+  it("preserves the frozen classic payload and appended renderer version IDs", async () => {
     const frozen = { ...classicShowConfig(), rendererVersion: "0.4.0" };
     expect(await encodeShowConfig(frozen)).toBe("b.AAA");
     expect(await decodeShowConfig("b.AAA")).toEqual(frozen);
-    const updated = { ...frozen, rendererVersion: "0.4.1" };
-    // Field 31 in the frozen mask, no removed fields, appended version ID 3.
-    const bytes = new Uint8Array([128, 128, 128, 128, 8, 0, 3]);
-    expect(packBinary(updated)).toEqual(bytes);
-    expect(unpackBinary(bytes)).toEqual(updated);
-    expect(await decodeShowConfig(await encodeShowConfig(updated))).toEqual(updated);
+    for (const [version, id] of [["0.4.1", 3], ["0.4.2", 4]] as const) {
+      const updated = { ...frozen, rendererVersion: version };
+      // Field 31 in the frozen mask, appended enum IDs, never reorder.
+      const bytes = new Uint8Array([128, 128, 128, 128, 8, 0, id]);
+      expect(packBinary(updated)).toEqual(bytes);
+      expect(unpackBinary(bytes)).toEqual(updated);
+      expect(await decodeShowConfig(await encodeShowConfig(updated))).toEqual(updated);
+    }
   });
 
   it("encodes settings as numbers: current classic, default and customized shows stay tiny", async () => {
