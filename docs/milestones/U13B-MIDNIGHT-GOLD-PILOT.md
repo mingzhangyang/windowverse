@@ -55,3 +55,7 @@ Technical gates: no mapping/seed/time/seek, unaffected-theme or export mismatch;
 ## AI artwork brief (implemented candidate; visual review pending)
 
 - Sky: deep indigo midnight, restrained distant amber horizon glow, soft stratified wisps, no moon/stars/city/text, wide overscan, low contrast where letters appear. Never replace message windows with baked text.
+
+## Post-merge checkpoint
+
+See [U13b acceptance checkpoint](U13B-ACCEPTANCE-CHECKPOINT.md) for exact artifact IDs, offline scoring, actual hosted evidence and remaining acceptance gates. The merge does not authorize U13c.
