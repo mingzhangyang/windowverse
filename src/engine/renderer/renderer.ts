@@ -728,7 +728,8 @@ export class CanvasRenderer {
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
-    this.drawAviationLights(ctx, city, geom, timeMs, theme);
+    // Noir omits the legacy mast geometry and its corresponding beacon.
+    if (theme.id !== "minimal-noir") this.drawAviationLights(ctx, city, geom, timeMs, theme);
     // A tall skyline can leave no usable sky; its bounded fallback stays visible.
     if (frame.firework?.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (frame.firework) this.drawFireworkFlash(ctx, frame.firework, geom, false);
@@ -766,11 +767,14 @@ export class CanvasRenderer {
         ctx.fillStyle = this.bloomGradientCache.grad;
         ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
       }
-      ctx.fillStyle = "rgba(200,220,255,0.16)";
-      for (let i = 0; i < 22; i++) {
-        const px = ((i * 173 + Math.floor(timeMs / 60) * (1 + (i % 3))) % (W + 40)) - 20;
-        const py = (i * 89) % Math.floor(horizon * 0.85) + Math.sin(timeMs / 1400 + i) * 3;
-        ctx.fillRect(px, py, 1.6, 1.6);
+      // Leave negative space quiet; explicit weather remains supported.
+      if (theme.id !== "minimal-noir") {
+        ctx.fillStyle = "rgba(200,220,255,0.16)";
+        for (let i = 0; i < 22; i++) {
+          const px = ((i * 173 + Math.floor(timeMs / 60) * (1 + (i % 3))) % (W + 40)) - 20;
+          const py = (i * 89) % Math.floor(horizon * 0.85) + Math.sin(timeMs / 1400 + i) * 3;
+          ctx.fillRect(px, py, 1.6, 1.6);
+        }
       }
     }
     if (quality < 2 && theme.post.vignette > 0) {
