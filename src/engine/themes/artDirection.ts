@@ -6,6 +6,8 @@ export interface ArtDirection {
   /** Fine, distant architecture only: never moves mapped facade windows. */
   skylineDensity: number;
   skylineHeight: number;
+  /** Optional reduction of distant building width within its slot. */
+  skylineFill?: number;
   distantRgb: string;
   distantAlpha: number;
   skyGlowX: number;
@@ -50,7 +52,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     atmosphere: 0.16, grain: 0.85,
   },
   "moonlit-city": {
-    skylineDensity: 0.90, skylineHeight: 0.88, distantRgb: "61,76,99", distantAlpha: 0.44,
+    skylineDensity: 0.74, skylineHeight: 0.98, skylineFill: 0.56, distantRgb: "61,76,99", distantAlpha: 0.44,
     skyGlowX: 0.70, skyGlowAlpha: 0.085, edgeRgb: "188,206,232", edgeAlpha: 0.13,
     distantLightRgb: "182,197,217", distantLightAlpha: 0.10,
     waterRgb: "166,190,222", waterDetail: 0.43, weatherRgb: "196,211,234", shoreLight: 0.23,
@@ -112,12 +114,12 @@ export function planDistantSkyline(seed: number, aspect: number, art: ArtDirecti
     let left = -0.018;
     for (let i = 0; i < count; i++) {
       const slot = weights[i]! / sum * 1.036;
-      const width = slot * (0.76 + rand() * 0.21);
+      const width = slot * (0.76 + rand() * 0.21) * (art.skylineFill ?? 1);
       const cluster = 0.72 + 0.28 * Math.sin((i / Math.max(1, count - 1)) * Math.PI);
       const height = (tier === 0 ? 0.095 + rand() * 0.10 : 0.125 + rand() * 0.13) * art.skylineHeight * cluster;
       const roofPick = rand();
       result.push({
-        x: left, width, height, tier,
+        x: art.skylineFill === undefined ? left : left + (slot - width) / 2, width, height, tier,
         roof: roofPick < 0.16 ? "mast" : roofPick < 0.46 ? "step" : "flat",
         lamps: tier === 1 && art.distantLightAlpha > 0 ? Math.floor(rand() * 3) : 0,
         detail: rand(),
