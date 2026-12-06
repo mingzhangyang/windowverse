@@ -2,6 +2,7 @@ import { buildBuilding } from "./building";
 import { planLayout, type BuildingSpec } from "./layoutPlan";
 import { fitDisplayBounds } from "./windowGrid";
 import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
+import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborArchitecture";
 import type { ThemeId } from "../config/showConfig";
 export { AMBIENT_COLORS } from "./building";
 
@@ -86,9 +87,10 @@ export interface Building {
   roof: RoofType;
   /** antenna mast height in world px (0 when roof is not antenna/spire) */
   antennaHeight: number;
-  /** U13c winter houses: visible roof above the facade; the old, conservative
-   * obstacle envelope preserves existing firework targets and timing. */
+  /** U13c themed decorative roof above the facade. */
   winterRoof?: WinterRoof;
+  harborRoof?: HarborRoof;
+  /** The old conservative obstacle envelope preserves firework targets and timing. */
   fireworkRoofEnvelope?: number;
   /** pseudo-depth 0..1 — drives parallax factor + side shading */
   depth: number;
@@ -198,6 +200,18 @@ export class CityGenerator {
         if (!plan) continue;
         const house = buildBuilding(houseRnd, b.id, b.x, plan.spec);
         buildings[i] = { ...house, depth: b.depth, winterRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
+      }
+    }
+    if (opts.theme === "harbor-lights") {
+      // The original city and its aspect crop are complete. Use a separate
+      // seeded stream for each retained plot; never perturb display windows.
+      const lightId = selectLighthousePlot(buildings);
+      for (const [i, b] of buildings.entries()) {
+        const harborRnd = mulberry32(`${seed}|u13c-harbor|${b.id}`);
+        const plan = planHarborPlot(b, b.id === lightId, harborRnd);
+        if (!plan) continue;
+        const warehouse = buildBuilding(harborRnd, b.id, b.x, plan.spec);
+        buildings[i] = { ...warehouse, depth: b.depth, harborRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
       }
     }
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };

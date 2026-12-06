@@ -15,7 +15,7 @@ describe("U13c-1 winter architecture", () => {
       const plain=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24});
       const winter=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"winter-letter"});
       expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"winter-letter"})).toEqual(winter);
-      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"harbor-lights"})).toEqual(plain);
+      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"moonlit-city"})).toEqual(plain);
       expect(winter.worldWidth).toBe(plain.worldWidth);
       expect(winter.worldHeight).toBe(plain.worldHeight);
       expect(winter.foreground).toEqual(plain.foreground);

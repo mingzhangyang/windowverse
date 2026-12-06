@@ -20,6 +20,7 @@ import {
 } from "./weather";
 import type { FireworkFrame } from "./fireworks";
 import { ArchitecturePainter } from "./architecturePainter";
+import { paintHarborQuay } from "./harborArchitecturePainter";
 import { computeSceneGeometry, type SceneGeom, type ScreenWin } from "./sceneGeometry";
 import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
@@ -1442,6 +1443,7 @@ export class CanvasRenderer {
     // the quay: opaque from the coping down (it hides the water's light)
     c.fillStyle = theme.foreground.shore;
     c.fillRect(left, shoreTop, width, bottom - shoreTop);
+    if (theme.id === "harbor-lights") paintHarborQuay(c, W, H, shoreTop, ext);
     // parapet blocks (the city's foreground shapes): solid wall segments
     c.fillStyle = theme.foreground.fill;
     for (const b of plan.parapets) {
