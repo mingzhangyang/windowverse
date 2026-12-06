@@ -16,7 +16,7 @@ describe("U13c-3 Moonlit City architecture", () => {
       const gen=new CityGenerator(), plain=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24});
       const moonlit=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"moonlit-city"});
       expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"moonlit-city"})).toEqual(moonlit);
-      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"neon-future"})).toEqual(plain);
+      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"})).toEqual(plain);
       expect([moonlit.worldWidth,moonlit.worldHeight,moonlit.foreground]).toEqual([plain.worldWidth,plain.worldHeight,plain.foreground]);
       expect(moonlit.buildings.length).toBe(plain.buildings.length);
       for(const [i,b] of moonlit.buildings.entries()){

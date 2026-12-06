@@ -1,0 +1,90 @@
+import type { NeonRoof } from "../city/neonArchitecture";
+
+type Point = readonly [number, number];
+
+/** A solid blade, split crown or supported asymmetric sky deck. The deck
+ * may extend beyond its core only within the supplied original plot.
+ * All polygons end at the facade top; none intersects its windows. */
+export function paintNeonRoof(ctx: CanvasRenderingContext2D, x: number, top: number, w: number, scaleY: number,
+  roof: NeonRoof, wallTop: string, wallBottom: string, plot?: { x: number; w: number }): void {
+  const rise = roof.rise * scaleY;
+  if (rise <= 0 || w <= 0) return;
+  const deck = roof.kind === "cantilever" && plot && plot.w > w && plot.x <= x && x + w <= plot.x + plot.w + 1e-8 ? plot : null;
+  const left = deck?.x ?? x, span = deck?.w ?? w, y = top - rise;
+  const local = (u: number) => left + (roof.facing === 1 ? u : 1 - u) * span;
+  let pts: Point[];
+  if (deck) {
+    const a = Math.max(0, roof.facing === 1 ? (x - left) / span : (left + span - x - w) / span);
+    const b = Math.min(1, a + w / span);
+    pts = [[a, 1], [a, 0.32], [a + (b - a) * 0.18, 0.05], [0.84, 0],
+      [1, 0.28], [1, 0.55], [b, 0.67], [b, 1]];
+  } else if (roof.kind === "split") {
+    pts = [[0.08, 1], [0.08, 0.26], [0.32, 0], [0.48, 0.52], [0.74, 0.14], [0.94, 0.32], [0.94, 1]];
+  } else {
+    pts = [[0.06, 1], [0.06, 0.66], [0.70, 0], [0.94, 0.18], [0.94, 1]];
+  }
+  const body = ctx.createLinearGradient(left, y, left + span, top);
+  body.addColorStop(0, wallTop);
+  body.addColorStop(1, wallBottom);
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  pts.forEach(([u, v], i) => {
+    if (i === 0) ctx.moveTo(local(u), y + v * rise);
+    else ctx.lineTo(local(u), y + v * rise);
+  });
+  ctx.closePath();
+  ctx.fill();
+  // Integrated glazing seam, not a bright outline or independent glow.
+  // Reuse the exact silhouette path so the finish cannot bleed outside it.
+  const seam = ctx.createLinearGradient(0, y, 0, top);
+  seam.addColorStop(0, "rgba(145,185,222,0.15)");
+  seam.addColorStop(0.33, "rgba(145,185,222,0.03)");
+  seam.addColorStop(0.35, "rgba(104,218,230,0.27)");
+  seam.addColorStop(0.42, "rgba(104,218,230,0.20)");
+  seam.addColorStop(0.44, "rgba(0,0,0,0.22)");
+  seam.addColorStop(1, "rgba(0,0,0,0.10)");
+  ctx.fillStyle = seam;
+  ctx.fill();
+}
+
+interface FacadeGrid {
+  firstX: number; firstY: number; cols: number; rows: number;
+  winW: number; winH: number; gapX: number; gapY: number;
+}
+
+/** Asymmetric structural spine and recessed sky-lobby bands. Compute
+ * actual screen gaps using the renderer's one-pixel minimum pane size;
+ * skip cramped gaps, never paint these accents across a mapped window. */
+export function paintNeonFacade(ctx: CanvasRenderingContext2D, x: number, top: number, w: number, h: number,
+  sx: number, sy: number, grid: FacadeGrid, facing: -1 | 1): void {
+  if (w <= 0 || h <= 0 || sx <= 0 || sy <= 0 || grid.cols < 1 || grid.rows < 1) return;
+  const firstX = grid.firstX * sx, firstY = grid.firstY * sy;
+  const pitchX = (grid.winW + grid.gapX) * sx, pitchY = (grid.winH + grid.gapY) * sy;
+  const paneW = Math.max(1, grid.winW * sx), paneH = Math.max(1, grid.winH * sy);
+  const lastX = firstX + (grid.cols - 1) * pitchX + paneW;
+  const spine = (lo: number, hi: number) => {
+    lo = Math.max(0, lo); hi = Math.min(w, hi);
+    if (hi - lo < 1.25) return;
+    const width = Math.min((hi - lo) * 0.5, 2.2 * sx);
+    ctx.fillRect(x + (lo + hi - width) / 2, top, width, h);
+  };
+  ctx.fillStyle = "rgba(104,194,218,0.25)";
+  if (facing === 1) spine(0, firstX); else spine(lastX, w);
+  const split = Math.max(1, Math.min(grid.cols - 1, Math.round(grid.cols * (facing === 1 ? 0.72 : 0.28))));
+  if (split < grid.cols) spine(firstX + (split - 1) * pitchX + paneW, firstX + split * pitchX);
+  // Lobby strips and asymmetric colored end caps, solely in row gaps.
+  for (let r = 5; r < grid.rows; r += 6) {
+    const lo = Math.max(0, firstY + (r - 1) * pitchY + paneH);
+    const hi = Math.min(h, firstY + r * pitchY);
+    if (hi - lo < 1.25) continue;
+    const band = (hi - lo) * 0.65, yy = top + (lo + hi - band) / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.36)";
+    ctx.fillRect(x, yy, w, band);
+    ctx.fillStyle = "rgba(104,218,230,0.26)";
+    ctx.fillRect(x + (facing === 1 ? 0.04 : 0.68) * w, yy, w * 0.28, band * 0.40);
+    ctx.fillStyle = "rgba(207,108,181,0.22)";
+    ctx.fillRect(x + (facing === 1 ? 0.84 : 0.04) * w, yy, w * 0.12, band * 0.40);
+  }
+  ctx.fillStyle = "rgba(104,194,218,0.30)";
+  ctx.fillRect(x, top, w, Math.min(h, firstY * 0.48));
+}

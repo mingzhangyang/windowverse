@@ -14,7 +14,7 @@ describe("U13c-2 Harbor Lights architecture", () => {
       const plain=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24});
       const harbor=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"harbor-lights"});
       expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"harbor-lights"})).toEqual(harbor);
-      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"neon-future"})).toEqual(plain);
+      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"})).toEqual(plain);
       expect(harbor.worldWidth).toBe(plain.worldWidth);
       expect(harbor.worldHeight).toBe(plain.worldHeight);
       expect(harbor.foreground).toEqual(plain.foreground);

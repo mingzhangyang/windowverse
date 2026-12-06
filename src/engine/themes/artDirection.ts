@@ -8,6 +8,8 @@ export interface ArtDirection {
   skylineHeight: number;
   /** Optional reduction of distant building width within its slot. */
   skylineFill?: number;
+  /** Optional theme-specific replacement for the distant step roof. */
+  skylineRoofStyle?: "blade";
   distantRgb: string;
   distantAlpha: number;
   skyGlowX: number;
@@ -44,7 +46,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     atmosphere: 0.15, grain: 1,
   },
   "neon-future": {
-    skylineDensity: 1.22, skylineHeight: 1.12, distantRgb: "65,40,96", distantAlpha: 0.52,
+    skylineDensity: 1.22, skylineHeight: 1.12, skylineRoofStyle: "blade", distantRgb: "65,40,96", distantAlpha: 0.52,
     skyGlowX: 0.62, skyGlowAlpha: 0.18, edgeRgb: "105,193,222", edgeAlpha: 0.18,
     distantLightRgb: "119,202,230", distantLightAlpha: 0.20,
     waterRgb: "140,150,222", waterDetail: 0.82, weatherRgb: "161,190,241", shoreLight: 0.38,
@@ -85,7 +87,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
   },
 };
 
-export type SkylineRoof = "flat" | "step" | "mast";
+export type SkylineRoof = "flat" | "step" | "mast" | "blade";
 export interface DistantBuilding {
   /** All coordinates are normalized to the viewport, not CSS pixels. */
   x: number;
@@ -120,7 +122,7 @@ export function planDistantSkyline(seed: number, aspect: number, art: ArtDirecti
       const roofPick = rand();
       result.push({
         x: art.skylineFill === undefined ? left : left + (slot - width) / 2, width, height, tier,
-        roof: roofPick < 0.16 ? "mast" : roofPick < 0.46 ? "step" : "flat",
+        roof: roofPick < 0.16 ? "mast" : roofPick < 0.46 ? (art.skylineRoofStyle ?? "step") : "flat",
         lamps: tier === 1 && art.distantLightAlpha > 0 ? Math.floor(rand() * 3) : 0,
         detail: rand(),
       });
