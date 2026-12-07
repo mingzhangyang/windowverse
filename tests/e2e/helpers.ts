@@ -42,6 +42,11 @@ export async function openEditorPane(page: Page, pane: "write" | "scene" | "moti
   await expect(page.locator("body")).toHaveClass(/\beditor-chrome-ready\b/);
   const button = page.locator(`[data-pane="${pane}"]`);
   const content = page.locator(`#pane-${pane}`);
+  // setViewportSize can finish before the media-query change handler. Wait
+  // for the actual presentation before checking visibility or clicking a Dock
+  // button; otherwise a stale desktop pane can be collapsed by the handler.
+  const mobile = await page.evaluate(() => matchMedia("(max-width:760px) and (orientation:portrait), (max-width:599px)").matches);
+  await expect(button).toHaveAttribute(mobile ? "aria-expanded" : "aria-pressed", /^(true|false)$/);
   if (!(await content.isVisible())) await button.click();
   await expect(content).toBeVisible();
   if (advanced) {

@@ -224,8 +224,26 @@ export const PARALLAX = { sky: 0.05, far: 0.15, mid: 0.6, display: 0.6, foregrou
 export function staticCacheKey(seed: number, w: number, h: number, theme: string): string {
   return `static|${seed}|${w}x${h}|${theme}`;
 }
+/** Coarse cache key; a new City with this same key must also match its structure. */
 export function structureCacheKey(city: City, w: number, h: number, theme: string): string {
   return `struct|${city.seed}|${city.layout}|${city.worldWidth}x${city.worldHeight}|${city.buildings.length}|${w}x${h}|${theme}`;
+}
+
+/** Compare the deterministic architecture and actual window geometry, not
+ * animated brightness. Only needed when a new City collides on the coarse
+ * key, so neither fresh exports nor the per-frame path scan the windows. */
+function sameCityStructure(a: City, b: City): boolean {
+  if (a.buildings.length !== b.buildings.length || JSON.stringify(a.foreground) !== JSON.stringify(b.foreground)) return false;
+  return a.buildings.every((building, index) => {
+    const { windows: aw, ...architectureA } = building;
+    const { windows: bw, ...architectureB } = b.buildings[index]!;
+    if (JSON.stringify(architectureA) !== JSON.stringify(architectureB) || aw.length !== bw.length) return false;
+    return aw.every((win, i) => {
+      const other = bw[i]!;
+      return win.row === other.row && win.col === other.col && win.x === other.x && win.y === other.y &&
+        win.width === other.width && win.height === other.height;
+    });
+  });
 }
 
 /** Give very light neutral text a little compositing headroom. The same
@@ -343,9 +361,12 @@ export class CanvasRenderer {
       this.stats.staticBuilds++;
     }
     const gKey = structureCacheKey(city, W, H, theme);
-    if (this.structureKey !== gKey) {
+    if (this.structureKey !== gKey ||
+        (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)))) {
       this.geom = computeSceneGeometry(city, W, H, th);
       this.structureCache = this.architecture.buildStructureLayer(city, this.geom, W, H, th);
+      // The quay plan also depends on display bounds; the coarse key can collide.
+      this.foregroundCache = null;
       this.structureKey = gKey;
       this.stats.structureBuilds++;
     }
