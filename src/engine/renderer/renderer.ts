@@ -1125,9 +1125,21 @@ export class CanvasRenderer {
     // horizontal depth bands. A weak base bridges subpixel clip seams.
     // 7 blits at full quality, 5 at medium; no new full-size buffer.
     if (this.structureCache) {
+      const cache = this.structureCache, cw = cache.width, ch = cache.height;
       const passes = [{ start: 0, end: 0, dx: 0, alpha: canClip ? .12 : .35 }, ...bands];
       for (const { start, end, dx, alpha } of passes) {
         ctx.save();
+        // U14 acceptance: blit only the cache rows that can land in this
+        // pass. Destination y = horizon*(1+squash) - squash*sourceY, so band
+        // [horizon+start, horizon+end] reads rows [horizon-end/squash,
+        // horizon-start/squash]; the unclipped base reads rows above the
+        // horizon only. The margin covers the bilinear footprint, and the
+        // clip still defines the exact band edge, so pixels are unchanged
+        // while each pass rasterises a strip instead of the whole cache.
+        const margin = Math.ceil(2 / squash) + 2;
+        const lo = end > start ? horizon - end / squash : 0;
+        const hi = end > start ? horizon - start / squash : horizon;
+        const sy = Math.max(0, Math.floor(lo) - margin), sh = Math.min(ch, Math.ceil(hi) + margin) - sy;
         if (end > start) {
           ctx.beginPath();
           ctx.rect(-W, horizon + start, W * 3, end - start);
@@ -1136,7 +1148,7 @@ export class CanvasRenderer {
         ctx.globalAlpha = alpha * strength;
         ctx.translate(dx, horizon * (1 + squash));
         ctx.scale(1, -squash);
-        ctx.drawImage(this.structureCache, 0, 0);
+        if (sh > 0) ctx.drawImage(cache, 0, sy, cw, sh, 0, sy, cw, sh);
         ctx.restore();
       }
     }
