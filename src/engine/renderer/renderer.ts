@@ -3,6 +3,7 @@ import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
 import { getTheme, type Theme } from "../themes/themes";
 import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
+import { paintCinematicDepth } from "./cinematography";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -451,55 +452,8 @@ export class CanvasRenderer {
         s.fill();
       }
     }
-    // Layer 2: aerial perspective. Two bounded silhouette tiers, with
-    // independently seeded height/width/roof variations and sparse lamps.
-    // All detail stays behind the existing city and its display facades.
-    for (const b of planDistantSkyline(city.seed, W / H, art)) {
-      const x = b.x * W;
-      const bw = b.width * W;
-      const bh = Math.min(horizon * 0.44, b.height * H);
-      const top = horizon - bh;
-      const distant = b.tier === 0;
-      s.fillStyle = distant ? `rgba(${art.distantRgb},${art.distantAlpha})` : theme.farSkyline;
-      s.fillRect(x, top, bw, bh);
-      if (b.roof === "step") {
-        s.fillRect(x + bw * 0.18, top - bh * 0.10, bw * 0.64, bh * 0.12);
-      } else if (b.roof === "deco") {
-        // Read as stacked stone masses at silhouette scale, not light bars.
-        s.fillRect(x + bw * 0.13, top - bh * 0.055, bw * 0.74, bh * 0.055);
-        s.fillRect(x + bw * 0.29, top - bh * 0.10, bw * 0.42, bh * 0.045);
-      } else if (b.roof === "blade") {
-        // Distant futuristic roofs stay dark, with one sloping blade.
-        const high = b.detail < 0.5 ? 0.25 : 0.75;
-        s.beginPath();
-        s.moveTo(x, top);
-        s.lineTo(x + bw * high, top - bh * 0.10);
-        s.lineTo(x + bw, top - bh * 0.025);
-        s.lineTo(x + bw, top);
-        s.closePath();
-        s.fill();
-      } else if (b.roof === "mast") {
-        const mastW = Math.max(0.45, H * 0.0011);
-        const mastH = bh * 0.14;
-        s.fillRect(x + bw * (0.42 + 0.16 * b.detail), top - mastH, mastW, mastH);
-      }
-      if (!distant && b.lamps > 0 && bw > 2) {
-        s.fillStyle = `rgba(${art.distantLightRgb},${art.distantLightAlpha})`;
-        const lampW = Math.max(0.45, Math.min(bw * 0.09, H * 0.002));
-        for (let k = 0; k < b.lamps; k++) {
-          s.fillRect(x + bw * (0.25 + 0.30 * b.detail), top + bh * (0.26 + k * 0.24), lampW, lampW * 1.15);
-        }
-      }
-    }
-    // Height-relative haze creates distance at every aspect/size, including
-    // U2's small covers. Keep its opacity independent of frame resolution.
-    const hazeHeight = H * 0.145;
-    const haze = s.createLinearGradient(0, horizon - hazeHeight, 0, horizon + hazeHeight * 0.34);
-    haze.addColorStop(0, `rgba(${theme.haze.rgb},0)`);
-    haze.addColorStop(0.74, `rgba(${theme.haze.rgb},${theme.haze.alpha})`);
-    haze.addColorStop(1, `rgba(${theme.haze.rgb},0)`);
-    s.fillStyle = haze;
-    s.fillRect(0, horizon - hazeHeight, W, hazeHeight * 1.34);
+    // U14a: compose two receding decorative tiers and horizon mist in the static cache.
+    paintCinematicDepth(s, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art);
     // water base (layer 6 base; reflections are drawn per frame)
     const water = s.createLinearGradient(0, horizon, 0, H);
     water.addColorStop(0, theme.water.top);

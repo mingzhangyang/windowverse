@@ -1,6 +1,7 @@
 import type { Building, City } from "../city/city";
 import type { Theme } from "../themes/themes";
 import { ART_DIRECTION } from "../themes/artDirection";
+import { depthHaze } from "./cinematography";
 
 /** U12 aerial perspective: haze alpha for one building. Display towers
  *  (nearest, carrying the message) get none; mid-ground towers get more the
@@ -8,8 +9,7 @@ import { ART_DIRECTION } from "../themes/artDirection";
  *  is an alpha, independent of the frame resolution. */
 export function atmosphericHaze(b: Building, theme: Theme): number {
   if (b.isDisplay) return 0;
-  const far = Math.max(0, Math.min(1, (0.6 - b.depth) / 0.35));
-  return ART_DIRECTION[theme.id].atmosphere * (0.45 + 0.55 * far);
+  return depthHaze(b.depth, ART_DIRECTION[theme.id].atmosphere);
 }
 
 export interface ScreenWin {
