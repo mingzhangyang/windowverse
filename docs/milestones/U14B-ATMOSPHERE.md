@@ -24,3 +24,14 @@ Downloaded #36 [artifact 16029178619](https://github.com/mingzhangyang/windowver
 ## Review gates and debt
 
 #36 final fixed reference flagged mobile midnight-gold mixed-scroll +23.61% and winter-letter firework-hold +34.16% frame p95; four adjacent frame alerts, as recorded in U14 plan. Do not reset fixed reference or waive review. Local browser runs and CI viewport sizes are not physical mobile measurements. Full native 42-fixture CI, TypeScript/unit/build <=150 KiB gzip, E2E, exports/recorder, AI comparison artifact and independent art/device review remain pending. No merge/deployment. Keep actual comparison thumbnails/report in traceable artifacts; CI will create color/gray contact sheets and native performance report. U14c follows only after current PR is resolved.
+
+## Local paired browser performance (exploratory, not acceptance)
+
+Re-ran the unchanged adjacent U13a benchmark and the independently frozen U13a reference protocol with the actual browser bundles on the same hosted Chromium instance; alternating order, 30 timed draws and 10 timed PNG exports per profile/case after warmups, 12 rows per comparison. Font bytes served from data URLs, not a cold production page. This is not native CI or physical mobile evidence. Median of the per-row relative p95 changes (not a pooled percentile):
+
+| Comparison | Frame p95 median change | PNG export p95 median change |
+| --- | ---: | ---: |
+| #36 adjacent | -8.14% | +11.46% |
+| Fixed U13a reference | -13.05% | +8.28% |
+
+Adjacent export alerts (>10%): desktop moonlit +31.20%, noir +198.05%; mobile gold +18.13%, winter +23.83%, harbor +25.49%, noir +30.20%. No adjacent frame p95 >10%. Fixed-reference alerts: desktop gold export +11.73%, neon export +12.38%, harbor frame +22.19%, noir export +192.97%; mobile moonlit export +24.69%, noir export +75.41%. The large noir excursions occur despite noir having no cloud bake or moon and may be host/PNG-encoding variance; do not treat that possibility as a waiver. Repeat in controlled conditions and inspect raw samples, separating first-frame bake and encode, before acceptance. The preliminary candidate is **not performance-cleared**. Submit as a draft; normal public-repo CI still runs. Do not proceed to U14c or merge until remaining review gates are resolved.
