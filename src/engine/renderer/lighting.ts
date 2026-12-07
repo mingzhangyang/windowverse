@@ -13,9 +13,9 @@ interface LightProfile {
 export const LIGHTING_PROFILES: Readonly<Record<Theme["id"], LightProfile>> = {
   "midnight-gold": { keyX: .82, key: "#c6bfae", sky: "#304862", bounce: "#b78757", exposure: .12, fill: .10, floor: .065, contrast: .22, spill: .82 },
   "neon-future": { keyX: .20, key: "#91c2ce", sky: "#383855", bounce: "#9b648b", exposure: .11, fill: .10, floor: .065, contrast: .25, spill: .76 },
-  "moonlit-city": { keyX: .68, key: "#d0dce7", sky: "#40546a", bounce: "#62778c", exposure: .14, fill: .09, floor: .035, contrast: .24, spill: .80 },
-  "winter-letter": { keyX: .20, key: "#d1cad0", sky: "#536079", bounce: "#c69572", exposure: .09, fill: .11, floor: .075, contrast: .14, spill: .88 },
-  "harbor-lights": { keyX: .15, key: "#b4ceca", sky: "#33585d", bounce: "#ba905b", exposure: .10, fill: .10, floor: .065, contrast: .24, spill: .78 },
+  "moonlit-city": { keyX: .68, key: "#c8d3de", sky: "#354658", bounce: "#546577", exposure: .14, fill: .09, floor: .035, contrast: .24, spill: .80 },
+  "winter-letter": { keyX: .20, key: "#ccc5cb", sky: "#485369", bounce: "#ba8c6b", exposure: .09, fill: .11, floor: .075, contrast: .14, spill: .88 },
+  "harbor-lights": { keyX: .15, key: "#aac3bf", sky: "#29474b", bounce: "#aa8353", exposure: .10, fill: .10, floor: .065, contrast: .24, spill: .78 },
   "minimal-noir": { keyX: .78, key: "#aaaaaa", sky: "#181818", bounce: "#111111", exposure: .035, fill: .035, floor: 0, contrast: .30, spill: .65 },
 };
 
