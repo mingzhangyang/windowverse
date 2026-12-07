@@ -6,7 +6,7 @@ import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
 import { paintCinematicDepth } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import { spillExposure } from "./lighting";
-import { waterMotion, waterDepth, waterShift, reflectionBands, waterVeil, paintWaterSurface, type WaterMotion } from "./water";
+import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintWaterSurface, type WaterMotion } from "./water";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -1089,6 +1089,8 @@ export class CanvasRenderer {
     const strength = theme.water.reflectionAlpha / 0.5;
     const seedPhase = (city.seed % 7) * 0.9;
     const motion = waterMotion(theme, seedPhase, H, horizon, timeMs);
+    const canClip = typeof ctx.clip === "function" && typeof ctx.rect === "function";
+    const bands = canClip ? reflectionBands(motion, squash, quality) : [];
     ctx.save();
     this.applyLayer(ctx, cam, PARALLAX.water, W, horizon);
     // U7: the firework reflects first, so mirrored towers stand in front.
@@ -1103,8 +1105,6 @@ export class CanvasRenderer {
     // horizontal depth bands. A weak base bridges subpixel clip seams.
     // 7 blits at full quality, 5 at medium; no new full-size buffer.
     if (this.structureCache) {
-      const canClip = typeof ctx.clip === "function" && typeof ctx.rect === "function";
-      const bands = canClip ? reflectionBands(motion, squash, quality) : [];
       const passes = [{ start: 0, end: 0, dx: 0, alpha: canClip ? .12 : .35 }, ...bands];
       for (const { start, end, dx, alpha } of passes) {
         ctx.save();
@@ -1121,7 +1121,9 @@ export class CanvasRenderer {
       }
     }
     // Mirrored lit windows still use THIS frame's actual lit map and
-    // camera. Wave displacement is shared with the structure and pillars.
+    // camera. Each pane, halo and glint uses the structure strip transport;
+    // crossing primitives are clipped to the same band edges. Diffuse pillars
+    // and fireworks still follow the continuous water field.
     // At near-water depths the reflected pane flattens and widens, while
     // the calibrated body/glow alpha and ambient air fade stay unchanged.
     for (const [key, fw] of frame.lit) {
@@ -1130,35 +1132,40 @@ export class CanvasRenderer {
       const y = horizon + (horizon - (g.y + g.h)) * squash;
       const d = waterDepth(motion, y);
       const rw = g.w * (1 + .95 * d), rh = Math.max(.65, g.h * squash * (1 - .60 * d));
-      const x = g.x + (g.w - rw) / 2 + waterShift(motion, y);
-      if (fw.isText) {
-        const color = windowLightColor(fw.color);
-        if (quality < 2 && bloom > 0) {
-          const gs = g.w * (quality === 0 ? 3.3 : 2.4) * (0.55 + 0.65 * bloom);
-          ctx.globalAlpha = Math.min(1, fw.brightness) * REFLECTION_GLOW_ALPHA * strength;
-          ctx.drawImage(this.glowFor(color), x + rw / 2 - gs / 2, y + rh / 2 - gs / 2, gs, gs);
-        }
-        ctx.globalAlpha = Math.min(1, fw.brightness) * 0.6 * strength;
-        ctx.fillStyle = color;
-        ctx.fillRect(x, y, rw, rh);
-        // U8: light shimmer — a short horizontal glint sliding across the
-        // mirrored letter, like the water catching it.
-        if (quality === 0) {
-          const s = reflectionShimmer(g.x / H * 540, g.y / H * 540, timeMs, seedPhase);
-          if (s > 0.02) {
-            const gw = rw * (1.2 + 0.9 * s);
-            const gh = Math.max(0.6, rh * 0.32);
-            ctx.globalAlpha = Math.min(1, fw.brightness) * 0.5 * s * strength;
-            ctx.fillStyle = SHIMMER_COLOR;
-            ctx.fillRect(x + rw / 2 - gw / 2, y + (rh - gh) / 2, gw, gh);
+      const baseX = g.x + (g.w - rw) / 2;
+      const gs = fw.isText && quality < 2 && bloom > 0
+        ? g.w * (quality === 0 ? 3.3 : 2.4) * (0.55 + 0.65 * bloom) : 0;
+      const extent = Math.max(rh, gs);
+      paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
+        const x = baseX + dx;
+        if (fw.isText) {
+          const color = windowLightColor(fw.color);
+          if (gs > 0) {
+            ctx.globalAlpha = Math.min(1, fw.brightness) * REFLECTION_GLOW_ALPHA * strength;
+            ctx.drawImage(this.glowFor(color), x + rw / 2 - gs / 2, y + rh / 2 - gs / 2, gs, gs);
           }
+          ctx.globalAlpha = Math.min(1, fw.brightness) * 0.6 * strength;
+          ctx.fillStyle = color;
+          ctx.fillRect(x, y, rw, rh);
+          // U8: light shimmer — a short horizontal glint sliding across the
+          // mirrored letter, like the water catching it.
+          if (quality === 0) {
+            const s = reflectionShimmer(g.x / H * 540, g.y / H * 540, timeMs, seedPhase);
+            if (s > 0.02) {
+              const gw = rw * (1.2 + 0.9 * s);
+              const gh = Math.max(0.6, rh * 0.32);
+              ctx.globalAlpha = Math.min(1, fw.brightness) * 0.5 * s * strength;
+              ctx.fillStyle = SHIMMER_COLOR;
+              ctx.fillRect(x + rw / 2 - gw / 2, y + (rh - gh) / 2, gw, gh);
+            }
+          }
+        } else {
+          // Same air as the facade: keeps the ambient reflection-to-facade ratio.
+          ctx.globalAlpha = fw.brightness * 0.45 * strength * g.fade;
+          ctx.fillStyle = fw.color;
+          ctx.fillRect(x, y, rw, rh);
         }
-      } else {
-        // Same air as the facade: keeps the ambient reflection-to-facade ratio.
-        ctx.globalAlpha = fw.brightness * 0.45 * strength * g.fade;
-        ctx.fillStyle = fw.color;
-        ctx.fillRect(x, y, rw, rh);
-      }
+      });
     }
     ctx.globalAlpha = 1;
     ctx.restore();

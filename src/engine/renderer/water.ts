@@ -37,7 +37,8 @@ export function waterShift(m: WaterMotion, y: number): number {
 
 export interface ReflectionBand { start: number; end: number; dx: number; alpha: number; }
 /** One weak undistorted base plus a small bounded number of nonuniform
- * depth bands. Band interiors sample the same field as windows and pillars.
+ * depth bands. Band interiors sample the continuous wave field; registered
+ * facade emissions use these exact strip translations.
  * Last band covers the complete reflected source, including camera overscan. */
 export function reflectionBands(m: WaterMotion, squash: number, quality: 0 | 1 | 2): ReflectionBand[] {
   const cuts = quality === 0 ? [0,.045,.13,.25,.42,.65,1] : [0,.09,.29,.60,1];
@@ -47,6 +48,33 @@ export function reflectionBands(m: WaterMotion, squash: number, quality: 0 | 1 |
     const start = lo * m.band, end = hi === 1 ? extent : hi * m.band;
     return { start, end, dx: waterShift(m, m.horizon + d * m.band), alpha: .38 * (1 - m.profile.decay * .58 * d) };
   });
+}
+
+/** Transport one registered emission through the same clipped strips as the
+ * architecture. A contained primitive is painted once; a crossing primitive
+ * is replayed only in intersecting strips, retaining its original sampling
+ * and alpha. The outer strips extend for halo/overscan, not interior seams. */
+export function paintReflectionSlices(
+  ctx: Pick<CanvasRenderingContext2D, "save" | "restore" | "beginPath" | "rect" | "clip">,
+  bands: readonly ReflectionBand[], horizon: number, width: number,
+  y: number, height: number, paint: (dx: number) => void,
+): void {
+  if (!bands.length) { paint(0); return; }
+  const bottom = y + height;
+  for (let i = 0; i < bands.length; i++) {
+    const band = bands[i]!;
+    const lo = i === 0 ? Math.min(y - 1, horizon + band.start) : horizon + band.start;
+    const hi = i === bands.length - 1 ? Math.max(bottom + 1, horizon + band.end) : horizon + band.end;
+    if (bottom <= lo || y >= hi) continue;
+    if (y >= lo && bottom <= hi) { paint(band.dx); return; }
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(-width, lo, width * 3, hi - lo);
+      ctx.clip();
+      paint(band.dx);
+    } finally { ctx.restore(); }
+  }
 }
 
 /** Distance-dependent transparency of the water itself, independent of
