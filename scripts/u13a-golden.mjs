@@ -12,6 +12,7 @@ import { CASES, U12_SHA, configFor, timeFor } from "./u13a-cases.mjs";
 import { benchmarkPair } from "./u13a-perf.mjs";
 import { U13A_REFERENCE_SHA, referenceReport } from "./u13a-reference.mjs";
 import { strongAlphaSupportChanged } from "./u14c-structure-support.mjs";
+import { sampleTextSeparation, compareTextSeparation } from "./u14f-text-separation.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const output=join(root,"test-results","u13a-golden");
@@ -38,7 +39,7 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 const jsonHash = obj => digest(JSON.stringify(obj));
 const png = (path,canvas) => writeFileSync(path,canvas.toBuffer("image/png"));
 const raw = canvas => canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
-async function draw(runtime,cfg,shot,time,inspectLighting=false) {
+async function draw(runtime,cfg,shot,time,inspectLighting=false,inspectText=false) {
   const canvas=createCanvas(shot.width,shot.height);
   const engine=new runtime.CityLightEngineImpl(canvas);
   try {
@@ -86,8 +87,9 @@ async function draw(runtime,cfg,shot,time,inspectLighting=false) {
       textLuma+=.2126*pixels[j]+.7152*pixels[j+1]+.0722*pixels[j+2];textSamples++;
     }
     const textMean=textSamples?textLuma/textSamples:null;
+    const localText=inspectText?sampleTextSeparation(pixels,shot.width,shot.height,geom,frame.lit,cam):null;
     const sameCaches=skyCache===renderer.staticCache&&buildingCache===renderer.structureCache&&staticBuilds===renderer.stats.staticBuilds&&structureBuilds===renderer.stats.structureBuilds;
-    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,textMean,textSamples,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
+    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,textMean,textSamples,localText,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
@@ -174,8 +176,8 @@ try {
   ctx.fillStyle="#fff";ctx.font="18px sans-serif";ctx.fillText("Baseline "+baseSha.slice(0,7),245,25);ctx.fillText("Candidate "+headSha.slice(0,7),675,25);
   for (const [i,shot] of CASES.entries()) {
     const cfg=configFor(base,shot);
-    const a=await draw(base,cfg,shot,undefined,lightingTransition||waterTransition||motionTransition||gradeTransition);
-    const b=await draw(head,cfg,shot,a.t,lightingTransition||waterTransition||motionTransition||gradeTransition);
+    const a=await draw(base,cfg,shot,undefined,lightingTransition||waterTransition||motionTransition||gradeTransition,gradeTransition);
+    const b=await draw(head,cfg,shot,a.t,lightingTransition||waterTransition||motionTransition||gradeTransition,gradeTransition);
     let changed=0,maxDelta=0,changedBelowHorizon=0,changedAboveWater=0;
     const lowerRow=Math.ceil(a.projection.horizon)+2;
     // Display and water camera share vertical translation. Allow the small
@@ -251,6 +253,7 @@ try {
     }
     const sameCamera=jsonHash(a.camera)===jsonHash(b.camera);
     const textLumaRatio=a.textMean===null||a.textMean===0?null:b.textMean/a.textMean;
+    const localTextSeparation=gradeTransition?compareTextSeparation(a.localText,b.localText):null;
     if(gradeTransition){
       const p=a.layers.structurePixels,q=b.layers.structurePixels;
       for(let j=0;j<p.length;j+=4){
@@ -261,6 +264,11 @@ try {
         !sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFullLit||!sameFirework||!samePhase||!sameProjection||!sameCamera||!b.safeCamera||
         a.textSamples!==b.textSamples||(textLumaRatio!==null&&textLumaRatio<.98)){
         failures++;console.error("U14f grading scope/visibility violation: "+shot.key);
+      }
+      // Empty wallpaper/firework shots have no text panes; their existing
+      // emission/firework/content assertions still apply. Missing pane samples fail.
+      if(!localTextSeparation.ok){
+        failures++;console.error("U14f local text separation violation: "+shot.key+" "+JSON.stringify(localTextSeparation));
       }
       // The whole U14 programme may change projection/camera; not its authored city or message.
       const original=await draw(u14Entry,cfg,shot,a.t);
@@ -296,7 +304,7 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,localTextSeparation,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
       baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
