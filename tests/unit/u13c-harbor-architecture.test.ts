@@ -14,7 +14,11 @@ describe("U13c-2 Harbor Lights architecture", () => {
       const plain=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24});
       const harbor=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"harbor-lights"});
       expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"harbor-lights"})).toEqual(harbor);
-      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"})).toEqual(plain);
+      // Midnight Gold now has its own architecture; verify theme isolation
+      // against it instead of expecting an explicitly themed city to be legacy.
+      const gold=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"});
+      expect(gold.buildings.every(b=>b.harborRoof===undefined)).toBe(true);
+      expect(gold.buildings.filter(b=>b.isDisplay)).toEqual(plain.buildings.filter(b=>b.isDisplay));
       expect(harbor.worldWidth).toBe(plain.worldWidth);
       expect(harbor.worldHeight).toBe(plain.worldHeight);
       expect(harbor.foreground).toEqual(plain.foreground);

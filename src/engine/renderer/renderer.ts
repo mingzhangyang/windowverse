@@ -464,6 +464,10 @@ export class CanvasRenderer {
       s.fillRect(x, top, bw, bh);
       if (b.roof === "step") {
         s.fillRect(x + bw * 0.18, top - bh * 0.10, bw * 0.64, bh * 0.12);
+      } else if (b.roof === "deco") {
+        // Read as stacked stone masses at silhouette scale, not light bars.
+        s.fillRect(x + bw * 0.13, top - bh * 0.055, bw * 0.74, bh * 0.055);
+        s.fillRect(x + bw * 0.29, top - bh * 0.10, bw * 0.42, bh * 0.045);
       } else if (b.roof === "blade") {
         // Distant futuristic roofs stay dark, with one sloping blade.
         const high = b.detail < 0.5 ? 0.25 : 0.75;

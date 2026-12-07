@@ -200,10 +200,23 @@ describe("English shows on the engine", () => {
     const a = await load(old);
     const b = await load(letter);
     expect(a.units.map((u) => u.text)).toEqual([..."Miss you"]);
-    expect(a.city).toEqual(new CityGenerator().generate(old.seed, 18, "skyline", 16, 16 / 9));
+    expect(b.units.map((u) => u.text)).toEqual([..."Miss you"]);
+    // Midnight Gold now sculpts decorative plots; the Latin-unit contract
+    // compares the same themed city, while preserving the legacy text grids.
+    const gen = new CityGenerator();
+    const plain = gen.generate(old.seed, 18, "skyline", 16, 16 / 9);
+    const themed = gen.generate(old.seed, 18, "skyline", 16, 16 / 9, { theme: old.theme });
+    expect(a.city).toEqual(themed);
+    expect(b.city).toEqual(themed);
+    expect(themed.buildings.some((building) => building.decoRoof !== undefined)).toBe(true);
+    expect(themed.buildings.filter((building) => building.isDisplay)).toEqual(plain.buildings.filter((building) => building.isDisplay));
+    expect([themed.worldWidth, themed.worldHeight, themed.foreground]).toEqual([plain.worldWidth, plain.worldHeight, plain.foreground]);
+    expect(a.units.map((u) => u.map)).toEqual(b.units.map((u) => u.map));
+    expect(a.durationMs).toBe(b.durationMs);
     for (const t of [0, 450, 1600, 4000, 9100]) {
       expect([...a.frameAt(t).frame.lit]).toEqual([...b.frameAt(t).frame.lit]);
       expect(a.frameAt(t).frame.firework).toBeUndefined();
+      expect(b.frameAt(t).frame.firework).toBeUndefined();
     }
   });
 });

@@ -10,6 +10,7 @@ import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
+import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -34,6 +35,7 @@ export class ArchitecturePainter {
     const harbor = theme.id === "harbor-lights";
     const moonlit = theme.id === "moonlit-city";
     const neon = theme.id === "neon-future";
+    const deco = theme.id === "midnight-gold";
     const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
@@ -49,7 +51,7 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const material = winter && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
+      const material = (winter || deco) && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
       const mat = theme.materials[material];
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
@@ -97,7 +99,7 @@ export class ArchitecturePainter {
         g2.addColorStop(1, mat.bottom);
         s.fillStyle = g2;
         s.fillRect(bx, top, bw, bh);
-        if (!neon || !b.isDisplay) {
+        if ((!neon && !deco) || !b.isDisplay) {
           s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
           s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
         }
@@ -155,6 +157,13 @@ export class ArchitecturePainter {
         paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, mat.top, mat.bottom);
       } else if (neon && b.isDisplay && b.roof === "crown") {
         paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, mat.top, mat.bottom);
+      } else if (deco && b.decoRoof) {
+        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, mat.top, mat.bottom);
+      } else if (deco && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
+        // Keep the original highest setback; the glyph-bearing body is exact.
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, mat.top, mat.bottom);
+      } else if (deco && b.isDisplay && b.roof === "crown") {
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, mat.top, mat.bottom);
       } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = mat.top;
@@ -172,6 +181,10 @@ export class ArchitecturePainter {
         // remain below the old tip and never change the firework envelope.
         if (neon && b.isDisplay && b.antennaHeight > 0) {
           paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, mat.top, mat.bottom);
+        }
+        if (deco && b.isDisplay && b.antennaHeight > 0) {
+          // A tiered crown beneath the old mast tip. Keep its beacon aligned.
+          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, mat.top, mat.bottom);
         }
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
         s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
@@ -208,14 +221,14 @@ export class ArchitecturePainter {
       s.globalAlpha = 1;
       // facade treatments: mullion grid for curtain glass, floor banding
       // for banded facades and concrete (§8.2)
-      if (!moonlit && !neon && b.facade === "curtain-glass") {
+      if (!moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
           const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
           s.fillRect(gx, top, hairline, bh);
         }
       }
-      if (!moonlit && !neon && (b.facade === "banded" || b.material === "concrete")) {
+      if (!moonlit && !neon && !deco && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
           const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
@@ -224,7 +237,7 @@ export class ArchitecturePainter {
       }
       // U12 floor slabs: a faint shadow under every spandrel, so floors
       // read as horizontal courses rather than a printed grid.
-      if (!moonlit && !neon && grain && b.windowRows > 1) {
+      if (!moonlit && !neon && !deco && grain && b.windowRows > 1) {
         s.fillStyle = "rgba(0,0,0,0.16)";
         const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
         const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));
@@ -241,12 +254,17 @@ export class ArchitecturePainter {
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
       }, facing);
+      if (deco) paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+        firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
+        cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
+        gapX: b.windowGapX, gapY: b.windowGapY,
+      });
       // U12 aerial perspective: mid-ground towers sit back in the air —
       // lighter, flatter, nearer the sky — the farther back they stand.
       // source-atop keeps the haze on the tower (roof included), never on
       // the sky around it. Display towers get no haze over their windows.
       const hz = geom.haze.get(b.id) ?? 0;
-      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY, (b.moonlitRoof?.rise ?? 0) * scaleY, (b.neonRoof?.rise ?? 0) * scaleY) + hairline * 2;
+      const roofReach = Math.max(b.antennaHeight * scaleY + bh * 0.2, (b.winterRoof?.rise ?? 0) * scaleY, (b.harborRoof?.rise ?? 0) * scaleY, (b.moonlitRoof?.rise ?? 0) * scaleY, (b.neonRoof?.rise ?? 0) * scaleY, (b.decoRoof?.rise ?? 0) * scaleY) + hairline * 2;
       if (typeof s.globalCompositeOperation === "string") s.globalCompositeOperation = "source-atop";
       if (hz > 0) {
         const air = s.createLinearGradient(0, top - roofReach, 0, horizon);

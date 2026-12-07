@@ -8,8 +8,8 @@ export interface ArtDirection {
   skylineHeight: number;
   /** Optional reduction of distant building width within its slot. */
   skylineFill?: number;
-  /** Blade replaces steps; flat suppresses all distant roof ornaments. */
-  skylineRoofStyle?: "blade" | "flat";
+  /** Blade/deco replace steps; flat suppresses all distant roof ornaments. */
+  skylineRoofStyle?: "blade" | "flat" | "deco";
   distantRgb: string;
   distantAlpha: number;
   skyGlowX: number;
@@ -38,7 +38,7 @@ export interface ArtDirection {
  * for decorative light, never for the glyph color or brightness mapping. */
 export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
   "midnight-gold": {
-    skylineDensity: 1, skylineHeight: 1, distantRgb: "40,55,79", distantAlpha: 0.48,
+    skylineDensity: 1, skylineHeight: 1, skylineRoofStyle: "deco", distantRgb: "40,55,79", distantAlpha: 0.48,
     skyGlowX: 0.46, skyGlowAlpha: 0.13, edgeRgb: "159,183,214", edgeAlpha: 0.13,
     distantLightRgb: "236,192,119", distantLightAlpha: 0.16,
     waterRgb: "185,179,161", waterDetail: 0.64, weatherRgb: "171,193,222", shoreLight: 0.48,
@@ -87,7 +87,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
   },
 };
 
-export type SkylineRoof = "flat" | "step" | "mast" | "blade";
+export type SkylineRoof = "flat" | "step" | "mast" | "blade" | "deco";
 export interface DistantBuilding {
   /** All coordinates are normalized to the viewport, not CSS pixels. */
   x: number;

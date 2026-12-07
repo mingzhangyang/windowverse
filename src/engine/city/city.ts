@@ -6,6 +6,7 @@ import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborA
 import { planMoonlitTower, type MoonlitRoof } from "./moonlitArchitecture";
 import { planNeonTower, type NeonRoof } from "./neonArchitecture";
 import { composeNoirVolume, selectNoirMonoliths, type NoirVolume } from "./noirArchitecture";
+import { planDecoTower, type DecoRoof } from "./decoArchitecture";
 import type { ThemeId } from "../config/showConfig";
 export { AMBIENT_COLORS } from "./building";
 
@@ -95,6 +96,7 @@ export interface Building {
   harborRoof?: HarborRoof;
   moonlitRoof?: MoonlitRoof;
   neonRoof?: NeonRoof;
+  decoRoof?: DecoRoof;
   /** Minimal Noir decorative volumes need no window grid. */
   noirVolume?: NoirVolume;
   /** The old conservative obstacle envelope preserves firework targets and timing. */
@@ -253,6 +255,18 @@ export class CityGenerator {
       for (const [i, b] of buildings.entries()) {
         const noirRnd = mulberry32(`${seed}|u13c-noir|${b.id}`);
         buildings[i] = composeNoirVolume(b, anchors.has(b.id), noirRnd);
+      }
+    }
+    if (opts.theme === "midnight-gold") {
+      // Carve stepped Art Deco crowns from decorative plots without
+      // moving any message tower or changing the original obstacle envelope.
+      for (const [i, b] of buildings.entries()) {
+        const decoRnd = mulberry32(`${seed}|u13c-deco|${b.id}`);
+        const plan = planDecoTower(b, decoRnd);
+        if (!plan) continue;
+        const tower = buildBuilding(decoRnd, b.id, b.x, plan.spec);
+        buildings[i] = { ...tower, material: "concrete", roof: "flat", antennaHeight: 0, depth: b.depth,
+          decoRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
       }
     }
     return { seed, layout, worldWidth, worldHeight, buildings, foreground };

@@ -1,0 +1,19 @@
+# U13c-6 · Midnight Gold — Art Deco architecture
+
+**Draft candidate.** Started from main 516ef19, after #33 merged; [final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47715100830) and [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47718548370) passed. No stacked branch. See [Midnight Gold concept](../assets/art-of-light/u13-midnight-gold.svg).
+
+## Architecture direction
+
+A classic nocturnal metropolis: stone-clad Art Deco towers with three symmetric stepped crowns (setback, lantern, finial), a restrained angular sunburst panel, paired bronze pilasters, quiet spandrel courses and dark distant setbacks. Preserve the existing midnight palette, procedural sky, moon, text lighting, camera, weather and water. The city must read as Art Deco in grayscale, not merely through gold-colored decoration.
+
+- Derive eligible decorative towers only after original layout, crop, RNG and extents; shorten each facade to reserve roof space within its former silhouette height. Use independent per-ID randomness. Keep original plot, order, depth, world scale, and conservative firework obstacle heights. Skip undersized plots. All display objects, window cells and their ambient streams stay exact.
+- Replace display stepped/crown roof volumes without raising their old tops. Existing mast roofs get a stepped finial below the mast tip; retain the actual mast and aviation beacon. Flat display towers gain no added sky obstruction. Their stone finish and bronze pilasters/spandrels remain visible even if portrait trimming removes decorative plots.
+- New facade ornaments fit actual inter-pane gaps, accounting for the one-pixel minimum screen pane width/height; skip cramped gaps. Cached roofs, materials and haze feed the existing reflection pipeline. Distant stepped silhouettes use two simple tiers. No new network asset, runtime dependency, per-frame roof paint, image-generation rollout or experimental perspective rendering.
+- Renderer version 0.4.6; append compact share-wire enum ID 8; no reordering of previous IDs or historical renderer branch. Golden scope: 0.4.5 → 0.4.6 permits changes only in the seven Midnight Gold fixtures; other 35 remain pixel/geometry identical. All 42 retain mapping, timing, visible text/firework counts and deterministic seek. Fixed U13a performance reference remains unchanged.
+- Previous theme tests formerly used Midnight Gold as a legacy control. Now all six themes have their own geometry; preserve the unthemed legacy control and assert cross-theme marker isolation and unchanged display grids, rather than equating a themed city to the legacy city.
+
+## Verification and exit
+
+Four isolated local Node 22 checks passed (68,943 eligible parameter cases; exclusion; recorded roof bounds and symmetry; 1,134 facade scale/grid combinations). Both tested source blobs were checked against their Git object IDs. A full local checkout was blocked by GitHub DNS; a standalone Chromium Canvas2D probe timed out, so actual pixel rendering is not claimed locally. Six new Vitest tests cover city generation, mapping/scroll/fireworks, planner bounds, theme isolation, native canvas crowns and screen gap geometry. Normal public-repository CI runs the full unit/build/E2E suite, isolated pilot and paired golden/performance checks.
+
+Review the actual contact sheet in color and grayscale, four ratios, three seeds, dense text and wallpaper, camera movement, water, firework and exports. After this theme merges, all six programmatic candidates exist, but U13 is not accepted by merge alone. Close the separate U13b blind review and U13a fixed-reference/physical-device performance and durable evidence gaps; validate all six together (grayscale identity, text legibility, motion, reflection, export and deterministic seek). Only promote individually validated experimental factors. Then confirm the U14 cinematography scope. No deployment or aesthetic acceptance is implied by this PR.

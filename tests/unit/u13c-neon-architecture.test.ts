@@ -15,7 +15,11 @@ describe("U13c-4 Neon Future architecture", () => {
       const gen = new CityGenerator(), plain = gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24});
       const neon = gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"neon-future"});
       expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"neon-future"})).toEqual(neon);
-      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"})).toEqual(plain);
+      // Midnight Gold now has its own architecture; verify theme isolation
+      // against it instead of expecting an explicitly themed city to be legacy.
+      const gold=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"});
+      expect(gold.buildings.every(b=>b.neonRoof===undefined)).toBe(true);
+      expect(gold.buildings.filter(b=>b.isDisplay)).toEqual(plain.buildings.filter(b=>b.isDisplay));
       expect([neon.worldWidth,neon.worldHeight,neon.foreground]).toEqual([plain.worldWidth,plain.worldHeight,plain.foreground]);
       expect(neon.buildings.length).toBe(plain.buildings.length);
       for (const [i,b] of neon.buildings.entries()) {
