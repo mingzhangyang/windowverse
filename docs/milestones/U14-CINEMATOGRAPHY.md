@@ -75,3 +75,7 @@ PR #34 golden artifact [16019694293](https://github.com/mingzhangyang/windowvers
 ## U14 acceptance pass
 
 [U14 acceptance report](U14-ACCEPTANCE.md) (Chinese): controlled-repeat (`scripts/u14-perf-repeat.mjs`) and deterministic Canvas2D work (`scripts/u14-canvas-ops.mjs`) adjudication of the historical performance alerts, A/A noise floor, and the one real cumulative cost (desktop Midnight Gold mixed-scroll frame p50 +10–19% vs the frozen U13a reference) left for explicit review. The text-separation regression it found was resolved in merged #41 with darker Moonlit/Winter/Harbor materials; a unit ceiling on facade luma is kept.
+
+## U14g compact composition
+
+[U14g](U14G-COMPACT-COMPOSITION.md) (0.4.14) resolves the aligned portrait display wall: compact stages keep only the centred display towers the text needs and give several towers a bounded height rhythm; landscape is unchanged and 24 of 42 golden shots are exact controls.

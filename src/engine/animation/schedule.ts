@@ -240,6 +240,23 @@ export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: 
   };
 }
 
+/** U14g: glyph count of every static facade unit, for the compact-stage
+ * display run (CityGenerator). Undefined — keep every display tower — for
+ * scroll (the facade length is the reading window) and for any show with
+ * Latin word or sky-word units (their widths depend on rasterization). */
+export function displayDemand(cfg: ShowConfig): number[] | undefined {
+  const mode = cfg.playback.mode;
+  if (mode === "scroll") return undefined;
+  const counts: number[] = [];
+  for (const scene of cfg.scenes) {
+    for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {
+      if (unit.kind !== "glyph") return undefined;
+      counts.push(segmentGraphemes(unit.text).length);
+    }
+  }
+  return counts.length ? counts : undefined;
+}
+
 /** Exact schedule duration without glyph rasterization (both glyph sources
  * produce square matrices of the configured size). */
 export function effectiveTimelineMs(cfg: ShowConfig): number {
@@ -249,7 +266,7 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
   const ctx = layoutContext(cfg);
   const city = mode === "per-char" ? null : new CityGenerator().generate(
     cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, ctx), size,
-    aspectRatioValue(cfg.aspectRatio), { minDisplayCols: ctx.minDisplayCols },
+    aspectRatioValue(cfg.aspectRatio), { minDisplayCols: ctx.minDisplayCols, displayDemand: displayDemand(cfg), letterSpacing: spacing, skyWords: ctx.skyWords },
   );
   const facade = city ? facadeColumns(city) : undefined;
   const wide = city ? widestDisplayBuilding(city) : undefined;

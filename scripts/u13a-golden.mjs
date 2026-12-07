@@ -93,6 +93,7 @@ async function draw(runtime,cfg,shot,time,inspectLighting=false,inspectText=fals
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
+      displayTowers:engine.city.buildings.filter(b=>b.isDisplay).map(b=>({cols:b.windowCols,rows:b.windowRows,height:b.height})),worldHeight:engine.city.worldHeight,
       textHash:jsonHash([...frame.lit].filter(([,w])=>w.isText)),fireworkHash:jsonHash(frame.firework??null),
       actualPhase:engine.transportAt(t)?.phase};
   } finally {engine.destroy();}
@@ -150,6 +151,7 @@ try {
   const waterTransition=baseVersion==="0.4.10"&&headVersion==="0.4.11";
   const motionTransition=baseVersion==="0.4.11"&&headVersion==="0.4.12";
   const gradeTransition=baseVersion==="0.4.12"&&headVersion==="0.4.13";
+  const compositionTransition=baseVersion==="0.4.13"&&headVersion==="0.4.14";
   let u14Entry=null,cumulativeSheet=null,cumulativeCtx=null;
   const cumulativeRows=[];
   if(gradeTransition){
@@ -251,6 +253,30 @@ try {
         failures++;console.error("U14e weather/camera scope or content violation: "+shot.key);
       }
     }
+    // U14g: compact stages keep only the display towers the text needs and
+    // give several towers a height rhythm. Landscape and compact shots
+    // whose display towers did not change are exact controls; otherwise the
+    // city and mapping may change but never the message, timing or scale.
+    let compositionCheck=null;
+    if(compositionTransition){
+      const compact=shot.width/shot.height<1.24;
+      const sameTowers=jsonHash(a.displayTowers)===jsonHash(b.displayTowers);
+      const exact=!compact||sameTowers;
+      const glyphScale=b.projection.scaleX/a.projection.scaleX;
+      const ratio=a.textMean===null||a.textMean===0?null:b.textMean/a.textMean;
+      compositionCheck={compact,exact,baselineTowers:a.displayTowers.length,candidateTowers:b.displayTowers.length,glyphScale,textLumaRatio:ratio};
+      const ok=exact
+        ?changed===0&&sameGeometry&&sameMapping&&sameTime&&sameContent&&sameText&&sameFirework&&samePhase
+        :changed>0&&sameTime&&samePhase&&sameContent&&b.safeCamera&&a.worldHeight===b.worldHeight&&
+          (b.displayTowers.length<a.displayTowers.length
+            // A focused run keeps whole display towers able to hold a glyph.
+            ?Math.min(...b.displayTowers.map(t=>t.rows))>=Math.min(...a.displayTowers.map(t=>t.rows))
+            // Rhythm only: same columns, and the shortest tower (text row anchor) is unchanged.
+            :b.displayTowers.length===a.displayTowers.length&&jsonHash(b.displayTowers.map(t=>t.cols))===jsonHash(a.displayTowers.map(t=>t.cols))&&
+              Math.min(...b.displayTowers.map(t=>t.rows))===Math.min(...a.displayTowers.map(t=>t.rows)))&&
+          glyphScale>=0.96&&(ratio===null||ratio>=0.95);
+      if(!ok){failures++;console.error("U14g compact composition violation: "+shot.key+" "+JSON.stringify(compositionCheck));}
+    }
     const sameCamera=jsonHash(a.camera)===jsonHash(b.camera);
     const textLumaRatio=a.textMean===null||a.textMean===0?null:b.textMean/a.textMean;
     const localTextSeparation=gradeTransition?compareTextSeparation(a.localText,b.localText):null;
@@ -304,7 +330,7 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,localTextSeparation,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,localTextSeparation,compositionCheck,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
       baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
@@ -322,7 +348,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,gradeTransition,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,gradeTransition,compositionTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");
