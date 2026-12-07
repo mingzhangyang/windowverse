@@ -9,12 +9,14 @@
 //  1. Particles falling over a display building are drawn at
 //     DISPLAY_WEATHER_ALPHA of their normal alpha when their footprint
 //     intersects a transformed display facade (rain also skips half).
-//  2. Fog bands are capped at FOG_MAX_ALPHA and sit mostly behind the
-//     buildings; the over-buildings pass is halved again.
+//  2. Fog bands are capped at FOG_MAX_ALPHA. The halved foreground pass
+//     sits over the structures, but before emissive windows/fireworks.
 // weatherObscuration() exposes the worst-case effective alpha over the
 // display region so tests can assert the guarantee numerically.
 
 import { mulberry32 } from "../city/city";
+import type { ThemeId } from "../config/showConfig";
+import type { CameraTransform } from "./camera";
 
 export type WeatherKind = "clear" | "light-rain" | "heavy-rain" | "snow" | "fog";
 export const WEATHER_KINDS: readonly WeatherKind[] = [
@@ -33,7 +35,10 @@ export const DISPLAY_WEATHER_ALPHA = 0.35;
 /** Hard cap for any single fog band's alpha. */
 export const FOG_MAX_ALPHA = 0.16;
 
+export type WeatherDepth = 0 | 1 | 2;
 export interface WeatherParticle {
+  /** Far, middle, near. Optional for manually constructed test fields. */
+  depth?: WeatherDepth | undefined;
   /** normalized start position 0..1 */
   x: number;
   y: number;
@@ -93,6 +98,7 @@ export function buildWeatherField(
       speed: rnd(),
       size: rnd(),
       phase: rnd() * Math.PI * 2,
+      depth: (i % 3) as WeatherDepth,
     });
   }
   const fogBands: FogBand[] =
@@ -107,6 +113,7 @@ export function buildWeatherField(
 }
 
 export interface ParticleScreen {
+  depth?: WeatherDepth | undefined;
   x: number;
   y: number;
   /** streak length in px (rain); 0 for snow dots */
@@ -118,45 +125,61 @@ export interface ParticleScreen {
 
 const mod = (v: number, n: number): number => ((v % n) + n) % n;
 
-/**
- * Screen positions of every particle at timeMs. Pure: same field + same t
- * → identical output; no hidden state.
- */
+/** Divide the existing particle budget into three optical depths. */
+export const WEATHER_DEPTHS = [
+  { pace: .52, size: .48, opacity: .43, parallax: .12, stroke: .62 },
+  { pace: .78, size: .76, opacity: .72, parallax: .42, stroke: .83 },
+  { pace: 1, size: 1, opacity: 1, parallax: .8, stroke: 1 },
+] as const;
+interface WeatherStyle { pace: number; wind: number; opacity: number; }
+export const WEATHER_STYLES: Readonly<Record<ThemeId, WeatherStyle>> = {
+  "midnight-gold": { pace: .86, wind: .85, opacity: .91 },
+  "neon-future": { pace: 1.10, wind: 1.12, opacity: .98 },
+  "moonlit-city": { pace: .72, wind: .7, opacity: .82 },
+  "winter-letter": { pace: .80, wind: .82, opacity: .93 },
+  "harbor-lights": { pace: 1.04, wind: 1.18, opacity: .94 },
+  "minimal-noir": { pace: .75, wind: .75, opacity: .70 },
+};
+
+/** Rain affects the same wave field in all reflection/emission passes. */
+export function weatherWaveForce(field: WeatherField | null): number {
+  return !field ? 0 : (field.kind === "heavy-rain" ? .82 : field.kind === "light-rain" ? .42 : 0) * field.intensity;
+}
+
+/** Closed-form particle motion. Far particles are occluded by the city. */
 export function weatherParticlesAt(
-  field: WeatherField,
-  timeMs: number,
-  W: number,
-  H: number,
+  field: WeatherField, timeMs: number, W: number, H: number,
+  style: WeatherStyle = { pace: 1, wind: 1, opacity: 1 },
+  cam: Pick<CameraTransform, "panX" | "panY"> = { panX: 0, panY: 0 },
 ): ParticleScreen[] {
   const t = timeMs / 1000;
   const out: ParticleScreen[] = [];
-  if (field.kind === "light-rain" || field.kind === "heavy-rain") {
-    const heavy = field.kind === "heavy-rain";
-    const slant = 0.1; // x drift per unit of fall (wind)
-    for (const p of field.particles) {
-      const fallRate = (heavy ? 0.85 : 0.62) + p.speed * 0.45; // heights / sec
-      const yy = mod(p.y + t * fallRate, 1.12) - 0.06;
-      const xx = mod(p.x + yy * slant + t * 0.012, 1.05) - 0.025;
-      out.push({
-        x: xx * W,
-        y: yy * H,
-        len: (9 + p.size * 13) * (heavy ? 1.35 : 1),
-        radius: 0,
-        alpha: (heavy ? 0.34 : 0.26) * (0.35 + 0.65 * field.intensity),
-      });
-    }
-  } else if (field.kind === "snow") {
-    for (const p of field.particles) {
-      const fallRate = 0.028 + p.speed * 0.05; // heights / sec — slow drift
-      const yy = mod(p.y + t * fallRate, 1.08) - 0.04;
-      const xx = mod(p.x + Math.sin(t * 0.5 + p.phase) * 0.012 + t * 0.004, 1.04) - 0.02;
-      out.push({
-        x: xx * W,
-        y: yy * H,
-        len: 0,
-        radius: 0.9 + p.size * 1.9,
-        alpha: (0.45 + p.size * 0.4) * (0.35 + 0.65 * field.intensity),
-      });
+  const rain = field.kind === "light-rain" || field.kind === "heavy-rain";
+  if (!rain && field.kind !== "snow") return out;
+  const heavy = field.kind === "heavy-rain";
+  const density = .35 + .65 * field.intensity;
+  for (const p of field.particles) {
+    // Explicit hand-constructed fields retain the original footprint.
+    const legacy = p.depth === undefined;
+    const d = WEATHER_DEPTHS[p.depth ?? 2];
+    const pace = legacy ? 1 : d.pace * style.pace;
+    const wind = legacy ? 1 : style.wind;
+    const size = legacy ? 1 : H / 540 * d.size;
+    const opacity = legacy ? 1 : d.opacity * style.opacity;
+    const shiftX = legacy ? 0 : cam.panX * d.parallax;
+    const shiftY = legacy ? 0 : cam.panY * d.parallax;
+    if (rain) {
+      const fallRate = ((heavy ? .85 : .62) + p.speed * .45) * pace;
+      const yy = mod(p.y + t * fallRate + shiftY, 1.12) - .06;
+      const xx = mod(p.x + yy * .1 * wind + t * .012 * pace * wind + shiftX, 1.05) - .025;
+      out.push({ x: xx * W, y: yy * H, len: (9 + p.size * 13) * (heavy ? 1.35 : 1) * size,
+        radius: 0, alpha: (heavy ? .34 : .26) * density * opacity, depth: p.depth });
+    } else {
+      const fallRate = (.028 + p.speed * .05) * pace;
+      const yy = mod(p.y + t * fallRate + shiftY, 1.08) - .04;
+      const xx = mod(p.x + Math.sin(t * .5 * pace + p.phase) * .012 * wind + t * .004 * pace * wind + shiftX, 1.04) - .02;
+      out.push({ x: xx * W, y: yy * H, len: 0, radius: (.9 + p.size * 1.9) * size,
+        alpha: (.45 + p.size * .4) * density * opacity, depth: p.depth });
     }
   }
   return out;
