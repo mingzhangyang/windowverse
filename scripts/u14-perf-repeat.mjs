@@ -13,11 +13,14 @@
 // A row that alerts in some repeats but not by that rule is reported as
 // "noise" together with how many repeats alerted, never silently dropped.
 //
+// Each repeat runs in a fresh Node process (native canvas memory from one
+// full pass is otherwise retained and the host can OOM-kill a long run).
+//
 // Usage: node scripts/u14-perf-repeat.mjs --baseline <ref> [--repeats 5]
 import { build } from "esbuild";
 import { createCanvas } from "@napi-rs/canvas";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, symlinkSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { tmpdir, cpus, platform, arch, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -32,7 +35,7 @@ if (!Number.isInteger(repeats) || repeats < 3) throw Error("--repeats must be an
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 const baseSha = git("rev-parse", (arg("--baseline") ?? "origin/main") + "^{commit}");
 const headSha = git("rev-parse", "HEAD");
-const tmp = mkdtempSync(join(tmpdir(), "skyletter-u14-perf-"));
+const tmp = arg("--worker") ? arg("--tmp") : mkdtempSync(join(tmpdir(), "skyletter-u14-perf-"));
 const entry = 'export {CityLightEngineImpl} from "./src/engine/engine.ts";\n' +
   'export {createDefaultShowConfig} from "./src/engine/config/showConfig.ts";\n' +
   'export {setCanvasFactory} from "./src/engine/renderer/canvasFactory.ts";\n' +
@@ -82,24 +85,33 @@ function adjudicate(runs) {
   });
 }
 
+if (arg("--worker")) {
+  // Child: one protocol pass, fresh process, results to JSON.
+  const which = arg("--worker"), dir = arg("--tmp");
+  const importRt = async name => { const rt = await import(pathToFileURL(join(dir, name + ".mjs")).href); rt.setCanvasFactory(createCanvas); return rt; };
+  const head = await importRt("head");
+  const rows = which === "adjacent"
+    ? await benchmarkPair(await importRt("base"), head, createCanvas, encodePNG)
+    : await (await import(pathToFileURL(join(arg("--reference-dir"), "scripts", "u13a-perf.mjs")).href))
+        .benchmarkPair(await importRt("reference"), head, createCanvas, encodePNG);
+  writeFileSync(arg("--out"), JSON.stringify(rows));
+  process.exit(0);
+}
+
 const worktrees = [];
 try {
   const base = await load(baseSha, "base"); worktrees.push(base.dir);
   const reference = await load(U13A_REFERENCE_SHA, "reference"); worktrees.push(reference.dir);
   await bundle(root, join(tmp, "head.mjs"));
-  const head = await import(pathToFileURL(join(tmp, "head.mjs")).href);
-  head.setCanvasFactory(createCanvas);
-  // The pinned reference's own fixture and measurement protocol, never this PR's.
-  const frozen = await import(pathToFileURL(join(reference.dir, "scripts", "u13a-perf.mjs")).href);
   const adjacentRuns = [], fixedRuns = [];
   for (let r = 0; r < repeats; r++) {
     // Alternate which comparison runs first so neither owns the warm/thermal slot.
     const order = r % 2 ? ["fixed", "adjacent"] : ["adjacent", "fixed"];
     for (const which of order) {
-      const rows = which === "adjacent"
-        ? await benchmarkPair(base.runtime, head, createCanvas, encodePNG)
-        : await frozen.benchmarkPair(reference.runtime, head, createCanvas, encodePNG);
-      (which === "adjacent" ? adjacentRuns : fixedRuns).push(rows);
+      const out = join(tmp, `${which}-${r}.json`);
+      execFileSync(process.execPath, ["--expose-gc", fileURLToPath(import.meta.url), "--worker", which,
+        "--tmp", tmp, "--reference-dir", reference.dir, "--out", out], { stdio: "inherit" });
+      (which === "adjacent" ? adjacentRuns : fixedRuns).push(JSON.parse(readFileSync(out, "utf8")));
       console.log(`repeat ${r + 1}/${repeats} ${which} done`);
     }
   }
