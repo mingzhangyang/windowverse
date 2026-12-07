@@ -34,6 +34,16 @@ describe("U14f source palette grade",()=>{
     expect(noir.post.grain).toBe(0);
     expect(noir.textColor).toBe("#ffffff");
   });
+  it("keeps night facade materials dark enough for lit text to separate",()=>{
+    // U14 acceptance: the first U14f grade lifted Moonlit/Winter/Harbor facades
+    // by up to +66% luma and failed the native local text-separation guard.
+    // Hue may be graded; facade value stays within the pre-U14f night range.
+    const luma=(s:string)=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16)).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i]!,0);
+    for(const t of THEMES)for(const m of Object.values(t.materials)){
+      expect(luma(m.top)).toBeLessThanOrEqual(56);
+      expect(luma(m.bottom)).toBeLessThanOrEqual(32);
+    }
+  });
   it.each(THEME_IDS)("keeps authored red/green emission and offscreen export identical to the stage (%s)",async theme=>{
     const W=270,H=480,c=createCanvas(W,H),e=new CityLightEngineImpl(c as never);
     const base=createDefaultShowConfig(),cfg={...base,theme,aspectRatio:"9:16",scenes:[{text:"我"}],

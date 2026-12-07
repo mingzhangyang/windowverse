@@ -7,6 +7,7 @@ import {CanvasRenderer} from "../../src/engine/renderer/renderer";
 import {CityGenerator} from "../../src/engine/city/city";
 import type {MapResult} from "../../src/engine/mapping/mapper";
 import { classicShowConfig } from "./classicShow";
+import {getTheme} from "../../src/engine/themes/themes";
 const rawLink=(value:unknown)=>"raw."+btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)),b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 describe("share trust boundary",()=>{
@@ -98,9 +99,11 @@ it("far skyline draws positive bounded rectangles for extreme and fractional see
   // The near horizon tier now paints with a gradient rather than a solid
   // midnight-gold silhouette. Match its distinct pair of upper color stops,
   // not unrelated sky, water, mist or lamp fills.
+  // Read the theme's graded far-skyline color rather than pinning a palette value.
+  const far=getTheme("midnight-gold").farSkyline;
   const near=layers.flatMap(l=>l.fills).filter(({style})=>typeof style!=="string"&&
-   style.stops.length===3&&style.stops[0]?.offset===0&&style.stops[0]?.color==="rgba(8,14,30,0.85)"&&
-   style.stops[1]?.offset===0.55&&style.stops[1]?.color==="rgba(8,14,30,0.85)"&&style.stops[2]?.offset===1);
+   style.stops.length===3&&style.stops[0]?.offset===0&&style.stops[0]?.color===far&&
+   style.stops[1]?.offset===0.55&&style.stops[1]?.color===far&&style.stops[2]?.offset===1);
   expect(near.length).toBeGreaterThan(0);expect(near.length).toBeLessThan(100);
   expect(near.every(f=>f.w>0&&f.h>0&&[f.x,f.y,f.w,f.h].every(Number.isFinite))).toBe(true);
  }
