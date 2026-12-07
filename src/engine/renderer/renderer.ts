@@ -19,6 +19,8 @@ import {
   buildWeatherField,
   weatherParticlesAt,
   DISPLAY_WEATHER_ALPHA,
+  WEATHER_DEPTHS, WEATHER_STYLES, weatherWaveForce,
+  type ParticleScreen,
   type WeatherField,
   type WeatherKind,
 } from "./weather";
@@ -269,6 +271,10 @@ export interface RenderFrameOpts {
   /** legacy single-axis zoom (M1 tests) — mapped to a camera transform */
   zoom?: number;
   camera?: CameraTransform;
+  /** Show-wide authored bounds in city coordinates (Y up). */
+  cameraEnvelope?: Bounds | null;
+  /** Freeze decorative time; the engine still supplies the authored live frame. */
+  reducedMotion?: boolean;
   theme?: string;
   /** effective weather for this frame; null = force clear */
   weather?: { kind: WeatherKind; intensity: number } | null;
@@ -485,7 +491,7 @@ export class CanvasRenderer {
   }
 
   renderFrame(city: City, frame: FrameResult, opts: RenderFrameOpts = {}): void {
-    const timeMs = opts.timeMs ?? 0;
+    const timeMs = opts.reducedMotion ? 0 : (opts.timeMs ?? 0);
     const quality = opts.quality ?? 0;
     const theme = opts.theme ? getTheme(opts.theme) : this.theme;
     if (opts.theme) this.themeId = opts.theme;
@@ -503,7 +509,19 @@ export class CanvasRenderer {
     const requested: CameraTransform =
       opts.camera ?? (opts.zoom !== undefined ? { zoom: opts.zoom, panX: 0, panY: 0 } : { zoom: 1, panX: 0, panY: 0 });
     let effective = requested;
-    const bounds = this.textBounds(frame);
+    // Show-wide envelope avoids re-centering as letters enter and leave.
+    // Live bounds remain a safety fallback for transient effects and pixel minima.
+    const active = this.textBounds(frame);
+    const envelope = opts.cameraEnvelope;
+    const planned = envelope ? {
+      minX: geom.offsetX + envelope.minX * geom.scaleX, maxX: geom.offsetX + envelope.maxX * geom.scaleX + 1,
+      minY: horizon - envelope.maxY * geom.scaleY, maxY: horizon - envelope.minY * geom.scaleY + 1,
+    } : null;
+    const bounds = planned && active ? {
+      minX: Math.min(planned.minX, active.minX), minY: Math.min(planned.minY, active.minY),
+      maxX: Math.max(planned.maxX, active.maxX), maxY: Math.max(planned.maxY, active.maxY),
+    } : planned ?? active;
+    this.lastCameraClamp = { clamped: false, requested, effective };
     if (bounds) {
       const dispT = layerTransform(requested, PARALLAX.display, W, H);
       const fit = fitLayerTransformToBounds(bounds, dispT, W / 2, horizon, W, H, 0);
@@ -527,7 +545,10 @@ export class CanvasRenderer {
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
     // Clouds are already baked behind the distant skyline; no per-frame cloud blits.
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
-    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1);
+    const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
+    const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
+    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
+    if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
     // layers 3+4: structure + windows, with display parallax
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
@@ -540,6 +561,8 @@ export class CanvasRenderer {
     ctx.restore();
     // light bloom: the halo goes UNDER the opaque window bodies
     // (same display transform is re-applied right after).
+    // Half-alpha mist sits behind the lit windows, not over the text.
+    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5, timeMs, screenHorizon);
     const seedPhase = (city.seed % 7) * 0.9;
     const lightBloom = quality < 2 && bloom > 0
       ? this.buildLightBloom(frame, geom, theme, quality, bloom, effective, timeMs, seedPhase)
@@ -562,11 +585,8 @@ export class CanvasRenderer {
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective, timeMs, seedPhase);
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
     this.drawForeground(ctx, city, geom, theme, effective);
-    // fog front pass (halved) + rain/snow (§8.4, text-protected)
-    if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5);
-    if (field.kind !== "clear" && field.kind !== "fog") {
-      this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective);
-    }
+    // Only middle/near precipitation rides over the scene.
+    if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "front", particles);
     // layer 8: post — facade bloom glow, atmosphere motes, vignette, grain
     if (quality === 0) {
       const disp = city.buildings.filter((b) => b.isDisplay);
@@ -888,7 +908,7 @@ export class CanvasRenderer {
     const horizon = geom.horizon;
     const band = H - horizon;
     const squash = theme.water.squash;
-    const motion = waterMotion(theme, seedPhase, H, horizon, timeMs);
+    const motion = waterMotion(theme, seedPhase, H, horizon, timeMs, weatherWaveForce(this.weatherField));
     // One pillar per lit facade COLUMN (a column's mirrored lights merge
     // into a single streak on real water): it starts under the column's
     // lowest lit window and reaches past its highest one's mirror image.
@@ -1088,7 +1108,7 @@ export class CanvasRenderer {
     // harbor water reflects richer, noir water barely does (§9).
     const strength = theme.water.reflectionAlpha / 0.5;
     const seedPhase = (city.seed % 7) * 0.9;
-    const motion = waterMotion(theme, seedPhase, H, horizon, timeMs);
+    const motion = waterMotion(theme, seedPhase, H, horizon, timeMs, weatherWaveForce(this.weatherField));
     const canClip = typeof ctx.clip === "function" && typeof ctx.rect === "function";
     const bands = canClip ? reflectionBands(motion, squash, quality) : [];
     ctx.save();
@@ -1361,9 +1381,9 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawFog(ctx: any, field: WeatherField, W: number, H: number, passScale: number): void {
+  private drawFog(ctx: any, field: WeatherField, W: number, H: number, passScale: number, timeMs = 0, horizon = H * .78): void {
     for (const band of field.fogBands) {
-      const cy = band.y * H;
+      const cy = band.y * H + (horizon - H * .78) * .65 + H * band.drift * Math.sin(timeMs * .00035);
       const hh = band.h * H;
       const grad = ctx.createLinearGradient(0, cy - hh / 2, 0, cy + hh / 2);
       const a = (band.alpha * passScale).toFixed(3);
@@ -1379,68 +1399,60 @@ export class CanvasRenderer {
   }
 
   private drawWeather(
-    ctx: any,
-    city: City,
-    field: WeatherField,
-    geom: SceneGeom,
-    W: number,
-    H: number,
-    timeMs: number,
-    cam: CameraTransform,
+    ctx: any, city: City, field: WeatherField, geom: SceneGeom, W: number, H: number,
+    timeMs: number, cam: CameraTransform, pass: "far" | "front" | "all" = "all",
+    particles: ParticleScreen[] = weatherParticlesAt(field, timeMs, W, H),
   ): void {
-    const particles = weatherParticlesAt(field, timeMs, W, H);
     if (!particles.length) return;
-    // Match applyLayer's effective (possibly clamped) display transform.
     const t = layerTransform(cam, PARALLAX.display, W, H);
-    const displayRects = city.buildings
-      .filter((b) => b.isDisplay)
-      .map((b) => {
-        const r = geom.buildingRects.get(b.id)!;
-        return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
-      });
-    // Conservatively attenuate the WHOLE particle if any of its footprint
-    // can touch a facade. Include the stroke/dot edge and antialias fringe;
-    // an origin outside the facade does not imply a safe full-alpha stroke.
-    const overDisplay = (p: (typeof particles)[number]): boolean => {
-      const pad = p.radius + 1;
-      const minX = p.x - p.len * 0.1 - pad;
-      const maxX = p.x + pad;
-      const minY = p.y - pad;
-      const maxY = p.y + p.len + pad;
-      return displayRects.some((r) =>
-        minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
-    };
+    const displayRects = pass === "far" ? [] : city.buildings.filter(b => b.isDisplay).map(b => {
+      const r = geom.buildingRects.get(b.id)!;
+      return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
+    });
     const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
+    const rainStrokeWidth = (p: ParticleScreen) => p.depth === undefined
+      ? 1 : Math.max(.55, H / 540 * WEATHER_DEPTHS[p.depth].stroke);
+    // Include the actual drawn half-width/radius and an antialias fringe.
+    // Use the effective display transform, including on scaled exports.
+    const overDisplay = (p: ParticleScreen): boolean => {
+      const pad = (isRain ? rainStrokeWidth(p) / 2 : p.radius) + 1;
+      const minX = p.x - p.len * .1 - pad, maxX = p.x + pad;
+      const minY = p.y - pad, maxY = p.y + p.len + pad;
+      return displayRects.some(r => minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
+    };
+    const accept = (p: ParticleScreen) => pass === "all" || (pass === "far" ? p.depth === 0 : p.depth !== 0);
+    const rgb = ART_DIRECTION[this.theme.id].weatherRgb;
     if (isRain && typeof ctx.stroke === "function") {
-      // Pass 1: particles NOT over display buildings, at full weather alpha.
-      // Pass 2: particles over display buildings — half of them skipped,
-      // the rest stroked at the capped DISPLAY_WEATHER_ALPHA (§8.4), so
-      // rain can never veil the text at full strength.
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      particles.forEach((p) => {
-        if (overDisplay(p)) return;
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
-      });
-      const rainRgb = ART_DIRECTION[this.theme.id].weatherRgb;
-      const density = 0.35 + 0.65 * field.intensity;
-      ctx.strokeStyle = `rgba(${rainRgb},${(field.kind === "heavy-rain" ? 0.30 : 0.22) * density})`;
-      ctx.stroke();
-      ctx.beginPath();
+      // Six production paths; keep legacy 1px particles in separate buckets.
+      const buckets: ParticleScreen[][] = Array.from({ length: 8 }, () => []);
+      const density = .35 + .65 * field.intensity;
       particles.forEach((p, i) => {
-        if (!overDisplay(p) || i % 2 === 0) return;
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.len * 0.1, p.y + p.len);
-      });
-      ctx.strokeStyle = `rgba(${rainRgb},${(0.22 * DISPLAY_WEATHER_ALPHA * density).toFixed(3)})`;
-      ctx.stroke();
-    } else {
-      // snow: soft dots; over display buildings the alpha is capped (§8.4)
-      for (const p of particles) {
+        if (!accept(p)) return;
         const over = overDisplay(p);
-        ctx.globalAlpha = over ? p.alpha * DISPLAY_WEATHER_ALPHA : p.alpha;
-        ctx.fillStyle = "#f4f7ff";
+        if (over && i % 2 === 0) return;
+        buckets[(p.depth ?? 3) * 2 + (over ? 1 : 0)]!.push(p);
+      });
+      for (let i = 0; i < buckets.length; i++) {
+        const bucket = buckets[i]!;
+        if (!bucket.length) continue;
+        const first = bucket[0]!, legacy = first.depth === undefined;
+        const d = WEATHER_DEPTHS[first.depth ?? 2];
+        ctx.lineWidth = rainStrokeWidth(first);
+        const alpha = (i % 2 ? .22 * DISPLAY_WEATHER_ALPHA : field.kind === "heavy-rain" ? .30 : .22)
+          * density * (legacy ? 1 : d.opacity * WEATHER_STYLES[this.theme.id].opacity);
+        ctx.strokeStyle = `rgba(${rgb},${alpha})`;
+        ctx.beginPath();
+        for (const p of bucket) {
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.len * .1, p.y + p.len);
+        }
+        ctx.stroke();
+      }
+    } else if (!isRain) {
+      for (const p of particles) {
+        if (!accept(p)) continue;
+        ctx.globalAlpha = overDisplay(p) ? p.alpha * DISPLAY_WEATHER_ALPHA : p.alpha;
+        ctx.fillStyle = p.depth === 0 ? `rgb(${rgb})` : "#f4f7ff";
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
         ctx.fill();

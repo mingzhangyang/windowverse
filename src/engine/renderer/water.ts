@@ -17,15 +17,17 @@ export interface WaterMotion { horizon: number; band: number; height: number; pr
 /** A shared water-height field. Frequency falls and amplitude grows toward
  * the viewer; the waves are not aligned to facade columns or screen pixels.
  * A bounded 33-sample table is rebuilt from absolute time, never integrated. */
-export function waterMotion(theme: Theme, seedPhase: number, H: number, horizon: number, timeMs: number): WaterMotion {
+export function waterMotion(theme: Theme, seedPhase: number, H: number, horizon: number, timeMs: number, forcing = 0): WaterMotion {
   const p = WATER_PROFILES[theme.id], shifts = new Float32Array(WATER_STEPS + 1);
-  const t = timeMs * .001 * p.speed;
+  const rain = waterClamp01(forcing);
+  const roughness = p.roughness + (1 - p.roughness) * rain;
+  const t = timeMs * .001 * p.speed * (1 + .55 * rain);
   for (let i = 0; i <= WATER_STEPS; i++) {
     const d = i / WATER_STEPS;
     const phase = 10.8 * Math.log1p(4.5 * d);
     const wave = .70 * Math.sin(phase - 1.35 * t + seedPhase)
       + .30 * Math.sin(phase * 1.71 + .83 * t + seedPhase * 1.63);
-    shifts[i] = H * .018 * p.roughness * d * (.32 + .68 * d) * wave;
+    shifts[i] = H * .018 * roughness * d * (.32 + .68 * d) * wave;
   }
   return { horizon, band: Math.max(1, H - horizon), height: H, profile: p, shifts };
 }

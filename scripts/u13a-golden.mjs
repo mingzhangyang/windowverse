@@ -59,8 +59,19 @@ async function draw(runtime,cfg,shot,time,inspectLighting=false) {
     engine.renderAt(t);
     if(digest(raw(canvas))!==hash) throw Error("Seek is not deterministic: "+shot.key);
     const geom=engine.renderer.geom;
+    const camera=renderer.lastCameraClamp;
+    const active=renderer.textBounds(frame);
+    // Verify the effective display transform, not only the request.
+    let safeCamera=true;
+    if(active){
+      const cam=camera?.effective??engine.cameraAtTime(t);
+      const s=1+(cam.zoom-1)*.6,tx=cam.panX*shot.width*.6,ty=cam.panY*shot.height*.6;
+      const x=v=>shot.width/2+(v-shot.width/2)*s+tx;
+      const y=v=>geom.horizon+(v-geom.horizon)*s+ty;
+      safeCamera=x(active.minX)>=-.05&&x(active.maxX)<=shot.width+.05&&y(active.minY)>=-.05&&y(active.maxY)<=shot.height+.05;
+    }
     const sameCaches=skyCache===renderer.staticCache&&buildingCache===renderer.structureCache&&staticBuilds===renderer.stats.staticBuilds&&structureBuilds===renderer.stats.structureBuilds;
-    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
+    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
@@ -119,6 +130,7 @@ try {
   const skyTransition=baseVersion==="0.4.8"&&headVersion==="0.4.9";
   const lightingTransition=baseVersion==="0.4.9"&&headVersion==="0.4.10";
   const waterTransition=baseVersion==="0.4.10"&&headVersion==="0.4.11";
+  const motionTransition=baseVersion==="0.4.11"&&headVersion==="0.4.12";
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
@@ -128,8 +140,8 @@ try {
   ctx.fillStyle="#fff";ctx.font="18px sans-serif";ctx.fillText("Baseline "+baseSha.slice(0,7),245,25);ctx.fillText("Candidate "+headSha.slice(0,7),675,25);
   for (const [i,shot] of CASES.entries()) {
     const cfg=configFor(base,shot);
-    const a=await draw(base,cfg,shot,undefined,lightingTransition||waterTransition);
-    const b=await draw(head,cfg,shot,a.t,lightingTransition||waterTransition);
+    const a=await draw(base,cfg,shot,undefined,lightingTransition||waterTransition||motionTransition);
+    const b=await draw(head,cfg,shot,a.t,lightingTransition||waterTransition||motionTransition);
     let changed=0,maxDelta=0,changedBelowHorizon=0,changedAboveWater=0;
     const lowerRow=Math.ceil(a.projection.horizon)+2;
     // Display and water camera share vertical translation. Allow the small
@@ -169,7 +181,7 @@ try {
       failures++;console.error("U14b sky scope/projection/content violation: "+shot.key);
     }
     const sameFullLit=a.fullLitHash===b.fullLitHash;
-    const sameStaticLayer=(lightingTransition||waterTransition)?a.layers.skyHash===b.layers.skyHash:null;
+    const sameStaticLayer=(lightingTransition||waterTransition||motionTransition)?a.layers.skyHash===b.layers.skyHash:null;
     let changedStructurePixels=0,structureSupportMismatch=0;
     if(lightingTransition){
       const p=a.layers.structurePixels,q=b.layers.structurePixels;
@@ -191,6 +203,18 @@ try {
         failures++;console.error("U14d water scope/projection/content violation: "+shot.key);
       }
     }
+    if(motionTransition){
+      const p=a.layers.structurePixels,q=b.layers.structurePixels;
+      for(let j=0;j<p.length;j+=4)if(p[j]!==q[j]||p[j+1]!==q[j+1]||p[j+2]!==q[j+2]||p[j+3]!==q[j+3])changedStructurePixels++;
+      const fixedControl=shot.id==="firework-hold"&&shot.camera==="fixed"&&shot.weather==="clear"&&!shot.lowMotion;
+      const expectWeatherChange=b.weather.kind!=="clear"||b.reducedMotion;
+      const requested=b.camera?.requested;
+      const identity=!b.reducedMotion||(requested?.zoom===1&&requested.panX===0&&requested.panY===0);
+      if((fixedControl&&changed)||(expectWeatherChange&&!changed)||changedStructurePixels||!sameStaticLayer||!a.sameCaches||!b.sameCaches||
+        !sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFullLit||!sameFirework||!samePhase||!sameProjection||!b.safeCamera||!identity){
+        failures++;console.error("U14e weather/camera scope or content violation: "+shot.key);
+      }
+    }
     if(affectedTheme){
       const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
@@ -205,7 +229,7 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCaches:a.sameCaches&&b.sameCaches,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
       baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
@@ -216,7 +240,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");

@@ -57,7 +57,7 @@ import {
 } from "./renderer/renderer";
 import type { CanvasLike } from "./renderer/canvasFactory";
 import { getTheme, type Theme } from "./themes/themes";
-import { cameraAt, isCameraMode, type CameraTransform } from "./renderer/camera";
+import { cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 
@@ -134,6 +134,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   private loadRevision = 0;
   private hushPulsesSafe = false;
   private minimumTextMean = 1;
+  private cameraEnvelope: Bounds | null = null;
 
   constructor(canvas?: CanvasLike) {
     if (canvas) this.renderer = new CanvasRenderer(canvas);
@@ -200,6 +201,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   /** camera transform at a show time (§8.6): config mode wins; "auto" or
    *  an unknown value defers to the theme's camera default */
   cameraAtTime(timeMs: number): CameraTransform {
+    if (this.reducedMotion) return { ...IDENTITY_CAMERA };
     const theme = this.theme;
     const mode = this.config && isCameraMode(this.config.camera.mode)
       ? this.config.camera.mode
@@ -389,6 +391,16 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.minimumTextMean = Math.min(...units.map(unitTextMean));
     this.autoFallbackNote = notes.join(" · ");
     this.skyFallbackWords = [...new Set(skyWords)];
+    // Compute once in world coordinates so resizing/exporting projects
+    // the same authored envelope through the actual stage lens.
+    const extent = this.textExtent(true);
+    const lens = sceneProjection(this.city!, aspect, 1, theme.water.band);
+    this.cameraEnvelope = extent ? {
+      minX: (extent.left * aspect - lens.offsetX) / lens.scaleX,
+      maxX: (extent.right * aspect - lens.offsetX) / lens.scaleX,
+      minY: (lens.horizon - extent.bottom) / lens.scaleY,
+      maxY: (lens.horizon - extent.top) / lens.scaleY,
+    } : null;
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
   }
 
@@ -400,7 +412,7 @@ export class CityLightEngineImpl implements CityLightEngine {
    *  (all pages). The recipient view keeps its chrome outside this band.
    *  The renderer's geometry is proportional to the canvas height, so the
    *  result holds at every canvas size. Null before a show is loaded. */
-  textExtent(): { top: number; bottom: number; left: number; right: number } | null {
+  textExtent(unclamped = false): { top: number; bottom: number; left: number; right: number } | null {
     const city = this.city;
     if (!city || !this.config || !this.units.length) return null;
     // Recipient chrome uses exactly the same normalized lens as the stage.
@@ -442,7 +454,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     }
     if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
     if (!Number.isFinite(left) || !Number.isFinite(right)) { left = 0; right = 1; }
-    return { top: Math.max(0, top), bottom: Math.min(1, bottom), left: Math.max(0, left), right: Math.min(1, right) };
+    return unclamped ? { top, bottom, left, right } : { top: Math.max(0, top), bottom: Math.min(1, bottom), left: Math.max(0, left), right: Math.min(1, right) };
   }
 
   /** Lightweight transport lookup (no frame computation). */
@@ -556,6 +568,8 @@ export class CityLightEngineImpl implements CityLightEngine {
         timeMs,
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
+        cameraEnvelope: this.cameraEnvelope,
+        reducedMotion: this.reducedMotion,
         theme: theme.id,
         weather: this.effectiveWeather,
         bloom: theme.post.bloom * (0.35 + 0.65 * this.config.lighting.glow),
