@@ -11,12 +11,12 @@ interface LightProfile {
 // Celestial themes use the actual moon X; the overcast themes use a broad
 // off-axis city key. The direction is expressed in normalized screen space.
 export const LIGHTING_PROFILES: Readonly<Record<Theme["id"], LightProfile>> = {
-  "midnight-gold": { keyX: .82, key: "#b3b9cf", sky: "#29425f", bounce: "#ad794b", exposure: .12, fill: .10, floor: .065, contrast: .22, spill: .82 },
-  "neon-future": { keyX: .20, key: "#77b9cf", sky: "#28345b", bounce: "#9f487c", exposure: .11, fill: .10, floor: .065, contrast: .25, spill: .76 },
-  "moonlit-city": { keyX: .68, key: "#c4d3e8", sky: "#34465e", bounce: "#526581", exposure: .14, fill: .09, floor: .035, contrast: .24, spill: .80 },
-  "winter-letter": { keyX: .20, key: "#bcc8db", sky: "#48536a", bounce: "#c08b66", exposure: .09, fill: .11, floor: .075, contrast: .14, spill: .88 },
-  "harbor-lights": { keyX: .15, key: "#a1c4ce", sky: "#244756", bounce: "#af8251", exposure: .10, fill: .10, floor: .065, contrast: .24, spill: .78 },
-  "minimal-noir": { keyX: .78, key: "#aaaaaa", sky: "#161616", bounce: "#111111", exposure: .035, fill: .035, floor: 0, contrast: .30, spill: .65 },
+  "midnight-gold": { keyX: .82, key: "#c6bfae", sky: "#304862", bounce: "#b78757", exposure: .12, fill: .10, floor: .065, contrast: .22, spill: .82 },
+  "neon-future": { keyX: .20, key: "#91c2ce", sky: "#383855", bounce: "#9b648b", exposure: .11, fill: .10, floor: .065, contrast: .25, spill: .76 },
+  "moonlit-city": { keyX: .68, key: "#d0dce7", sky: "#40546a", bounce: "#62778c", exposure: .14, fill: .09, floor: .035, contrast: .24, spill: .80 },
+  "winter-letter": { keyX: .20, key: "#d1cad0", sky: "#536079", bounce: "#c69572", exposure: .09, fill: .11, floor: .075, contrast: .14, spill: .88 },
+  "harbor-lights": { keyX: .15, key: "#b4ceca", sky: "#33585d", bounce: "#ba905b", exposure: .10, fill: .10, floor: .065, contrast: .24, spill: .78 },
+  "minimal-noir": { keyX: .78, key: "#aaaaaa", sky: "#181818", bounce: "#111111", exposure: .035, fill: .035, floor: 0, contrast: .30, spill: .65 },
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -71,7 +71,7 @@ export function facadeSheen(ctx: CanvasRenderingContext2D, x: number, top: numbe
 export function noirLight(center: number, display: boolean, monolith: boolean) {
   const reach = 1 / (1 + 3 * Math.pow(LIGHTING_PROFILES["minimal-noir"].keyX - center, 2));
   const gray = (n: number) => { const h = Math.round(n).toString(16).padStart(2, "0"); return `#${h}${h}${h}`; };
-  return { body: gray(display ? 12 + 4 * reach : monolith ? 6 + 3 * reach : 8 + 2 * reach),
+  return { body: gray(display ? 14 + 5 * reach : monolith ? 7 + 4 * reach : 9 + 3 * reach),
     plane: gray(18 + 9 * reach), accent: gray(23 + 5 * reach) };
 }
 

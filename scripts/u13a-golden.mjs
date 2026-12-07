@@ -23,6 +23,9 @@ const headSha=git("rev-parse","HEAD");
 const tmp=mkdtempSync(join(tmpdir(),"skyletter-u13a-"));
 const baseRoot=join(tmp,"base");
 const referenceRoot=join(tmp,"reference");
+// The final U14 review compares against the actual pre-U14 main, not the performance reference.
+const U14_ENTRY_SHA="c8217c6c3463b149cffb0b0169eff999f55abea9";
+const u14Root=join(tmp,"u14-entry");
 mkdirSync(output,{recursive:true});
 const entry = 'export {CityLightEngineImpl} from "./src/engine/engine.ts";\n'+
  'export {createDefaultShowConfig} from "./src/engine/config/showConfig.ts";\n'+
@@ -70,8 +73,21 @@ async function draw(runtime,cfg,shot,time,inspectLighting=false) {
       const y=v=>geom.horizon+(v-geom.horizon)*s+ty;
       safeCamera=x(active.minX)>=-.05&&x(active.maxX)<=shot.width+.05&&y(active.minY)>=-.05&&y(active.maxY)<=shot.height+.05;
     }
+    // Sample actual composited text centers at the effective display transform.
+    // This is a visibility guard, not a substitute for human contrast review.
+    let textLuma=0,textSamples=0;
+    const cam=camera?.effective??engine.cameraAtTime(t),scale=1+(cam.zoom-1)*.6;
+    for(const [key,lit] of frame.lit){
+      if(!lit.isText)continue;
+      const g=geom.winGeom.get(key);if(!g)continue;
+      const x=Math.max(0,Math.min(shot.width-1,Math.round(shot.width/2+(g.x+g.w/2-shot.width/2)*scale+cam.panX*shot.width*.6)));
+      const y=Math.max(0,Math.min(shot.height-1,Math.round(geom.horizon+(g.y+g.h/2-geom.horizon)*scale+cam.panY*shot.height*.6)));
+      const j=(y*shot.width+x)*4;
+      textLuma+=.2126*pixels[j]+.7152*pixels[j+1]+.0722*pixels[j+2];textSamples++;
+    }
+    const textMean=textSamples?textLuma/textSamples:null;
     const sameCaches=skyCache===renderer.staticCache&&buildingCache===renderer.structureCache&&staticBuilds===renderer.stats.staticBuilds&&structureBuilds===renderer.stats.structureBuilds;
-    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
+    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,textMean,textSamples,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
@@ -131,6 +147,24 @@ try {
   const lightingTransition=baseVersion==="0.4.9"&&headVersion==="0.4.10";
   const waterTransition=baseVersion==="0.4.10"&&headVersion==="0.4.11";
   const motionTransition=baseVersion==="0.4.11"&&headVersion==="0.4.12";
+  const gradeTransition=baseVersion==="0.4.12"&&headVersion==="0.4.13";
+  let u14Entry=null,cumulativeSheet=null,cumulativeCtx=null;
+  const cumulativeRows=[];
+  if(gradeTransition){
+    try { git("cat-file","-e",U14_ENTRY_SHA+"^{commit}"); }
+    catch { git("fetch","--no-tags","origin",U14_ENTRY_SHA); }
+    git("worktree","add","--detach",u14Root,U14_ENTRY_SHA);
+    symlinkSync(join(root,"node_modules"),join(u14Root,"node_modules"),"dir");
+    await bundle(u14Root,join(tmp,"u14-entry.mjs"),"node");
+    u14Entry=await import(pathToFileURL(join(tmp,"u14-entry.mjs")).href);
+    u14Entry.setCanvasFactory(createCanvas);
+    if(u14Entry.createDefaultShowConfig().rendererVersion!=="0.4.6")throw Error("Unexpected U14 entry renderer");
+    cumulativeSheet=createCanvas(1200,CASES.length*180+40);cumulativeCtx=cumulativeSheet.getContext("2d");
+    cumulativeCtx.fillStyle="#10151d";cumulativeCtx.fillRect(0,0,cumulativeSheet.width,cumulativeSheet.height);
+    cumulativeCtx.fillStyle="#fff";cumulativeCtx.font="18px sans-serif";
+    cumulativeCtx.fillText("Before U14 "+U14_ENTRY_SHA.slice(0,7),245,25);cumulativeCtx.fillText("U14f "+headSha.slice(0,7),675,25);
+    mkdirSync(join(output,"u14-entry"),{recursive:true});
+  }
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
@@ -140,8 +174,8 @@ try {
   ctx.fillStyle="#fff";ctx.font="18px sans-serif";ctx.fillText("Baseline "+baseSha.slice(0,7),245,25);ctx.fillText("Candidate "+headSha.slice(0,7),675,25);
   for (const [i,shot] of CASES.entries()) {
     const cfg=configFor(base,shot);
-    const a=await draw(base,cfg,shot,undefined,lightingTransition||waterTransition||motionTransition);
-    const b=await draw(head,cfg,shot,a.t,lightingTransition||waterTransition||motionTransition);
+    const a=await draw(base,cfg,shot,undefined,lightingTransition||waterTransition||motionTransition||gradeTransition);
+    const b=await draw(head,cfg,shot,a.t,lightingTransition||waterTransition||motionTransition||gradeTransition);
     let changed=0,maxDelta=0,changedBelowHorizon=0,changedAboveWater=0;
     const lowerRow=Math.ceil(a.projection.horizon)+2;
     // Display and water camera share vertical translation. Allow the small
@@ -181,7 +215,7 @@ try {
       failures++;console.error("U14b sky scope/projection/content violation: "+shot.key);
     }
     const sameFullLit=a.fullLitHash===b.fullLitHash;
-    const sameStaticLayer=(lightingTransition||waterTransition||motionTransition)?a.layers.skyHash===b.layers.skyHash:null;
+    const sameStaticLayer=(lightingTransition||waterTransition||motionTransition||gradeTransition)?a.layers.skyHash===b.layers.skyHash:null;
     let changedStructurePixels=0,structureSupportMismatch=0;
     if(lightingTransition){
       const p=a.layers.structurePixels,q=b.layers.structurePixels;
@@ -215,6 +249,39 @@ try {
         failures++;console.error("U14e weather/camera scope or content violation: "+shot.key);
       }
     }
+    const sameCamera=jsonHash(a.camera)===jsonHash(b.camera);
+    const textLumaRatio=a.textMean===null||a.textMean===0?null:b.textMean/a.textMean;
+    if(gradeTransition){
+      const p=a.layers.structurePixels,q=b.layers.structurePixels;
+      for(let j=0;j<p.length;j+=4){
+        if(p[j]!==q[j]||p[j+1]!==q[j+1]||p[j+2]!==q[j+2]||p[j+3]!==q[j+3])changedStructurePixels++;
+        if(strongAlphaSupportChanged(p[j+3],q[j+3]))structureSupportMismatch++;
+      }
+      if(!changed||sameStaticLayer||!changedStructurePixels||structureSupportMismatch||!a.sameCaches||!b.sameCaches||
+        !sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFullLit||!sameFirework||!samePhase||!sameProjection||!sameCamera||!b.safeCamera||
+        a.textSamples!==b.textSamples||(textLumaRatio!==null&&textLumaRatio<.98)){
+        failures++;console.error("U14f grading scope/visibility violation: "+shot.key);
+      }
+      // The whole U14 programme may change projection/camera; not its authored city or message.
+      const original=await draw(u14Entry,cfg,shot,a.t);
+      const equal={
+        city:original.cityHash===b.cityHash,mapping:original.mappingHash===b.mappingHash,
+        time:original.resolved===b.resolved&&original.durationMs===b.durationMs,
+        content:original.textWindows===b.textWindows&&original.fireworkSparks===b.fireworkSparks,
+        text:original.textHash===b.textHash,fullLit:original.fullLitHash===b.fullLitHash,
+        firework:original.fireworkHash===b.fireworkHash,phase:original.actualPhase===b.actualPhase,
+      };
+      if(!Object.values(equal).every(Boolean)||!b.safeCamera||!original.sameCaches){
+        failures++;console.error("U14 cumulative semantic violation: "+shot.key);
+      }
+      const y=40+i*180;
+      cumulativeCtx.fillStyle="#fff";cumulativeCtx.font="14px sans-serif";
+      cumulativeCtx.fillText(shot.theme,12,y+28);cumulativeCtx.fillText(shot.id,12,y+48);
+      thumb(original.canvas,cumulativeCtx,200,y,420,168);thumb(b.canvas,cumulativeCtx,630,y,420,168);
+      png(join(output,"u14-entry",shot.key+".png"),original.canvas);
+      cumulativeRows.push({...shot,timeMs:a.t,beforeHash:original.hash,afterHash:b.hash,equal,
+        beforeTextMean:original.textMean,afterTextMean:b.textMean,candidateSafeCamera:b.safeCamera});
+    }
     if(affectedTheme){
       const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
@@ -229,9 +296,16 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
       baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
+  }
+  if(gradeTransition){
+    png(join(output,"u14-cumulative-contact-sheet.png"),cumulativeSheet);
+    const gc=cumulativeCtx,gray=gc.getImageData(0,0,cumulativeSheet.width,cumulativeSheet.height);
+    for(let i=0;i<gray.data.length;i+=4){const v=Math.round(.2126*gray.data[i]+.7152*gray.data[i+1]+.0722*gray.data[i+2]);gray.data[i]=gray.data[i+1]=gray.data[i+2]=v;}
+    gc.putImageData(gray,0,0);png(join(output,"u14-cumulative-contact-sheet-gray.png"),cumulativeSheet);
+    writeFileSync(join(output,"u14-cumulative-report.json"),JSON.stringify({entrySha:U14_ENTRY_SHA,headSha,rows:cumulativeRows},null,2)+"\n");
   }
   png(join(output,"contact-sheet.png"),sheet);
   // Same actual rendered frames, same sizing; only luminance changes.
@@ -240,7 +314,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,gradeTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");
@@ -272,6 +346,7 @@ try {
   console.log("U13a: "+rows.length+" cases, "+failures+" strict failures. "+output);
   if(failures)process.exitCode=1;
 } finally {
+  if(existsSync(u14Root))git("worktree","remove","--force",u14Root);
   if(existsSync(referenceRoot))git("worktree","remove","--force",referenceRoot);
   if(existsSync(baseRoot))git("worktree","remove","--force",baseRoot);
   rmSync(tmp,{recursive:true,force:true});
