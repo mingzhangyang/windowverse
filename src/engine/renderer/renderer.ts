@@ -1409,31 +1409,35 @@ export class CanvasRenderer {
       const r = geom.buildingRects.get(b.id)!;
       return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
     });
-    // Conservative whole footprint against the effective display transform.
+    const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
+    const rainStrokeWidth = (p: ParticleScreen) => p.depth === undefined
+      ? 1 : Math.max(.55, H / 540 * WEATHER_DEPTHS[p.depth].stroke);
+    // Include the actual drawn half-width/radius and an antialias fringe.
+    // Use the effective display transform, including on scaled exports.
     const overDisplay = (p: ParticleScreen): boolean => {
-      const pad = p.radius + 1;
+      const pad = (isRain ? rainStrokeWidth(p) / 2 : p.radius) + 1;
       const minX = p.x - p.len * .1 - pad, maxX = p.x + pad;
       const minY = p.y - pad, maxY = p.y + p.len + pad;
       return displayRects.some(r => minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
     };
     const accept = (p: ParticleScreen) => pass === "all" || (pass === "far" ? p.depth === 0 : p.depth !== 0);
-    const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
     const rgb = ART_DIRECTION[this.theme.id].weatherRgb;
     if (isRain && typeof ctx.stroke === "function") {
-      // At most six batched paths, not a stroke per drop.
-      const buckets: ParticleScreen[][] = Array.from({ length: 6 }, () => []);
+      // Six production paths; keep legacy 1px particles in separate buckets.
+      const buckets: ParticleScreen[][] = Array.from({ length: 8 }, () => []);
       const density = .35 + .65 * field.intensity;
       particles.forEach((p, i) => {
         if (!accept(p)) return;
         const over = overDisplay(p);
         if (over && i % 2 === 0) return;
-        buckets[(p.depth ?? 2) * 2 + (over ? 1 : 0)]!.push(p);
+        buckets[(p.depth ?? 3) * 2 + (over ? 1 : 0)]!.push(p);
       });
       for (let i = 0; i < buckets.length; i++) {
         const bucket = buckets[i]!;
         if (!bucket.length) continue;
-        const d = WEATHER_DEPTHS[Math.floor(i / 2)]!, legacy = bucket[0]!.depth === undefined;
-        ctx.lineWidth = legacy ? 1 : Math.max(.55, H / 540 * d.stroke);
+        const first = bucket[0]!, legacy = first.depth === undefined;
+        const d = WEATHER_DEPTHS[first.depth ?? 2];
+        ctx.lineWidth = rainStrokeWidth(first);
         const alpha = (i % 2 ? .22 * DISPLAY_WEATHER_ALPHA : field.kind === "heavy-rain" ? .30 : .22)
           * density * (legacy ? 1 : d.opacity * WEATHER_STYLES[this.theme.id].opacity);
         ctx.strokeStyle = `rgba(${rgb},${alpha})`;
