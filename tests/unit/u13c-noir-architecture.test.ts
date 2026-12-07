@@ -18,7 +18,11 @@ describe("U13c-5 Minimal Noir", () => {
       const plain=gen.generate(seed,18,layout,matrixSize,aspect,{minDisplayCols:24});
       const noir=gen.generate(seed,18,layout,matrixSize,aspect,{minDisplayCols:24,theme:"minimal-noir"});
       expect(gen.generate(seed,18,layout,matrixSize,aspect,{minDisplayCols:24,theme:"minimal-noir"})).toEqual(noir);
-      expect(gen.generate(seed,18,layout,matrixSize,aspect,{minDisplayCols:24,theme:"midnight-gold"})).toEqual(plain);
+      // Midnight Gold now has its own architecture; verify theme isolation
+      // against it instead of expecting an explicitly themed city to be legacy.
+      const gold=gen.generate(seed,18,layout,matrixSize,aspect,{minDisplayCols:24,theme:"midnight-gold"});
+      expect(gold.buildings.every(b=>b.noirVolume===undefined)).toBe(true);
+      expect(gold.buildings.filter(b=>b.isDisplay)).toEqual(plain.buildings.filter(b=>b.isDisplay));
       expect([noir.worldWidth,noir.worldHeight,noir.foreground]).toEqual([plain.worldWidth,plain.worldHeight,plain.foreground]);
       expect(noir.buildings.length).toBe(plain.buildings.length);
       const anchors=selectNoirMonoliths(plain.buildings);

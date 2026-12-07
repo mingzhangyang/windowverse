@@ -16,7 +16,11 @@ describe("U13c-3 Moonlit City architecture", () => {
       const gen=new CityGenerator(), plain=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24});
       const moonlit=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"moonlit-city"});
       expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"moonlit-city"})).toEqual(moonlit);
-      expect(gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"})).toEqual(plain);
+      // Midnight Gold now has its own architecture; verify theme isolation
+      // against it instead of expecting an explicitly themed city to be legacy.
+      const gold=gen.generate(seed,18,layout,16,aspect,{minDisplayCols:24,theme:"midnight-gold"});
+      expect(gold.buildings.every(b=>b.moonlitRoof===undefined)).toBe(true);
+      expect(gold.buildings.filter(b=>b.isDisplay)).toEqual(plain.buildings.filter(b=>b.isDisplay));
       expect([moonlit.worldWidth,moonlit.worldHeight,moonlit.foreground]).toEqual([plain.worldWidth,plain.worldHeight,plain.foreground]);
       expect(moonlit.buildings.length).toBe(plain.buildings.length);
       for(const [i,b] of moonlit.buildings.entries()){

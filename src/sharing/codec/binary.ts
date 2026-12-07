@@ -38,7 +38,7 @@ const HOLDS = ["static", "breathe", "gradient-flow", "twinkle", "heartbeat", "co
 const EXITS = ["fade", "random-dissolve", "reverse-scan", "gravity-fall", "ripple-contract", "particle-disintegrate", "layer-off", "morph"];
 const SCROLL = ["rtl", "ltr", "btt", "ttb"];
 const ASPECTS = ["16:9", "9:16", "1:1", "4:5"];
-const VERSIONS = ["0.4.0", "embedded-16-v1", "0.4.1", "0.4.2", "0.4.3", "0.4.4", "0.4.5"];
+const VERSIONS = ["0.4.0", "embedded-16-v1", "0.4.1", "0.4.2", "0.4.3", "0.4.4", "0.4.5", "0.4.6"];
 const LATIN = ["letter", "word"];
 
 class Writer {
