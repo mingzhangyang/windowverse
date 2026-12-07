@@ -59,7 +59,11 @@ describe("U14b atmospheric sky",()=>{
         // The directional phase remains on the original celestial position,
         // with no circular sticker or lighting outside the disk.
         expect(sample(mx,my+r*4)[3]).toBeLessThan(220);
-        if(theme.id==="moonlit-city")expect(lit[0]+lit[1]+lit[2]).toBeGreaterThan(shade[0]+shade[1]+shade[2]);
+        if(theme.id==="moonlit-city"){
+          // A 1x1 ImageData sample contains exactly one RGBA pixel.
+          expect(lit).toHaveLength(4);expect(shade).toHaveLength(4);
+          expect(lit[0]!+lit[1]!+lit[2]!).toBeGreaterThan(shade[0]!+shade[1]!+shade[2]!);
+        }
       }else expect(sample(mx,my)[3]).toBeLessThan(220);
     }
   });
