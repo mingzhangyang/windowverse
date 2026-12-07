@@ -5,9 +5,9 @@ import {Player} from "../../src/app/player";
 import {CityLightEngineImpl} from "../../src/engine/engine";
 import {CanvasRenderer} from "../../src/engine/renderer/renderer";
 import {CityGenerator} from "../../src/engine/city/city";
+import {getTheme} from "../../src/engine/themes/themes";
 import type {MapResult} from "../../src/engine/mapping/mapper";
 import { classicShowConfig } from "./classicShow";
-import {getTheme} from "../../src/engine/themes/themes";
 const rawLink=(value:unknown)=>"raw."+btoa(Array.from(new TextEncoder().encode(JSON.stringify(value)),b=>String.fromCharCode(b)).join("")).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 describe("share trust boundary",()=>{
@@ -91,19 +91,17 @@ it("reflects roof and ground rows in reverse order with attenuated light and glo
  expect(lit[2]!.alpha).toBeCloseTo(lit[0]!.alpha*0.6);expect(lit[3]!.alpha).toBeCloseTo(lit[1]!.alpha*0.6);
  expect(glows[2]!.alpha).toBeCloseTo(glows[0]!.alpha*0.55/0.85);expect(glows[3]!.alpha).toBeCloseTo(glows[1]!.alpha*0.55/0.85);
 });
-it("far skyline draws positive bounded rectangles for extreme and fractional seeds",()=>{
+it.each(["midnight-gold","minimal-noir"] as const)("far skyline draws positive bounded rectangles for extreme and fractional seeds (%s)",(themeId)=>{
+ const theme=getTheme(themeId);
  for(const seed of [-1e30,-0.5,Number.MAX_VALUE,-Number.MAX_VALUE]){
   const layers:ReturnType<typeof fakeCanvas>[]=[];
   vi.stubGlobal("document",{createElement:()=>{const f=fakeCanvas();layers.push(f);return f.canvas;}});
-  const renderer=new CanvasRenderer(fakeCanvas().canvas);renderer.setScene(new CityGenerator().generate(seed,3));
-  // The near horizon tier now paints with a gradient rather than a solid
-  // midnight-gold silhouette. Match its distinct pair of upper color stops,
-  // not unrelated sky, water, mist or lamp fills.
-  // Read the theme's graded far-skyline color rather than pinning a palette value.
-  const far=getTheme("midnight-gold").farSkyline;
+  const renderer=new CanvasRenderer(fakeCanvas().canvas);renderer.setScene(new CityGenerator().generate(seed,3),theme.id);
+  // Identify the near horizon tier by its two theme-specific upper stops,
+  // not a frozen palette or unrelated sky, water, mist or lamp fills.
   const near=layers.flatMap(l=>l.fills).filter(({style})=>typeof style!=="string"&&
-   style.stops.length===3&&style.stops[0]?.offset===0&&style.stops[0]?.color===far&&
-   style.stops[1]?.offset===0.55&&style.stops[1]?.color===far&&style.stops[2]?.offset===1);
+   style.stops.length===3&&style.stops[0]?.offset===0&&style.stops[0]?.color===theme.farSkyline&&
+   style.stops[1]?.offset===0.55&&style.stops[1]?.color===theme.farSkyline&&style.stops[2]?.offset===1);
   expect(near.length).toBeGreaterThan(0);expect(near.length).toBeLessThan(100);
   expect(near.every(f=>f.w>0&&f.h>0&&[f.x,f.y,f.w,f.h].every(Number.isFinite))).toBe(true);
  }

@@ -2,7 +2,7 @@
 
 **结论：工程验收通过，遗留问题已逐条裁定；仍有 1 项累计性能成本需要评审明确批准，以及无法由代理完成的人工/真机关卡。** 本报告不是自评美术分数，也不把 U14 勾为完成；最终 U14 验收按 [U14 计划](U14-CINEMATOGRAPHY.md) 仍需人工盲评和真机记录。
 
-- 被验收代码：分支 `claude/youthful-franklin-33aj5a` = 未合并的 U14f 候选（[#41](https://github.com/mingzhangyang/windowverse/pull/41)，`a465e5a`）+ 本次修正。渲染器 0.4.13，share-wire ID 15（未改动）。
+- 被验收代码（合并前）：分支 `claude/youthful-franklin-33aj5a` = 未合并的 U14f 候选（[#41](https://github.com/mingzhangyang/windowverse/pull/41)，`a465e5a`）+ 本次修正。渲染器 0.4.13，share-wire ID 15（未改动）。
 - 对照：main `d5f99ff`（U14e 合并后，0.4.12）；U14 入口 `c8217c6`（0.4.6）；冻结的 U13a 性能参照 `2769765`（未改动）。
 - 证据图：[彩色](../assets/art-of-light/u14-acceptance-color.jpg) · [灰度](../assets/art-of-light/u14-acceptance-gray.jpg)（六主题 × word-hold / mixed-scroll；列：U14 入口 → main → U14 最终版。由真实引擎 + @napi-rs/canvas 渲染，非概念图）。
 
@@ -14,7 +14,9 @@
 ### 1.2 美术回归：U14f 调色削弱了文字与立面的局部分离（已修复）
 #41 新增的原生本地文字分离守卫在本地完整运行中 **15/42 失败**：Moonlit、Winter、Harbor 各 5 个文字场景，p90 损失 1.19–1.98（上限 1.0），且有严重单窗损失（例如 Winter word-hold `b3:8:5` 分离度 18.9 → 5.9）。原因：U14f 把这三个主题的立面材质亮度提高了 +40% ~ +66% luma（如 Winter concrete `#26222a`→`#48373a`），使暗立面与亮字之间的距离缩小。
 
-修复：保留 U14f 的色相方向（青铜金、柔和霓虹、银蓝、玫瑰暖砖、海港灰绿），只把各材质 top/bottom 的亮度限制在调色前 luma 的 1.15 倍以内（只降不升）；Midnight Gold、Neon Future 同样处理以留出余量（Neon mixed-scroll 原本 p90=0.99，贴近上限）。Noir 未动。天空、水面、灯光、文字发光、几何、相机、缓存结构均未改动。
+> **合并说明：** #41 最终合并时采用了另一种修复（Moonlit/Winter/Harbor 材质与灯光整体压暗，Gold/Neon 保留原 U14f 值），以 main `710048c` 为准；下文的 1.15 倍亮度上限方案已被替代，保留作为分析记录。立面亮度上限单元测试仍保留，main 的取值满足它。
+
+本分支当时的修复：保留 U14f 的色相方向（青铜金、柔和霓虹、银蓝、玫瑰暖砖、海港灰绿），只把各材质 top/bottom 的亮度限制在调色前 luma 的 1.15 倍以内（只降不升）；Midnight Gold、Neon Future 同样处理以留出余量（Neon mixed-scroll 原本 p90=0.99，贴近上限）。Noir 未动。天空、水面、灯光、文字发光、几何、相机、缓存结构均未改动。
 
 | 检查（0.4.12 → 0.4.13，42 场景） | 修复前 | 修复后 |
 | --- | --- | --- |
