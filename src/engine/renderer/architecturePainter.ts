@@ -55,7 +55,7 @@ export class ArchitecturePainter {
       const mat = theme.materials[material];
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
-        ? { x: b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
+        ? { x: geom.offsetX + b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
         : undefined;
       if (theme.silhouette) {
         // Minimal Noir: pure rectangular volumes, one secondary plane,

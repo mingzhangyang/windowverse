@@ -2,6 +2,7 @@ import type { Building, City } from "../city/city";
 import type { Theme } from "../themes/themes";
 import { ART_DIRECTION } from "../themes/artDirection";
 import { depthHaze } from "./cinematography";
+import { sceneProjection } from "./composition";
 
 /** U12 aerial perspective: haze alpha for one building. Display towers
  *  (nearest, carrying the message) get none; mid-ground towers get more the
@@ -22,6 +23,10 @@ export interface SceneGeom {
   scaleX: number;
   scaleY: number;
   horizon: number;
+  /** Common centered lens offset; all world-space X coordinates include it. */
+  offsetX: number;
+  compact: boolean;
+  framing: number;
   winGeom: Map<string, ScreenWin>;
   buildingRects: Map<string, { x: number; top: number; w: number; h: number }>;
   /** U12: haze alpha per building (0 for display towers) */
@@ -29,14 +34,13 @@ export interface SceneGeom {
 }
 
 export function computeSceneGeometry(city: City, W: number, H: number, theme: Theme): SceneGeom {
-    const horizon = H * (1 - theme.water.band);
-    const scaleX = W / city.worldWidth;
-    const scaleY = (H * 0.74) / city.worldHeight;
+    const projection = sceneProjection(city, W, H, theme.water.band);
+    const { scaleX, scaleY, horizon, offsetX } = projection;
     const winGeom = new Map<string, ScreenWin>();
     const buildingRects = new Map<string, { x: number; top: number; w: number; h: number }>();
     const haze = new Map<string, number>();
     for (const b of city.buildings) {
-      const bx = b.x * scaleX;
+      const bx = offsetX + b.x * scaleX;
       const bw = b.width * scaleX;
       const bh = b.height * scaleY;
       const top = horizon - bh;
@@ -55,5 +59,5 @@ export function computeSceneGeometry(city: City, W: number, H: number, theme: Th
         });
       }
     }
-    return { scaleX, scaleY, horizon, winGeom, buildingRects, haze };
+    return { ...projection, winGeom, buildingRects, haze };
 }

@@ -51,12 +51,31 @@ async function draw(runtime,cfg,shot,time) {
     engine.renderAt(Math.max(0,t-311));
     engine.renderAt(t);
     if(digest(raw(canvas))!==hash) throw Error("Seek is not deterministic: "+shot.key);
+    const geom=engine.renderer.geom;
     return {canvas,pixels,hash,resolved,t, durationMs:engine.durationMs,
+      projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
       textHash:jsonHash([...frame.lit].filter(([,w])=>w.isText)),fireworkHash:jsonHash(frame.firework??null),
       actualPhase:engine.transportAt(t)?.phase};
   } finally {engine.destroy();}
+}
+// Explicit pixel-space scope independent of the production projection helper.
+// City, mapping and animation are compared separately below.
+function framingMatches(a,b,shot) {
+  const k=1-0.18*Math.max(0,Math.min(1,(1.24-shot.width/shot.height)/(1.24-9/16)));
+  const close=(x,y)=>Math.abs(x-y)<1e-6;
+  if(!close(b.scaleX,a.scaleX*k)||!close(b.scaleY,a.scaleY*k)||
+     !close(b.offsetX,shot.width*(1-k)/2)||!close(a.horizon,b.horizon)||
+     a.windows.size!==b.windows.size)return false;
+  for(const [key,p] of a.windows){
+    const q=b.windows.get(key);
+    if(!q||!close(q.x,shot.width/2+(p.x-shot.width/2)*k)||
+       !close(q.y,a.horizon+(p.y-a.horizon)*k)||
+       !close(q.w,Math.max(1,p.w*k))||!close(q.h,Math.max(1,p.h*k))||
+       !close(q.fade,p.fade))return false;
+  }
+  return true;
 }
 function thumb(canvas,ctx,x,y,w,h) {
   const scale=Math.min(w/canvas.width,h/canvas.height);
@@ -88,6 +107,7 @@ try {
   const noirTransition=baseVersion==="0.4.4"&&headVersion==="0.4.5";
   const decoTransition=baseVersion==="0.4.5"&&headVersion==="0.4.6";
   const cinemaTransition=baseVersion==="0.4.6"&&headVersion==="0.4.7";
+  const framingTransition=baseVersion==="0.4.7"&&headVersion==="0.4.8";
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
@@ -121,6 +141,10 @@ try {
     if(cinemaTransition&&(!changed||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase)){
       failures++;console.error("U14a pixel scope/geometry/content violation: "+shot.key);
     }
+    const sameFramingContract=!framingTransition||framingMatches(a.projection,b.projection,shot);
+    if(framingTransition&&((shot.width/shot.height<1.24?changed===0:changed!==0)||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase||!sameFramingContract)){
+      failures++;console.error("U14a-2 projection/scope/content violation: "+shot.key);
+    }
     if(affectedTheme){
       const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
@@ -135,7 +159,7 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
   png(join(output,"contact-sheet.png"),sheet);
@@ -145,7 +169,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");
