@@ -71,3 +71,7 @@ PR #34 golden artifact [16019694293](https://github.com/mingzhangyang/windowvers
 ## U14f handoff (candidate)
 
 [U14f final grade and cumulative review](U14F-FINAL-GRADE.md) implements bounded color changes only, not a full-scene filter. It adds cumulative native visual evidence against pinned U14 entry c8217c6, separate from pinned U13a performance reference. Engineering candidate may be reviewed and merged only after normal checks and resolution of confirmed regressions; U14 artistic acceptance, including device, independent review, cold start and video recorder, remains open. Do not start a dependent feature PR or treat this candidate as final acceptance solely because its code is complete.
+
+## U14 acceptance pass
+
+[U14 acceptance report](U14-ACCEPTANCE.md) (Chinese). On top of the U14f candidate: fixed the #41 CI unit failure; restored local text separation lost by the first U14f grade (15/42 native guard failures → 0, worst p90 0.60) by capping facade material luma while keeping the graded hues; added controlled-repeat (`scripts/u14-perf-repeat.mjs`) and deterministic Canvas2D work (`scripts/u14-canvas-ops.mjs`) tools. Adjacent U14f alerts are closed as noise (identical work on all 12 perf shots; A/A shows 38% single-run false alerts). One real cumulative cost remains for explicit review: desktop Midnight Gold mixed-scroll frame p50 +10–19% vs the frozen U13a reference. Human blind review, physical devices and recorder remain open.
