@@ -21,6 +21,8 @@ The original facade gradients and fixed left-to-right sheen flatten many towers;
 
 ## Actual local Chromium evidence
 
+The structural-support results below used the original, weaker exact-zero transition predicate. The corrected symmetric alpha > 4 mask gate requires a new 42-fixture run; the historical results are not evidence that it passes.
+
 Downloaded #37 final golden artifact 16031479852, browser source f676531 with tree 40a2a958 equal to merged main. Used actual CI browser engine bundle with transpiled exact `lighting.ts` blob d159557494f6e9aa0357dbd3a7942051eda9daa7, guarded equivalent integration substitutions and original frozen fixture snapshots. Browser disallows HTTP navigation and container GitHub/npm DNS, so ran modules via local blob URLs and the artifact's font bytes via data URLs. This is actual Canvas 2D output, not a fresh Vite build or final app-route test.
 
 - 42 paired frames across all themes, ratios and seeds. All changed (70,032–326,312 pixels); all structure caches changed (70,981–215,347 pixels), no new or removed structural support beyond alpha quantization; static sky/water base cache exact in every pair. All 42 have changed reflected-region pixels (466–120,044 below waterline +2 rows). All city/projection/mapping/full lit map/firework content/count/time/duration/phase, repeat seek and cache identity/counter checks passed. Color and grayscale contact sheets produced from real frames. Selected visual inspection: quieter rims, broader directed surfaces, restrained warm/cool changes; visible but intentionally modest. Wallpaper still contains aligned display towers and water is still the previous reflection model. No independent art or physical-device acceptance claimed.

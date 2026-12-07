@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CASES, U12_SHA, configFor, timeFor } from "./u13a-cases.mjs";
 import { benchmarkPair } from "./u13a-perf.mjs";
 import { U13A_REFERENCE_SHA, referenceReport } from "./u13a-reference.mjs";
+import { strongAlphaSupportChanged } from "./u14c-structure-support.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const output=join(root,"test-results","u13a-golden");
@@ -170,8 +171,8 @@ try {
       const p=a.layers.structurePixels,q=b.layers.structurePixels;
       for(let j=0;j<p.length;j+=4){
         if(p[j]!==q[j]||p[j+1]!==q[j+1]||p[j+2]!==q[j+2]||p[j+3]!==q[j+3])changedStructurePixels++;
-        // Permit subpixel antialias quantization only. No new opaque mass.
-        if((p[j+3]===0&&q[j+3]>4)||(q[j+3]===0&&p[j+3]>4))structureSupportMismatch++;
+        // Preserve the strong-alpha mask in both directions.
+        if(strongAlphaSupportChanged(p[j+3],q[j+3]))structureSupportMismatch++;
       }
       if(!changed||!changedBelowHorizon||!changedStructurePixels||structureSupportMismatch||!sameStaticLayer||!a.sameCaches||!b.sameCaches||
         !sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFullLit||!sameFirework||!samePhase||!sameProjection){
