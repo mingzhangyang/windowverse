@@ -5,6 +5,7 @@ import { getTheme, type Theme } from "../themes/themes";
 import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
 import { paintCinematicDepth } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
+import { spillExposure } from "./lighting";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -613,7 +614,7 @@ export class CanvasRenderer {
    *  on that tower and weighted by its brightness, added onto the wall
    *  (clipped to the tower) before the windows are drawn over it. */
   private drawWallSpill(ctx: any, frame: FrameResult, geom: SceneGeom, theme: Theme, bloom: number): void {
-    const level = ART_DIRECTION[theme.id].wallSpill;
+    const level = ART_DIRECTION[theme.id].wallSpill * spillExposure(theme);
     if (level <= 0) return;
     const boxes = new Map<string, { minX: number; minY: number; maxX: number; maxY: number; sum: number; n: number; color: string }>();
     for (const [key, fw] of frame.lit) {
@@ -643,8 +644,8 @@ export class CanvasRenderer {
       if (a <= 0.005) continue;
       const cx = (b.minX + b.maxX) / 2;
       const cy = (b.minY + b.maxY) / 2;
-      const rw = Math.max(b.maxX - b.minX, rect.w * 0.5) * 1.9;
-      const rh = Math.max(b.maxY - b.minY, rect.w * 0.5) * 1.9;
+      const rw = Math.max(b.maxX - b.minX, rect.w * 0.5) * 1.65;
+      const rh = Math.max(b.maxY - b.minY, rect.w * 0.5) * 1.65;
       const clip = typeof ctx.clip === "function" && typeof ctx.rect === "function";
       if (clip) {
         ctx.save();
