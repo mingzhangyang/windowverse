@@ -58,6 +58,7 @@ import {
 import type { CanvasLike } from "./renderer/canvasFactory";
 import { getTheme, type Theme } from "./themes/themes";
 import { cameraAt, isCameraMode, type CameraTransform } from "./renderer/camera";
+import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 
 /** U8: mean brightness of a unit's lit text windows (cached per unit). */
@@ -402,10 +403,12 @@ export class CityLightEngineImpl implements CityLightEngine {
   textExtent(): { top: number; bottom: number; left: number; right: number } | null {
     const city = this.city;
     if (!city || !this.config || !this.units.length) return null;
-    const horizon = 1 - this.theme.water.band;
-    const sy = 0.74 / city.worldHeight;
-    // Horizontally the renderer maps the world width onto the canvas width.
-    const sx = 1 / city.worldWidth;
+    // Recipient chrome uses exactly the same normalized lens as the stage.
+    const aspect = aspectRatioValue(this.config.aspectRatio);
+    const projection = sceneProjection(city, aspect, 1, this.theme.water.band);
+    const { horizon, scaleY: sy } = projection;
+    const sx = projection.scaleX / aspect;
+    const ox = projection.offsetX / aspect;
     let left = Infinity;
     let right = -Infinity;
     const cells = new Map<string, [City["buildings"][number], City["buildings"][number]["windows"][number]]>();
@@ -416,14 +419,14 @@ export class CityLightEngineImpl implements CityLightEngine {
       const y0 = horizon - (b.height - win.y) * sy;
       top = Math.min(top, y0);
       bottom = Math.max(bottom, y0 + win.height * sy);
-      left = Math.min(left, (b.x + win.x) * sx);
-      right = Math.max(right, (b.x + win.x + win.width) * sx);
+      left = Math.min(left, ox + (b.x + win.x) * sx);
+      right = Math.max(right, ox + (b.x + win.x + win.width) * sx);
     };
     const addFirework = (plan: FireworkPlan): void => {
       top = Math.min(top, horizon - plan.bounds.maxY * sy);
       bottom = Math.max(bottom, horizon - plan.bounds.minY * sy);
-      left = Math.min(left, plan.bounds.minX * sx);
-      right = Math.max(right, plan.bounds.maxX * sx);
+      left = Math.min(left, ox + plan.bounds.minX * sx);
+      right = Math.max(right, ox + plan.bounds.maxX * sx);
       for (const page of plan.pages ?? []) addFirework(page);
     };
     for (const unit of this.units) {

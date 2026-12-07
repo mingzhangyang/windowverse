@@ -23,6 +23,7 @@ import type { FireworkFrame } from "./fireworks";
 import { ArchitecturePainter } from "./architecturePainter";
 import { paintHarborQuay } from "./harborArchitecturePainter";
 import { computeSceneGeometry, type SceneGeom, type ScreenWin } from "./sceneGeometry";
+import { compactShoreTransform } from "./composition";
 import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
 export { airRgb } from "./architecturePainter";
@@ -551,10 +552,10 @@ export class CanvasRenderer {
   fireworkScreenBounds(frame: FrameResult): Bounds | null {
     const fw = frame.firework;
     if (!fw || !this.geom || (!fw.sparks.length && !fw.rockets.length)) return null;
-    const { scaleX, scaleY, horizon } = this.geom;
+    const { scaleX, scaleY, horizon, offsetX } = this.geom;
     return {
-      minX: fw.bounds.minX * scaleX,
-      maxX: fw.bounds.maxX * scaleX,
+      minX: offsetX + fw.bounds.minX * scaleX,
+      maxX: offsetX + fw.bounds.maxX * scaleX,
       minY: horizon - fw.bounds.maxY * scaleY,
       maxY: horizon - fw.bounds.minY * scaleY,
     };
@@ -580,12 +581,16 @@ export class CanvasRenderer {
   foregroundScreenRects(city: City): { x: number; y: number; w: number; h: number; bottom: number }[] {
     if (!this.geom) return [];
     const H = this.canvas.height;
+    const W = this.canvas.width;
+    // The near shore spans the viewport; it does not shrink with the city.
+    const sx = W / city.worldWidth;
     return city.foreground.map((f) => {
-      const fh = f.height * this.geom!.scaleY;
+      const height = f.height * this.geom!.scaleY;
+      const fh = this.geom!.compact ? Math.min(height, H * 0.036) : height;
       return {
-        x: f.x * this.geom!.scaleX,
+        x: f.x * sx,
         y: H - fh,
-        w: f.width * this.geom!.scaleX,
+        w: f.width * sx,
         h: fh,
         bottom: H,
       };
@@ -1121,7 +1126,7 @@ export class CanvasRenderer {
   /** World (y up) → screen; mirrored about the horizon for reflections. */
   private fwPoint(geom: SceneGeom, x: number, y: number, mirror: boolean, squash: number): [number, number] {
     const sy = geom.horizon - y * geom.scaleY;
-    return [x * geom.scaleX, mirror ? geom.horizon + (geom.horizon - sy) * squash : sy];
+    return [geom.offsetX + x * geom.scaleX, mirror ? geom.horizon + (geom.horizon - sy) * squash : sy];
   }
 
   private drawFireworkSparks(
@@ -1338,7 +1343,7 @@ export class CanvasRenderer {
       max = Math.max(max, r.x + r.w);
     }
     const plan = planForeground(city.seed, this.foregroundScreenRects(city), W, H,
-      Number.isFinite(min) ? { min, max } : null, theme.silhouette);
+      Number.isFinite(min) ? { min, max } : null, theme.silhouette || geom.compact);
     const ext = Math.max(40, W * 0.08);
     const x0 = Math.floor(-ext);
     const y0 = Math.floor(plan.top - H * 0.04);
@@ -1473,7 +1478,13 @@ export class CanvasRenderer {
     const W = this.canvas.width;
     const fg = this.foregroundFor(city, geom, theme);
     ctx.save();
-    this.applyLayer(ctx, cam, PARALLAX.foreground, W, geom.horizon);
+    if (geom.compact) {
+      const H = this.canvas.height;
+      const t = compactShoreTransform(cam, W);
+      ctx.translate(W / 2 + t.tx, H);
+      ctx.scale(t.s, t.s);
+      ctx.translate(-W / 2, -H);
+    } else this.applyLayer(ctx, cam, PARALLAX.foreground, W, geom.horizon);
     ctx.drawImage(fg.canvas, fg.x0, fg.y0);
     ctx.restore();
   }

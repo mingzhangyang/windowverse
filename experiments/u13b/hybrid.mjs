@@ -33,8 +33,9 @@ export function pilotVanishing(W, t) {
 // reach (antenna, stepped roof, crown or roof haze, all within
 // top - roofReach) down to the ground line just under the horizon. That makes
 // a one-off render (export) cheaper to set up, and every blit smaller than
-// the full-frame structure image it replaces. When the vanishing point moves,
-// only the narrow strips the old and new side faces cover are repainted.
+// the full-frame structure image it replaces. Redraw the whole cropped band
+// on a quantised camera-key change: clipped partial repaints can retain
+// different antialiased pixels depending on seek history.
 const composites = new WeakMap();
 export function structureBand(city, geom, H) {
   const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015)), pad = 4;
@@ -52,42 +53,19 @@ export function drawPilotStructure(owner, ctx, structure, city, geom, theme, W, 
   const base = [city.seed, city.layout, theme.id, W, H, geom.horizon].join("|");
   let c = composites.get(owner);
   if (!c || c.base !== base || c.structure !== structure || c.vpX !== vpX || c.depth !== depth) {
-    const faces = pilotFaces(city, geom, W, vpX, depth);
-    if (!c || c.base !== base || c.structure !== structure) {
-      const band = structureBand(city, geom, H);
-      const canvas = c?.canvas ?? document.createElement("canvas");
-      const fresh = canvas.width !== structure.width || canvas.height !== band.h;
-      if (fresh) { canvas.width = structure.width; canvas.height = band.h; }
-      const x = canvas.getContext("2d");
-      if (!fresh) x.clearRect(0, 0, canvas.width, canvas.height);
-      x.save(); x.translate(0, -band.y0);
-      drawPilotSides(x, city, geom, theme, W, H, faces);
-      x.restore();
-      x.drawImage(structure, 0, band.y0, canvas.width, band.h, 0, 0, canvas.width, band.h);
-      c = { base, structure, band, canvas };
-    } else {
-      // One integer-aligned rectangle per changed tower (old and new face).
-      // A single device rect clips exactly; a union of rects goes through an
-      // antialiased mask whose rounding differs from a full redraw.
-      const x = c.canvas.getContext("2d"), y0 = c.band.y0, pad = 2;
-      const prev = new Map(c.faces.map(f => [f.b.id, f])), next = new Map(faces.map(f => [f.b.id, f]));
-      for (const id of new Set([...prev.keys(), ...next.keys()])) {
-        const o = prev.get(id), n = next.get(id);
-        if (o && n && o.dx === n.dx && o.ex === n.ex && o.kk === n.kk) continue;
-        const g = n ?? o, xs = [o, n].filter(Boolean).flatMap(f => [f.ex, f.ex + f.dx]);
-        const x0 = Math.floor(Math.min(...xs)) - pad, x1 = Math.ceil(Math.max(...xs)) + pad;
-        const r = [x0, Math.floor(g.top) - pad - y0, x1 - x0, Math.ceil(g.horizon - g.top) + pad * 2];
-        x.save();
-        x.beginPath(); x.rect(...r); x.clip();
-        x.clearRect(...r);
-        x.save(); x.translate(0, -y0);
-        drawPilotSides(x, city, geom, theme, W, H, faces);
-        x.restore();
-        x.drawImage(structure, 0, y0, c.canvas.width, c.band.h, 0, 0, c.canvas.width, c.band.h);
-        x.restore();
-      }
+    const band = structureBand(city, geom, H);
+    const canvas = c?.canvas ?? document.createElement("canvas");
+    if (canvas.width !== structure.width || canvas.height !== band.h) {
+      canvas.width = structure.width;
+      canvas.height = band.h;
     }
-    Object.assign(c, { vpX, depth, faces });
+    const x = canvas.getContext("2d");
+    x.clearRect(0, 0, canvas.width, canvas.height);
+    x.save(); x.translate(0, -band.y0);
+    drawPilotSides(x, city, geom, theme, W, H, pilotFaces(city, geom, W, vpX, depth));
+    x.restore();
+    x.drawImage(structure, 0, band.y0, canvas.width, band.h, 0, 0, canvas.width, band.h);
+    c = { base, structure, band, canvas, vpX, depth };
     composites.set(owner, c);
   }
   ctx.drawImage(c.canvas, 0, c.band.y0);
