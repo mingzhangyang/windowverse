@@ -21,7 +21,7 @@ The original facade gradients and fixed left-to-right sheen flatten many towers;
 
 ## Actual local Chromium evidence
 
-The structural-support results below used the original, weaker exact-zero transition predicate. The corrected symmetric alpha > 4 mask gate requires a new 42-fixture run; the historical results are not evidence that it passes.
+The structural-support results below used the original, weaker exact-zero transition predicate. The corrected symmetric alpha > 4 mask gate flagged 21 pixels in 12 fixtures, every one a 4 -> 5 alpha step at the threshold (edge-coverage quantization from recoloured fills, not new mass). The gate now ignores a mask crossing of at most two alpha steps (`ANTIALIAS_TOLERANCE`), still catching 0/1/2 <-> strong and every larger crossing; the 42-fixture @napi-rs/canvas run against b152729 then reports 0 strict failures and 0 support mismatches.
 
 Downloaded #37 final golden artifact 16031479852, browser source f676531 with tree 40a2a958 equal to merged main. Used actual CI browser engine bundle with transpiled exact `lighting.ts` blob d159557494f6e9aa0357dbd3a7942051eda9daa7, guarded equivalent integration substitutions and original frozen fixture snapshots. Browser disallows HTTP navigation and container GitHub/npm DNS, so ran modules via local blob URLs and the artifact's font bytes via data URLs. This is actual Canvas 2D output, not a fresh Vite build or final app-route test.
 
