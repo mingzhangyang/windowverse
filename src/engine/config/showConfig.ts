@@ -6,7 +6,7 @@ import {SCROLL_DIRECTIONS} from "../mapping/scroll";
 import {effectiveTimelineMs} from "../animation/schedule";
 import {WEATHER_KINDS} from "../renderer/weather";
 import {CAMERA_MODES} from "../renderer/camera";
-export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.4.8"; export const GLYPH_VERSION="embedded-16-v1";
+export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.4.9"; export const GLYPH_VERSION="embedded-16-v1";
 export type PlaybackMode="per-char"|"whole"|"per-word"|"per-line"|"scroll";
 export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir";
 export interface Scene{text:string;durationMs?:number;enter?:string;hold?:string;exit?:string}

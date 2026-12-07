@@ -29,10 +29,11 @@ export function hybridPlugin() {
       // Mirror the same faces in the water, under the mirrored fronts.
       s = once(s, '        ctx.scale(1, -squash);\n        ctx.drawImage(this.structureCache, 0, 0);',
         '        ctx.scale(1, -squash);\n        if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(cam, PARALLAX.display, W, H));\n        else ctx.drawImage(this.structureCache, 0, 0);');
-      // Sky plate only: drawn into the cached static background, under the
-      // procedural moon, stars, clouds, distant skyline and everything else.
-      s = once(s, '    // stars (seeded, deterministic; size is proportional to the frame)',
-        '    const pilot = pilotAssets(theme);\n    if (pilot) s.drawImage(pilot.sky, 0, 0, W, horizon);\n    // stars (seeded, deterministic; size is proportional to the frame)');
+      // U14b: replace the whole procedural sky base, including the cloud
+      // bake, not an overlay that pays for both paths. Both modes retain
+      // exactly the same celestial, distant skyline and water passes.
+      s = once(s, '    paintAtmosphericSky(s, city.seed, W, H, horizon, theme, art);',
+        '    const pilot = pilotAssets(theme);\n    if (pilot) {\n      s.fillStyle = theme.sky.horizon;\n      s.fillRect(0, 0, W, H);\n      s.drawImage(pilot.sky, 0, 0, W, horizon);\n    } else paintAtmosphericSky(s, city.seed, W, H, horizon, theme, art);');
       return { contents: s, loader: "ts", resolveDir: dirname(path) };
     });
   }};

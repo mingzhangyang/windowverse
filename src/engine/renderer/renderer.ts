@@ -4,6 +4,7 @@ import { createCanvas, type CanvasLike } from "./canvasFactory";
 import { getTheme, type Theme } from "../themes/themes";
 import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
 import { paintCinematicDepth } from "./cinematography";
+import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -282,8 +283,6 @@ export class CanvasRenderer {
   private geom: SceneGeom | null = null;
   private cityRef: City | null = null;
   private glowSprites = new Map<string, CanvasLike>();
-  private cloudSprites: CanvasLike[] | null = null;
-  private cloudSpriteKey = "";
   private vignetteCache: CanvasLike | null = null;
   private vignetteKey = "";
   private grainTile: CanvasLike | null = null;
@@ -351,108 +350,9 @@ export class CanvasRenderer {
     const s = sc.getContext("2d");
     const horizon = H * (1 - theme.water.band);
     const art = ART_DIRECTION[theme.id];
-    const skyFraction = horizon / H;
-    const grad = s.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, theme.sky.top);
-    grad.addColorStop(skyFraction * 0.55, theme.sky.upper);
-    grad.addColorStop(skyFraction, theme.sky.horizon);
-    grad.addColorStop(1, theme.sky.bottom);
-    s.fillStyle = grad;
-    s.fillRect(0, 0, W, H);
-    // Broad, localized light pollution. This lives BEHIND the distant
-    // architecture, not over the message windows; no extra full-size layer.
-    if (art.skyGlowAlpha > 0) {
-      const cx = W * art.skyGlowX;
-      const radius = Math.max(H * 0.47, W * 0.37);
-      const glow = s.createRadialGradient(cx, horizon, 0, cx, horizon, radius);
-      glow.addColorStop(0, `rgba(${theme.haze.rgb},${art.skyGlowAlpha})`);
-      glow.addColorStop(0.52, `rgba(${theme.haze.rgb},${art.skyGlowAlpha * 0.32})`);
-      glow.addColorStop(1, `rgba(${theme.haze.rgb},0)`);
-      s.fillStyle = glow;
-      s.fillRect(0, 0, W, horizon);
-    }
-    // stars (seeded, deterministic; size is proportional to the frame)
-    let a = (city.seed * 2654435761) >>> 0;
-    const rnd = () => {
-      a = (Math.imul(a ^ (a >>> 15), 2246822519) ^ (a >>> 13)) >>> 0;
-      return a / 4294967296;
-    };
-    s.fillStyle = "#dfe8ff";
-    for (let i = 0; i < theme.stars.count; i++) {
-      const sx = rnd() * W;
-      const sy = rnd() * horizon * 0.7;
-      s.globalAlpha = theme.stars.maxAlpha * (0.14 + rnd() * 0.80);
-      const bright = rnd() < 0.09;
-      const radius = Math.max(0.55, H * (bright ? 0.0022 : 0.0011));
-      s.fillRect(sx, sy, radius, radius);
-    }
-    s.globalAlpha = 1;
-    // moon + halo (§8.3): phase = a sky-colored shadow disc offset sideways
-    if (theme.moon.visible) {
-      const mx = W * theme.moon.x;
-      const my = H * theme.moon.y;
-      const mr = Math.max(2, H * 0.03) * theme.moon.radius;
-      const haloR = mr * 3.2;
-      const [hr, hg, hb] = hexToRgb(theme.moon.color);
-      const halo = s.createRadialGradient(mx, my, mr * 0.4, mx, my, haloR);
-      halo.addColorStop(0, `rgba(${hr},${hg},${hb},${theme.moon.haloAlpha})`);
-      halo.addColorStop(0.45, `rgba(${hr},${hg},${hb},${theme.moon.haloAlpha * 0.16})`);
-      halo.addColorStop(1, `rgba(${hr},${hg},${hb},0)`);
-      s.fillStyle = halo;
-      s.fillRect(mx - haloR, my - haloR, haloR * 2, haloR * 2);
-      // Subtle radial modelling makes the moon a disc, not a white sticker.
-      const disc = s.createRadialGradient(mx - mr * 0.23, my - mr * 0.25, 0, mx, my, mr);
-      disc.addColorStop(0, theme.moon.color);
-      disc.addColorStop(0.78, theme.moon.color);
-      disc.addColorStop(1, `rgba(${Math.round(hr * 0.76)},${Math.round(hg * 0.80)},${Math.round(hb * 0.85)},1)`);
-      s.fillStyle = disc;
-      s.beginPath();
-      s.arc(mx, my, mr, 0, Math.PI * 2);
-      s.fill();
-      if (theme.moon.phase > 0) {
-        // Phase shadow, CLIPPED to the moon disc so it never shows against
-        // the halo/sky: phase 0 = full moon (shadow clear), phase 1 = deep
-        // crescent (shadow nearly concentric).
-        const dx = mx + (1.92 - theme.moon.phase * 1.9) * mr;
-        const dy = my - mr * 0.12;
-        s.fillStyle = theme.sky.top;
-        s.globalAlpha = 0.45;
-        if (typeof s.clip === "function" && typeof s.save === "function") {
-          s.save();
-          s.beginPath();
-          s.arc(mx, my, mr, 0, Math.PI * 2);
-          s.clip();
-          // A feathered terminator: a hard-edged shadow disc read as a bite
-          // taken out of the moon, not as its phase.
-          const [sr, sg, sb] = hexToRgb(theme.sky.top);
-          const shade = s.createRadialGradient(dx, dy, mr * 0.55, dx, dy, mr * 1.12);
-          shade.addColorStop(0, `rgba(${sr},${sg},${sb},0.62)`);
-          shade.addColorStop(0.6, `rgba(${sr},${sg},${sb},0.4)`);
-          shade.addColorStop(1, `rgba(${sr},${sg},${sb},0)`);
-          s.globalAlpha = 1;
-          s.fillStyle = shade;
-          s.fillRect(mx - mr, my - mr, mr * 2, mr * 2);
-          s.restore();
-        } else {
-          s.globalAlpha = 0.22;
-          s.beginPath();
-          s.arc(dx, dy, mr * 0.92, 0, Math.PI * 2);
-          s.fill();
-        }
-        s.globalAlpha = 1;
-      }
-      // Maria: a few soft, overlapping low-contrast patches instead of one
-      // grey dot — the face of the moon, not a sticker.
-      for (const [ox, oy, rr, al] of [
-        [-0.32, -0.22, 0.26, 0.10], [-0.08, -0.34, 0.18, 0.08], [0.12, 0.12, 0.22, 0.07],
-        [-0.36, 0.2, 0.14, 0.06], [-0.18, 0.02, 0.12, 0.09],
-      ] as const) {
-        s.fillStyle = `rgba(110,106,92,${al})`;
-        s.beginPath();
-        s.arc(mx + ox * mr, my + oy * mr, rr * mr, 0, Math.PI * 2);
-        s.fill();
-      }
-    }
+    // U14b: atmospheric field and celestial pass share the existing static cache.
+    paintAtmosphericSky(s, city.seed, W, H, horizon, theme, art);
+    paintCelestial(s, city.seed, W, H, horizon, theme);
     // U14a: compose two receding decorative tiers and horizon mist in the static cache.
     paintCinematicDepth(s, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art);
     // water base (layer 6 base; reflections are drawn per frame)
@@ -472,34 +372,6 @@ export class CanvasRenderer {
       this.glowSprites.set(color, sprite);
     }
     return sprite;
-  }
-
-  /** Cloud sprites in three fixed sizes, drawn with the 3-arg drawImage so
-   *  cloud rendering never masquerades as a window-glow draw (the M2
-   *  regression suite observes sized drawImage calls as glows). */
-  private cloudSpritesFor(theme: Theme): CanvasLike[] {
-    const key = theme.clouds.tint;
-    if (this.cloudSprites && this.cloudSpriteKey === key) return this.cloudSprites;
-    const [r, g, b] = hexToRgb(theme.clouds.tint);
-    const sprites = [192, 256, 320].map((w) => {
-      const h = w / 2;
-      const c = createCanvas(w, h);
-      const ctx = c.getContext("2d");
-      const grad = ctx.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
-      grad.addColorStop(0, `rgba(${r},${g},${b},0.85)`);
-      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = grad;
-      ctx.save();
-      ctx.translate(w / 2, h / 2);
-      ctx.scale(1, 0.45);
-      ctx.translate(-w / 2, -h / 2);
-      ctx.fillRect(0, -h * 0.6, w, h * 2.2);
-      ctx.restore();
-      return c;
-    });
-    this.cloudSprites = sprites;
-    this.cloudSpriteKey = key;
-    return sprites;
   }
 
   private vignetteFor(W: number, H: number, theme: Theme): CanvasLike {
@@ -651,24 +523,7 @@ export class CanvasRenderer {
 
     // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
-    // clouds (§8.3): separately cached tinted sprites, slow seeded drift
-    if (theme.clouds.count > 0 && theme.clouds.alpha > 0) {
-      const sprites = this.cloudSpritesFor(theme);
-      ctx.save();
-      this.applyLayer(ctx, effective, PARALLAX.sky, W, horizon);
-      ctx.globalAlpha = theme.clouds.alpha;
-      for (let i = 0; i < theme.clouds.count; i++) {
-        const h1 = hash01(city.seed * 31 + i * 7919);
-        const h2 = hash01(city.seed * 57 + i * 104729);
-        const sprite = sprites[i % sprites.length]!;
-        const speed = 0.0016 + h1 * 0.0022; // fraction of width per second
-        const cx = (((h1 * 1.3 + (timeMs / 1000) * speed) % 1.3) - 0.15) * W;
-        const cy = h2 * horizon * 0.34;
-        ctx.drawImage(sprite, cx - sprite.width / 2, cy - sprite.height / 2);
-      }
-      ctx.restore();
-      ctx.globalAlpha = 1;
-    }
+    // Clouds are already baked behind the distant skyline; no per-frame cloud blits.
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1);
     // layers 3+4: structure + windows, with display parallax
@@ -1611,7 +1466,6 @@ export class CanvasRenderer {
     this.reflectionFadeCache = null;
     this.bloomBufs = null;
     this.glowSprites.clear();
-    this.cloudSprites = null;
     this.vignetteCache = null;
     this.weatherField = null;
     this.weatherKey = "";

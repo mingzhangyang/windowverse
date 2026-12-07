@@ -38,6 +38,7 @@ async function draw(runtime,cfg,shot,time) {
   const canvas=createCanvas(shot.width,shot.height);
   const engine=new runtime.CityLightEngineImpl(canvas);
   try {
+    const started=performance.now();
     await engine.load(cfg);
     engine.quality.level=0;
     const resolved=timeFor(engine,shot);
@@ -47,12 +48,13 @@ async function draw(runtime,cfg,shot,time) {
     if (!frame) throw Error("No frame for "+shot.key);
     // Use an unrelated seek between repeats, not just a repeated cached draw.
     const pixels=raw(canvas);
+    const firstFrameMs=performance.now()-started;
     const hash=digest(pixels);
     engine.renderAt(Math.max(0,t-311));
     engine.renderAt(t);
     if(digest(raw(canvas))!==hash) throw Error("Seek is not deterministic: "+shot.key);
     const geom=engine.renderer.geom;
-    return {canvas,pixels,hash,resolved,t, durationMs:engine.durationMs,
+    return {canvas,pixels,hash,resolved,t,firstFrameMs, durationMs:engine.durationMs,
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
@@ -108,6 +110,7 @@ try {
   const decoTransition=baseVersion==="0.4.5"&&headVersion==="0.4.6";
   const cinemaTransition=baseVersion==="0.4.6"&&headVersion==="0.4.7";
   const framingTransition=baseVersion==="0.4.7"&&headVersion==="0.4.8";
+  const skyTransition=baseVersion==="0.4.8"&&headVersion==="0.4.9";
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
@@ -119,12 +122,13 @@ try {
     const cfg=configFor(base,shot);
     const a=await draw(base,cfg,shot);
     const b=await draw(head,cfg,shot,a.t);
-    let changed=0,maxDelta=0;
+    let changed=0,maxDelta=0,changedBelowHorizon=0;
+    const lowerRow=Math.ceil(a.projection.horizon)+2;
     const diff=createCanvas(shot.width,shot.height), dc=diff.getContext("2d");
     const d=dc.createImageData(shot.width,shot.height);
     for(let j=0;j<a.pixels.length;j+=4){
       let delta=0;for(let k=0;k<4;k++)delta=Math.max(delta,Math.abs(a.pixels[j+k]-b.pixels[j+k]));
-      if(delta){changed++;maxDelta=Math.max(maxDelta,delta);}
+      if(delta){changed++;maxDelta=Math.max(maxDelta,delta);if(j/4>=lowerRow*shot.width)changedBelowHorizon++;}
       d.data[j]=delta?255:0; d.data[j+1]=delta?Math.min(255,delta*4):0; d.data[j+3]=255;
     }
     if(changed){dc.putImageData(d,0,0);png(join(output,"diff",shot.key+".png"),diff);}
@@ -145,6 +149,14 @@ try {
     if(framingTransition&&((shot.width/shot.height<1.24?changed===0:changed!==0)||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase||!sameFramingContract)){
       failures++;console.error("U14a-2 projection/scope/content violation: "+shot.key);
     }
+    const projectionHash=p=>jsonHash({scaleX:p.scaleX,scaleY:p.scaleY,offsetX:p.offsetX,horizon:p.horizon,windows:[...p.windows]});
+    const sameProjection=projectionHash(a.projection)===projectionHash(b.projection);
+    // U14b: only the atmosphere behind the existing scene may change.
+    // Leave a two-row tolerance at the fractional antialiased waterline,
+    // but require all water/shore pixels below it to be identical.
+    if(skyTransition&&(!changed||changedBelowHorizon!==0||!sameProjection||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase)){
+      failures++;console.error("U14b sky scope/projection/content violation: "+shot.key);
+    }
     if(affectedTheme){
       const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
@@ -159,7 +171,8 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,
+      baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
   png(join(output,"contact-sheet.png"),sheet);
@@ -169,7 +182,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");

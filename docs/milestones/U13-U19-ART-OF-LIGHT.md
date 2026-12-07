@@ -1,7 +1,7 @@
 # SkyLetter · The Art of Light（光之艺术）
 ## U13–U19 极致审美进化路线图
 
-**状态：U13 六主题程序化候选已合并；U14a-1 纵深候选已合并；U14a-2 构图候选启动。实际美术、设备与累计性能验收未关闭。** 基线：[U12 / PR #24](https://github.com/mingzhangyang/windowverse/pull/24)，main [`32f7b7b`](https://github.com/mingzhangyang/windowverse/commit/32f7b7b2e407416f9b98d6100bfe4c99f1cbbbff)，2026-12-04（美东）。本文承接 [U6–U10 规划](U6-U10-PLAN.md) 与 U11/U12 的渲染升级；不是新的功能需求堆积，也不等同于已通过最终验收。
+**状态：U13 六主题程序化候选已合并；U14a-1 纵深候选已合并；U14a-2 构图候选已合并；U14b 天空与大气候选启动。实际美术、设备与累计性能验收未关闭。** 基线：[U12 / PR #24](https://github.com/mingzhangyang/windowverse/pull/24)，main [`32f7b7b`](https://github.com/mingzhangyang/windowverse/commit/32f7b7b2e407416f9b98d6100bfe4c99f1cbbbff)，2026-12-04（美东）。本文承接 [U6–U10 规划](U6-U10-PLAN.md) 与 U11/U12 的渲染升级；不是新的功能需求堆积，也不等同于已通过最终验收。
 
 **愿景：让每一帧成为艺术，让每一封信成为回忆。** 从程序化城市灯光秀走向具有独立美术风格、情绪感染力、值得收藏与分享的数字艺术产品。不以照片级写实为目标；追求电影场景、建筑插画与数字装置艺术之间的独立风格。
 
@@ -79,7 +79,7 @@
 
 U13 建立城市，U14 让城市成为艺术。升级必须相互协调，不以增加特效数量衡量进展。
 
-[U14 详细实施计划、技术边界及验收](U14-CINEMATOGRAPHY.md) · [U14a-1 实施记录](U14A-DEPTH-CANDIDATE.md) · [U14a-2 构图候选](U14A2-COMPOSITION.md)。从 #34 合并后的 main 串行推进；不将 U13b 试验推广到生产。
+[U14 详细实施计划、技术边界及验收](U14-CINEMATOGRAPHY.md) · [U14a-1 实施记录](U14A-DEPTH-CANDIDATE.md) · [U14a-2 构图候选](U14A2-COMPOSITION.md) · [U14b 天空与大气](U14B-ATMOSPHERE.md)。从 #34 合并后的 main 串行推进；不将 U13b 试验推广到生产。
 
 | 模块 | 设计要求 |
 | --- | --- |
