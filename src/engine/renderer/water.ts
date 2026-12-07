@@ -91,7 +91,10 @@ function waterHash(n: number): number {
 }
 export function paintWaterSurface(ctx: CanvasRenderingContext2D, m: WaterMotion, W: number, seed: number, timeMs: number, raining: boolean, rgb: string, detail: number): void {
   const n = raining ? 16 : 12;
-  ctx.fillStyle = `rgba(${rgb},${(raining ? .095 : .07) * detail * m.profile.surface})`;
+  // Floor at two 8-bit alpha steps: below ~1/255 Skia quantises the fill to zero and
+  // low-detail themes (minimal-noir) would paint no surface at all.
+  const alpha = Math.max(2 / 255, (raining ? .095 : .07) * detail * m.profile.surface);
+  ctx.fillStyle = `rgba(${rgb},${alpha})`;
   for (let i = 0; i < n; i++) {
     const k = seed ^ Math.imul(i + 1, 104729);
     const d = Math.pow((i + .15 + .70 * waterHash(k)) / n, 1.65);

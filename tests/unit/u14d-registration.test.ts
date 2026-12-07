@@ -16,7 +16,7 @@ describe("U14d registered reflection transport", () => {
         const y = edge - 1;
         const g = { x, y: horizon - (y - horizon) / squash - h, w, h, fade: 1 };
         let active: [number, number] | null = null, pending: [number, number] = [0, 0], dx = 0;
-        const stack: { active: typeof active; dx: number }[] = [];
+        const stack: { active: [number, number] | null; dx: number }[] = [];
         const architecture: { top: number; bottom: number; dx: number }[] = [];
         const lights: { top: number; bottom: number; center: number; kind: string }[] = [];
         const ctx = {
