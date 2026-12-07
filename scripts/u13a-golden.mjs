@@ -54,6 +54,7 @@ async function draw(runtime,cfg,shot,time) {
     return {canvas,pixels,hash,resolved,t, durationMs:engine.durationMs,
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
+      textHash:jsonHash([...frame.lit].filter(([,w])=>w.isText)),fireworkHash:jsonHash(frame.firework??null),
       actualPhase:engine.transportAt(t)?.phase};
   } finally {engine.destroy();}
 }
@@ -86,6 +87,7 @@ try {
   const neonTransition=baseVersion==="0.4.3"&&headVersion==="0.4.4";
   const noirTransition=baseVersion==="0.4.4"&&headVersion==="0.4.5";
   const decoTransition=baseVersion==="0.4.5"&&headVersion==="0.4.6";
+  const cinemaTransition=baseVersion==="0.4.6"&&headVersion==="0.4.7";
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
@@ -111,9 +113,15 @@ try {
     const expectVisible=shot.id==="wallpaper"?a.textWindows===0&&a.fireworkSparks===0:
       shot.id==="firework-hold"?a.fireworkSparks>0:a.textWindows>0;
     if(!expectVisible)throw Error("Baseline fixture has unexpected content: "+shot.key);
-    if(strict&&(changed||!sameGeometry||!sameMapping||!sameTime))failures++;
+    const sameContent=a.textWindows===b.textWindows&&a.fireworkSparks===b.fireworkSparks;
+    const sameText=a.textHash===b.textHash, sameFirework=a.fireworkHash===b.fireworkHash;
+    const samePhase=a.actualPhase===b.actualPhase;
+    if(strict&&(changed||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase))failures++;
+    // U14a changes only rendered depth, never the generated city or message.
+    if(cinemaTransition&&(!changed||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase)){
+      failures++;console.error("U14a pixel scope/geometry/content violation: "+shot.key);
+    }
     if(affectedTheme){
-      const sameContent=a.textWindows===b.textWindows&&a.fireworkSparks===b.fireworkSparks;
       const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
         failures++;console.error("U13c scope/mapping/content violation ("+affectedTheme+"): "+shot.key);
@@ -127,11 +135,17 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
   png(join(output,"contact-sheet.png"),sheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,affectedTheme,failures,rows},null,2)+"\n");
+  // Same actual rendered frames, same sizing; only luminance changes.
+  const graySheet=createCanvas(sheet.width,sheet.height),gc=graySheet.getContext("2d");
+  gc.drawImage(sheet,0,0);
+  const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
+  for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
+  gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");

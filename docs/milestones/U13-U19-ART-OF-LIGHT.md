@@ -1,7 +1,7 @@
 # SkyLetter · The Art of Light（光之艺术）
 ## U13–U19 极致审美进化路线图
 
-**状态：规划，未实施。** 基线：[U12 / PR #24](https://github.com/mingzhangyang/windowverse/pull/24)，main [`32f7b7b`](https://github.com/mingzhangyang/windowverse/commit/32f7b7b2e407416f9b98d6100bfe4c99f1cbbbff)，2026-12-04（美东）。本文承接 [U6–U10 规划](U6-U10-PLAN.md) 与 U11/U12 的渲染升级；不是新的功能需求堆积，也不等同于已通过最终验收。
+**状态：U13 六主题程序化候选已合并；U14a-1 纵深候选启动。实际美术、设备与累计性能验收未关闭。** 基线：[U12 / PR #24](https://github.com/mingzhangyang/windowverse/pull/24)，main [`32f7b7b`](https://github.com/mingzhangyang/windowverse/commit/32f7b7b2e407416f9b98d6100bfe4c99f1cbbbff)，2026-12-04（美东）。本文承接 [U6–U10 规划](U6-U10-PLAN.md) 与 U11/U12 的渲染升级；不是新的功能需求堆积，也不等同于已通过最终验收。
 
 **愿景：让每一帧成为艺术，让每一封信成为回忆。** 从程序化城市灯光秀走向具有独立美术风格、情绪感染力、值得收藏与分享的数字艺术产品。不以照片级写实为目标；追求电影场景、建筑插画与数字装置艺术之间的独立风格。
 
@@ -78,6 +78,8 @@
 ![场景纵深与光影概念](../assets/art-of-light/u14-cinematic-depth.svg)
 
 U13 建立城市，U14 让城市成为艺术。升级必须相互协调，不以增加特效数量衡量进展。
+
+[U14 详细实施计划、技术边界及验收](U14-CINEMATOGRAPHY.md) · [U14a-1 实施记录](U14A-DEPTH-CANDIDATE.md)。从 #34 合并后的 main 串行推进；不将 U13b 试验推广到生产。
 
 | 模块 | 设计要求 |
 | --- | --- |
@@ -234,7 +236,7 @@ U13 建立城市，U14 让城市成为艺术。升级必须相互协调，不以
 - [U13c-3 月下之城](U13C3-MOONLIT-CITY.md)：#31 已合并，修长塔楼、疏朗远景及银灰垂直立面；实际视觉验收独立。
 - [U13c-4 未来霓虹](U13C4-NEON-FUTURE.md)：#32 已合并，偏置楼体、悬挑空中楼阁、刀锋/分裂塔冠；实际视觉验收独立。
 - [U13c-5 极简黑夜](U13C5-MINIMAL-NOIR.md)：#33 已合并，无窗几何体块、疏朗平顶远景、黑灰平面与克制光源；实际视觉验收独立。
-- [U13c-6 午夜鎏金](U13C6-MIDNIGHT-GOLD.md)：独立候选，Art Deco 多级退台塔冠、对称青铜壁柱、几何扇形饰板与经典都市远景；待 CI 和实际视觉验收。
+- [U13c-6 午夜鎏金](U13C6-MIDNIGHT-GOLD.md)：#34 已合并，Art Deco 多级退台塔冠、对称青铜壁柱、几何扇形饰板与经典都市远景；最终 PR CI 与 main CI 通过，实际视觉验收独立。
 
 六主题程序化建筑开发候选齐备后，应先进行 U13 全主题灰度、真实画面、动态/导出与性能验收，关闭 U13a/U13b 的证据缺口，再确认 U14 的升级范围。
 

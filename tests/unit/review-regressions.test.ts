@@ -38,9 +38,13 @@ describe("share trust boundary",()=>{
   await expect(encodeShowConfig({...c,scenes:Array.from({length:33},()=>({text:"A"}))})).rejects.toThrow("32 scenes");
  });
 });
+function fakeGradient(){
+ const stops:{offset:number;color:string}[]=[];
+ return {stops,addColorStop(offset:number,color:string){stops.push({offset,color});}};
+}
 function fakeCanvas(){
- const fills:{style:unknown;x:number;y:number;w:number;h:number;alpha:number}[]=[]; const glows:{y:number;alpha:number}[]=[]; const stack:number[]=[];
- const ctx={globalAlpha:1,fillStyle:"",createRadialGradient:()=>({addColorStop(){}}),createLinearGradient:()=>({addColorStop(){}}),beginPath(){},arc(){},fill(){},moveTo(){},lineTo(){},closePath(){},translate(){},scale(){},fillText(){},getImageData(_x:number,_y:number,w:number,h:number){return {data:new Uint8ClampedArray(w*h*4)};},fillRect(x:number,y:number,w:number,h:number){if(fills.length>20000)throw new Error("unbounded drawing");fills.push({style:this.fillStyle,x,y,w,h,alpha:this.globalAlpha});},drawImage(_image:unknown,_x:number,y:number,...size:number[]){if(size.length)glows.push({y,alpha:this.globalAlpha});},save(){stack.push(this.globalAlpha);},restore(){this.globalAlpha=stack.pop()!;}};
+ const fills:{style:string|ReturnType<typeof fakeGradient>;x:number;y:number;w:number;h:number;alpha:number}[]=[]; const glows:{y:number;alpha:number}[]=[]; const stack:number[]=[];
+ const ctx={globalAlpha:1,fillStyle:"" as string|ReturnType<typeof fakeGradient>,createRadialGradient:fakeGradient,createLinearGradient:fakeGradient,beginPath(){},arc(){},fill(){},moveTo(){},lineTo(){},closePath(){},translate(){},scale(){},fillText(){},getImageData(_x:number,_y:number,w:number,h:number){return {data:new Uint8ClampedArray(w*h*4)};},fillRect(x:number,y:number,w:number,h:number){if(fills.length>20000)throw new Error("unbounded drawing");fills.push({style:this.fillStyle,x,y,w,h,alpha:this.globalAlpha});},drawImage(_image:unknown,_x:number,y:number,...size:number[]){if(size.length)glows.push({y,alpha:this.globalAlpha});},save(){stack.push(this.globalAlpha);},restore(){this.globalAlpha=stack.pop()!;}};
  return {canvas:{width:400,height:400,clientWidth:400,getContext:()=>ctx} as unknown as HTMLCanvasElement,fills,glows};
 }
 it("keeps one animation callback and the clock in sync across reload, pause, replay and resize",async()=>{
@@ -91,8 +95,13 @@ it("far skyline draws positive bounded rectangles for extreme and fractional see
   const layers:ReturnType<typeof fakeCanvas>[]=[];
   vi.stubGlobal("document",{createElement:()=>{const f=fakeCanvas();layers.push(f);return f.canvas;}});
   const renderer=new CanvasRenderer(fakeCanvas().canvas);renderer.setScene(new CityGenerator().generate(seed,3));
-  const far=layers.flatMap(l=>l.fills).filter(f=>f.style==="rgba(8,14,30,0.85)");
-  expect(far.length).toBeGreaterThan(0);expect(far.length).toBeLessThan(100);
-  expect(far.every(f=>f.w>0&&f.h>0&&Number.isFinite(f.x)&&Number.isFinite(f.y))).toBe(true);
+  // The near horizon tier now paints with a gradient rather than a solid
+  // midnight-gold silhouette. Match its distinct pair of upper color stops,
+  // not unrelated sky, water, mist or lamp fills.
+  const near=layers.flatMap(l=>l.fills).filter(({style})=>typeof style!=="string"&&
+   style.stops.length===3&&style.stops[0]?.offset===0&&style.stops[0]?.color==="rgba(8,14,30,0.85)"&&
+   style.stops[1]?.offset===0.55&&style.stops[1]?.color==="rgba(8,14,30,0.85)"&&style.stops[2]?.offset===1);
+  expect(near.length).toBeGreaterThan(0);expect(near.length).toBeLessThan(100);
+  expect(near.every(f=>f.w>0&&f.h>0&&[f.x,f.y,f.w,f.h].every(Number.isFinite))).toBe(true);
  }
 });

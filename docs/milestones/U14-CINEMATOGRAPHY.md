@@ -1,0 +1,45 @@
+# U14 · Cinematography — 电影级场景与光影
+
+**Status: staged candidate, not artistic acceptance.** Start from main [c8217c6](https://github.com/mingzhangyang/windowverse/commit/c8217c6c3463b149cffb0b0169eff999f55abea9), renderer 0.4.6, after #34. All six independent U13 building candidates merged; #34 final [PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47726797495) and [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47728325378) passed. No open PR at kickoff. [Roadmap](U13-U19-ART-OF-LIGHT.md) · [U14 concept board](../assets/art-of-light/u14-cinematic-depth.svg) (concept, not evidence).
+
+## Art direction and boundaries
+
+Treat the work as a photograph of an imagined city, not an effect stack. Readability, architecture, material and silence first. The horizon is a shared projection boundary; display facade/window grid and glyph mapping are authoritative. Decorative depth must not change city seed or window coordinates. Far light falls toward the air color; midground fades with depth; near objects stay low and beside the message. Avoid identical height bands, uniform outline lighting, excessive particles and full-screen overlays. A clear wall of display buildings at narrow ratios is still a U13 limitation; do not solve it by shrinking glyphs blindly.
+
+| Theme | Direction |
+| --- | --- |
+| Midnight Gold | Classical blue/gold, architectural ceremony and restrained bronze |
+| Neon Future | Asymmetric cool/warm reflections, wet futuristic space without saturation overload |
+| Moonlit City | Silver-blue, long quiet silhouettes, sparse mist and negative space |
+| Winter Letter | Cool snow air and warm homes, soft localized illumination |
+| Harbor Lights | Deep teal, long water expanse, lighthouse and shoreline |
+| Minimal Noir | Neutral geometric planes, almost no distant lights, clean negative space |
+
+## Serial implementation
+
+Each PR starts on current main; do not stack, auto-merge or deploy. Visible changes append rendererVersion and share-wire enum (no historical render branch). No U15/U16 scope, new runtime library, arbitrary full-frame layer, network texture, or quality/test-budget reduction.
+
+| Step | Work | Exit of individual PR |
+| --- | --- | --- |
+| A1 (first PR) | Static two-tier decorative skyline composition and aerial perspective module; theme focal valleys, proportional mist, cache-only gradients; exact city and window geometry unchanged | 42 fixture scope, native canvas tests, review real color/gray comparison, fixed benchmark preserved; document limitations |
+| A2 | Four aspect compositions and negative space, especially portrait wallpaper; shared near-shore camera clearance and occlusion envelope; protect every display cell and reflection using existing transforms; no crop to hide text | Same glyph/grid/timeline/firework semantics; full camera sweep/quality/foreground tests, text bounds, export/recipient and animation review |
+| B | Theme sky, stars, moon, low cloud and atmospheric light; compare procedural vs compressed static asset using matched fixture, weather and quality | Factor-separated blinded A/B and cold load/cache/decode/PNG/JPEG/video, no promotion on concept or single image |
+| C | Directional architectural lighting from theme key and ambient; material/side/roof shading, bounded wall spill, restrained edge light; cached structure reused for reflection | No text color changes, preserve full words/glyphs and contrast; reflection parity and cache tests |
+| D | Water: deterministic depth-scaled nonuniform ripple, reflection decay and distinct structure vs text pillars; shared camera/time/occlusion | Actual sequential motion and export parity; no mirror cutoff/repeating stripes; bounded strip cost; preserve text/sparks counts |
+| E | Depth layers for rain/snow/fog, camera easing and safe anchor; fixed/reduced-motion and seek remain exact | Actual playback including start/stop/loop and camera extremes; no shake or text occlusion; physical mobile pending if unavailable |
+| F | Theme-specific tonal relationships and combined polishing, no global filter on user color | Full six-theme color/gray, four aspect and three seed review, no text wall issue, all exports and devices, independent acceptance |
+
+Steps A2–F may be combined only when related changes can be individually attributed and tested. Otherwise separate independent PRs. Each candidate has a single reviewable scope; if visual review or confirmed performance regresses, revise or narrow rather than march through milestones.
+
+## Evidence and fixed gates
+
+- Preserve all 42 U13a shots and masks. Compare baseline/candidate on the same seed, aspect, text, exact baseline-resolved phase/time, quality and Canvas backend. Preserve city and mapping hashes for A1; later composition changes must declare exact permitted geometry. Verify strict same-version raw pixels, seek, actual text light entries/brightness/color, firework data, phase and duration. Never lower existing assertions. Extend for all ratio/seed/quality, camera/foreground and no-text shots.
+- Generate actual color and grayscale paired contact sheets, full PNGs and diff masks from the real engine; retain hashes and CI artifact IDs. Review composition, depth, material, light, emotion, theme identity and text legibility separately. Full motion should include entry/hold/scroll/exit/firework/ambient, representative sequences at 30 fps or original animation, plus fixed/reduced-motion. Archive selected real thumbnails and report in repository or traceable CI artifacts. Do not substitute concept art.
+- Verify editor/recipient, screenshot/PNG/JPEG, poster and video paths, current binary sharing roundtrip and frozen legacy wire fixture. Run full typecheck, tests, build and E2E. JS/CSS/HTML total <=150 KiB gzip.
+- Retain pinned U13a reference 27697659efb6ff801cabe95aad83499fc41bdbf6 and frozen measurement protocol; p50/p95 frames and export p95 at desktop and mobile dimensions; compare reference and candidate on same hardware/backend/conditions. Cold first frame and bundle/asset transfer separately. >10% confirmed p95 regression blocks acceptance absent explicit review approval; controlled rerun for noisy measurements. Hosted viewport is not a phone.
+- [U13b checkpoint](U13B-ACCEPTANCE-CHECKPOINT.md): independent human blind packet and controlled performance/real-device gates remain open. No AI sky or dynamic perspective promotion. For B, any new asset must be licensed/provenanced, bounded, compressed, locally loaded and independently validated before inclusion.
+- User's final U14 acceptance requires actual visual and engineering evidence for all six steps, three independent blind reviewers where comparing asset approaches, and real desktop and mid-range mobile test. Missing device, full browser or human evidence remains pending rather than assumed.
+
+## Existing debt at entry
+
+PR #34 golden artifact [16019694293](https://github.com/mingzhangyang/windowverse/actions/runs/47726797495/artifacts/16019694293), tested merge df86c9c (tree e6eed3a, identical to main): 42 rows, 0 failures, 7 Midnight Gold changes. 12 adjacent native viewport measurements all frame and export p95 <= +10%; cumulative reviewRequired=true: moonlit-city mixed-scroll mobile-portrait frame p95 +12.2858%, export +0.6881%. Other alerts from the U13b checkpoint remain recorded until controlled reruns are adjudicated; absence from a later noisy run is not closure. Original 42 thumbnail archive and physical-device reports still pending. The candidate portrait wallpaper remains dominated by display facades; A1 is deliberately insufficient to resolve that. U13 art acceptance and U14 implementation can be distinguished, not declared complete together.
