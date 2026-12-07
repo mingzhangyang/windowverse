@@ -20,7 +20,7 @@ type Painter = { geom: SceneGeom; drawFireworkSparks(ctx: PaintContext, fw: Fire
 
 // Independent U14a-2 contract: do not read the renderer's scale/offset or call fwPoint.
 function lens(city: { worldWidth: number; worldHeight: number }, W: number, H: number, water: number): Lens {
-  const k = 1 - .18 * Math.max(0, Math.min(1, (1.24 - W / H) / (1.24 - 9 / 16)));
+  const k = 1 - .16 * Math.max(0, Math.min(1, (1.24 - W / H) / (1.24 - 9 / 16)));
   return { sx: W / city.worldWidth * k, sy: H * .74 / city.worldHeight * k,
     ox: W * (1 - k) / 2, horizon: H * (1 - water) };
 }

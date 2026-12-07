@@ -109,7 +109,8 @@ window.runPilot=async ({variant,key,width,height,coldOnly=false,record=false,mea
       if(retain)files.push(await artifact("camera-"+Math.round(f*100)+".png",await blob(c,"image/png")));
     }
     e.renderAt(t);
-    if(await hash(c)!==still)throw Error("Seek changed pixels "+key);
+    const repeated=await hash(c);
+    if(repeated!==still)throw Error(`Seek changed pixels ${key} (${variant}, ${c.width}x${c.height}): ${still} != ${repeated}`);
     const exportMs=[],exportRenderMs=[];
     const exports=[];
     for(const scale of [1,2]){

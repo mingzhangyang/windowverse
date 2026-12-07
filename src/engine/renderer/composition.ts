@@ -8,7 +8,8 @@ export function sceneProjection(city: Pick<City, "worldWidth" | "worldHeight">, 
   const aspect = W / H;
   const compact = aspect < 1.24;
   const strength = Math.max(0, Math.min(1, (1.24 - aspect) / (1.24 - 9 / 16)));
-  const framing = 1 - 0.18 * strength;
+  // Preserve the existing M4 portrait readability floor (>15% of width).
+  const framing = 1 - 0.16 * strength;
   return {
     scaleX: W / city.worldWidth * framing,
     scaleY: H * 0.74 / city.worldHeight * framing,

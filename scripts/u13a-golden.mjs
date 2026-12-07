@@ -63,7 +63,7 @@ async function draw(runtime,cfg,shot,time) {
 // Explicit pixel-space scope independent of the production projection helper.
 // City, mapping and animation are compared separately below.
 function framingMatches(a,b,shot) {
-  const k=1-0.18*Math.max(0,Math.min(1,(1.24-shot.width/shot.height)/(1.24-9/16)));
+  const k=1-0.16*Math.max(0,Math.min(1,(1.24-shot.width/shot.height)/(1.24-9/16)));
   const close=(x,y)=>Math.abs(x-y)<1e-6;
   if(!close(b.scaleX,a.scaleX*k)||!close(b.scaleY,a.scaleY*k)||
      !close(b.offsetX,shot.width*(1-k)/2)||!close(a.horizon,b.horizon)||

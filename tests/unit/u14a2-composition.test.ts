@@ -20,7 +20,8 @@ describe("U14a-2 shared composition lens",()=>{
       const city=new CityGenerator().generate(seed,18,"skyline",16,aspect,{theme:id});
       const theme=getTheme(id), H=720, W=H*aspect;
       const p=sceneProjection(city,W,H,theme.water.band), g=computeSceneGeometry(city,W,H,theme);
-      expect(p.framing).toBeGreaterThanOrEqual(.82-1e-10);
+      expect(p.framing).toBeGreaterThanOrEqual(.84-1e-10);
+      expect(p.framing).toBeCloseTo(1-.16*Math.max(0,Math.min(1,(1.24-aspect)/(1.24-9/16))),9);
       expect(p.framing).toBeLessThanOrEqual(1);
       if(aspect===16/9)expect(p.framing).toBe(1);
       else expect(p.offsetX).toBeGreaterThan(0);
