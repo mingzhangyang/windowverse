@@ -10,6 +10,7 @@ import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
+import { architectureLight, facadeSheen, noirLight } from "./lighting";
 import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
@@ -53,6 +54,8 @@ export class ArchitecturePainter {
       const { x: bx, top, w: bw, h: bh } = rect;
       const material = (winter || deco) && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
       const mat = theme.materials[material];
+      const center = (bx + bw / 2) / W;
+      const light = architectureLight(theme, material, center, b.isDisplay);
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
         ? { x: geom.offsetX + b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
@@ -62,7 +65,7 @@ export class ArchitecturePainter {
         // no antennae or decorative window detail. The display grid stays
         // intact and its message is drawn by the existing light pass.
         paintNoirVolume(s, rect, b.isDisplay, b.noirVolume, geom.scaleX, scaleY,
-          b.windows[0]?.x ?? 4, b.windows[0]?.y ?? 5);
+          b.windows[0]?.x ?? 4, b.windows[0]?.y ?? 5, noirLight(center, b.isDisplay, b.noirVolume === "monolith"));
         // Keep the aerial separation inside the actual new silhouette.
         const hz = geom.haze.get(b.id) ?? 0;
         if (hz > 0 && typeof s.globalCompositeOperation === "string") {
@@ -79,7 +82,7 @@ export class ArchitecturePainter {
       // extrusion overwhelmed narrow buildings in mobile/theme covers.
       const sideLimit = neonPlot ? Math.max(0, neonPlot.x + neonPlot.w - bx - bw) : Infinity;
       const sideW = Math.min(bw * 0.18, Math.max(H * 0.003, b.depth * H * 0.018), sideLimit);
-      s.fillStyle = mat.bottom;
+      s.fillStyle = light.side;
       s.beginPath();
       s.moveTo(bx + bw, top + sideW * 0.5);
       s.lineTo(bx + bw + sideW, top);
@@ -87,16 +90,16 @@ export class ArchitecturePainter {
       s.lineTo(bx + bw, horizon);
       s.closePath();
       s.fill();
-      s.fillStyle = "rgba(0,0,0,0.38)";
+      s.fillStyle = `rgba(0,0,0,${light.sideShadow})`;
       s.fill();
       // A dark, subdued lateral edge; no stroke/glow on text windows.
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.34})`;
+      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.sideRim})`;
       s.fillRect(bx + bw + Math.max(0, sideW - hairline), top + sideW * 0.25, Math.min(hairline, sideW), Math.max(0, bh - sideW * 0.25));
       // body with material gradient
       if (b.roof === "stepped" || b.type === "stepped") {
         const g2 = s.createLinearGradient(0, top, 0, top + bh);
-        g2.addColorStop(0, mat.top);
-        g2.addColorStop(1, mat.bottom);
+        g2.addColorStop(0, light.top);
+        g2.addColorStop(1, light.bottom);
         s.fillStyle = g2;
         s.fillRect(bx, top, bw, bh);
         if ((!neon && !deco) || !b.isDisplay) {
@@ -105,20 +108,13 @@ export class ArchitecturePainter {
         }
       } else {
         const g = s.createLinearGradient(0, top, 0, top + bh);
-        g.addColorStop(0, mat.top);
-        g.addColorStop(1, mat.bottom);
+        g.addColorStop(0, light.top);
+        g.addColorStop(1, light.bottom);
         s.fillStyle = g;
         s.fillRect(bx, top, bw, bh);
       }
-      // Directional material finish, cached with the facade. One subtle
-      // broad sheen for glass; metal/concrete get restrained lateral falloff.
-      const sheen = s.createLinearGradient(bx, top, bx + bw, top + bh * 0.3);
-      const edge = art.edgeAlpha * (material === "glass" ? 0.62 : 0.28);
-      sheen.addColorStop(0, `rgba(${art.edgeRgb},${edge})`);
-      sheen.addColorStop(0.38, `rgba(${art.edgeRgb},0)`);
-      sheen.addColorStop(0.77, "rgba(0,0,0,0.015)");
-      sheen.addColorStop(1, "rgba(0,0,0,0.15)");
-      s.fillStyle = sheen;
+      // U14c: the broad key-facing plane replaces the old fixed sheen.
+      s.fillStyle = facadeSheen(s, bx, top, bw, bh, light);
       s.fillRect(bx, top, bw, bh);
       // U12 grain: mottled concrete, uneven glass, brushed metal. The
       // pattern is shifted per building so neighbours never repeat.
@@ -143,30 +139,30 @@ export class ArchitecturePainter {
       }
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
+      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
       if (winter && b.winterRoof) {
-        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, mat.top, mat.bottom);
+        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, light.top);
       } else if (harbor && b.harborRoof) {
-        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, mat.top, mat.bottom);
+        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, light.top);
       } else if (moonlit && b.moonlitRoof) {
-        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, mat.top, mat.bottom);
+        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, light.roof, light.top);
       } else if (neon && b.neonRoof) {
-        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, mat.top, mat.bottom, neonPlot);
+        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, light.roof, light.top, neonPlot);
       } else if (neon && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
         // Replace only the old rooftop volume, within its existing height.
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, mat.top, mat.bottom);
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, light.roof, light.top);
       } else if (neon && b.isDisplay && b.roof === "crown") {
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, mat.top, mat.bottom);
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, light.roof, light.top);
       } else if (deco && b.decoRoof) {
-        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, mat.top, mat.bottom);
+        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, light.roof, light.top);
       } else if (deco && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
         // Keep the original highest setback; the glyph-bearing body is exact.
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, mat.top, mat.bottom);
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, light.roof, light.top);
       } else if (deco && b.isDisplay && b.roof === "crown") {
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, mat.top, mat.bottom);
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, light.roof, light.top);
       } else if (b.roof === "crown") {
         s.beginPath();
-        s.fillStyle = mat.top;
+        s.fillStyle = light.roof;
         const crownH = Math.min(bw * 0.24, 12 * scaleY);
         s.moveTo(bx, top);
         s.lineTo(bx + bw * 0.30, top - crownH);
@@ -174,17 +170,17 @@ export class ArchitecturePainter {
         s.lineTo(bx + bw, top);
         s.closePath();
         s.fill();
-        s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
+        s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
         s.fillRect(bx + bw * 0.30, top - crownH, bw * 0.40, hairline);
       } else if (b.roof === "spire" || b.roof === "antenna") {
         // Keep the actual mast and its aviation beacon aligned. Shoulders
         // remain below the old tip and never change the firework envelope.
         if (neon && b.isDisplay && b.antennaHeight > 0) {
-          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, mat.top, mat.bottom);
+          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, light.roof, light.top);
         }
         if (deco && b.isDisplay && b.antennaHeight > 0) {
           // A tiered crown beneath the old mast tip. Keep its beacon aligned.
-          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, mat.top, mat.bottom);
+          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, light.roof, light.top);
         }
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
         s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
@@ -196,7 +192,7 @@ export class ArchitecturePainter {
         s.fillRect(bx + bw * 0.30, top - bh * 0.17, bw * 0.40, hairline);
         s.fillRect(bx + bw * 0.14, top - bh * 0.10, bw * 0.72, hairline);
       }
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha})`;
+      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
       s.fillRect(bx, top, bw, hairline);
       if (winter) paintWinterCornice(s, bx, top, bw, scaleY);
       if (harbor) paintHarborCornice(s, bx, top, bw, scaleY);

@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CASES, U12_SHA, configFor, timeFor } from "./u13a-cases.mjs";
 import { benchmarkPair } from "./u13a-perf.mjs";
 import { U13A_REFERENCE_SHA, referenceReport } from "./u13a-reference.mjs";
+import { strongAlphaSupportChanged } from "./u14c-structure-support.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const output=join(root,"test-results","u13a-golden");
@@ -34,7 +35,7 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 const jsonHash = obj => digest(JSON.stringify(obj));
 const png = (path,canvas) => writeFileSync(path,canvas.toBuffer("image/png"));
 const raw = canvas => canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
-async function draw(runtime,cfg,shot,time) {
+async function draw(runtime,cfg,shot,time,inspectLighting=false) {
   const canvas=createCanvas(shot.width,shot.height);
   const engine=new runtime.CityLightEngineImpl(canvas);
   try {
@@ -50,11 +51,16 @@ async function draw(runtime,cfg,shot,time) {
     const pixels=raw(canvas);
     const firstFrameMs=performance.now()-started;
     const hash=digest(pixels);
+    const renderer=engine.renderer;
+    const skyCache=renderer.staticCache, buildingCache=renderer.structureCache;
+    const staticBuilds=renderer.stats.staticBuilds, structureBuilds=renderer.stats.structureBuilds;
+    const layers=inspectLighting?{skyHash:digest(raw(skyCache)),structurePixels:raw(buildingCache)}:null;
     engine.renderAt(Math.max(0,t-311));
     engine.renderAt(t);
     if(digest(raw(canvas))!==hash) throw Error("Seek is not deterministic: "+shot.key);
     const geom=engine.renderer.geom;
-    return {canvas,pixels,hash,resolved,t,firstFrameMs, durationMs:engine.durationMs,
+    const sameCaches=skyCache===renderer.staticCache&&buildingCache===renderer.structureCache&&staticBuilds===renderer.stats.staticBuilds&&structureBuilds===renderer.stats.structureBuilds;
+    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
@@ -111,6 +117,7 @@ try {
   const cinemaTransition=baseVersion==="0.4.6"&&headVersion==="0.4.7";
   const framingTransition=baseVersion==="0.4.7"&&headVersion==="0.4.8";
   const skyTransition=baseVersion==="0.4.8"&&headVersion==="0.4.9";
+  const lightingTransition=baseVersion==="0.4.9"&&headVersion==="0.4.10";
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
   const strict=process.argv.includes("--strict")||sameVersion;
   const thumbDir=join(output,"thumbnails");
@@ -120,8 +127,8 @@ try {
   ctx.fillStyle="#fff";ctx.font="18px sans-serif";ctx.fillText("Baseline "+baseSha.slice(0,7),245,25);ctx.fillText("Candidate "+headSha.slice(0,7),675,25);
   for (const [i,shot] of CASES.entries()) {
     const cfg=configFor(base,shot);
-    const a=await draw(base,cfg,shot);
-    const b=await draw(head,cfg,shot,a.t);
+    const a=await draw(base,cfg,shot,undefined,lightingTransition);
+    const b=await draw(head,cfg,shot,a.t,lightingTransition);
     let changed=0,maxDelta=0,changedBelowHorizon=0;
     const lowerRow=Math.ceil(a.projection.horizon)+2;
     const diff=createCanvas(shot.width,shot.height), dc=diff.getContext("2d");
@@ -157,6 +164,21 @@ try {
     if(skyTransition&&(!changed||changedBelowHorizon!==0||!sameProjection||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFirework||!samePhase)){
       failures++;console.error("U14b sky scope/projection/content violation: "+shot.key);
     }
+    const sameFullLit=a.fullLitHash===b.fullLitHash;
+    const sameStaticLayer=lightingTransition?a.layers.skyHash===b.layers.skyHash:null;
+    let changedStructurePixels=0,structureSupportMismatch=0;
+    if(lightingTransition){
+      const p=a.layers.structurePixels,q=b.layers.structurePixels;
+      for(let j=0;j<p.length;j+=4){
+        if(p[j]!==q[j]||p[j+1]!==q[j+1]||p[j+2]!==q[j+2]||p[j+3]!==q[j+3])changedStructurePixels++;
+        // Preserve the strong-alpha mask in both directions.
+        if(strongAlphaSupportChanged(p[j+3],q[j+3]))structureSupportMismatch++;
+      }
+      if(!changed||!changedBelowHorizon||!changedStructurePixels||structureSupportMismatch||!sameStaticLayer||!a.sameCaches||!b.sameCaches||
+        !sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFullLit||!sameFirework||!samePhase||!sameProjection){
+        failures++;console.error("U14c light scope/reflection/content violation: "+shot.key);
+      }
+    }
     if(affectedTheme){
       const scopeOk=shot.theme===affectedTheme?changed>0:changed===0&&sameGeometry;
       if(!scopeOk||!sameMapping||!sameTime||!sameContent){
@@ -171,7 +193,7 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCaches:a.sameCaches&&b.sameCaches,
       baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
@@ -182,7 +204,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");
