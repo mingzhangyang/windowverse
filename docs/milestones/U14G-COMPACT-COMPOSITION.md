@@ -40,7 +40,7 @@ node scripts/u14-canvas-ops.mjs --baseline 27697659efb6ff801cabe95aad83499fc41bd
 node scripts/u14-perf-repeat.mjs --baseline 710048c755df1531a0f245846f42bdeabd435e13 --repeats 5
 ```
 
-The repeat tool runs both adjacent and frozen protocols. The corrected Canvas work tool uses one baseline-derived timestamp and the same measured frame interval as the timing protocol; its reports are saved separately under `test-results/u14-canvas-ops/<baseSha>/<headSha>/u14-canvas-ops.json`. Both work comparisons were rerun with the corrected tool at `187134a` (below). Run them before the Playwright E2E suite, or copy the reports out first: Playwright clears `test-results/` on every run, which deletes the work JSON reports and the golden output.
+The repeat tool runs both adjacent and frozen protocols. The corrected Canvas work tool uses one baseline-derived timestamp and the same measured frame interval as the timing protocol; its reports are saved separately under `test-results/u14-canvas-ops/<baseSha>/<headSha>/u14-canvas-ops.json`. Both work comparisons were rerun with the corrected tool at `187134a` (below). Playwright clears `test-results/` when the E2E suite starts, deleting the work, repeat and golden reports: run the performance commands after E2E, or copy the raw reports out of `test-results/` before running E2E.
 
 ### Measured on repaired HEAD (`a9f47e4` timing, `187134a` work)
 
