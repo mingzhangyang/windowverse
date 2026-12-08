@@ -2,7 +2,7 @@
 // Counts every Canvas2D method call (by name) and pixel area of drawImage/
 // fillRect per rendered frame and per export, for baseline vs HEAD, on the
 // exact perf fixtures/times. Timing noise cannot affect this; identical
-// counts mean a candidate adds no rendering work to those frames.
+// counts mean no difference in the counted Canvas2D work for those frames.
 // Usage: node scripts/u14-canvas-ops.mjs --baseline <ref>
 import { build } from "esbuild";
 import { createCanvas } from "@napi-rs/canvas";
@@ -11,7 +11,8 @@ import { mkdirSync, mkdtempSync, writeFileSync, symlinkSync, existsSync } from "
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { configFor, timeFor, PERF_PROFILES, PERF_SHOTS } from "./u13a-cases.mjs";
+import { PERF_PROFILES, PERF_SHOTS } from "./u13a-cases.mjs";
+import { canvasWorkPair, sampleFrameWork, countDiff, canvasOpsReportPath } from "./u14-canvas-work.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = n => { const i = process.argv.indexOf(n); return i < 0 ? undefined : process.argv[i + 1]; };
@@ -40,14 +41,14 @@ const counted = (w, h) => {
   return c;
 };
 async function load(dir, name) { await bundle(dir, join(tmp, name + ".mjs")); const rt = await import(pathToFileURL(join(tmp, name + ".mjs")).href); rt.setCanvasFactory(counted); return rt; }
-async function work(rt, shot, profile, cfgRt) {
-  // Like the perf protocol, both sides use the baseline runtime's config.
-  const cfg = configFor(cfgRt, { ...shot, aspect: profile.width + ":" + profile.height });
+async function work(rt, shot, profile, cfg, t) {
   const canvas = counted(profile.width, profile.height), e = new rt.CityLightEngineImpl(canvas);
   try {
-    await e.load(cfg); e.quality.level = 0; const t = timeFor(e, shot);
-    for (let i = 0; i < 5; i++) e.renderAt(t + i * 16);          // same warmup as the perf protocol
-    counts = {}; for (let i = 0; i < 30; i++) e.renderAt(t + (i + 5) * 16); const frames = counts;
+    await e.load(cfg); e.quality.level = 0;
+    const paint = time => { e.renderAt(time); canvas.getContext("2d").getImageData(0, 0, 1, 1); };
+    const frames = sampleFrameWork(paint, t, () => { counts = {}; }, () => {
+      const measured = counts; counts = null; return measured;
+    });
     counts = {}; await rt.renderFrameExportCanvas(cfg, t, profile.width, profile.height, 1, { quality: 0, reducedMotion: !!shot.lowMotion }); const exp = counts;
     counts = null; return { frames, export: exp };
   } finally { counts = null; e.destroy(); }
@@ -57,13 +58,14 @@ try {
   git("worktree", "add", "--detach", dir, baseSha); symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
   const base = await load(dir, "base"), head = await load(root, "head");
   for (const profile of PERF_PROFILES) for (const shot of PERF_SHOTS) {
-    const a = await work(base, shot, profile, base), b = await work(head, shot, profile, base);
-    const same = JSON.stringify(a) === JSON.stringify(b);
-    const diff = {}; for (const k of new Set([...Object.keys(a.frames), ...Object.keys(b.frames)])) if (a.frames[k] !== b.frames[k]) diff[k] = [a.frames[k] ?? 0, b.frames[k] ?? 0];
+    const { before: a, after: b, timeMs } = await canvasWorkPair(base, head, shot, profile, work);
+    const diff = countDiff(a.frames, b.frames), exportDiff = countDiff(a.export, b.export);
+    const same = Object.keys(diff).length === 0 && Object.keys(exportDiff).length === 0;
     const calls = o => Object.entries(o).filter(([k]) => !k.endsWith("Px")).reduce((s, [, v]) => s + v, 0);
-    rows.push({ profile: profile.id, key: shot.key, identical: same, frameCalls: [calls(a.frames), calls(b.frames)], exportCalls: [calls(a.export), calls(b.export)], frameDiff: diff });
+    rows.push({ profile: profile.id, key: shot.key, timeMs, identical: same, frameCalls: [calls(a.frames), calls(b.frames)], exportCalls: [calls(a.export), calls(b.export)], frameDiff: diff, exportDiff, before: a, after: b });
     console.log(profile.id, shot.key.padEnd(30), same ? "IDENTICAL work" : "DIFF " + JSON.stringify(diff), "frame calls/30", calls(a.frames), "->", calls(b.frames), "export calls", calls(a.export), "->", calls(b.export));
   }
-  const out = join(root, "test-results", "u14-canvas-ops"); mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "u14-canvas-ops.json"), JSON.stringify({ baseSha, headSha, rows }, null, 2) + "\n");
+  const out = canvasOpsReportPath(root, baseSha, headSha); mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, JSON.stringify({ baseSha, headSha, rows }, null, 2) + "\n");
+  console.log("Canvas work report:", out);
 } finally { if (existsSync(dir)) git("worktree", "remove", "--force", dir); }
