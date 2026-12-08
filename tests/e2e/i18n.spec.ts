@@ -64,10 +64,12 @@ test.describe("English browser", () => {
     await page.locator("#langToggle").click();
     await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("Happy birthday");
+    await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await page.locator("#langToggle").click();
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
+    await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
 
