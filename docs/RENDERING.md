@@ -17,6 +17,8 @@ Parallax factors (`PARALLAX`): sky 0.05, far 0.15, mid/display 0.6, water 0.6, f
 ## Window light & bloom (§8.1)
 Each lit text window is drawn as three parts: a **pre-rendered glow sprite** (per-color cache, bounded at 24 entries), the **color body**, and a **white-hot core** inset (quality 0). No per-window `shadowBlur` anywhere. Glow size follows the window **width** (3.7× at quality 0, 2.7× at quality 1 since U8; 3.1×/2.3× before; scaled by the bloom factor) — scaling by height was tried and merged adjacent strokes into a blob (caught in the M3 frame review). Glass variation: every window's unlit glass has a seeded alpha jitter baked into the structure cache, and lit windows get a seeded glass sheen overlay (skipped for silhouette themes). Tests sample real pixels: text-window mean luminance > 1.5× ambient mean, and < 25% of text samples may be near-white clipped (no blowout).
 
+U16b: [local optical refinement](milestones/U16B-OPTICAL-REFINEMENT.md) keeps this U8 base halo, then softly compresses excess diameter toward 2.1 projected cell pitches independently on each axis, only for bright panes (smooth from zero at brightness .7 to 25% of excess at 1). The body/core, wall spill, broad bloom and reflected halo remain independent and unchanged.
+
 ## Reflection (§8.5)
 Two passes over one `FrameResult`, so the reflection can never drift from the facade:
 - **Structure**: the cached structure layer mirrored in two passes — a sharp pass (alpha 0.35 × strength) and a vertically smeared pass (+1.5 px, alpha 0.18 × strength) — a layered-alpha blur approximation with no per-pixel work.

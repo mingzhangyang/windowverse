@@ -6,6 +6,7 @@ import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
 import { paintCinematicDepth } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import { spillExposure } from "./lighting";
+import { localHaloCompression, localHaloLimits } from "./textOptics";
 import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintWaterSurface, type WaterMotion } from "./water";
 import {
   cameraFromLayerTransform,
@@ -711,6 +712,8 @@ export class CanvasRenderer {
     quality: 0 | 1 | 2,
     bloom: number,
   ): void {
+    // Compute the projected pitch once per pass, not once per window.
+    const haloLimits = localHaloLimits(geom.scaleX, geom.scaleY);
     // fillStyle parsing is the hot-loop cost: only set it when it changes.
     let style = "";
     let rawTextColor: string | undefined;
@@ -730,12 +733,15 @@ export class CanvasRenderer {
         // white-hot core. Brightness is capped by construction (<=1), so
         // text reads clearly without blowing out.
         if (quality < 2 && bloom > 0) {
-          // Glow scale follows the window WIDTH (the horizontal pitch is
-          // what separates strokes; scaling by height merges them).
-          // U8: a wider, fuller halo so lit text clearly outshines the city.
+          // U8 base reach; U16b gently compresses only excess local reach
+          // toward each physical cell pitch. Wall spill, diffuse bloom and
+          // reflection retain their independent, calibrated light fields.
           const gs = g.w * (quality === 0 ? 3.7 : 2.7) * (0.55 + 0.65 * bloom);
+          const k = gs > haloLimits.x || gs > haloLimits.y ? localHaloCompression(brightness) : 0;
+          const gx = gs - k * Math.max(0, gs - haloLimits.x);
+          const gy = gs - k * Math.max(0, gs - haloLimits.y);
           ctx.globalAlpha = brightness * TEXT_GLOW_ALPHA;
-          ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
+          ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gx / 2, g.y + g.h / 2 - gy / 2, gx, gy);
         }
         ctx.globalAlpha = brightness;
         fill(color);
