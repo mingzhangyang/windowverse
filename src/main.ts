@@ -1247,6 +1247,11 @@ function wireControls(): void {
     }
     armIdle();
   });
+  // A fine primary pointer does not rule out a secondary touchscreen.
+  const coarsePointer = window.matchMedia("(any-pointer: coarse)");
+  const syncCoarsePointer = (): void => { document.body.classList.toggle("has-coarse-pointer", coarsePointer.matches); };
+  syncCoarsePointer();
+  coarsePointer.addEventListener("change", syncCoarsePointer);
   document.addEventListener("pointermove", armIdle);
   document.addEventListener("fullscreenchange", () => {
     applyLayout();
@@ -1263,7 +1268,7 @@ function wireControls(): void {
     });
   });
   ro.observe(stageWrap);
-  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap);
+  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap, () => player.engine.lastFrame !== null && player.engine.city !== null);
 }
 
 // ---------------------------------------------------------------------------

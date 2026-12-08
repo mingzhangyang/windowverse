@@ -83,5 +83,5 @@ body:not(.play-mode):not(.immersive) #panel { background: #10141c; }
 }
 /* Focus mode removes all decorative chrome. Touch users always retain Exit. */
 @media (hover: hover) and (pointer: fine) {
-  body.immersive.idle:not(.play-mode) #btnExitImmersive:not(:focus-visible) { opacity: 0; pointer-events: none; }
+  body.immersive.idle:not(.play-mode):not(.has-coarse-pointer) #btnExitImmersive:not(:focus-visible) { opacity: 0; pointer-events: none; }
 }
