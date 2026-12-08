@@ -2,7 +2,7 @@
 
 **U14f 历史验收记录（非 U14g 最终结论）：工程验收记录及遗留问题裁定如下；仍有 1 项累计性能成本需要评审明确批准，以及无法由代理完成的人工/真机关卡。** 本报告不是自评美术分数，也不把 U14 勾为完成；最终 U14 验收按 [U14 计划](U14-CINEMATOGRAPHY.md) 仍需人工盲评和真机记录。
 
-> **U14g 更新（#42）：** 540×960 性能视口会覆盖 golden 镜头的 16:9 比例，三个 mixed-scroll 镜头的建筑节奏已经改变。以下 2.1–2.4 节是 U14f 的历史测量，不能证明 U14g 的移动端滚动工作量或计时不变。见 [U14g 性能跟进](U14G-COMPACT-COMPOSITION.md#performance-follow-up-not-accepted) 中原候选的 CI 单次结果、未改动的复现命令及仍待执行的 Canvas 工作量和受控重复测量；最终工程与美术验收仍开放。
+> **U14g 更新（#42）：** 540×960 性能视口会覆盖 golden 镜头的 16:9 比例，三个 mixed-scroll 镜头的建筑节奏已经改变。以下 2.1–2.4 节是 U14f 的历史测量，不能证明 U14g 的移动端滚动工作量或计时不变。见 [U14g 性能跟进](U14G-COMPACT-COMPOSITION.md#performance-follow-up-not-accepted) 中原候选的 CI 单次结果、未改动的复现命令以及在修复后 HEAD `a9f47e4` 上完成的 Canvas 工作量对比和 5 轮受控重复测量（U14g 改动的三个移动端滚动镜头无确认回归；累计项见该文档）。最终工程与美术验收仍开放。
 
 - 被验收代码（合并前）：分支 `claude/youthful-franklin-33aj5a` = 未合并的 U14f 候选（[#41](https://github.com/mingzhangyang/windowverse/pull/41)，`a465e5a`）+ 本次修正。渲染器 0.4.13，share-wire ID 15（未改动）。
 - 对照：main `d5f99ff`（U14e 合并后，0.4.12）；U14 入口 `c8217c6`（0.4.6）；冻结的 U13a 性能参照 `2769765`（未改动）。
