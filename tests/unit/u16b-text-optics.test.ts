@@ -88,6 +88,18 @@ describe("U16b local facade optics", () => {
       expect(paint(px, py, 0, bloom, 1, true).pixels).toEqual(b.pixels);
     }
   });
+  it("compresses the active quality-1 halo without losing core separation", () => {
+    const px = 7, py = 7, bloom = getTheme("neon-future").post.bloom;
+    const limits = localHaloLimits(px / 10, py / 14);
+    // Medium quality must actually exceed the target at full brightness.
+    const diameter = Math.max(1, px * .7) * 2.7 * (.55 + .65 * bloom);
+    expect(diameter).toBeGreaterThan(Math.min(limits.x, limits.y));
+    const a = paint(px, py, 1, bloom, 1, false), b = paint(px, py, 1, bloom, 1, true);
+    expect(b.core).toBeGreaterThanOrEqual(.98 * a.core);
+    expect(b.gap).toBeLessThan(a.gap);
+    expect(b.core - b.gap).toBeGreaterThan(a.core - a.gap);
+    expect(paint(px, py, 1, bloom, 1, true).pixels).toEqual(b.pixels);
+  });
   it("retains dim, zero-bloom and low-quality pixels exactly", () => {
     for (const [q, bloom, b] of [[0, 1.05, .65], [1, 1.05, .7], [0, 0, 1], [2, 1.05, 1]] as const) {
       expect(paint(7, 7, q, bloom, b, true).pixels).toEqual(paint(7, 7, q, bloom, b, false).pixels);
