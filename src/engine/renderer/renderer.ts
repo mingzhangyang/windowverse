@@ -276,7 +276,8 @@ export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
 interface LightBloom {
   /** quarter-size image of all bloom tiers, folded together */
   image: CanvasLike;
-  frame: FrameResult;
+  /** Full-quality crest rectangles, computed during the same frame's pillar pass. */
+  waterGlints: [x: number, y: number, w: number, h: number, alpha: number][];
   textSum: number;
   /** 0..1: how much of a full sentence is lit (drives the wide tier) */
   fill: number;
@@ -603,7 +604,7 @@ export class CanvasRenderer {
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
     // Light pillars and sparkle ride over the reflection, but behind land.
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
-    if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective, timeMs, seedPhase);
+    if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective);
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
     this.drawForeground(ctx, city, geom, theme, effective);
     // Only middle/near precipitation rides over the scene.
@@ -712,12 +713,19 @@ export class CanvasRenderer {
   ): void {
     // fillStyle parsing is the hot-loop cost: only set it when it changes.
     let style = "";
+    let rawTextColor: string | undefined;
+    let textColor = "";
     const fill = (c: string) => { if (c !== style) { ctx.fillStyle = c; style = c; } };
     for (const [key, fw] of frame.lit) {
       const g = geom.winGeom.get(key);
       if (!g) continue;
       if (fw.isText) {
-        const color = windowLightColor(fw.color);
+        if (fw.color !== rawTextColor) {
+          rawTextColor = fw.color;
+          textColor = windowLightColor(fw.color);
+        }
+        const color = textColor;
+        const brightness = Math.min(1, fw.brightness);
         // §8.1: glow sprite (local halo) + colored body (soft edge) +
         // white-hot core. Brightness is capped by construction (<=1), so
         // text reads clearly without blowing out.
@@ -726,13 +734,13 @@ export class CanvasRenderer {
           // what separates strokes; scaling by height merges them).
           // U8: a wider, fuller halo so lit text clearly outshines the city.
           const gs = g.w * (quality === 0 ? 3.7 : 2.7) * (0.55 + 0.65 * bloom);
-          ctx.globalAlpha = Math.min(1, fw.brightness) * TEXT_GLOW_ALPHA;
+          ctx.globalAlpha = brightness * TEXT_GLOW_ALPHA;
           ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gs / 2, g.y + g.h / 2 - gs / 2, gs, gs);
         }
-        ctx.globalAlpha = Math.min(1, fw.brightness);
+        ctx.globalAlpha = brightness;
         fill(color);
         ctx.fillRect(g.x, g.y, g.w, g.h);
-        ctx.globalAlpha = Math.min(1, fw.brightness) * 0.38;
+        ctx.globalAlpha = brightness * 0.38;
         fill("#f5f5f5");
         const iw = g.w * 0.44;
         const ih = g.h * 0.44;
@@ -819,14 +827,23 @@ export class CanvasRenderer {
     // Water: each lit text window throws a broken, swaying pillar of light
     // down the water — the classic night-harbour streak.
     const strength = theme.water.reflectionAlpha / 0.5;
+    const waterGlints: LightBloom["waterGlints"] = [];
     if (textSum > 0 && strength > 0) {
       a.save();
       this.applyLayer(a, cam, PARALLAX.water, W, horizon);
       style = "";
-      this.forEachPillarDash(frame, geom, theme, timeMs, seedPhase, (_g, fw, x, y, w, h, depth, glint) => {
+      this.forEachPillarDash(frame, geom, theme, timeMs, seedPhase, (_g, fw, x, y, w, h, depth, glint, crest) => {
         a.globalAlpha = Math.min(1, Math.min(1, fw.brightness) * strength * (1 - depth * 0.85) * Math.min(1, (1 - depth) * 5) * glint);
         if (fw.color !== style) { style = fw.color; a.fillStyle = windowLightColor(style); }
         a.fillRect(x, y, w, h);
+        // Retain only bright crests, not the whole dash field. Replay them
+        // after the reflection, in the original order, without a second
+        // column aggregation, waterMotion table or trigonometric walk.
+        if (quality === 0 && crest >= 0.82) {
+          const gw = w * 0.6 * (crest - 0.6) * 2.5;
+          const alpha = Math.min(1, Math.min(1, fw.brightness) * Math.min(1.2, strength) * 0.6 * (1 - depth));
+          waterGlints.push([x + w / 2 - gw / 2, y + h * 0.3, gw, Math.max(0.6, h * 0.4), alpha]);
+        }
       });
       a.restore();
     }
@@ -912,7 +929,7 @@ export class CanvasRenderer {
       const ey = Math.min(acc.height, Math.ceil(scr.maxY * ky) + 1);
       if (ex > sx && ey > sy) region = { sx, sy, sw: ex - sx, sh: ey - sy };
     }
-    return { image: acc, frame, textSum, fill, region };
+    return { image: acc, waterGlints, textSum, fill, region };
   }
 
   /** Walk the dashes of every text window's water pillar (closed form in
@@ -1010,8 +1027,6 @@ export class CanvasRenderer {
     geom: SceneGeom,
     theme: Theme,
     cam: CameraTransform,
-    timeMs: number,
-    seedPhase: number,
   ): void {
     const strength = theme.water.reflectionAlpha / 0.5;
     if (lb.textSum <= 0 || strength <= 0) return;
@@ -1019,12 +1034,10 @@ export class CanvasRenderer {
     ctx.globalCompositeOperation = "lighter";
     this.applyLayer(ctx, cam, PARALLAX.water, this.canvas.width, geom.horizon);
     ctx.fillStyle = SHIMMER_COLOR;
-    this.forEachPillarDash(lb.frame, geom, theme, timeMs, seedPhase, (_g, fw, x, y, w, h, depth, _glint, crest) => {
-      if (crest < 0.82) return;
-      const gw = w * 0.6 * (crest - 0.6) * 2.5;
-      ctx.globalAlpha = Math.min(1, Math.min(1, fw.brightness) * Math.min(1.2, strength) * 0.6 * (1 - depth));
-      ctx.fillRect(x + w / 2 - gw / 2, y + h * 0.3, gw, Math.max(0.6, h * 0.4));
-    });
+    for (const [x, y, w, h, alpha] of lb.waterGlints) {
+      ctx.globalAlpha = alpha;
+      ctx.fillRect(x, y, w, h);
+    }
     ctx.restore();
     ctx.globalAlpha = 1;
   }
@@ -1167,6 +1180,14 @@ export class CanvasRenderer {
     // and fireworks still follow the continuous water field.
     // At near-water depths the reflected pane flattens and widens, while
     // the calibrated body/glow alpha and ambient air fade stay unchanged.
+    // The halo is often wider than its pane/glint. Preserve the original
+    // per-window strip clips and paint order, but do not issue rectangle
+    // fills whose entire footprint lies beyond an active clip. Keep a
+    // two-device-pixel fringe, converted to the untransformed layer space.
+    const scale = layerTransform(cam, PARALLAX.water, W, H).s;
+    const clipPad = Number.isFinite(scale) && scale > 0 ? 2 / scale : Infinity;
+    let rawTextColor: string | undefined;
+    let textColor = "";
     for (const [key, fw] of frame.lit) {
       const g = geom.winGeom.get(key);
       if (!g) continue;
@@ -1177,36 +1198,46 @@ export class CanvasRenderer {
       const gs = fw.isText && quality < 2 && bloom > 0
         ? g.w * (quality === 0 ? 3.3 : 2.4) * (0.55 + 0.65 * bloom) : 0;
       const extent = Math.max(rh, gs);
-      paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
-        const x = baseX + dx;
-        if (fw.isText) {
-          const color = windowLightColor(fw.color);
-          if (gs > 0) {
-            ctx.globalAlpha = Math.min(1, fw.brightness) * REFLECTION_GLOW_ALPHA * strength;
-            ctx.drawImage(this.glowFor(color), x + rw / 2 - gs / 2, y + rh / 2 - gs / 2, gs, gs);
-          }
-          ctx.globalAlpha = Math.min(1, fw.brightness) * 0.6 * strength;
-          ctx.fillStyle = color;
-          ctx.fillRect(x, y, rw, rh);
-          // U8: light shimmer — a short horizontal glint sliding across the
-          // mirrored letter, like the water catching it.
-          if (quality === 0) {
-            const s = reflectionShimmer(g.x / H * 540, g.y / H * 540, timeMs, seedPhase);
-            if (s > 0.02) {
-              const gw = rw * (1.2 + 0.9 * s);
-              const gh = Math.max(0.6, rh * 0.32);
-              ctx.globalAlpha = Math.min(1, fw.brightness) * 0.5 * s * strength;
-              ctx.fillStyle = SHIMMER_COLOR;
-              ctx.fillRect(x + rw / 2 - gw / 2, y + (rh - gh) / 2, gw, gh);
-            }
-          }
-        } else {
+      if (!fw.isText) {
+        paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
           // Same air as the facade: keeps the ambient reflection-to-facade ratio.
           ctx.globalAlpha = fw.brightness * 0.45 * strength * g.fade;
           ctx.fillStyle = fw.color;
-          ctx.fillRect(x, y, rw, rh);
-        }
-      });
+          ctx.fillRect(baseX + dx, y, rw, rh);
+        });
+        continue;
+      }
+      // Text colour, brightness and shimmer are invariant across slices.
+      if (fw.color !== rawTextColor) {
+        rawTextColor = fw.color;
+        textColor = windowLightColor(fw.color);
+      }
+      const color = textColor;
+      const brightness = Math.min(1, fw.brightness);
+      const s = quality === 0 ? reflectionShimmer(g.x / H * 540, g.y / H * 540, timeMs, seedPhase) : 0;
+      const gw = rw * (1.2 + 0.9 * s);
+      const gh = Math.max(0.6, rh * 0.32);
+      const gy = y + (rh - gh) / 2;
+      paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent,
+        (dx, lo = -Infinity, hi = Infinity) => {
+          const x = baseX + dx;
+          if (gs > 0) {
+            ctx.globalAlpha = brightness * REFLECTION_GLOW_ALPHA * strength;
+            ctx.drawImage(this.glowFor(color), x + rw / 2 - gs / 2, y + rh / 2 - gs / 2, gs, gs);
+          }
+          if (!(y + rh + clipPad < lo || y - clipPad > hi)) {
+            ctx.globalAlpha = brightness * 0.6 * strength;
+            ctx.fillStyle = color;
+            ctx.fillRect(x, y, rw, rh);
+          }
+          // U8: light shimmer — a short horizontal glint sliding across the
+          // mirrored letter, like the water catching it.
+          if (s > 0.02 && !(gy + gh + clipPad < lo || gy - clipPad > hi)) {
+            ctx.globalAlpha = brightness * 0.5 * s * strength;
+            ctx.fillStyle = SHIMMER_COLOR;
+            ctx.fillRect(x + rw / 2 - gw / 2, gy, gw, gh);
+          }
+        });
     }
     ctx.globalAlpha = 1;
     ctx.restore();

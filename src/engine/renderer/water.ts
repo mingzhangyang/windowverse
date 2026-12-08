@@ -55,11 +55,12 @@ export function reflectionBands(m: WaterMotion, squash: number, quality: 0 | 1 |
 /** Transport one registered emission through the same clipped strips as the
  * architecture. A contained primitive is painted once; a crossing primitive
  * is replayed only in intersecting strips, retaining its original sampling
- * and alpha. The outer strips extend for halo/overscan, not interior seams. */
+ * and alpha. The outer strips extend for halo/overscan, not interior seams.
+ * Only a genuinely clipped invocation supplies lo/hi to the painter. */
 export function paintReflectionSlices(
   ctx: Pick<CanvasRenderingContext2D, "save" | "restore" | "beginPath" | "rect" | "clip">,
   bands: readonly ReflectionBand[], horizon: number, width: number,
-  y: number, height: number, paint: (dx: number) => void,
+  y: number, height: number, paint: (dx: number, lo?: number, hi?: number) => void,
 ): void {
   if (!bands.length) { paint(0); return; }
   const bottom = y + height;
@@ -74,7 +75,7 @@ export function paintReflectionSlices(
       ctx.beginPath();
       ctx.rect(-width, lo, width * 3, hi - lo);
       ctx.clip();
-      paint(band.dx);
+      paint(band.dx, lo, hi);
     } finally { ctx.restore(); }
   }
 }
