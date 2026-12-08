@@ -1,13 +1,21 @@
 
 import {displayFacades, type FacadeCity, type DisplayFacade} from "../city/displayFacade"; import type {BrightnessMatrix} from "../glyph/glyph";
 import {alignedRowStarts} from "./rows";
+import { wholeGlyphCapacity } from "./staticCapacity";
 export type Fallback="none"|"paginate"|"per-char"|"scroll"|"firework";
 export interface MapResult{placements:{buildingId:string;row:number;col:number;brightness:number}[];fallback:Fallback;reason:string;usedCols:number;usedRows:number}
 export class FacadeMapper{
  map(city:FacadeCity, glyphs:BrightnessMatrix[], opts={letterSpacing:2}):MapResult{
   const allDisplay=displayFacades(city); if(!allDisplay.length) return{placements:[],fallback:"per-char",reason:"no display buildings",usedCols:0,usedRows:0};
-  const gh0=glyphs[0]?.length??0; const display=allDisplay.filter(b=>b.windowRows>=gh0).length?allDisplay.filter(b=>b.windowRows>=gh0):allDisplay;
-  const gh=glyphs[0]?.length??0; const gw=glyphs[0]?.[0]?.length??0; const totalCols=gw*glyphs.length+opts.letterSpacing*Math.max(0,glyphs.length-1);
+  // Snapshots can be rectangular. Reserve a slot for the widest and
+  // tallest matrix, not just the first glyph, so a later glyph cannot
+  // overwrite another glyph or escape its building.
+  const gh=Math.max(0,...glyphs.map(m=>m.length));
+  const gw=Math.max(0,...glyphs.map(m=>m[0]?.length??0));
+  const tall=allDisplay.filter(b=>b.windowRows>=gh);
+  const display=tall.length?tall:allDisplay;
+  const totalCols=gw*glyphs.length+opts.letterSpacing*Math.max(0,glyphs.length-1);
+  if(!glyphs.length||!gw||!gh)return{placements:[],fallback:"per-char",reason:"empty glyph segment",usedCols:totalCols,usedRows:gh};
   const availCols=display.reduce((s,b)=>s+b.windowCols,0); const availRows=Math.min(...display.map(b=>b.windowRows));
   if(totalCols>availCols||gh>availRows){ const fb:Fallback=glyphs.length>1?"per-char":(gh>availRows?"scroll":"paginate"); return{placements:[],fallback:fb,reason:`need ${totalCols}x${gh}, have ${availCols}x${availRows}`,usedCols:totalCols,usedRows:gh}; }
   // §5.2: a single glyph that fits on ONE display building goes there —
@@ -19,20 +27,11 @@ export class FacadeMapper{
     for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; placements.push({buildingId:best.id,row:rowOff+y,col:colOff+x,brightness:v}); }
     return{placements,fallback:"none",reason:`ok (single building ${best.id})`,usedCols:gw,usedRows:gh}; }
    return{placements:[],fallback:"paginate",reason:"glyph does not fit one display building",usedCols:gw,usedRows:gh}; }
-  // Whole glyphs per building first: a glyph that straddles two buildings
-  // is cut by the street between them.
+  // U16a: static glyphs must remain whole. The engine's existing
+  // per-character fallback keeps the original message and explains why.
   const whole=packWhole(display,glyphs,gw,gh,opts.letterSpacing);
   if(whole) return{placements:whole,fallback:"none",reason:"ok",usedCols:totalCols,usedRows:gh};
-  // Center across display facade, preserving inter-building gaps: map logical columns sequentially skipping gap columns implicitly by advancing per building width
-  const placements:MapResult["placements"]=[];
-  let startBuilding=0; // compute offset centering: skip (availCols-totalCols)/2 logical cols across buildings
-  let skip=Math.floor((availCols-totalCols)/2);
-  const colOffsets:number[]=[]; let acc=0; for(const b of display){colOffsets.push(acc); acc+=b.windowCols;}
-  function locate(logical:number){ let rem=logical; for(let i=0;i<display.length;i++){ if(rem<display[i]!.windowCols) return{building:display[i]!,col:rem}; rem-=display[i]!.windowCols;} return null;}
-  // Same world height on every building, not the same row index (rows.ts).
-  const rowStart=alignedRowStarts(display,gh);
-  glyphs.forEach((m,gi)=>{ const base=skip+gi*(gw+opts.letterSpacing); for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const loc=locate(base+x); if(!loc)continue; const row=rowStart.get(loc.building.id)!+y; if(row<0||row>=loc.building.windowRows)continue; placements.push({buildingId:loc.building.id,row,col:loc.col,brightness:v}); }});
-  return{placements,fallback:"none",reason:"ok",usedCols:totalCols,usedRows:gh};
+  return{placements:[],fallback:"per-char",reason:"whole glyphs do not fit without crossing a street",usedCols:totalCols,usedRows:gh};
  }
 }
 
@@ -43,10 +42,10 @@ export class FacadeMapper{
  * in order. The run whose text is closest to the facade center wins; each
  * building's glyphs are centered on it, and every glyph sits at the same
  * world height (rows.ts) across the run. Null when the buildings cannot
- * hold the segment that way; the caller then flows it across buildings.
+ * hold the segment that way; the caller uses per-character playback.
  */
 function packWhole(display:DisplayFacade[],glyphs:BrightnessMatrix[],gw:number,gh:number,spacing:number):MapResult["placements"]|null{
-  const n=glyphs.length; const caps=display.map(b=>b.windowRows>=gh?Math.max(0,Math.floor((b.windowCols+spacing)/(gw+spacing))):0);
+  const n=glyphs.length; const caps=display.map(b=>b.windowRows>=gh?wholeGlyphCapacity(b.windowCols,gw,spacing):0);
   const offsets:number[]=[]; let acc=0; for(const b of display){offsets.push(acc); acc+=b.windowCols;}
   let best:{counts:number[];start:number}|null=null; let bestDist=Infinity;
   for(let start=0;start<display.length;start++){
@@ -65,7 +64,7 @@ function packWhole(display:DisplayFacade[],glyphs:BrightnessMatrix[],gw:number,g
   const placements:MapResult["placements"]=[]; let gi=0;
   best.counts.forEach((k,j)=>{ const b=display[best!.start+j]!; if(!k)return;
     const colOff=Math.floor((b.windowCols-(k*(gw+spacing)-spacing))/2); const r0=rowStart.get(b.id)!;
-    for(let q=0;q<k;q++,gi++){ const m=glyphs[gi]!; const c0=colOff+q*(gw+spacing);
+    for(let q=0;q<k;q++,gi++){ const m=glyphs[gi]!; const c0=colOff+q*(gw+spacing)+Math.floor((gw-(m[0]?.length??0))/2);
       for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,brightness:v}); } }
   });
   return placements;

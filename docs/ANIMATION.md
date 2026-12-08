@@ -70,9 +70,11 @@ looping); with no next segment — or under reduced motion — it degrades to
 clusters; **per-word** = user separator when present in the text, else
 whitespace (EN words), else graphemes (ZH without markers); **per-line** =
 newlines, then separator; **whole** and **scroll** keep the scene intact.
-Static segments that cannot fit the facade degrade to per-char segments of
-the same text with the reason surfaced in `engine.autoFallbackNote` —
-glyphs are never silently shrunk (§5.2).
+Static segments that cannot fit **whole glyphs on real facades** degrade to
+per-char segments of the same text with the reason surfaced in
+`engine.autoFallbackNote` — glyphs are never silently shrunk or split by a
+street (§5.2, U16a). The mapper, effective timeline and compact-stage demand
+use the same whole-glyph capacity rule.
 
 ### English words (U7)
 

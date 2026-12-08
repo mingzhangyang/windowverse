@@ -7,6 +7,7 @@ import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from
 import { getPreset } from "./presets";
 import { CityGenerator, resolveLayout } from "../city/city";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
+import { staticGlyphsFit } from "../mapping/staticCapacity";
 import type { AnimationTriple } from "./effects";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS, MAX_PLAYBACK_SPEED } from "./effects";
 import { FIREWORK_PAGE_DWELL_MS, maxFireworkPages } from "../renderer/fireworks";
@@ -240,6 +241,15 @@ export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: 
   };
 }
 
+/** First size-matched snapshot wins, exactly as the renderer uses it. */
+export function selectGlyphSnapshots(cfg: ShowConfig): Map<string, NonNullable<ShowConfig["glyphSnapshots"]>[number]> {
+  const snapshots = new Map<string, NonNullable<ShowConfig["glyphSnapshots"]>[number]>();
+  for (const s of cfg.glyphSnapshots ?? []) {
+    if (s.size === cfg.typography.matrixSize && !snapshots.has(s.char)) snapshots.set(s.char, s);
+  }
+  return snapshots;
+}
+
 /** U14g: glyph count of every static facade unit, for the compact-stage
  * display run (CityGenerator). Undefined — keep every display tower — for
  * scroll (the facade length is the reading window) and for any show with
@@ -247,11 +257,20 @@ export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: 
 export function displayDemand(cfg: ShowConfig): number[] | undefined {
   const mode = cfg.playback.mode;
   if (mode === "scroll") return undefined;
+  // Count-only planning is conservative only for the glyphs actually drawn.
+  // Unused, wrong-size and shadowed snapshots cannot change the city.
+  const size = cfg.typography.matrixSize;
+  const snapshots = selectGlyphSnapshots(cfg);
   const counts: number[] = [];
   for (const scene of cfg.scenes) {
     for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {
       if (unit.kind !== "glyph") return undefined;
-      counts.push(segmentGraphemes(unit.text).length);
+      const graphemes = segmentGraphemes(unit.text);
+      if (graphemes.some(g => {
+        const s = snapshots.get(g);
+        return s !== undefined && (s.width !== size || s.height !== size);
+      })) return undefined;
+      counts.push(graphemes.length);
     }
   }
   return counts.length ? counts : undefined;
@@ -266,15 +285,13 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
   const ctx = layoutContext(cfg);
   const city = mode === "per-char" ? null : new CityGenerator().generate(
     cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, ctx), size,
-    aspectRatioValue(cfg.aspectRatio), { minDisplayCols: ctx.minDisplayCols, displayDemand: displayDemand(cfg), letterSpacing: spacing, skyWords: ctx.skyWords },
+    aspectRatioValue(cfg.aspectRatio), { minDisplayCols: ctx.minDisplayCols, theme: cfg.theme, displayDemand: displayDemand(cfg), letterSpacing: spacing, skyWords: ctx.skyWords },
   );
   const facade = city ? facadeColumns(city) : undefined;
   const wide = city ? widestDisplayBuilding(city) : undefined;
   const display = facade?.buildings ?? [];
-  const tall = display.filter(b => b.windowRows >= size);
-  const eligible = tall.length ? tall : display;
-  const cols = eligible.reduce((sum, b) => sum + b.windowCols, 0);
-  const rows = Math.min(...eligible.map(b => b.windowRows));
+  // The metadata suffices to calculate static capacity without rasterizing.
+  const snapshots = selectGlyphSnapshots(cfg);
   let total = 0;
   for (const scene of cfg.scenes) {
     const timing = segmentTiming(cfg, scene);
@@ -299,9 +316,11 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
         total += word.enterMs + word.holdMs + word.exitMs;
         continue;
       }
-      const count = segmentGraphemes(unit.text).length;
-      const fits = eligible.length > 0 && size <= rows &&
-        size * count + spacing * Math.max(0, count - 1) <= cols;
+      const graphemes = segmentGraphemes(unit.text);
+      const count = graphemes.length;
+      const width = Math.max(0, ...graphemes.map(g => snapshots.get(g)?.width ?? size));
+      const height = Math.max(0, ...graphemes.map(g => snapshots.get(g)?.height ?? size));
+      const fits = staticGlyphsFit(display, width, height, spacing, count);
       total += (mode !== "per-char" && count > 1 && !fits ? count : 1) * unitMs;
     }
   }

@@ -30,7 +30,7 @@ Planned, not implemented. Full design charter, illustrated reference boards, dep
 - [ ] U13 Architecture — independent city identities and architecture.
 - [ ] U14 Cinematography — layered scenes, lighting and water.
 - [ ] U15 Immersion — artwork-first desktop and mobile studio; [implementation candidate and acceptance](milestones/U15-IMMERSION.md).
-- [ ] U16 Light Typography — legible, expressive window and firework typography.
+- [ ] U16 Light Typography — legible, expressive window and firework typography; [U16a layout and symbol candidate](milestones/U16A-LIGHT-TYPOGRAPHY.md), U16b/c pending visual review and implementation.
 - [ ] U17 Collectible Art — refined art, letter and share posters.
 - [ ] U18 Emotional Experience — complete delivery and recipient narrative.
 - [ ] U19 Masterpiece — cross-platform refinement and visual acceptance.

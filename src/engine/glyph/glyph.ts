@@ -1,6 +1,7 @@
 
 import {createCanvas} from "../renderer/canvasFactory";
 import {BUNDLED_FAMILY,loadBundledGlyphs} from "./bundledFont";
+import { SYMBOL_ALIASES, SYMBOL_MASKS } from "./symbolMasks";
 export type BrightnessMatrix=number[][]; // rows x cols, 0..1 grayscale
 export function segmentGraphemes(text:string):string[]{ const seg=new Intl.Segmenter(undefined,{granularity:"grapheme"}); return [...seg.segment(text)].map(s=>s.segment); }
 // 16x16 hand-defined bitmaps using # / . ; designed legible silhouettes for verification, not production font data
@@ -15,10 +16,12 @@ def("♡",["................","..###......###..",".#####....#####.","###########
 def("♥",B["♡"]!); def("★",["................",".......#........","......###.......","......###.......",".#############..","..###########...","...#########....","....#######.....","....##...##.....","...##.....##....","..##.......##...",".##.........##..","................","................","................","................"]);
 def("☺",["................","....########....","..##........##..",".#............#.","#...##....##...#","#..............#","#..............#","#...#......#...#",".#...######...#.","..##........##..","....########....","................","................","................","................","................"]);
 def("\uFFFD",["................","...##########...","..##........##..","..##..####..##..","..##.##..##.##..","..##.....##.##..","..##....##..##..","..##...##...##..","..##...##...##..","..##........##..","..##...##...##..","..##...##...##..","..##........##..","...##########...","................","................"]);
-export const PATTERNS:Record<string,string>={"♡":"♡","♥":"♥","★":"★","☺":"☺",":)":"☺"};
+Object.assign(B, SYMBOL_MASKS);
+export const PATTERNS:Record<string,string>={"♡":"♡","♥":"♥","★":"★","☺":"☺",":)":"☺",...SYMBOL_ALIASES};
 export class EmbeddedGlyphSource{
- has(g:string){return Object.hasOwn(B,g)}
+ has(g:string){return Object.hasOwn(B,PATTERNS[g]??g)}
  rasterize(g:string,size=16):BrightnessMatrix{
+   g=PATTERNS[g]??g;
    if (/^\s+$/u.test(g)) return Array.from({length:size},()=>Array<number>(size).fill(0));
    const src=this.has(g)?B[g]!:B["\uFFFD"]!; const out:BrightnessMatrix=[];
    for(let y=0;y<size;y++){const row:number[]=[]; const sy=Math.min(15,Math.floor(y*16/size)); for(let x=0;x<size;x++){const sx=Math.min(15,Math.floor(x*16/size)); row.push(src[sy]![sx]==="#"?1:0);} out.push(row);} return out;
@@ -36,6 +39,7 @@ export function applyThresholdCurve(v:number){ const t=Math.min(1,Math.max(0,(v-
 export class CanvasGlyphSource{
  constructor(private opts:{fontId?:string;supersample?:number}={}){}
  rasterize(g:string,size=16):BrightnessMatrix{
+   g=PATTERNS[g]??g;
    const embedded=new EmbeddedGlyphSource();
    if (/^\s+$/u.test(g)) return embedded.rasterize(g,size);
    try {
@@ -81,7 +85,7 @@ export async function detectFont(fontId:string=DEFAULT_FONT_ID,timeoutMs=1500,te
  // Fetch the bundled font slices this show's text needs before any glyph
  // is rasterized (started now, awaited below; bounded, never throws). On
  // failure canvas falls back to system fonts.
- const bundled=text?loadBundledGlyphs(text):Promise.resolve(false);
+ const bundled=text?loadBundledGlyphs(segmentGraphemes(text).map(g=>PATTERNS[g]??g).join("")):Promise.resolve(false);
  const spec=`700 32px ${fontStackFor(fontId)}`;
  let timer:ReturnType<typeof setTimeout>|undefined;
  try{

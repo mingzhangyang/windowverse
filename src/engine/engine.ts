@@ -38,6 +38,7 @@ import {
   buildSchedule,
   layoutContext,
   displayDemand,
+  selectGlyphSnapshots,
   latinWordTiming,
   resolveTriple,
   scheduleAt,
@@ -262,10 +263,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     // Share-link glyph snapshots (M5, §11) win over the local glyph source:
     // the recipient sees the sender's exact rasterization on any device,
     // whatever fonts are installed locally. Keyed by grapheme, size-matched.
-    const providedSnapshots = new Map<string, NonNullable<typeof cfg.glyphSnapshots>[number]>();
-    for (const s of cfg.glyphSnapshots ?? []) {
-      if (s.size === size && !providedSnapshots.has(s.char)) providedSnapshots.set(s.char, s);
-    }
+    const providedSnapshots = selectGlyphSnapshots(cfg);
     const snapshotFor = (g: string) => {
       const drawn = this.drawnGlyphs.get(g);
       if (drawn) return drawn.snapshot;

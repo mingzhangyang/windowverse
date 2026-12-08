@@ -152,6 +152,9 @@ try {
   const motionTransition=baseVersion==="0.4.11"&&headVersion==="0.4.12";
   const gradeTransition=baseVersion==="0.4.12"&&headVersion==="0.4.13";
   const compositionTransition=baseVersion==="0.4.13"&&headVersion==="0.4.14";
+  // U16a changes only unsupported fallback symbols and static segments that
+  // cannot hold whole glyphs. These 42 frozen square-mask shots are controls.
+  const typographyLayoutTransition=baseVersion==="0.4.14"&&headVersion==="0.4.15";
   let u14Entry=null,cumulativeSheet=null,cumulativeCtx=null;
   const cumulativeRows=[];
   if(gradeTransition){
@@ -170,7 +173,7 @@ try {
     mkdirSync(join(output,"u14-entry"),{recursive:true});
   }
   const affectedTheme=winterTransition?"winter-letter":harborTransition?"harbor-lights":moonlitTransition?"moonlit-city":neonTransition?"neon-future":noirTransition?"minimal-noir":decoTransition?"midnight-gold":null;
-  const strict=process.argv.includes("--strict")||sameVersion;
+  const strict=process.argv.includes("--strict")||sameVersion||typographyLayoutTransition;
   const thumbDir=join(output,"thumbnails");
   for (const folder of ["baseline","candidate","diff","thumbnails"])mkdirSync(join(output,folder),{recursive:true});
   const sheet=createCanvas(1200,CASES.length*180+40),ctx=sheet.getContext("2d");

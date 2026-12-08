@@ -149,9 +149,9 @@ after, it spans ~91px with correct proportions.
 - Static text never puts a glyph across a street (`packWhole` in
   `src/engine/mapping/mapper.ts`): each display building takes as many
   whole glyphs as fit, over the run of neighbouring buildings closest to the
-  facade centre; only text that cannot be packed that way flows across
-  buildings as before. Horizontal scroll still passes glyphs through the
-  gaps while they move.
+  facade centre. If whole glyphs cannot fit, U16a switches the segment to
+  per-character playback without shrinking or discarding it. Horizontal
+  scroll still passes glyphs through the gaps while they move.
 - An untouched starter keeps following the language after a reload or
   Back/Forward: the editor tags the `#c=` it mirrors into the address bar
   in `history.state`, so a reload or a history step can tell its own
