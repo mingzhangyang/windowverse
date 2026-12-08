@@ -44,7 +44,7 @@ describe("share link v3 numeric format", () => {
     const frozen = { ...classicShowConfig(), rendererVersion: "0.4.0" };
     expect(await encodeShowConfig(frozen)).toBe("b.AAA");
     expect(await decodeShowConfig("b.AAA")).toEqual(frozen);
-    for (const [version, id] of [["0.4.1", 3], ["0.4.2", 4], ["0.4.3", 5], ["0.4.4", 6], ["0.4.5", 7], ["0.4.6", 8], ["0.4.7", 9], ["0.4.8", 10], ["0.4.9", 11], ["0.4.10", 12], ["0.4.11", 13], ["0.4.12", 14], ["0.4.13", 15], ["0.4.14", 16], ["0.4.15", 17]] as const) {
+    for (const [version, id] of [["0.4.1", 3], ["0.4.2", 4], ["0.4.3", 5], ["0.4.4", 6], ["0.4.5", 7], ["0.4.6", 8], ["0.4.7", 9], ["0.4.8", 10], ["0.4.9", 11], ["0.4.10", 12], ["0.4.11", 13], ["0.4.12", 14], ["0.4.13", 15], ["0.4.14", 16], ["0.4.15", 17], ["0.4.16", 18]] as const) {
       const updated = { ...frozen, rendererVersion: version };
       // Field 31 in the frozen mask, appended enum IDs, never reorder.
       const bytes = new Uint8Array([128, 128, 128, 128, 8, 0, id]);
