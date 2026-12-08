@@ -1,7 +1,8 @@
 # Editor (M4)
 
 The product UI that replaced the M0–M3 debug harness. Vanilla TypeScript +
-CSS, no framework. `index.html` carries the markup and the whole stylesheet;
+CSS, no framework. `index.html` carries the markup and base stylesheet;
+`src/app/immersiveStudio.css` refines the artwork-first editor chrome (U15);
 `src/main.ts` is thin DOM wiring; everything testable lives in the DOM-free
 state layer `src/app/editorState.ts`.
 

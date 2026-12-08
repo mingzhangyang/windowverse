@@ -577,6 +577,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
   #loadingOverlay .loadBar span{transform:none;animation:none!important}
 }
 </style>
+<link rel="stylesheet" href="/src/app/immersiveStudio.css"/>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -587,7 +588,11 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
   <header id="editorHeader">
     <div class="brand"><h1><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
         <p>有些话，值得点亮一座城</p></div>
-    <div id="headerActions"><button id="btnReset" title="恢复默认（可撤销）">恢复默认</button><button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnShare">寄出</button></div>
+    <div id="headerActions">
+      <details id="editorOptions"><summary aria-label="更多设置">更多设置</summary>
+        <div class="studio-options-popover"><button id="btnReset" type="button" title="恢复默认（可撤销）">恢复默认</button></div>
+      </details>
+      <button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnShare">寄出</button></div>
   </header>
   <main id="stageWrap">
     <canvas id="stage" width="960" height="540" role="img" aria-label="天际来信灯光秀"></canvas>

@@ -69,6 +69,7 @@ test("U6 editor: Reset can be undone — text, link and draft come back", async 
   await editorReady(page);
   await page.locator("#text").fill("别弄丢这封信");
   await expect.poll(() => linkText(page)).toBe("别弄丢这封信");
+  await page.locator("#editorOptions > summary").click();
   await page.locator("#btnReset").click();
   await expect(page.locator("#text")).toHaveValue("我想你了♡");
   await expect(page.locator("#undoToast")).toBeVisible();
@@ -100,6 +101,7 @@ for (const inFlight of [false, true]) {
         document.getElementById("btnUndoReset")!.click();
       });
     } else {
+      await page.locator("#editorOptions > summary").click();
       await page.locator("#btnReset").click();
       await expect.poll(() => linkText(page)).toBe("我想你了♡");
       await page.locator("#btnUndoReset").click();
@@ -158,6 +160,7 @@ for (const pending of [false, true]) {
     await expect.poll(() => linkText(page)).toBe("Letter A");
     const cfg = createDefaultShowConfig();
     const link = "#c=" + encodeURIComponent(await encodeShowConfig({ ...cfg, title: "Letter B", scenes: [{ text: "Letter B" }] }));
+    await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
     await expect(page.locator("#undoToast")).toBeVisible();
     await page.evaluate(({ hash, pending }) => {
@@ -177,6 +180,7 @@ test("U6 Reset undo cannot discard post-reset edits", async ({ page }) => {
   await editorReady(page);
   await page.locator("#text").fill("Old letter");
   await expect.poll(() => linkText(page)).toBe("Old letter");
+  await page.locator("#editorOptions > summary").click();
   await page.locator("#btnReset").click();
   await expect(page.locator("#undoToast")).toBeVisible();
   await page.locator("#text").fill("New letter");
@@ -200,6 +204,7 @@ test.describe("U6 send sheet on a phone", () => {
   test("Undo toast stays centered and inside the stage after animation", async ({ page }) => {
     await page.goto("/");
     await editorReady(page);
+    await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
     const toast = page.locator("#undoToast");
     await expect(toast).toBeVisible();

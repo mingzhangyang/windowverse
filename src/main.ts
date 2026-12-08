@@ -562,6 +562,7 @@ function armIdle(): void {
 }
 
 function toggleImmersive(): void {
+  ($("editorOptions") as HTMLDetailsElement).open = false;
   const on = document.body.classList.toggle("immersive");
   $("btnImmersive").setAttribute("aria-pressed", String(on));
   $("btnExitImmersive").hidden = !on;
@@ -1184,7 +1185,7 @@ function wireControls(): void {
     $("btnUndoReset").hidden = true;
     window.clearTimeout(undoTimer);
     undoTimer = window.setTimeout(hideUndo, 2500);
-    $("btnReset").focus();
+    $("editorOptions").querySelector("summary")?.focus();
   });
 
   document.addEventListener("keydown", (e) => {
@@ -1207,11 +1208,16 @@ function wireControls(): void {
       }
       return; // no editor transport/layout shortcuts while modal
     }
+    if (e.key === "Escape" && document.body.classList.contains("immersive") && !document.fullscreenElement) {
+      e.preventDefault();
+      toggleImmersive();
+      return;
+    }
     const t = e.target as HTMLElement;
     if (e.isComposing || t.closest("input, textarea, select, [contenteditable]")) return;
     switch (e.code) {
       case "Space":
-        if (t.closest("button")) return; // let the focused button handle it
+        if (t.closest("button, summary")) return; // preserve native control activation
         e.preventDefault();
         togglePlay();
         break;
@@ -1241,6 +1247,11 @@ function wireControls(): void {
     }
     armIdle();
   });
+  // A fine primary pointer does not rule out a secondary touchscreen.
+  const coarsePointer = window.matchMedia("(any-pointer: coarse)");
+  const syncCoarsePointer = (): void => { document.body.classList.toggle("has-coarse-pointer", coarsePointer.matches); };
+  syncCoarsePointer();
+  coarsePointer.addEventListener("change", syncCoarsePointer);
   document.addEventListener("pointermove", armIdle);
   document.addEventListener("fullscreenchange", () => {
     applyLayout();
@@ -1257,7 +1268,7 @@ function wireControls(): void {
     });
   });
   ro.observe(stageWrap);
-  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap);
+  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap, () => player.engine.lastFrame !== null && player.engine.city !== null);
 }
 
 // ---------------------------------------------------------------------------

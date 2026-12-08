@@ -85,6 +85,7 @@ test("restore defaults discards hidden fields and scene overrides", async ({ pag
   };
   await page.goto("/#c=" + encodeURIComponent(await encodeShowConfig(cfg)));
   await ready(page);
+  await page.locator("#editorOptions > summary").click();
   await page.locator("#btnReset").click();
   await expect.poll(() => sharedConfig(page)).toEqual(base);
 });
@@ -125,6 +126,7 @@ test("restore defaults resets the live clock after a speed-only edit", async ({ 
   await expect.poll(probe).toEqual({ speed: 2, rebuilds: 0 });
   await expect.poll(async () => (await sharedConfig(page))?.playback.speed).toBe(2);
 
+  await page.locator("#editorOptions > summary").click();
   await page.locator("#btnReset").click();
   await expect(page.locator("#speed")).toHaveValue("1");
   await expect.poll(probe).toEqual({ speed: 1, rebuilds: 0 });

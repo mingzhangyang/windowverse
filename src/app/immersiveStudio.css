@@ -1,0 +1,87 @@
+/* U15: artwork-first editor chrome. No recipient, export or renderer styles. */
+body:not(.play-mode):not(.immersive) #editorHeader {
+  position: relative;
+  z-index: 10;
+  background: var(--bg);
+}
+body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) {
+  isolation: isolate;
+  overflow: hidden;
+}
+/* Keep the only destructive action one level below the primary header. */
+#editorOptions { position: relative; flex: none; }
+#editorOptions > summary {
+  display: grid; place-items: center; width: 44px; height: 44px;
+  cursor: pointer; list-style: none; border-radius: 10px; color: var(--muted);
+  font-size: 0;
+}
+#editorOptions > summary::-webkit-details-marker { display: none; }
+#editorOptions > summary::before { content: "\2022\2022\2022"; font-size: 15px; letter-spacing: 2px; }
+#editorOptions[open] > summary, #editorOptions > summary:hover { background: var(--hover); color: var(--text); }
+#editorOptions .studio-options-popover {
+  position: absolute; z-index: 1; inset-inline-end: 0; top: calc(100% + 4px);
+  width: max-content; min-width: 136px; max-width: calc(100vw - 24px);
+  padding: 4px; background: var(--panel); border: 1px solid var(--control-line);
+  border-radius: 12px; box-shadow: var(--modal-shadow);
+}
+#headerActions #editorOptions #btnReset {
+  display: block; width: 100%; min-height: 44px; margin: 0; padding: 10px 14px;
+  text-align: start; font-size: 13px; color: var(--text);
+}
+#headerActions #editorOptions #btnReset:hover { background: var(--hover); }
+#editorOptions:not([open]) .studio-options-popover { display: none; }
+/* Secondary controls stay legible; emphasize the actual writing surface. */
+body:not(.play-mode):not(.immersive) #panel { background: #10141c; }
+#editorNav { border-bottom-color: transparent; }
+#editorNav button { border-radius: 10px; border-bottom-width: 0; padding-block: 8px; }
+#editorNav button[aria-pressed="true"], #editorNav button[aria-expanded="true"] {
+  background: var(--accent-wash); color: var(--accent);
+}
+#panelScroll { scrollbar-color: var(--line) transparent; }
+[data-editor-pane] .paneHeading { font-family: var(--letter-serif); font-weight: 500; letter-spacing: .02em; }
+[data-editor-pane] .fieldHeading { font-size: 12px; }
+[data-editor-pane] .advanced { margin-top: 20px; }
+#text { font-size: 19px; line-height: 1.7; border-radius: 12px; }
+#transport { background: #11151ef5; border-radius: 14px; box-shadow: none; }
+#btnUndoReset { min-height: 44px; min-width: 44px; }
+/* Gallery: uncut cover images, restrained selection, consistent captions. */
+#themeGrid { gap: 12px; }
+#themeGrid .theme-card { background: var(--panel); border-radius: 10px; }
+#themeGrid .theme-card.active { box-shadow: inset 0 0 0 1px var(--accent); }
+#themeGrid .theme-copy { gap: 3px; padding: 10px; }
+#themeGrid .theme-name { font-family: var(--letter-serif); font-size: 15px; font-weight: 500; }
+#themeGrid .theme-mood { font-size: 12px; line-height: 1.5; }
+#presetGrid { gap: 6px; }
+#presetGrid .preset-card { min-height: 60px; padding: 8px 10px; gap: 2px; border-radius: 9px; }
+#motionPreview { margin-bottom: 16px; border-radius: 10px; }
+#motionPreview .preview-actions { padding: 8px; gap: 8px; }
+#previewMotion { min-height: 44px; min-width: 44px; }
+/* No resize animation: the exact fitted artwork canvas stays in normal flow. */
+#editorEnvironment { display: none; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+@media (min-width: 951px) {
+  body:not(.play-mode):not(.immersive) #app { grid-template-columns: minmax(0, 1fr) clamp(304px, 22vw, 320px); }
+  body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) { padding: 8px 8px 66px; }
+  #editorHeader .brand p { color: var(--muted); }
+  #panelScroll { padding: 20px 18px 24px; }
+  #themeGrid { grid-template-columns: minmax(0, 1fr); }
+  #themeGrid .theme-card { display: grid; grid-template-columns: minmax(0, 56%) minmax(0, 1fr); align-items: center; }
+  #themeGrid .theme-cover-wrap { width: 100%; }
+}
+@media (max-width:760px) and (orientation:portrait), (max-width:599px) {
+  body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) { padding: 0 max(0px, env(safe-area-inset-right)) 62px max(0px, env(safe-area-inset-left)); }
+  body:not(.play-mode):not(.immersive):not(.keyboard-editing) #stageWrap.editor-environment:not(:fullscreen) #editorEnvironment { display: block; }
+  body:not(.play-mode):not(.immersive):not(.keyboard-editing) #stageWrap.editor-environment:not(:fullscreen) #stageAmbient { display: none; }
+  #transport { background: #11151eea; }
+  #panel { border-radius: 12px 12px 0 0; }
+  #panelScroll { padding-inline: 14px; }
+  #editorNav button { min-height: 52px; padding: 4px 0; }
+  #editorNav #btnShare { border-radius: 10px; }
+  #editorOptions > summary { width: 44px; height: 44px; }
+  #text { font-size: 17px; line-height: 1.65; }
+  #themeGrid { gap: 9px; }
+  #themeGrid .theme-copy { padding: 8px; }
+}
+/* Focus mode removes all decorative chrome. Touch users always retain Exit. */
+@media (hover: hover) and (pointer: fine) {
+  body.immersive.idle:not(.play-mode):not(.has-coarse-pointer) #btnExitImmersive:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}

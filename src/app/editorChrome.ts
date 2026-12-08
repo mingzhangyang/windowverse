@@ -9,6 +9,20 @@ export function wireEditorChrome(): void {
   const share = $("btnShare");
   const actions = $("headerActions");
   const handle = $("sheetHandle");
+  const options = $("editorOptions") as HTMLDetailsElement;
+  const summary = options.querySelector<HTMLElement>("summary")!;
+  function closeOptions(restoreFocus: boolean): void {
+    if (!options.open) return;
+    options.open = false;
+    if (restoreFocus) summary.focus();
+  }
+  $("btnReset").addEventListener("click", () => closeOptions(true));
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target instanceof Node && !options.contains(e.target)) closeOptions(false);
+  });
+  options.addEventListener("focusout", (e) => {
+    if (e.relatedTarget instanceof Node && !options.contains(e.relatedTarget)) closeOptions(false);
+  });
   const buttons = [...nav.querySelectorAll<HTMLButtonElement>("button[data-pane]")];
   const panes = [...scroll.querySelectorAll<HTMLElement>("[data-editor-pane]")];
   let active = "write";
@@ -73,6 +87,11 @@ export function wireEditorChrome(): void {
     syncKeyboard();
   });
   document.addEventListener("keydown", (e) => {
+    if (!e.defaultPrevented && !e.isComposing && e.key === "Escape" && options.open) {
+      e.preventDefault();
+      closeOptions(true);
+      return;
+    }
     if (e.defaultPrevented || e.isComposing || e.key !== "Escape" ||
         !mq.matches || !expanded || !$("shareSheet").hidden ||
         document.body.classList.contains("immersive") || document.fullscreenElement) return;
@@ -114,7 +133,10 @@ export function wireEditorChrome(): void {
   window.addEventListener("resize", syncKeyboard);
   document.addEventListener("focusin", syncKeyboard);
   document.addEventListener("focusout", () => queueMicrotask(syncKeyboard));
-  document.addEventListener("fullscreenchange", syncKeyboard);
+  document.addEventListener("fullscreenchange", () => {
+    closeOptions(false);
+    syncKeyboard();
+  });
   document.body.classList.add("editor-chrome-ready");
   render();
 }
