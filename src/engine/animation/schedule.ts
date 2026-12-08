@@ -241,6 +241,15 @@ export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: 
   };
 }
 
+/** First size-matched snapshot wins, exactly as the renderer uses it. */
+export function selectGlyphSnapshots(cfg: ShowConfig): Map<string, NonNullable<ShowConfig["glyphSnapshots"]>[number]> {
+  const snapshots = new Map<string, NonNullable<ShowConfig["glyphSnapshots"]>[number]>();
+  for (const s of cfg.glyphSnapshots ?? []) {
+    if (s.size === cfg.typography.matrixSize && !snapshots.has(s.char)) snapshots.set(s.char, s);
+  }
+  return snapshots;
+}
+
 /** U14g: glyph count of every static facade unit, for the compact-stage
  * display run (CityGenerator). Undefined — keep every display tower — for
  * scroll (the facade length is the reading window) and for any show with
@@ -248,15 +257,20 @@ export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: 
 export function displayDemand(cfg: ShowConfig): number[] | undefined {
   const mode = cfg.playback.mode;
   if (mode === "scroll") return undefined;
-  // Count-only compact planning assumes square, configured-size glyphs.
-  // Keep the full facade when incoming snapshots have different dimensions.
+  // Count-only planning is conservative only for the glyphs actually drawn.
+  // Unused, wrong-size and shadowed snapshots cannot change the city.
   const size = cfg.typography.matrixSize;
-  if (cfg.glyphSnapshots?.some(s => s.size === size && (s.width !== size || s.height !== size))) return undefined;
+  const snapshots = selectGlyphSnapshots(cfg);
   const counts: number[] = [];
   for (const scene of cfg.scenes) {
     for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {
       if (unit.kind !== "glyph") return undefined;
-      counts.push(segmentGraphemes(unit.text).length);
+      const graphemes = segmentGraphemes(unit.text);
+      if (graphemes.some(g => {
+        const s = snapshots.get(g);
+        return s !== undefined && (s.width !== size || s.height !== size);
+      })) return undefined;
+      counts.push(graphemes.length);
     }
   }
   return counts.length ? counts : undefined;
@@ -276,12 +290,8 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
   const facade = city ? facadeColumns(city) : undefined;
   const wide = city ? widestDisplayBuilding(city) : undefined;
   const display = facade?.buildings ?? [];
-  // Same first-size-matched snapshot selection as engine.load(). The
-  // metadata suffices to calculate static capacity without rasterizing.
-  const snapshots = new Map<string, { width: number; height: number }>();
-  for (const s of cfg.glyphSnapshots ?? []) {
-    if (s.size === size && !snapshots.has(s.char)) snapshots.set(s.char, s);
-  }
+  // The metadata suffices to calculate static capacity without rasterizing.
+  const snapshots = selectGlyphSnapshots(cfg);
   let total = 0;
   for (const scene of cfg.scenes) {
     const timing = segmentTiming(cfg, scene);

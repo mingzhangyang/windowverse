@@ -82,6 +82,49 @@ describe("U16a whole-glyph capacity", () => {
       expect(e.units.reduce((n, u) => n + u.map.placements.length, 0)).toBe(8 * 12 + 256);
     } finally { e.destroy(); }
   });
+  it("ignores unused, shadowed and wrong-size snapshots in compact composition", async () => {
+    const base = createDefaultShowConfig();
+    const square = { char: "A", size: 16, width: 16, height: 16, fontId: "fixture", glyphVersion: base.glyphVersion, data: matrix().flat() };
+    const rectangular = { ...square, width: 8, height: 12, data: matrix(8, 12).flat() };
+    const unused = { ...rectangular, char: "Z" };
+    const wrongSize = { ...rectangular, size: 8 };
+    const cfg: ShowConfig = { ...base, title: "A", scenes: [{ text: "A" }], aspectRatio: "9:16",
+      city: { layout: "skyline", buildingCount: 18 }, playback: { ...base.playback, mode: "whole", loop: false },
+      glyphSnapshots: [square] };
+    const reference = new CityLightEngineImpl();
+    const candidate = new CityLightEngineImpl();
+    try {
+      expect(displayDemand(cfg)).toEqual([1]);
+      await reference.load(cfg);
+      expect(reference.city?.buildings.filter(b => b.isDisplay)).toHaveLength(1);
+      expect(reference.units[0]?.map.placements).toHaveLength(256);
+      for (const glyphSnapshots of [[square, rectangular], [unused, square], [wrongSize, square], [wrongSize, unused, square, rectangular]]) {
+        const variant = { ...cfg, glyphSnapshots };
+        expect(displayDemand(variant)).toEqual([1]);
+        expect(effectiveTimelineMs(variant)).toBe(effectiveTimelineMs(cfg));
+        await candidate.load(variant);
+        expect(candidate.city).toEqual(reference.city);
+        expect(candidate.units.map(u => u.map)).toEqual(reference.units.map(u => u.map));
+        expect(candidate.schedule).toEqual(reference.schedule);
+        expect(candidate.durationMs).toBe(reference.durationMs);
+      }
+      // Reversing the duplicate order makes the rectangle the actual raster.
+      const used = { ...cfg, glyphSnapshots: [rectangular, square] };
+      expect(displayDemand(used)).toBeUndefined();
+      await candidate.load(used);
+      expect(candidate.units[0]?.map.placements).toHaveLength(96);
+      expect(candidate.city!.buildings.filter(b => b.isDisplay).length).toBeGreaterThan(1);
+      expect(candidate.durationMs).toBe(effectiveTimelineMs(used));
+    } finally { reference.destroy(); candidate.destroy(); }
+  });
+  it("does not treat a consumed static segment separator as a drawn glyph", () => {
+    const base = createDefaultShowConfig();
+    const cfg: ShowConfig = { ...base, scenes: [{ text: "A|A" }],
+      playback: { ...base.playback, mode: "per-line", segmentSeparator: "|" },
+      glyphSnapshots: [{ char: "|", size: 16, width: 8, height: 12, fontId: "fixture", glyphVersion: base.glyphVersion, data: matrix(8, 12).flat() }] };
+    expect(displayDemand(cfg)).toEqual([1, 1]);
+    expect(displayDemand({ ...cfg, playback: { ...cfg.playback, mode: "whole" } })).toBeUndefined();
+  });
   it("static fallback and validation agree for narrow stages and all static modes", async () => {
     const base = createDefaultShowConfig();
     for (const mode of ["whole", "per-line", "per-word", "per-char"] as const) {
