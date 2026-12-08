@@ -37,6 +37,7 @@ import {
 import {
   buildSchedule,
   layoutContext,
+  displayDemand,
   latinWordTiming,
   resolveTriple,
   scheduleAt,
@@ -248,7 +249,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     // anisotropic scaling; 16:9 keeps the established composition.
     this.city = gen.generate(
       cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize,
-      aspectRatioValue(cfg.aspectRatio), { minDisplayCols: layoutContext(cfg).minDisplayCols, theme: cfg.theme },
+      aspectRatioValue(cfg.aspectRatio), {
+        minDisplayCols: layoutContext(cfg).minDisplayCols, theme: cfg.theme,
+        displayDemand: displayDemand(cfg), letterSpacing: cfg.typography.letterSpacing,
+        skyWords: layoutContext(cfg).skyWords,
+      },
     );
     this.stats.cityGenerations++;
 

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run && node --test tests/sw-worker-regression.mjs tests/u13a-reference-regression.mjs tests/u14c-structure-support-regression.mjs tests/u14f-text-separation-regression.mjs experiments/u13b/review.test.mjs",
+    "test": "vitest run && node --test tests/sw-worker-regression.mjs tests/u13a-reference-regression.mjs tests/u14c-structure-support-regression.mjs tests/u14f-text-separation-regression.mjs tests/u14-canvas-work-regression.mjs experiments/u13b/review.test.mjs",
     "test:watch": "vitest",
     "bench": "node scripts/bench.mjs"
   },

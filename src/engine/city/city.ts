@@ -1,6 +1,7 @@
 import { buildBuilding } from "./building";
 import { planLayout, type BuildingSpec } from "./layoutPlan";
 import { fitDisplayBounds } from "./windowGrid";
+import { COMPACT_ASPECT, focusDisplayRun, displayRhythm } from "./portraitComposition";
 import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
 import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborArchitecture";
 import { planMoonlitTower, type MoonlitRoof } from "./moonlitArchitecture";
@@ -146,7 +147,7 @@ export class CityGenerator {
    */
   generate(
     seed: number, count = 18, layout: LayoutMode = "skyline", matrixSize = 16, aspect?: number,
-    opts: { minDisplayCols?: number; theme?: ThemeId } = {},
+    opts: { minDisplayCols?: number; theme?: ThemeId; displayDemand?: readonly number[]; letterSpacing?: number; skyWords?: boolean } = {},
   ): City {
     const rnd = mulberry32(seed);
     // A display facade must fit a complete configured glyph, not half of
@@ -158,26 +159,43 @@ export class CityGenerator {
       ...fitDisplayBounds(spec.width, spec.height, displayCols, matrixSize),
     } : spec);
     if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0) {
-      const plannedHeight = Math.max(WORLD_HEIGHT, ...specs.map(s => s.height));
-      const target = (1.45 * aspect * plannedHeight) / 0.74;
       const gapOf = (s: BuildingSpec) => (s.stratum === "foreground" ? 26 : 13);
       const totalOf = (list: BuildingSpec[]) =>
         list.reduce((sum, s, i) => sum + s.width + (i > 0 ? gapOf(s) : 0), 0);
-      const list = [...specs];
-      while (list.length > 1 && totalOf(list) > target * 1.15) {
-        const dispIdx = list.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
-        if (!dispIdx.length) break;
-        const lo = Math.min(...dispIdx);
-        const hi = Math.max(...dispIdx);
-        let left = -1;
-        let right = -1;
-        for (let i = 0; i < lo; i++) if (!list[i]!.isDisplay) { left = i; break; }
-        for (let i = list.length - 1; i > hi; i--) if (!list[i]!.isDisplay) { right = i; break; }
-        if (left < 0 && right < 0) break;
-        const dropLeft = left >= 0 && (right < 0 || lo - left >= right - hi);
-        list.splice(dropLeft ? left : right, 1);
+      const trim = (source: BuildingSpec[], limit: number) => {
+        const list = [...source];
+        while (list.length > 1 && totalOf(list) > limit) {
+          const dispIdx = list.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
+          if (!dispIdx.length) break;
+          const lo = Math.min(...dispIdx);
+          const hi = Math.max(...dispIdx);
+          let left = -1;
+          let right = -1;
+          for (let i = 0; i < lo; i++) if (!list[i]!.isDisplay) { left = i; break; }
+          for (let i = list.length - 1; i > hi; i--) if (!list[i]!.isDisplay) { right = i; break; }
+          if (left < 0 && right < 0) break;
+          const dropLeft = left >= 0 && (right < 0 || lo - left >= right - hi);
+          list.splice(dropLeft ? left : right, 1);
+        }
+        return list;
+      };
+      const target = (1.45 * aspect * Math.max(WORLD_HEIGHT, ...specs.map(s => s.height))) / 0.74;
+      let limit = target * 1.15;
+      if (aspect < COMPACT_ASPECT) {
+        // U14g: compact shots keep only the display towers the show's text
+        // needs (static units only; scroll and Latin-word shows pass no
+        // demand), then give the remaining towers a silhouette rhythm. Both
+        // use separate seeded streams and run before the city stream builds
+        // any building; landscape stages are untouched. The restored
+        // skyline may not make the shot wider than the full display wall
+        // did, so glyphs never shrink to make room for decoration.
+        if (opts.displayDemand) {
+          const focused = focusDisplayRun(specs, opts.displayDemand, matrixSize, opts.letterSpacing ?? 2, mulberry32(`${seed}|u14g-focus`));
+          if (focused !== specs) { limit = Math.min(limit, totalOf(trim(specs, limit))); specs = focused; }
+        }
+        if (layout !== "twin-towers" && !opts.skyWords) specs = displayRhythm(specs, mulberry32(`${seed}|u14g-rhythm`));
       }
-      specs = list;
+      specs = trim(specs, limit);
     }
     const buildings: Building[] = [];
     let x = 0;
