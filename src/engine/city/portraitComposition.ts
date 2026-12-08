@@ -1,5 +1,6 @@
 import type { BuildingSpec, DecorativeBuildingSpec } from "./layoutPlan";
 import { planWindowGrid, GAP_Y, MARGIN_Y, PITCH_Y } from "./windowGrid";
+import { wholeGlyphsFit } from "../mapping/staticCapacity";
 
 /** Stages narrower than this are composed as compact shots (9:16, 4:5, 1:1);
  * the same boundary as the renderer's compact lens (composition.ts). */
@@ -33,10 +34,7 @@ export function focusDisplayRun(
   const n = display.length;
   if (n <= 1 || !demand.length) return specs;
   const cols = display.map(i => planWindowGrid(specs[i]!.width, specs[i]!.height, true).cols);
-  const caps = cols.map(c => Math.max(0, Math.floor((c + spacing) / (glyphCols + spacing))));
-  const fullCols = cols.reduce((a, b) => a + b, 0);
-  const need = Math.max(1, ...demand.map(c => (c * glyphCols + spacing * Math.max(0, c - 1) <= fullCols ? c : 1)));
-  const needCols = need * glyphCols + spacing * (need - 1);
+  const need = Math.max(1, ...demand.map(c => wholeGlyphsFit(cols, glyphCols, spacing, c) ? c : 1));
   const mid = Math.floor(n / 2);
   let run: [number, number] | null = null;
   for (let k = 1; k < n && !run; k++) {
@@ -45,9 +43,7 @@ export function focusDisplayRun(
     const starts = Array.from({ length: n - k + 1 }, (_, s) => s)
       .sort((a, b) => Math.abs(a + (k - 1) / 2 - mid) - Math.abs(b + (k - 1) / 2 - mid) || a - b);
     for (const s of starts) {
-      // Both mapper conditions: the flowed total fits, and whole glyphs pack.
-      if (caps.slice(s, s + k).reduce((a, b) => a + b, 0) >= need &&
-          cols.slice(s, s + k).reduce((a, b) => a + b, 0) >= needCols) { run = [s, s + k]; break; }
+      if (wholeGlyphsFit(cols.slice(s, s + k), glyphCols, spacing, need)) { run = [s, s + k]; break; }
     }
   }
   if (!run) return specs;
