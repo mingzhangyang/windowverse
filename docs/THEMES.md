@@ -171,44 +171,53 @@ no snow). Chrome accent `#f5d36a`; sound root E-flat major.
 Without it the two painterly themes showed flat, ruler-straight towers laid
 over a brushwork sky. `src/engine/renderer/painterly.ts` makes the city part
 of the painting: after the structure layer is built, the city is painted
-over with brush dabs whose colours are **sampled from the layer itself**
-(small hue/value jitter), so composition and value survive while the flat
-fills turn into strokes.
+over with brush strokes whose colours are sampled from a **softened copy of
+the layer itself** (about one stroke wide, small hue/value jitter), so the
+walls become clean paint in their own colours instead of a smudge of
+whichever pane or mullion pixel a stroke landed on.
 
-- **Bodies:** dabs kept on the bodies (`source-atop`). Painted Night lays
-  short, mostly horizontal stucco dabs; Starry Night lays short vertical
-  and horizontal strokes, as Van Gogh built his walls.
-- **Silhouettes:** dabs straddle every skyline and vertical edge, breaking
-  the straight line; Starry Night adds a broken dark contour.
+- **Brush** (`brush.ts`): every stroke is a filled brush shape — blunt
+  where the loaded brush lands, tapering where it lifts — with a darker
+  bristle groove (two on wide strokes) and a lighter ridge highlight,
+  placed per stroke from a hash of its position (deterministic). Round-capped
+  lines read as vector pills when enlarged; this is the main image-quality
+  step. Sky, hills, water, moon, leaves and the repaint all use it.
+- **Bodies:** strokes kept on the bodies (`source-atop`). Painted Night lays
+  short, mostly horizontal stucco strokes; Starry Night short vertical and
+  horizontal strokes, as Van Gogh built his walls.
+- **Windows:** after the repaint every window is laid back in as one
+  deliberate stroke of shadow (deep teal / navy), so the grid reads as
+  painted panes.
+- **Silhouettes:** strokes straddle every skyline and vertical edge,
+  breaking the straight line; Starry Night adds a broken dark contour.
 - **Distant skyline:** the static layer's band above the horizon is
   repainted the same way (no edges, lower density).
 - **Roofs:** the modern setback crowns become old-town mansards with
-  dormers, some lit (same height budget as the setbacks); crown light is
-  turned down so roofs do not glow like boxes.
+  dormers, some lit; crown light is turned down.
+- **Recesses:** unlit windows are shallow and coloured rather than
+  near-black, so the dense grid no longer turns the wall into a dark mass.
+- **Trees:** branches that would reach into the message's cleared span are
+  mirrored back or dropped while planning, so no crown is cut by a straight
+  clip edge; limbs get a cool rim of sky light, leaves are brush strokes.
+- **Moon:** Starry Night's crescent is laid in curved strokes following its
+  rim, not a smooth gradient.
 - **Reflections** use the cached structure, so the water mirrors the
   painted city too.
 
-- **Recesses:** unlit windows in these two themes are shallow and
-  coloured (deep teal / navy, lower alpha) instead of near-black, so the
-  dense window grid no longer turns the wall into a dark mass; Painted
-  Night's stucco is graded strongly toward the sky (`stone.cool` 0.8),
-  Starry Night's walls stay slate blue (warm bounce 0.05, cool key light).
-- **Square:** Painted Night drops the quay railing (an open square, as in
-  the reference); its trees keep clusters of autumn leaves round the outer
-  twigs.
-
 The lit windows are drawn afterwards, on top, so the message keeps its
 crisp light. Measured local text separation (seed 42, 「我想你」 hold,
-16:9 / 9:16 medians, p10 in brackets) is 15 / 16 (−5 / −14) for Painted
-Night and 26 / 28 (2 / 6) for Starry Night, inside the range of the
+16:9 / 9:16 medians, p10 in brackets) is 18 / 15 (−6 / −12) for Painted
+Night and 25 / 26 (−5 / 0) for Starry Night, inside the range of the
 existing themes (medians 9–67, Noir 129; p10 down to −13). Painted Night's
-portrait p10 is at the edge of that range: its walls should not get any
-brighter.
+portrait p10 is close to the edge of that range: its walls should not get
+any brighter.
 
-Cost: the repaint runs only when the structure/static caches are rebuilt
-(load, resize, theme switch), never per frame. At 1920×1080 on
-`@napi-rs/canvas` the static + structure builds take about 0.5–0.6 s
-(Winter Letter: ~25 ms); in headless software Chromium a switch to either
-theme shows one ~0.6–0.7 s long task. The tall trees and the cypress are
-cached on their own cropped canvases so the per-frame foreground blit stays
-as small as the quay's.
+Cost: the repaint and the brushwork run only when the static/structure
+caches are rebuilt (load, resize, theme switch), never per frame. At
+1920×1080 on `@napi-rs/canvas`: Painted Night ~0.8 s (static ~0.44 s,
+structure ~0.36 s), Starry Night ~1.45 s (static ~0.94 s, structure
+~0.51 s); Winter Letter ~25 ms. In headless software Chromium (DPR 2,
+1280×800 viewport) a switch shows one long task of ~0.6 s (Painted Night)
+and ~0.8 s (Starry Night). Strokes hidden behind the city (hills) are
+sparse. The tall trees and the cypress are cached on their own cropped
+canvases so the per-frame foreground blit stays as small as the quay's.

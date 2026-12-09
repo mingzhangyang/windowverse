@@ -15,6 +15,8 @@
 // drawn later, on top, so the message keeps its crisp light.
 
 import { mulberry32 } from "../city/city";
+import { brushStroke } from "./brush";
+import { createCanvas } from "./canvasFactory";
 
 export type PainterlyStyle = "painted" | "starry";
 
@@ -31,16 +33,6 @@ interface Options {
   solid?: number;
 }
 
-function stroke(c: any, x: number, y: number, len: number, wid: number, angle: number, color: string): void {
-  const dx = Math.cos(angle) * len * 0.5, dy = Math.sin(angle) * len * 0.5;
-  c.strokeStyle = color;
-  c.lineWidth = wid;
-  c.beginPath();
-  c.moveTo(x - dx, y - dy);
-  c.quadraticCurveTo(x + dy * 0.2, y - dx * 0.2, x + dx, y + dy);
-  c.stroke();
-}
-
 /** Repaint the opaque parts of `ctx` (a W×H layer) as brushwork. */
 export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number, style: PainterlyStyle, opts: Options = {}): void {
   if (typeof ctx.getImageData !== "function" || typeof ctx.globalCompositeOperation !== "string") return;
@@ -53,16 +45,28 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
   const data: Uint8ClampedArray = ctx.getImageData(0, top, W, bottom - top).data;
   const rows = bottom - top;
   const at = (x: number, y: number) => ((Math.min(rows - 1, Math.max(0, Math.floor(y - top))) * W) + Math.min(W - 1, Math.max(0, Math.floor(x)))) * 4;
-  const jitter = style === "starry" ? 16 : 12;
-  const colorAt = (x: number, y: number, alpha: number, lift = 0) => {
-    const i = at(x, y);
-    const j = (rand() - 0.5) * jitter * 2;
-    // a little hue play: warm or cool the sample slightly, as a painter mixes
-    const warm = (rand() - 0.5) * jitter;
-    const r = Math.round(Math.min(255, Math.max(0, data[i]! + j + warm + lift)));
-    const g = Math.round(Math.min(255, Math.max(0, data[i + 1]! + j + lift)));
-    const b = Math.round(Math.min(255, Math.max(0, data[i + 2]! + j - warm + lift)));
-    return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+  // Colours come from a softened copy (the mean over about one stroke), so
+  // a stroke carries the local colour of the wall rather than whichever
+  // pane or mullion pixel it happened to land on: clean paint, not mud.
+  const k = Math.max(2, Math.round(3 * unit));
+  const sw = Math.max(1, Math.ceil(W / k)), sh = Math.max(1, Math.ceil(rows / k));
+  let soft: Uint8ClampedArray = data, softAt = at;
+  let sc: any = null;
+  try { sc = createCanvas(sw, sh).getContext("2d"); } catch { sc = null; } // no canvas factory: sample unsoftened
+  if (sc && typeof sc.getImageData === "function" && typeof (ctx as any).canvas !== "undefined") {
+    sc.imageSmoothingEnabled = true;
+    sc.drawImage(ctx.canvas, 0, top, W, rows, 0, 0, sw, sh);
+    soft = sc.getImageData(0, 0, sw, sh).data;
+    softAt = (x: number, y: number) => ((Math.min(sh - 1, Math.max(0, Math.floor((y - top) / k))) * sw) + Math.min(sw - 1, Math.max(0, Math.floor(x / k)))) * 4;
+  }
+  const jitter = style === "starry" ? 14 : 10;
+  const paint = (x: number, y: number, len: number, wid: number, angle: number, alpha: number) => {
+    const i = softAt(x, y);
+    const a = soft[i + 3]! / 255;
+    if (a <= 0.05) return;
+    // un-premultiplied by the canvas already; a little hue play, as a painter mixes
+    const j = (rand() - 0.5) * jitter * 2, warm = (rand() - 0.5) * jitter;
+    brushStroke(ctx, x, y, len, wid, angle, soft[i]! + j + warm, soft[i + 1]! + j, soft[i + 2]! + j - warm, alpha);
   };
   // opaque area, for a resolution-independent dab count
   let opaque = 0;
@@ -74,7 +78,7 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
   ctx.lineCap = "round";
   // 1. bodies: dabs in the layer's own colours, kept on the bodies
   ctx.globalCompositeOperation = "source-atop";
-  const len0 = style === "starry" ? 7 : 6, wid0 = style === "starry" ? 2.6 : 2.4;
+  const len0 = style === "starry" ? 8 : 7, wid0 = style === "starry" ? 3 : 2.8;
   const count = Math.round(opaque * (opts.density ?? 1) / (len0 * wid0 * unit * unit * 0.9));
   for (let n = 0, tries = 0; n < count && tries < count * 3; tries++) {
     const x = rand() * W, y = top + rand() * rows;
@@ -87,8 +91,7 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
       ? (rand() < 0.55 ? Math.PI / 2 : 0) + (rand() - 0.5) * 0.35
       : (rand() < 0.7 ? 0 : Math.PI / 2) + (rand() - 0.5) * 0.5;
     const len = style === "starry" ? len0 + rand() * len0 : len0 * 0.7 + rand() * len0 * 0.6;
-    stroke(ctx, x, y, len * unit, (wid0 + rand() * 1.4) * unit, angle,
-      colorAt(x, y, style === "starry" ? 0.55 + rand() * 0.3 : 0.4 + rand() * 0.25));
+    paint(x, y, len * unit, (wid0 + rand() * 1.4) * unit, angle, style === "starry" ? 0.6 + rand() * 0.3 : 0.5 + rand() * 0.3);
   }
   ctx.globalCompositeOperation = "source-over";
   if (opts.edges === false) { ctx.restore(); return; }
@@ -112,15 +115,16 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
     // sample just inside the body, paint across the edge
     const inX = angle ? (data[at(x + 2, y) + 3]! >= solid ? x + 2 : x - 2) : x;
     const inY = angle ? y : y + 2;
-    stroke(ctx, x + (rand() - 0.5) * unit, y + (rand() - 0.5) * unit, (5 + rand() * 6) * unit, (1.8 + rand() * 1.4) * unit,
-      angle + (rand() - 0.5) * 0.5, colorAt(inX, inY, 0.75 + rand() * 0.2));
+    const i = at(inX, inY), j = (rand() - 0.5) * jitter;
+    brushStroke(ctx, x + (rand() - 0.5) * unit, y + (rand() - 0.5) * unit, (5 + rand() * 6) * unit, (1.8 + rand() * 1.4) * unit,
+      angle + (rand() - 0.5) * 0.5, data[i]! + j, data[i + 1]! + j, data[i + 2]! + j, 0.75 + rand() * 0.2);
   }
   if (style === "starry") {
     // a broken dark contour, laid on most (not all) of the outline
     for (const [x, y, angle] of edges) {
       if (rand() < 0.3) continue;
-      stroke(ctx, x, y, (4 + rand() * 5) * unit, (1.1 + rand() * 0.9) * unit, angle + (rand() - 0.5) * 0.25,
-        `rgba(10,16,44,${(0.45 + rand() * 0.3).toFixed(3)})`);
+      brushStroke(ctx, x, y, (4 + rand() * 5) * unit, (1.1 + rand() * 0.9) * unit, angle + (rand() - 0.5) * 0.25,
+        10, 16, 44, 0.45 + rand() * 0.3);
     }
   }
   ctx.restore();

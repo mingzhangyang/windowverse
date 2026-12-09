@@ -429,7 +429,7 @@ export class CanvasRenderer {
     paintCinematicDepth(s, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art);
     // Painterly themes: the distant skyline, too, becomes strokes.
     if (theme.id === PAINTED_THEME || theme.id === STARRY_THEME) {
-      repaintBand(s, W, H, city.seed, theme.id === STARRY_THEME ? "starry" : "painted", horizon - H * 0.32, horizon, 0.45);
+      repaintBand(s, W, H, city.seed, theme.id === STARRY_THEME ? "starry" : "painted", horizon - H * 0.32, horizon, 0.3);
     }
     // water base (layer 6 base; reflections are drawn per frame)
     const water = s.createLinearGradient(0, horizon, 0, H);

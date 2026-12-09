@@ -77,7 +77,7 @@ export function paintStarrySky(s: any, seed: number, W: number, H: number, horiz
   s.save();
   s.lineCap = "round";
   // 1. the whole sky in short parallel dashes following the swirl
-  const count = Math.round((W * horizon) / (36 * unit * unit));
+  const count = Math.round((W * horizon) / (52 * unit * unit));
   const lights = [...sky.stars, sky.moon];
   for (let i = 0; i < count; i++) {
     const x = rand() * W, y = rand() * horizon;
@@ -96,7 +96,7 @@ export function paintStarrySky(s: any, seed: number, W: number, H: number, horiz
     }
     // the band just above the hills stays pale, like the horizon glow
     if (y > horizon * 0.72 && rand() < 0.35) rgb = pick(rand, PALE);
-    dab(s, x, y, (8 + rand() * 8) * unit, (2.6 + rand() * 2) * unit, swirl(x, y, sky, H, lights), rgb, alpha);
+    dab(s, x, y, (10 + rand() * 9) * unit, (3.4 + rand() * 2.4) * unit, swirl(x, y, sky, H, lights), rgb, alpha);
   }
   // 2. stars: a ring halo of tangential dashes and a bright core
   for (const st of [...sky.stars]) paintStar(s, st.x, st.y, st.r, rand, unit);
@@ -124,6 +124,18 @@ export function paintStarrySky(s: any, seed: number, W: number, H: number, horiz
   c.beginPath();
   c.arc(o, o, m.r, 0, Math.PI * 2);
   c.fill();
+  // the disc itself is laid in curved strokes, following its rim
+  c.save();
+  c.clip();
+  for (let ring = 0.3; ring < 1.05; ring += 0.16) {
+    const rr = m.r * ring, steps = Math.max(6, Math.round(rr * 0.5 / unit));
+    for (let k = 0; k < steps; k++) {
+      const a = (k / steps) * Math.PI * 2 + rand() * 0.2;
+      dab(c, o + Math.cos(a) * rr, o + Math.sin(a) * rr, (7 + rand() * 5) * unit, (3 + rand() * 1.5) * unit, a + Math.PI / 2,
+        pick(rand, ["255,232,120", "248,200,70", "255,244,170", "236,170,50"]), 0.7);
+    }
+  }
+  c.restore();
   c.globalCompositeOperation = "destination-out";
   c.beginPath();
   c.arc(o + m.r * 0.46, o - m.r * 0.26, m.r * 0.9, 0, Math.PI * 2);
@@ -168,11 +180,12 @@ export function paintStarryHills(s: any, seed: number, W: number, H: number, hor
   s.fill();
   s.clip();
   s.lineCap = "round";
-  const count = Math.round(W * H * 0.12 / (18 * unit * unit));
+  // mostly hidden behind the city: a third of the strokes, a little larger
+  const count = Math.round(W * H * 0.12 / (54 * unit * unit));
   for (let i = 0; i < count; i++) {
     const x = rand() * W, y = horizon - rand() * H * 0.13;
     const slope = Math.atan2(ridge(x + 4) - ridge(x - 4), 8);
-    dab(s, x, y, (8 + rand() * 8) * unit, (2 + rand() * 1.6) * unit, slope + (rand() - 0.5) * 0.3,
+    dab(s, x, y, (11 + rand() * 9) * unit, (3 + rand() * 2) * unit, slope + (rand() - 0.5) * 0.3,
       pick(rand, ["40,70,140", "30,56,120", "60,96,160", "24,44,100", "70,110,150"]), 0.45 + rand() * 0.3);
   }
   s.restore();
@@ -186,29 +199,11 @@ export function paintStarryWater(s: any, seed: number, W: number, H: number, hor
   s.save();
   s.lineCap = "round";
   const depth = H - horizon;
-  const count = Math.round(W * depth / (30 * unit * unit));
+  const count = Math.round(W * depth / (48 * unit * unit));
   for (let i = 0; i < count; i++) {
     const x = rand() * W, t = rand(), y = horizon + t * depth;
-    dab(s, x, y, (6 + t * 12 + rand() * 6) * unit, (1.4 + t * 2) * unit, (rand() - 0.5) * 0.12,
+    dab(s, x, y, (8 + t * 14 + rand() * 6) * unit, (1.8 + t * 2.4) * unit, (rand() - 0.5) * 0.12,
       rand() < 0.2 ? pick(rand, PALE) : pick(rand, BLUES), 0.18 + rand() * 0.2);
-  }
-  s.restore();
-}
-
-/** Structure layer: walls in short blue dashes ("source-atop" keeps them on
- *  the bodies), under every lit window. */
-export function paintStarryWalls(s: any, seed: number, W: number, H: number, horizon: number): void {
-  if (typeof s.globalCompositeOperation !== "string") return;
-  const rand = mulberry32(`${seed}|starry-walls`);
-  const unit = Math.max(1, H / 720);
-  s.save();
-  s.globalCompositeOperation = "source-atop";
-  s.lineCap = "round";
-  const count = Math.round((W * horizon) / (60 * unit * unit));
-  for (let i = 0; i < count; i++) {
-    const x = rand() * W, y = rand() * horizon;
-    dab(s, x, y, (4 + rand() * 5) * unit, (1.6 + rand() * 1.6) * unit, (rand() < 0.5 ? 0 : Math.PI / 2) + (rand() - 0.5) * 0.4,
-      pick(rand, ["30,52,110", "44,70,130", "20,36,84", "60,84,140"]), 0.08 + rand() * 0.1);
   }
   s.restore();
 }

@@ -6,9 +6,10 @@ import type { SceneGeom } from "./sceneGeometry";
 import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
-import { paintWallBrushwork, paintPaintedFacades, PAINTED_THEME } from "./paintedNight";
-import { paintStarryWalls, paintSpire, STARRY_THEME } from "./starryNight";
+import { paintPaintedFacades, PAINTED_THEME } from "./paintedNight";
+import { paintSpire, STARRY_THEME } from "./starryNight";
 import { repaintAsBrushwork } from "./painterly";
+import { brushStroke } from "./brush";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
@@ -439,17 +440,29 @@ export class ArchitecturePainter {
     }
     // Painted Night: brushwork on the bodies, under every lit window.
     if (painted) {
+      // (the wall brushwork itself comes from the repaint below)
       paintPaintedFacades(s, city.seed, city.buildings, geom.buildingRects, geom.winGeom, H, horizon);
-      paintWallBrushwork(s, city.seed, W, H, horizon);
     }
-    // Starry Night: blue dashes on the walls and the village spire.
-    if (starry) {
-      paintStarryWalls(s, city.seed, W, H, horizon);
-      paintSpire(s, city.buildings, geom.buildingRects, W, H);
-    }
+    // Starry Night: the village spire (the walls' strokes come from the repaint).
+    if (starry) paintSpire(s, city.buildings, geom.buildingRects, W, H);
     // Both painterly themes: repaint the whole city as brushwork, from its
     // own colours, so it belongs to the painting (lit windows come later).
-    if (painted || starry) repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.8 : 0.6 });
+    if (painted || starry) {
+      repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.6 : 0.5 });
+      // then lay each window back in as one deliberate stroke of shadow, so
+      // the grid reads as painted panes rather than a smudged pattern
+      const [wr, wg, wb] = starry ? [8, 14, 44] : [8, 36, 46];
+      for (const b of city.buildings) {
+        for (const win of b.windows) {
+          const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`);
+          if (!g || g.w < 1.5 || g.h < 1.5) continue;
+          const tall = g.h >= g.w;
+          const thick = (tall ? g.w : g.h) * 0.82;
+          const len = Math.max(0.1, (tall ? g.h : g.w) - thick * 0.9);
+          brushStroke(s, g.x + g.w / 2, g.y + g.h / 2, len, thick, tall ? Math.PI / 2 : 0, wr, wg, wb, starry ? 0.55 : 0.6);
+        }
+      }
+    }
     return sc;
   }
 

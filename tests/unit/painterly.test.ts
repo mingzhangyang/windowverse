@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { repaintAsBrushwork } from "../../src/engine/renderer/painterly";
+import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
+
+beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
 
 /** A small "city": two flat blocks with a dark window grid, on transparency. */
 function city() {

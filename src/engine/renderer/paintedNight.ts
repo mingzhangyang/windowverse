@@ -13,6 +13,7 @@
 
 import { mulberry32 } from "../city/city";
 import type { Bounds } from "./camera";
+import { brushStroke, rgbOf } from "./brush";
 
 export const PAINTED_THEME = "painted-night";
 
@@ -26,15 +27,10 @@ const LEAF_DABS = ["236,168,70", "214,132,52", "248,196,96", "196,110,44", "226,
 export type Rand = () => number;
 export const pick = <T>(rand: Rand, list: readonly T[]): T => list[Math.floor(rand() * list.length) % list.length]!;
 
-/** One short, slightly curved brush dab. */
+/** One short, slightly curved brush dab, with bristle marks (brush.ts). */
 export function dab(c: any, x: number, y: number, len: number, wid: number, angle: number, rgb: string, alpha: number): void {
-  const dx = Math.cos(angle) * len * 0.5, dy = Math.sin(angle) * len * 0.5;
-  c.strokeStyle = `rgba(${rgb},${alpha.toFixed(3)})`;
-  c.lineWidth = wid;
-  c.beginPath();
-  c.moveTo(x - dx, y - dy);
-  c.quadraticCurveTo(x + dy * 0.25, y - dx * 0.25, x + dx, y + dy);
-  c.stroke();
+  const [r, g, b] = rgbOf(rgb);
+  brushStroke(c, x, y, len, wid, angle, r, g, b, alpha);
 }
 
 /** A smooth, seeded flow direction, so neighbouring dabs lean together
@@ -52,13 +48,13 @@ export function paintBrushSky(s: any, seed: number, W: number, H: number, horizo
   const unit = Math.max(1, H / 720);
   s.save();
   s.lineCap = "round";
-  const count = Math.round((W * horizon) / (60 * unit * unit));
+  const count = Math.round((W * horizon) / (90 * unit * unit));
   for (let i = 0; i < count; i++) {
     const x = rand() * W, y = rand() * horizon;
     const depth = y / horizon; // brighter, looser strokes toward the horizon
     const rgb = pick(rand, COOL_DABS);
-    dab(s, x, y, (4 + rand() * 6) * unit, (2.4 + rand() * 2.6) * unit, flow(x, y, H, phase),
-      rgb, 0.05 + rand() * 0.08 + depth * 0.04);
+    dab(s, x, y, (5 + rand() * 4) * unit, (3.2 + rand() * 2.6) * unit, flow(x, y, H, phase),
+      rgb, 0.06 + rand() * 0.08 + depth * 0.04);
   }
   // Gold and pale-green flecks: denser high in the sky, like light caught
   // in the paint; a few are small crosses that read as glints.
@@ -111,29 +107,6 @@ export function paintCobbles(s: any, seed: number, W: number, H: number, horizon
   s.restore();
 }
 
-/** Structure layer: brushwork on the building bodies only ("source-atop"
- *  keeps it inside what is already painted), under the lit windows. */
-export function paintWallBrushwork(s: any, seed: number, W: number, H: number, horizon: number): void {
-  if (typeof s.globalCompositeOperation !== "string") return;
-  const rand = mulberry32(`${seed}|painted-walls`);
-  const phase = rand() * Math.PI * 2;
-  const unit = Math.max(1, H / 720);
-  s.save();
-  s.globalCompositeOperation = "source-atop";
-  s.lineCap = "round";
-  const count = Math.round((W * horizon) / (70 * unit * unit));
-  for (let i = 0; i < count; i++) {
-    const x = rand() * W, y = rand() * horizon;
-    // short stucco dabs in every direction (vertical dabs read as rain);
-    // the street light warms the foot
-    const angle = flow(x, y, H, phase) * 2.2;
-    const nearFoot = y > horizon - H * 0.08 && rand() < 0.35;
-    const rgb = nearFoot ? pick(rand, WARM_DABS) : pick(rand, WALL_DABS);
-    dab(s, x, y, (4 + rand() * 6) * unit, (1.8 + rand() * 2.2) * unit, angle, rgb, 0.07 + rand() * 0.09);
-  }
-  s.restore();
-}
-
 export interface PaintedBranch { x0: number; y0: number; x1: number; y1: number; w: number }
 export interface PaintedTree { branches: PaintedBranch[]; leaves: [number, number, number, string][] }
 export interface PaintedTreePlan { trees: PaintedTree[]; top: number; clear: { min: number; max: number } }
@@ -155,8 +128,18 @@ export function planPaintedTrees(
     const branches: PaintedBranch[] = [];
     const leaves: PaintedTree["leaves"] = [];
     const trunkW = Math.max(2, H * 0.016 * (height / (H * 0.6)));
-    const rec = (x0: number, y0: number, len: number, angle: number, w: number, depth: number) => {
-      const x1 = x0 + Math.cos(angle) * len, y1 = y0 + Math.sin(angle) * len;
+    // Branches grow away from the message instead of being cut at its edge:
+    // a branch that would reach into the cleared span (plus its leaf spread)
+    // is mirrored back toward the tree's own side, or dropped.
+    const blocked = (px: number, pad: number) => px > clear.min - pad && px < clear.max + pad;
+    const rec = (x0: number, y0: number, len: number, angle0: number, w: number, depth: number) => {
+      let angle = angle0;
+      let x1 = x0 + Math.cos(angle) * len, y1 = y0 + Math.sin(angle) * len;
+      if (blocked(x1, len * 0.9)) {
+        angle = Math.PI - angle;
+        x1 = x0 + Math.cos(angle) * len; y1 = y0 + Math.sin(angle) * len;
+        if (blocked(x1, len * 0.9)) return;
+      }
       branches.push({ x0, y0, x1, y1, w });
       top = Math.min(top, y1);
       // The crown keeps a good share of its autumn leaves, in clusters
@@ -164,8 +147,9 @@ export function planPaintedTrees(
       if (depth >= 3) {
         const n = depth >= 5 || w < 0.5 ? 7 + Math.floor(rand() * 7) : 2 + Math.floor(rand() * 3);
         for (let i = 0; i < n; i++) {
-          leaves.push([x1 + (rand() - 0.5) * len * 1.6, y1 + (rand() - 0.5) * len * 1.2,
-            Math.max(0.9, H * (0.0022 + rand() * 0.003)), pick(rand, LEAF_DABS)]);
+          const lx = x1 + (rand() - 0.5) * len * 1.6, ly = y1 + (rand() - 0.5) * len * 1.2;
+          const lr = Math.max(0.9, H * (0.0022 + rand() * 0.003)), rgb = pick(rand, LEAF_DABS);
+          if (!blocked(lx, lr * 2)) leaves.push([lx, ly, lr, rgb]);
         }
       }
       if (depth >= 5 || w < 0.5) return;
@@ -238,13 +222,23 @@ export function paintPaintedTrees(c: any, plan: PaintedTreePlan, W: number, H: n
       c.stroke();
     }
   }
-  // the last leaves, lit by the street: small warm dabs at the twig tips
+  // bark: a cool rim of sky light down one side of every thick limb
+  c.strokeStyle = "rgba(96,150,160,0.32)";
+  for (const t of plan.trees) {
+    for (const b of t.branches) {
+      if (b.w < 2.5) continue;
+      const off = b.w * 0.3; // the rim faces the sky on the left
+      c.lineWidth = b.w * 0.22;
+      c.beginPath();
+      c.moveTo(b.x0 - off, b.y0);
+      c.lineTo(b.x1 - off, b.y1);
+      c.stroke();
+    }
+  }
+  // the leaves, lit by the street: small brush dabs round the outer twigs
   for (const t of plan.trees) {
     for (const [x, y, r, rgb] of t.leaves) {
-      c.fillStyle = `rgba(${rgb},0.78)`;
-      c.beginPath();
-      c.ellipse(x, y, r * 1.3, r * 0.8, (x + y) % 3, 0, Math.PI * 2);
-      c.fill();
+      dab(c, x, y, r * 3, r * 1.9, ((x * 13 + y * 7) % 31) / 31 * Math.PI, rgb, 0.86);
     }
   }
   c.restore();
