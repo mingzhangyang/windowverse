@@ -292,3 +292,13 @@ The towers looked grey and soft: concrete message towers lifted to ≈RGB(78,72,
 5. **Floodlit crowns.** Every crown tier is lit from below: its foot takes the theme's crown light and fades to the dark tip, so tops separate from the sky. Geometry and firework envelopes are unchanged.
 
 What each theme builds with, and its glass, stone and crown light, is data in `themes/facadeDirection.ts` (`FACADE_DIRECTION`). Before/after, real engine, 1600×900, quality 0: [facade-clarity-before-after.jpg](assets/art-of-light/facade-clarity-before-after.jpg).
+
+## Rooftop crowns (renderer 0.4.19)
+
+A pass over every theme's crowns, all inside the cached structure layer (no per-frame work):
+
+1. **Crowns stand on the facade.** Legacy setbacks no longer reach below the facade top (their floodlit foot showed as a band over the cornice and top window row). A stepped crown rises at most `steppedCrownRise` — 17% of the height but never more than a fifth of the width — so a tall message tower gets a crown, not a second building; each tier has a rim.
+2. **Masts rise from their crown.** On Midnight Gold finials and Neon Future blades the mast starts at the crown's roofline (`neonCrownHeightAt`) and has no cross-arm; the tip and its aviation light are unchanged. Painted Night and Starry Night draw no modern masts or beacons.
+3. **Side faces.** Every crown casts a receding side in the body's side-face tone: its silhouette (from its own paint routine, via a small scratch canvas) is swept one copy per pixel of depth, so pointed roofs keep a single apex.
+4. **Simpler Neon Future crowns.** A single-pitch blade, two flat stepped tiers instead of the notched split crown, and a thin flat sky deck instead of a hammerhead; decorative crowns rise at most 24 units, finished with a thin cyan lip.
+5. **Firework clearance.** `roofEnvelope` counts stepped and crowned roofs, so sky lettering is placed above them, not across them.
