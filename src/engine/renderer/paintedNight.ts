@@ -21,7 +21,7 @@ const COOL_DABS = ["34,104,124", "48,128,146", "22,80,100", "64,148,160", "28,92
 const WARM_DABS = ["240,180,92", "226,150,70", "250,208,120"];
 /** Lighter turquoise for the stucco: the walls glow in the reference. */
 const WALL_DABS = ["64,150,164", "84,170,178", "52,132,150", "100,182,186", "44,118,138"];
-const LEAF_DABS = ["236,168,70", "214,132,52", "248,196,96", "196,110,44"];
+const LEAF_DABS = ["236,168,70", "214,132,52", "248,196,96", "196,110,44", "226,120,40", "250,214,120"];
 
 export type Rand = () => number;
 export const pick = <T>(rand: Rand, list: readonly T[]): T => list[Math.floor(rand() * list.length) % list.length]!;
@@ -159,14 +159,16 @@ export function planPaintedTrees(
       const x1 = x0 + Math.cos(angle) * len, y1 = y0 + Math.sin(angle) * len;
       branches.push({ x0, y0, x1, y1, w });
       top = Math.min(top, y1);
-      if (depth >= 5 || w < 0.5) {
-        const n = 2 + Math.floor(rand() * 4);
+      // The crown keeps a good share of its autumn leaves, in clusters
+      // round the outer twigs (the reference's orange-gold masses).
+      if (depth >= 3) {
+        const n = depth >= 5 || w < 0.5 ? 7 + Math.floor(rand() * 7) : 2 + Math.floor(rand() * 3);
         for (let i = 0; i < n; i++) {
-          leaves.push([x1 + (rand() - 0.5) * len * 1.2, y1 + (rand() - 0.5) * len * 0.9,
-            Math.max(0.8, H * (0.0016 + rand() * 0.0022)), pick(rand, LEAF_DABS)]);
+          leaves.push([x1 + (rand() - 0.5) * len * 1.6, y1 + (rand() - 0.5) * len * 1.2,
+            Math.max(0.9, H * (0.0022 + rand() * 0.003)), pick(rand, LEAF_DABS)]);
         }
-        return;
       }
+      if (depth >= 5 || w < 0.5) return;
       const kids = depth < 1 ? 2 : 2 + (rand() < 0.4 ? 1 : 0);
       for (let k = 0; k < kids; k++) {
         const spread = (k / Math.max(1, kids - 1) - 0.5) * (0.9 + rand() * 0.5);

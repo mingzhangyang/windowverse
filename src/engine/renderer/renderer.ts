@@ -1449,12 +1449,15 @@ export class CanvasRenderer {
       c.closePath();
       c.fill();
     }
-    // railing: posts, top rail and a mid rail
-    for (const x of plan.posts) c.fillRect(x, railTop, line, shoreTop - railTop + 1);
-    c.fillRect(left, railTop, width, line * 1.2);
-    c.globalAlpha = 0.7;
-    c.fillRect(left, railTop + (shoreTop - railTop) * 0.5, width, line * 0.8);
-    c.globalAlpha = 1;
+    // railing: posts, top rail and a mid rail (Painted Night is an open
+    // square, like the reference painting: no railing)
+    if (theme.id !== PAINTED_THEME) {
+      for (const x of plan.posts) c.fillRect(x, railTop, line, shoreTop - railTop + 1);
+      c.fillRect(left, railTop, width, line * 1.2);
+      c.globalAlpha = 0.7;
+      c.fillRect(left, railTop + (shoreTop - railTop) * 0.5, width, line * 0.8);
+      c.globalAlpha = 1;
+    }
     // lamp posts and lanterns
     for (const l of plan.lamps) {
       c.fillRect(l.x - line * 0.75, l.top, line * 1.5, shoreTop - l.top + 1);

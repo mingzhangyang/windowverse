@@ -325,8 +325,12 @@ export class ArchitecturePainter {
         // darker than the wall around it; floors still vary and a few panes
         // catch the sky. Large panes get a lintel shadow above and a faint
         // lit sill below, which is what makes the wall read as thick.
-        s.globalAlpha = Math.min(1, 0.34 + floor * 0.22 + jitter * jitter * 0.14);
-        s.fillStyle = "#03060c";
+        // Painterly themes: shallow, coloured recesses (curtains, shutters)
+        // so the wall keeps its colour instead of turning into a dark grid.
+        s.globalAlpha = painted ? Math.min(1, 0.24 + floor * 0.16 + jitter * jitter * 0.1)
+          : starry ? Math.min(1, 0.3 + floor * 0.18 + jitter * jitter * 0.12)
+          : Math.min(1, 0.34 + floor * 0.22 + jitter * jitter * 0.14);
+        s.fillStyle = painted ? "#062430" : starry ? "#060c2a" : "#03060c";
         s.fillRect(g.x, g.y, g.w, g.h);
         if (catchLight) {
           s.globalAlpha = Math.min(1, 0.25 + floor * 0.2 + catchLight);

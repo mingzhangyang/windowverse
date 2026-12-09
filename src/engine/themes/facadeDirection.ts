@@ -103,14 +103,14 @@ export const FACADE_DIRECTION: Record<ThemeId, FacadeDirection> = {
     // Old-town stucco walls, painted in the night's own teal, warm at the foot.
     displayMaterial: "concrete", cityMaterial: "concrete",
     glass: { ...NIGHT_GLASS, coats: ["24,84,98", "30,70,92"], coatMix: 0.3, frameRgb: "176,214,212", frameAlpha: 0.12 },
-    stone: { cool: 0.55, darken: 0.12, bounce: 0.24 },
+    stone: { cool: 0.8, darken: 0.04, bounce: 0.2 },
     crown: { rgb: "240,170,90", amount: 0.08, city: 0.5 },
   },
   "starry-night": {
     // A village under the swirling sky: blue-washed walls, warm at the foot.
     displayMaterial: "concrete", cityMaterial: "concrete",
     glass: { ...NIGHT_GLASS, coats: ["24,40,96", "30,50,110"], coatMix: 0.3, frameRgb: "150,186,226", frameAlpha: 0.12 },
-    stone: { cool: 0.4, darken: 0.18, bounce: 0.18 },
+    stone: { cool: 0.6, darken: 0.2, bounce: 0.05 },
     crown: { rgb: "246,206,96", amount: 0.06, city: 0.5 },
   },
 };

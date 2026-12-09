@@ -188,10 +188,22 @@ fills turn into strokes.
 - **Reflections** use the cached structure, so the water mirrors the
   painted city too.
 
+- **Recesses:** unlit windows in these two themes are shallow and
+  coloured (deep teal / navy, lower alpha) instead of near-black, so the
+  dense window grid no longer turns the wall into a dark mass; Painted
+  Night's stucco is graded strongly toward the sky (`stone.cool` 0.8),
+  Starry Night's walls stay slate blue (warm bounce 0.05, cool key light).
+- **Square:** Painted Night drops the quay railing (an open square, as in
+  the reference); its trees keep clusters of autumn leaves round the outer
+  twigs.
+
 The lit windows are drawn afterwards, on top, so the message keeps its
 crisp light. Measured local text separation (seed 42, 「我想你」 hold,
-16:9 / 9:16 medians) is 21 / 18 for Painted Night and 28 / 29 for Starry
-Night, inside the range of the existing themes (9–67, Noir 129).
+16:9 / 9:16 medians, p10 in brackets) is 15 / 16 (−5 / −14) for Painted
+Night and 26 / 28 (2 / 6) for Starry Night, inside the range of the
+existing themes (medians 9–67, Noir 129; p10 down to −13). Painted Night's
+portrait p10 is at the edge of that range: its walls should not get any
+brighter.
 
 Cost: the repaint runs only when the structure/static caches are rebuilt
 (load, resize, theme switch), never per frame. At 1920×1080 on
