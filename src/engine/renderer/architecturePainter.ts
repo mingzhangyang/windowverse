@@ -65,9 +65,12 @@ function paintMansard(s: any, x: number, top: number, w: number, rise: number, s
 }
 
 /** Paint a crown's receding side: its silhouette in the side-face tone,
- *  shifted toward the side face, under the crown itself. The silhouette
- *  comes from the crown's own paint routine via a small scratch canvas. */
-function paintCrownSide(s: any, paint: (c: any) => void, x0: number, x1: number, y0: number, y1: number,
+ *  swept toward the side face, under the crown itself. The silhouette
+ *  comes from the crown's own paint routine via a small scratch canvas.
+ *  The sweep (one copy per pixel of depth) joins the front and back
+ *  outlines, so a pointed roof keeps one apex instead of a detached
+ *  second tip where it is narrower than the depth. */
+export function paintCrownSide(s: any, paint: (c: any) => void, x0: number, x1: number, y0: number, y1: number,
   shift: number, side: string, shadow: number): void {
   if (shift < 0.5 || x1 <= x0 || y1 <= y0) return;
   const ox = Math.floor(x0) - 1, oy = Math.floor(y0) - 1;
@@ -85,7 +88,8 @@ function paintCrownSide(s: any, paint: (c: any) => void, x0: number, x1: number,
   c.globalCompositeOperation = "source-atop";
   c.fillStyle = `rgba(0,0,0,${shadow})`;
   c.fillRect(0, 0, w, h);
-  s.drawImage(m, ox + shift, oy);
+  const steps = Math.ceil(shift);
+  for (let i = 1; i <= steps; i++) s.drawImage(m, ox + (shift * i) / steps, oy);
 }
 
 function shadeHex(color: string, k: number): string {

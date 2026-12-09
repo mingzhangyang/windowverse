@@ -2,7 +2,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { CityGenerator, roofEnvelope, steppedCrownRise } from "../../src/engine/city/city";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
-import { ArchitecturePainter } from "../../src/engine/renderer/architecturePainter";
+import { ArchitecturePainter, paintCrownSide } from "../../src/engine/renderer/architecturePainter";
+import { paintWinterRoof } from "../../src/engine/renderer/winterArchitecturePainter";
+import { paintDecoRoof } from "../../src/engine/renderer/decoArchitecturePainter";
 import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
 import { neonCrownHeightAt } from "../../src/engine/renderer/neonArchitecturePainter";
 import { getTheme } from "../../src/engine/themes/themes";
@@ -118,5 +120,30 @@ describe("rooftop crowns", () => {
         }
       }
     expect(seen).toBeGreaterThan(0);
+  });
+  it("sweeps a crown's side face into one continuous silhouette, even on pointed and thin roofs", () => {
+    // A 60 px gable 24 px high, a thin deco finial and a narrow one, each
+    // with a 5 px deep side: every row below the tip is one solid run.
+    const cases: [string, (c: any) => void, number, number, number][] = [
+      ["gable", (c) => paintWinterRoof(c, 20, 60, 60, 1, { kind: "gable", rise: 24 }, "#334", "#556", true), 20, 80, 36],
+      ["finial", (c) => paintDecoRoof(c, 20, 60, 60, 1, { kind: "finial", rise: 40 }, "#334", "#556"), 20, 80, 20],
+      ["narrow finial", (c) => paintDecoRoof(c, 40, 60, 12, 1, { kind: "finial", rise: 40 }, "#334", "#556"), 40, 52, 20],
+    ];
+    for (const [name, paint, x0, x1, y0] of cases) {
+      const c = createCanvas(120, 80), ctx = c.getContext("2d");
+      paintCrownSide(ctx, paint, x0, x1, y0, 60, 5, "#222", 0.3);
+      paint(ctx);
+      const d = ctx.getImageData(0, 0, 120, 80).data;
+      const solid = (x: number, y: number) => d[(y * 120 + x) * 4 + 3]! > 128;
+      let rows = 0;
+      for (let y = 0; y < 60; y++) {
+        const xs: number[] = [];
+        for (let x = 0; x < 120; x++) if (solid(x, y)) xs.push(x);
+        if (xs.length < 2) continue;
+        rows++;
+        expect(xs[xs.length - 1]! - xs[0]! + 1, `${name} row ${y}`).toBe(xs.length);
+      }
+      expect(rows, name).toBeGreaterThan(10);
+    }
   });
 });
