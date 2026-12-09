@@ -1,0 +1,134 @@
+// Painterly repaint, shared by Painted Night and Starry Night: makes the
+// city part of the painting instead of flat shapes laid over it.
+//
+// The city is first drawn as usual; then it is painted over with brush
+// dabs whose colours are SAMPLED from what is already there (with a small
+// jitter), so composition, value and hue survive while the flat fills,
+// straight gradients and ruler-straight silhouettes turn into strokes:
+//
+//  * body dabs stay on the bodies ("source-atop");
+//  * edge dabs straddle the silhouette, breaking the ruler-straight line;
+//  * Starry Night adds a broken dark contour, as Van Gogh outlined his
+//    houses.
+//
+// Runs once per cached layer build (never per frame). The lit windows are
+// drawn later, on top, so the message keeps its crisp light.
+
+import { mulberry32 } from "../city/city";
+
+export type PainterlyStyle = "painted" | "starry";
+
+interface Options {
+  /** Only repaint pixels above this y (e.g. the horizon). */
+  bottom?: number;
+  /** Only repaint pixels below this y. */
+  top?: number;
+  /** Body dabs per 1000 px² of opaque area (default 1). */
+  density?: number;
+  /** Repaint edges (silhouettes) as well as bodies (default true). */
+  edges?: boolean;
+  /** Minimum alpha treated as "body" (default 200). */
+  solid?: number;
+}
+
+function stroke(c: any, x: number, y: number, len: number, wid: number, angle: number, color: string): void {
+  const dx = Math.cos(angle) * len * 0.5, dy = Math.sin(angle) * len * 0.5;
+  c.strokeStyle = color;
+  c.lineWidth = wid;
+  c.beginPath();
+  c.moveTo(x - dx, y - dy);
+  c.quadraticCurveTo(x + dy * 0.2, y - dx * 0.2, x + dx, y + dy);
+  c.stroke();
+}
+
+/** Repaint the opaque parts of `ctx` (a W×H layer) as brushwork. */
+export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number, style: PainterlyStyle, opts: Options = {}): void {
+  if (typeof ctx.getImageData !== "function" || typeof ctx.globalCompositeOperation !== "string") return;
+  const top = Math.max(0, Math.floor(opts.top ?? 0));
+  const bottom = Math.min(H, Math.ceil(opts.bottom ?? H));
+  if (bottom - top < 2 || W < 2) return;
+  const rand = mulberry32(`${seed}|painterly|${style}|${top}|${bottom}`);
+  const unit = Math.max(1, H / 720);
+  const solid = opts.solid ?? 200;
+  const data: Uint8ClampedArray = ctx.getImageData(0, top, W, bottom - top).data;
+  const rows = bottom - top;
+  const at = (x: number, y: number) => ((Math.min(rows - 1, Math.max(0, Math.floor(y - top))) * W) + Math.min(W - 1, Math.max(0, Math.floor(x)))) * 4;
+  const jitter = style === "starry" ? 16 : 12;
+  const colorAt = (x: number, y: number, alpha: number, lift = 0) => {
+    const i = at(x, y);
+    const j = (rand() - 0.5) * jitter * 2;
+    // a little hue play: warm or cool the sample slightly, as a painter mixes
+    const warm = (rand() - 0.5) * jitter;
+    const r = Math.round(Math.min(255, Math.max(0, data[i]! + j + warm + lift)));
+    const g = Math.round(Math.min(255, Math.max(0, data[i + 1]! + j + lift)));
+    const b = Math.round(Math.min(255, Math.max(0, data[i + 2]! + j - warm + lift)));
+    return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
+  };
+  // opaque area, for a resolution-independent dab count
+  let opaque = 0;
+  for (let i = 3; i < data.length; i += 16) if (data[i]! >= solid) opaque++;
+  opaque *= 4;
+  if (!opaque) return;
+
+  ctx.save();
+  ctx.lineCap = "round";
+  // 1. bodies: dabs in the layer's own colours, kept on the bodies
+  ctx.globalCompositeOperation = "source-atop";
+  const len0 = style === "starry" ? 7 : 6, wid0 = style === "starry" ? 2.6 : 2.4;
+  const count = Math.round(opaque * (opts.density ?? 1) / (len0 * wid0 * unit * unit * 0.9));
+  for (let n = 0, tries = 0; n < count && tries < count * 3; tries++) {
+    const x = rand() * W, y = top + rand() * rows;
+    if (data[at(x, y) + 3]! < solid) continue;
+    n++;
+    // Van Gogh laid walls in short vertical and horizontal strokes; the
+    // oil painting is looser, in every direction.
+    // The oil painting lays its stucco in short, mostly horizontal dabs.
+    const angle = style === "starry"
+      ? (rand() < 0.55 ? Math.PI / 2 : 0) + (rand() - 0.5) * 0.35
+      : (rand() < 0.7 ? 0 : Math.PI / 2) + (rand() - 0.5) * 0.5;
+    const len = style === "starry" ? len0 + rand() * len0 : len0 * 0.7 + rand() * len0 * 0.6;
+    stroke(ctx, x, y, len * unit, (wid0 + rand() * 1.4) * unit, angle,
+      colorAt(x, y, style === "starry" ? 0.55 + rand() * 0.3 : 0.4 + rand() * 0.25));
+  }
+  ctx.globalCompositeOperation = "source-over";
+  if (opts.edges === false) { ctx.restore(); return; }
+
+  // 2. silhouettes: walk the skyline and the vertical edges
+  const edges: [number, number, number][] = []; // x, y, edge direction (angle)
+  const stepX = Math.max(2, Math.round(2.5 * unit));
+  for (let x = 0; x < W; x += stepX) {
+    for (let y = top + 1; y < bottom; y++) {
+      if (data[at(x, y) + 3]! >= solid && data[at(x, y - 1) + 3]! < solid) { edges.push([x, y, 0]); }
+    }
+  }
+  const stepY = Math.max(2, Math.round(3 * unit));
+  for (let y = top; y < bottom; y += stepY) {
+    for (let x = 1; x < W; x++) {
+      const a = data[at(x, y) + 3]! >= solid, b = data[at(x - 1, y) + 3]! >= solid;
+      if (a !== b) edges.push([a ? x : x - 1, y, Math.PI / 2]);
+    }
+  }
+  for (const [x, y, angle] of edges) {
+    // sample just inside the body, paint across the edge
+    const inX = angle ? (data[at(x + 2, y) + 3]! >= solid ? x + 2 : x - 2) : x;
+    const inY = angle ? y : y + 2;
+    stroke(ctx, x + (rand() - 0.5) * unit, y + (rand() - 0.5) * unit, (5 + rand() * 6) * unit, (1.8 + rand() * 1.4) * unit,
+      angle + (rand() - 0.5) * 0.5, colorAt(inX, inY, 0.75 + rand() * 0.2));
+  }
+  if (style === "starry") {
+    // a broken dark contour, laid on most (not all) of the outline
+    for (const [x, y, angle] of edges) {
+      if (rand() < 0.3) continue;
+      stroke(ctx, x, y, (4 + rand() * 5) * unit, (1.1 + rand() * 0.9) * unit, angle + (rand() - 0.5) * 0.25,
+        `rgba(10,16,44,${(0.45 + rand() * 0.3).toFixed(3)})`);
+    }
+  }
+  ctx.restore();
+}
+
+/** Repaint a band of an opaque layer (the static sky/skyline cache): every
+ *  pixel is "body", so only the sampled dabs apply. Used to turn the flat
+ *  distant skyline into strokes without redrawing the sky. */
+export function repaintBand(ctx: any, W: number, H: number, seed: number, style: PainterlyStyle, top: number, bottom: number, density = 0.6): void {
+  repaintAsBrushwork(ctx, W, H, seed, style, { top, bottom, density, edges: false, solid: 1 });
+}

@@ -52,7 +52,7 @@ export function planStarrySky(seed: number, W: number, H: number, horizon: numbe
 }
 
 /** Flow direction at a point: a westerly wind bent around each vortex. */
-function swirl(x: number, y: number, sky: StarrySky, H: number): number {
+function swirl(x: number, y: number, sky: StarrySky, H: number, lights: readonly { x: number; y: number; r: number }[]): number {
   let vx = 1, vy = Math.sin(x / H * 5.2 + y / H * 2.1) * 0.35;
   for (const v of sky.vortices) {
     const dx = x - v.x, dy = y - v.y, d = Math.hypot(dx, dy) + 1e-6;
@@ -61,7 +61,7 @@ function swirl(x: number, y: number, sky: StarrySky, H: number): number {
     vx += (-dy / d * v.dir - dx / d * 0.18) * k;
     vy += (dx / d * v.dir - dy / d * 0.18) * k;
   }
-  for (const s of [...sky.stars, sky.moon]) {
+  for (const s of lights) {
     const dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy) + 1e-6;
     const k = Math.exp(-((d / (s.r * 3.2)) ** 2)) * 4;
     vx += -dy / d * k;
@@ -77,7 +77,8 @@ export function paintStarrySky(s: any, seed: number, W: number, H: number, horiz
   s.save();
   s.lineCap = "round";
   // 1. the whole sky in short parallel dashes following the swirl
-  const count = Math.round((W * horizon) / (26 * unit * unit));
+  const count = Math.round((W * horizon) / (36 * unit * unit));
+  const lights = [...sky.stars, sky.moon];
   for (let i = 0; i < count; i++) {
     const x = rand() * W, y = rand() * horizon;
     let rgb = pick(rand, BLUES), alpha = 0.32 + rand() * 0.3;
@@ -89,13 +90,13 @@ export function paintStarrySky(s: any, seed: number, W: number, H: number, horiz
       }
     }
     // light near the stars and moon turns warm
-    for (const st of [...sky.stars, sky.moon]) {
+    for (const st of lights) {
       const d = Math.hypot(x - st.x, y - st.y) / st.r;
       if (d < 3.4 && rand() < 0.8) { rgb = d < 2.2 ? pick(rand, GOLDS) : pick(rand, PALE); alpha = 0.4 + rand() * 0.35; }
     }
     // the band just above the hills stays pale, like the horizon glow
     if (y > horizon * 0.72 && rand() < 0.35) rgb = pick(rand, PALE);
-    dab(s, x, y, (7 + rand() * 7) * unit, (2.2 + rand() * 1.8) * unit, swirl(x, y, sky, H), rgb, alpha);
+    dab(s, x, y, (8 + rand() * 8) * unit, (2.6 + rand() * 2) * unit, swirl(x, y, sky, H, lights), rgb, alpha);
   }
   // 2. stars: a ring halo of tangential dashes and a bright core
   for (const st of [...sky.stars]) paintStar(s, st.x, st.y, st.r, rand, unit);

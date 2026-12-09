@@ -165,3 +165,38 @@ Night it is decoration only.
 
 Village houses as in Painted Night (`planWinterHouse`, own seed stream,
 no snow). Chrome accent `#f5d36a`; sound root E-flat major.
+
+## Painterly repaint (Painted Night, Starry Night)
+
+Without it the two painterly themes showed flat, ruler-straight towers laid
+over a brushwork sky. `src/engine/renderer/painterly.ts` makes the city part
+of the painting: after the structure layer is built, the city is painted
+over with brush dabs whose colours are **sampled from the layer itself**
+(small hue/value jitter), so composition and value survive while the flat
+fills turn into strokes.
+
+- **Bodies:** dabs kept on the bodies (`source-atop`). Painted Night lays
+  short, mostly horizontal stucco dabs; Starry Night lays short vertical
+  and horizontal strokes, as Van Gogh built his walls.
+- **Silhouettes:** dabs straddle every skyline and vertical edge, breaking
+  the straight line; Starry Night adds a broken dark contour.
+- **Distant skyline:** the static layer's band above the horizon is
+  repainted the same way (no edges, lower density).
+- **Roofs:** the modern setback crowns become old-town mansards with
+  dormers, some lit (same height budget as the setbacks); crown light is
+  turned down so roofs do not glow like boxes.
+- **Reflections** use the cached structure, so the water mirrors the
+  painted city too.
+
+The lit windows are drawn afterwards, on top, so the message keeps its
+crisp light. Measured local text separation (seed 42, 「我想你」 hold,
+16:9 / 9:16 medians) is 21 / 18 for Painted Night and 28 / 29 for Starry
+Night, inside the range of the existing themes (9–67, Noir 129).
+
+Cost: the repaint runs only when the structure/static caches are rebuilt
+(load, resize, theme switch), never per frame. At 1920×1080 on
+`@napi-rs/canvas` the static + structure builds take about 0.5–0.6 s
+(Winter Letter: ~25 ms); in headless software Chromium a switch to either
+theme shows one ~0.6–0.7 s long task. The tall trees and the cypress are
+cached on their own cropped canvases so the per-frame foreground blit stays
+as small as the quay's.

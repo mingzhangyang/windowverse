@@ -202,6 +202,21 @@ export function planPaintedTrees(
   return { trees, top, clear };
 }
 
+/** Bounds of one planned tree (branches, their stroke width and leaves). */
+export function paintedTreeBounds(t: PaintedTree): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const b of t.branches) {
+    const p = b.w;
+    minX = Math.min(minX, b.x0 - p, b.x1 - p); maxX = Math.max(maxX, b.x0 + p, b.x1 + p);
+    minY = Math.min(minY, b.y0 - p, b.y1 - p); maxY = Math.max(maxY, b.y0 + p, b.y1 + p);
+  }
+  for (const [x, y, r] of t.leaves) {
+    minX = Math.min(minX, x - r * 1.5); maxX = Math.max(maxX, x + r * 1.5);
+    minY = Math.min(minY, y - r * 1.5); maxY = Math.max(maxY, y + r * 1.5);
+  }
+  return { minX: Math.floor(minX) - 1, minY: Math.floor(minY) - 1, maxX: Math.ceil(maxX) + 1, maxY: Math.ceil(maxY) + 1 };
+}
+
 /** Draw the planned trees (foreground cache). */
 export function paintPaintedTrees(c: any, plan: PaintedTreePlan, W: number, H: number, ext: number, fill: string): void {
   if (!plan.trees.length) return;

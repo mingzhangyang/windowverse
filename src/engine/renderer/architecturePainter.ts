@@ -8,6 +8,7 @@ import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
 import { paintWallBrushwork, paintPaintedFacades, PAINTED_THEME } from "./paintedNight";
 import { paintStarryWalls, paintSpire, STARRY_THEME } from "./starryNight";
+import { repaintAsBrushwork } from "./painterly";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
@@ -35,6 +36,31 @@ export function gradeStone(light: ArchitectureLight, theme: Theme, stone: StoneP
 function mixHex(hex: string, rgb: string, t: number): string {
   const a = hexToRgb(hex), c = rgb.split(",").map(Number);
   return "#" + a.map((v, i) => Math.round(v + (c[i]! - v) * t).toString(16).padStart(2, "0")).join("");
+}
+
+/** A mansard roof: steep slate slope, a narrow flat top and a few dormers,
+ *  some lit warm. Contained in [x, x + w] and [top - rise, top]. */
+function paintMansard(s: any, x: number, top: number, w: number, rise: number, slate: string, idx: number): void {
+  if (w <= 0 || rise <= 0) return;
+  const inset = Math.min(w * 0.12, rise * 0.45);
+  s.fillStyle = slate;
+  s.beginPath();
+  s.moveTo(x, top);
+  s.lineTo(x + inset, top - rise);
+  s.lineTo(x + w - inset, top - rise);
+  s.lineTo(x + w, top);
+  s.closePath();
+  s.fill();
+  s.fillStyle = "rgba(0,0,0,0.28)";
+  s.fillRect(x, top - Math.max(1, rise * 0.06), w, Math.max(1, rise * 0.06));
+  const n = Math.max(1, Math.floor((w - inset * 2) / (rise * 0.9)));
+  const dw = rise * 0.32, dh = rise * 0.42;
+  for (let i = 0; i < n; i++) {
+    const cx = x + inset + (w - inset * 2) * (i + 0.5) / n;
+    const lit = hash01(idx * 31 + i * 7 + 1) < 0.45;
+    s.fillStyle = lit ? "rgba(255,196,96,0.85)" : "rgba(8,14,22,0.7)";
+    s.fillRect(cx - dw / 2, top - rise * 0.72, dw, dh);
+  }
 }
 
 function shadeHex(color: string, k: number): string {
@@ -154,7 +180,11 @@ export class ArchitecturePainter {
         g2.addColorStop(1, light.bottom);
         s.fillStyle = g2;
         s.fillRect(bx, top, bw, bh);
-        if ((!neon && !deco) || !b.isDisplay) {
+        if (painted || starry) {
+          // Painterly themes: an old-town mansard with lit dormers instead
+          // of the modern setbacks (same height budget as the setbacks).
+          paintMansard(s, bx, top, bw, bh * 0.15, starry ? "#1e2c60" : "#18343f", bIndex);
+        } else if ((!neon && !deco) || !b.isDisplay) {
           // The setbacks are a crown: lit from below like the others.
           const g3 = s.createLinearGradient(0, top - bh * 0.17, 0, top);
           g3.addColorStop(0, light.roof);
@@ -413,6 +443,9 @@ export class ArchitecturePainter {
       paintStarryWalls(s, city.seed, W, H, horizon);
       paintSpire(s, city.buildings, geom.buildingRects, W, H);
     }
+    // Both painterly themes: repaint the whole city as brushwork, from its
+    // own colours, so it belongs to the painting (lit windows come later).
+    if (painted || starry) repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.8 : 0.6 });
     return sc;
   }
 
