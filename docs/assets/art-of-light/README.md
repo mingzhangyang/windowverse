@@ -16,6 +16,9 @@
 | [u14-cinematic-depth.svg](u14-cinematic-depth.svg) | 场景纵深、天空、窗灯、水面 |
 | [u15-immersive-studio.svg](u15-immersive-studio.svg) | 桌面画廊式与移动沉浸式编辑器 |
 | [u16-light-typography.svg](u16-light-typography.svg) | 真实窗格与光晕控制 |
+| [u16-acceptance-typography.jpg](u16-acceptance-typography.jpg) | U16 验收：10 类内容 × 6 主题，入口 / U16 对照（真实引擎渲染） |
+| [u16-acceptance-aspects.jpg](u16-acceptance-aspects.jpg) | U16 验收：四种比例（真实引擎渲染） |
+| [u16-acceptance-fireworks.jpg](u16-acceptance-fireworks.jpg) | U16 验收：烟花文字全过程（真实引擎渲染） |
 | [u17-poster-studies.svg](u17-poster-studies.svg) | 纯艺术、收藏、分享三种海报 |
 | [u18-emotional-arc.svg](u18-emotional-arc.svg) | 情绪曲线 |
 
