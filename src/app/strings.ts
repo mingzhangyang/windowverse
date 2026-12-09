@@ -125,6 +125,7 @@ export const HTML_EN: Record<string, string> = {
   "已恢复默认": "Restored defaults",
   "撤销": "Undo",
   "显示二维码": "Show QR code",
+  "跳过序章": "Skip intro",
   "回一封信 ✦": "Write one back ✦",
   // U4 letter presentation
   "寄出": "Send",

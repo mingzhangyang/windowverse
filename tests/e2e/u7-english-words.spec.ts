@@ -6,6 +6,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { decodeLink, editorReady, openEditorPane, openFresh } from "./helpers";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
+import { OPENING_MS, presentationDuration } from "../../src/engine/animation/presentation";
 
 /** Wait for the asynchronously mirrored link and its expected text.
  * Missing payload is pending; malformed payloads still fail decoding. */
@@ -21,8 +22,10 @@ async function waitForTextLink(page: Page, text: string) {
   return decodeLink(matchedUrl);
 }
 
-/** Seek the paused stage to a fraction of the show (0..1000). */
-async function seekTo(page: Page, value: number): Promise<void> {
+/** Seek the paused stage to a content fraction (0..1000), on the presentation axis. */
+async function seekTo(page: Page, contentMs: number, fraction: number): Promise<void> {
+  const value = Math.round(1000 * (OPENING_MS + contentMs * fraction / 1000) /
+    presentationDuration(contentMs, true, true));
   await page.locator("#seek").evaluate((el: HTMLInputElement, v) => {
     el.value = String(v);
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -60,11 +63,12 @@ test.describe("English browser", () => {
     await expect(page.locator("#wordHint")).toBeHidden();
     await expect(page.locator("#text")).toHaveAttribute("aria-describedby", "textError");
     await page.locator("#pbMode").selectOption("per-char");
-    await expect(page.locator("#clock")).toContainText("/ 9.0s");
+    const contentMs = 3 * 3000; // three whole units, 3s each
+    await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(contentMs, true, true) / 1000).toFixed(1)}s`);
     await pause(page);
     const seen: string[] = [];
     for (const v of [150, 480, 820]) {
-      await seekTo(page, v);
+      await seekTo(page, contentMs, v);
       seen.push((await page.locator("#unitLine").textContent()) ?? "");
     }
     expect(seen.map((s) => s.replace(/^Lighting: /, "").split(" · ")[0])).toEqual(["Miss", "you", "♡"]);
@@ -80,12 +84,13 @@ test.describe("English browser", () => {
     await openEditorPane(page, "write");
     await page.locator("#pbMode").selectOption("per-char");
     await page.locator("#text").fill("wonderful");
-    await expect(page.locator("#clock")).toContainText("/ 3.0s");
+    const contentMs = 3000; // one firework unit
+    await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(contentMs, true, true) / 1000).toFixed(1)}s`);
     await waitForTextLink(page, "wonderful");
     await pause(page);
-    await seekTo(page, 5);
+    await seekTo(page, contentMs, 5);
     const before = await skyBrightPixels(page, 0.4);
-    await seekTo(page, 640); // hold: the word is written in the sky
+    await seekTo(page, contentMs, 640); // hold: the word is written in the sky
     await expect(page.locator("#unitLine")).toContainText("wonderful");
     const during = await skyBrightPixels(page, 0.4);
     expect(during).toBeGreaterThan(before + 400);
@@ -129,6 +134,6 @@ test("an older link with English text still plays letter by letter", async ({ pa
   await openFresh(page, `/#c=${encodeURIComponent(encoded)}`);
   await editorReady(page);
   // 6 graphemes (the space is a short pause), 3 s each
-  await expect(page.locator("#clock")).toContainText("/ 18.0s");
+  await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(6 * 3000, old.playback.loop, true) / 1000).toFixed(1)}s`);
   expect("latinUnits" in (await waitForTextLink(page, "Hi you")).playback).toBe(false);
 });

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
+import { effectiveTimelineMs } from "../../src/engine/animation/schedule";
+import { presentationDuration } from "../../src/engine/animation/presentation";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { decodeLink, editorReady, openEditorPane } from "./helpers";
 
@@ -222,17 +224,24 @@ for (const aspect of ["9:16", "4:5"]) test(`phone ${aspect} stage sits fully abo
   await expect.poll(async () => (await page.locator("#stage").boundingBox())!.height).toBeGreaterThan(before);
 });
 
-test("recorded WebM carries its duration", async ({ page }) => {
+for (const loop of [false, true]) test(`recorded WebM carries one full presentation (loop=${loop})`, async ({ page }) => {
   test.setTimeout(60_000);
   const base = createDefaultShowConfig();
+  const speed = loop ? 2 : 1;
   await page.goto("/" + (await linkHash("A", {
-    playback: { ...base.playback, loop: false, enterMs: 300, holdMs: 300, exitMs: 300, speed: 1 },
+    playback: { ...base.playback, loop, enterMs: 300, holdMs: 300, exitMs: 300, speed },
   })));
   await editorReady(page);
   const supported = await page.evaluate(() => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("video/webm"));
   test.skip(!supported, "this browser build cannot record WebM");
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareRecord")).toBeEnabled();
+  const recordedConfig = await decodeLink(await page.locator("#shareLinkText").inputValue());
+  expect(recordedConfig.playback.loop).toBe(loop);
+  expect(recordedConfig.playback.speed).toBe(speed);
+  // Recording is finite even when the authored show loops. Include its
+  // opening and return, and convert show-time to real recording time.
+  const expectedMs = presentationDuration(effectiveTimelineMs(recordedConfig), false, true) / speed;
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#shareRecord").click()]);
   await expect(page.locator("#shareStatus")).toHaveText("录像已保存");
   const path = await download.path();
@@ -244,9 +253,10 @@ test("recorded WebM carries its duration", async ({ page }) => {
       break;
     }
   }
-  // Default TimecodeScale is 1ms; the show runs ~0.9s.
-  expect(ticks).toBeGreaterThan(500);
-  expect(ticks).toBeLessThan(10_000);
+  // Default TimecodeScale is 1ms. Allow 100ms clock-start skew and
+  // the 200ms stop poll plus 400ms scheduling margin, not an extra pass.
+  expect(ticks).toBeGreaterThanOrEqual(expectedMs - 100);
+  expect(ticks).toBeLessThan(expectedMs + 600);
 });
 
 test("a draft saved under the pre-rename key is restored and migrated", async ({ page }) => {

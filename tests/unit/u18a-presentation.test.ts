@@ -29,6 +29,25 @@ describe("U18a city holds its breath", () => {
     expect(presentationDuration(3000, false, false)).toBe(3000);
     expect(presentationAt(0, 3000, false, false).phase).toBe("letter");
   });
+  it("records a looped show as one finite pass including the return", async () => {
+    const e = new CityLightEngineImpl(undefined, true);
+    const cfg = createDefaultShowConfig();
+    await e.load({ ...cfg, scenes: [{ text: "A" }], playback: { ...cfg.playback, mode: "per-char", loop: true } });
+    const contentMs = e.schedule!.totalMs;
+    const returnStart = OPENING_MS + contentMs;
+    expect(e.durationMs).toBe(returnStart);
+    expect(e.momentAt(returnStart).cycle).toBe(1);
+    e.singlePass = true;
+    expect(e.looping).toBe(false);
+    expect(e.durationMs).toBe(returnStart + CLOSING_MS);
+    expect(e.momentAt(returnStart + CLOSING_MS / 2)).toMatchObject({ phase: "return", ambientMix: 0.5 });
+    expect(e.transportAt(returnStart)?.unit).toBeUndefined();
+    expect(e.frameAt(e.durationMs).frame.textCount).toBe(0);
+    e.singlePass = false;
+    expect(e.looping).toBe(true);
+    expect(e.durationMs).toBe(returnStart);
+    e.destroy();
+  });
   it("renders no facade text or fireworks before the reveal, and reproduces sought frames", async () => {
     const e = new CityLightEngineImpl(undefined, true);
     const cfg = createDefaultShowConfig();

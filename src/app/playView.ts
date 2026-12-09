@@ -92,10 +92,13 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       if (toggleBtn.textContent !== symbol) toggleBtn.textContent = symbol;
       if (toggleBtn.getAttribute("aria-label") !== label) toggleBtn.setAttribute("aria-label", label);
       bigPlay.hidden = !ready || playing;
-      const opening = ready && player.engine.elapsedMs < player.engine.openingMs;
-      if (!opening && document.activeElement === skipBtn) toggleBtn.focus();
-      skipBtn.hidden = !opening;
-      cta.hidden = opening;
+      // The two actions share one transport slot. Manual/paused recipients
+      // must be able to reply without first playing through the opening.
+      const showSkip = ready && playing && player.engine.elapsedMs < player.engine.openingMs;
+      if ((!showSkip && document.activeElement === skipBtn) ||
+          (showSkip && document.activeElement === cta)) toggleBtn.focus();
+      skipBtn.hidden = !showSkip;
+      cta.hidden = showSkip;
       if (ready && s.durationMs > 0 && player.engine.elapsedMs >= s.durationMs - 1) reveal();
     },
   });
