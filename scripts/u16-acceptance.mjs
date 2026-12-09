@@ -22,6 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { THEMES } from "./u13a-cases.mjs";
 import { sampleTextSeparation, compareTextSeparation } from "./u14f-text-separation.mjs";
+import { SWEEPS, SWEEP_LAYOUTS, sweepSeedCount, expectedSweepConfigs, sweepHasFailures } from "./u16-sweep-spec.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
@@ -347,10 +348,6 @@ async function worker(theme, bundles) {
 // 4 letter spacings x 12 seeds x 4 layouts x 4 aspects x 4 texts of 4-7
 // glyphs (multi-building runs, where a bridging path could be reached).
 // Matrix sizes must be ones ShowConfig accepts (8/16/24/32/48); an invalid size is a load error and fails the run.
-const SWEEPS = {
-  default: { texts: ["我想你了", "生日快乐呀", "LOVE", "520"], seeds: 40, sizes: [16], spacings: [2] },
-  expanded: { texts: ["我好想你呀", "HELLO", "1314520", "晚安♡★"], seeds: 12, sizes: [8, 16, 24, 32, 48], spacings: [0, 1, 2, 4] },
-};
 const canonicalUnits = (engine) => engine.units.map((u) => ({ text: u.text, kind: u.kind, fallback: u.fallback, reason: u.map.reason,
   placements: u.map.placements.map((p) => `${p.buildingId}:${p.row}:${p.col}:${p.brightness}`).sort() }));
 async function sweep(bundles, name, only) {
@@ -360,12 +357,13 @@ async function sweep(bundles, name, only) {
   const head = await import(pathToFileURL(join(bundles, "head.mjs")).href);
   base.setCanvasFactory(createCanvas); head.setCanvasFactory(createCanvas);
   const rows = [];
-  const tally = { configs: 0, loadErrors: 0, changedMapping: 0, changedCity: 0, changedUnits: 0, baseSplitConfigs: 0, baseSplitGlyphs: 0,
+  const tally = { expected: expectedSweepConfigs(spec, ASPECTS.length, quick, only), attempted: 0, configs: 0, loadErrors: 0, changedMapping: 0, changedCity: 0, changedUnits: 0, baseSplitConfigs: 0, baseSplitGlyphs: 0,
     headSplitGlyphs: 0, incompleteBase: 0, incompleteHead: 0, baseWholeHeadPerChar: 0, basePerCharHeadWhole: 0 };
   for (const size of spec.sizes) for (const spacing of spec.spacings) {
     if (only && only !== `${size}x${spacing}`) continue;
-    for (let seed = 1; seed <= (quick ? Math.min(3, spec.seeds) : spec.seeds); seed++) for (const layout of ["single-tower", "twin-towers", "continuous-group", "skyline"])
+    for (let seed = 1; seed <= sweepSeedCount(spec, quick); seed++) for (const layout of SWEEP_LAYOUTS)
       for (const a of ASPECTS) for (const text of spec.texts) {
+        tally.attempted++;
         const side = async (rt) => {
           const c = configFor(rt, "midnight-gold", { text, mode: "whole" }, a.aspect);
           const cfg = { ...c, seed, city: { layout, buildingCount: 18 }, typography: { ...c.typography, matrixSize: size, letterSpacing: spacing } };
@@ -445,13 +443,16 @@ if (workerTheme === "sweep") {
     const spec = SWEEPS[name];
     if (!spec) throw Error("unknown sweep " + name);
     const merged = { name, spec, summary: null, rows: [] };
+    const failedCells = [];
     for (const size of spec.sizes) for (const spacing of spec.spacings) {
       const cell = `${size}x${spacing}`;
       execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--sweep-name", name, "--sweep-cell", cell, "--parts", parts, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
       const r = JSON.parse(readFileSync(join(parts, `sweep-${name}-${cell}.json`), "utf8"));
+      if (sweepHasFailures(r.summary, expectedSweepConfigs(spec, ASPECTS.length, quick, cell), r.rows.length)) failedCells.push(cell);
       merged.summary = merged.summary ? Object.fromEntries(Object.entries(merged.summary).map(([k, v]) => [k, v + r.summary[k]])) : r.summary;
       merged.rows.push(...r.rows);
     }
+    merged.summary.failedCells = failedCells;
     console.log(`done: sweep ${name}`, JSON.stringify(merged.summary));
     return merged;
   };
@@ -459,7 +460,7 @@ if (workerTheme === "sweep") {
     // Structural sweep only, e.g. --sweep-only expanded.
     const r = runSweep(arg("--sweep-only"));
     writeFileSync(join(output, `u16-sweep-${arg("--sweep-only")}.json`), JSON.stringify({ baseSha, headSha, ...r }, null, 2) + "\n");
-    if (r.summary.loadErrors || r.summary.headSplitGlyphs || r.summary.incompleteHead) process.exitCode = 1;
+    if (r.summary.failedCells.length || sweepHasFailures(r.summary, expectedSweepConfigs(r.spec, ASPECTS.length, quick), r.rows.length)) process.exitCode = 1;
   } else {
   for (const theme of themes) {
     execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", theme, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
@@ -527,7 +528,7 @@ if (workerTheme === "sweep") {
   console.log(JSON.stringify({ baseSha, headSha, summary }, null, 2));
   const fail = summary.fireworks.failures.length || summary.staticUnits.incompleteHead || summary.separation.failed.length ||
     summary.determinism.seek < summary.cases || summary.determinism.instance < summary.cases || summary.determinism.export < summary.cases ||
-    summary.wholeGlyphSweep.loadErrors || summary.wholeGlyphSweep.headSplitGlyphs;
+    summary.wholeGlyphSweep.failedCells.length || sweepHasFailures(summary.wholeGlyphSweep, expectedSweepConfigs(sweepResult.spec, ASPECTS.length, quick), sweepResult.rows.length);
   if (fail) { console.error("U16 acceptance: FAILED (see summary.fireworks.failures and the counts above)"); process.exitCode = 1; }
   }
 } finally {
