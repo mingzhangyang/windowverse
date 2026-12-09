@@ -32,6 +32,7 @@ export function glassTones(theme: Theme, profile: GlassProfile, idx: number): { 
     [1, mix(mix(mix(skyHz, skyUp, 0.55), coat, m * 0.6), haze, 0.12)],
   ];
   const shade = (c: RGB, k: number): RGB => [Math.round(c[0] * k), Math.round(c[1] * k), Math.round(c[2] * k)];
+  if (profile.value !== 1) for (const st of stops) st[1] = shade(st[1], profile.value);
   return { stops, tones: { top: css(stops[0]![1]), bottom: css(stops[3]![1]), side: css(shade(stops[1]![1], 0.55)) } };
 }
 

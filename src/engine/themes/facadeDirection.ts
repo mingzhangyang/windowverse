@@ -15,6 +15,8 @@ export interface GlassProfile {
   streak: number;
   /** Share of panes with a faint interior light (mid-ground only). */
   interior: number;
+  /** Overall value of the reflected sky (1 = as reflected). */
+  value: number;
   /** Mullion colour ("r,g,b") and alpha. */
   frameRgb: string;
   frameAlpha: number;
@@ -32,6 +34,10 @@ export interface StoneProfile {
   bounce: number;
 }
 
+/** Floodlight on crowns, from below: colour ("r,g,b") and strength on the
+ *  message towers; `city` scales it for every other tower. */
+export interface CrownLight { rgb: string; amount: number; city: number }
+
 export interface FacadeDirection {
   /** Material of the towers that carry the message (null = keep the city's). */
   displayMaterial: Material | null;
@@ -39,6 +45,7 @@ export interface FacadeDirection {
   cityMaterial: Material | null;
   glass: GlassProfile;
   stone: StoneProfile;
+  crown: CrownLight;
 }
 
 const NIGHT_GLASS: GlassProfile = {
@@ -47,6 +54,7 @@ const NIGHT_GLASS: GlassProfile = {
   reflection: 0.3,
   streak: 0.16,
   interior: 0.065,
+  value: 1,
   frameRgb: "170,195,220",
   frameAlpha: 0.15,
 };
@@ -59,30 +67,36 @@ export const FACADE_DIRECTION: Record<ThemeId, FacadeDirection> = {
     displayMaterial: "glass", cityMaterial: "concrete",
     glass: { ...NIGHT_GLASS, coats: ["20,44,72", "24,38,84", "30,36,52"], frameRgb: "206,182,138", frameAlpha: 0.13 },
     stone: { cool: 0.2, darken: 0.3, bounce: 0.1 },
+    crown: { rgb: "214,168,98", amount: 0.42, city: 0.55 },
   },
   "neon-future": {
     displayMaterial: "glass", cityMaterial: null,
     glass: { ...NIGHT_GLASS, coats: ["16,58,80", "40,30,84", "20,46,70"], coatMix: 0.38, frameRgb: "125,205,225", frameAlpha: 0.17 },
     stone: { cool: 0.22, darken: 0.22, bounce: 0.06 },
+    crown: { rgb: "104,210,232", amount: 0.3, city: 0.5 },
   },
   "moonlit-city": {
     displayMaterial: "glass", cityMaterial: null,
-    glass: { ...NIGHT_GLASS, coats: ["30,52,76", "38,50,70", "26,42,64"], coatMix: 0.25, streak: 0.2, frameRgb: "190,206,226" },
+    glass: { ...NIGHT_GLASS, coats: ["30,52,76", "38,50,70", "26,42,64"], coatMix: 0.25, streak: 0.2, value: 0.8, frameRgb: "190,206,226" },
     stone: { cool: 0.18, darken: 0.2, bounce: 0.04 },
+    crown: { rgb: "186,204,226", amount: 0.2, city: 0.6 },
   },
   "winter-letter": {
     displayMaterial: "concrete", cityMaterial: null,
     glass: { ...NIGHT_GLASS, coats: ["40,50,72", "52,46,62"], coatMix: 0.25, streak: 0.12, frameRgb: "214,203,190", frameAlpha: 0.12 },
     stone: { cool: 0.12, darken: 0.22, bounce: 0.12 },
+    crown: { rgb: "236,184,126", amount: 0.24, city: 0.6 },
   },
   "harbor-lights": {
     displayMaterial: "glass", cityMaterial: null,
     glass: { ...NIGHT_GLASS, coats: ["16,62,66", "20,52,72", "26,44,52"], coatMix: 0.36, frameRgb: "152,196,190" },
     stone: { cool: 0.2, darken: 0.24, bounce: 0.09 },
+    crown: { rgb: "227,189,128", amount: 0.26, city: 0.55 },
   },
   "minimal-noir": {
     displayMaterial: null, cityMaterial: null,
     glass: NIGHT_GLASS,
     stone: { cool: 0, darken: 0, bounce: 0 },
+    crown: { rgb: "0,0,0", amount: 0, city: 0 },
   },
 };

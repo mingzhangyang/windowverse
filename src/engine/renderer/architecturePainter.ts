@@ -30,6 +30,11 @@ export function gradeStone(light: ArchitectureLight, theme: Theme, stone: StoneP
   return { ...light, top: grade(light.top), bottom: grade(light.bottom), side: grade(light.side), roof: grade(light.roof) };
 }
 
+function mixHex(hex: string, rgb: string, t: number): string {
+  const a = hexToRgb(hex), c = rgb.split(",").map(Number);
+  return "#" + a.map((v, i) => Math.round(v + (c[i]! - v) * t).toString(16).padStart(2, "0")).join("");
+}
+
 function shadeHex(color: string, k: number): string {
   const m = color.match(/\d+/g)!.slice(0, 3).map(Number);
   return "#" + m.map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("");
@@ -92,6 +97,13 @@ export class ArchitecturePainter {
       const tones = glassy ? glassTones(theme, facadeDir.glass, bIndex).tones : null;
       const light = tones ? { ...baseLight, side: tones.side, top: shadeHex(tones.top, 0.9), roof: shadeHex(tones.top, 0.78) }
         : gradeStone(baseLight, theme, facadeDir.stone);
+      // Facade clarity: crowns are floodlit from below — the foot of every
+      // crown tier takes the theme's crown light and fades to the dark
+      // silhouette at its tip, so tops separate from the night sky.
+      const crown = facadeDir.crown;
+      const crownFoot = crown.amount > 0
+        ? mixHex(light.top, crown.rgb, crown.amount * (b.isDisplay ? 1 : crown.city))
+        : light.top;
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
         ? { x: geom.offsetX + b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
@@ -139,6 +151,11 @@ export class ArchitecturePainter {
         s.fillStyle = g2;
         s.fillRect(bx, top, bw, bh);
         if ((!neon && !deco) || !b.isDisplay) {
+          // The setbacks are a crown: lit from below like the others.
+          const g3 = s.createLinearGradient(0, top - bh * 0.17, 0, top);
+          g3.addColorStop(0, light.roof);
+          g3.addColorStop(1, crownFoot);
+          s.fillStyle = g3;
           s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
           s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
         }
@@ -197,25 +214,25 @@ export class ArchitecturePainter {
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
       if (winter && b.winterRoof) {
-        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, light.top);
+        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot);
       } else if (harbor && b.harborRoof) {
-        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, light.top);
+        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, crownFoot);
       } else if (moonlit && b.moonlitRoof) {
-        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, light.roof, light.top);
+        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, light.roof, crownFoot);
       } else if (neon && b.neonRoof) {
-        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, light.roof, light.top, neonPlot);
+        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, light.roof, crownFoot, neonPlot);
       } else if (neon && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
         // Replace only the old rooftop volume, within its existing height.
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, light.roof, light.top);
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, light.roof, crownFoot);
       } else if (neon && b.isDisplay && b.roof === "crown") {
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, light.roof, light.top);
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, light.roof, crownFoot);
       } else if (deco && b.decoRoof) {
-        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, light.roof, light.top);
+        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, light.roof, crownFoot);
       } else if (deco && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
         // Keep the original highest setback; the glyph-bearing body is exact.
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, light.roof, light.top);
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, light.roof, crownFoot);
       } else if (deco && b.isDisplay && b.roof === "crown") {
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, light.roof, light.top);
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, light.roof, crownFoot);
       } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = light.roof;
@@ -232,11 +249,11 @@ export class ArchitecturePainter {
         // Keep the actual mast and its aviation beacon aligned. Shoulders
         // remain below the old tip and never change the firework envelope.
         if (neon && b.isDisplay && b.antennaHeight > 0) {
-          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, light.roof, light.top);
+          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, light.roof, crownFoot);
         }
         if (deco && b.isDisplay && b.antennaHeight > 0) {
           // A tiered crown beneath the old mast tip. Keep its beacon aligned.
-          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, light.roof, light.top);
+          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, light.roof, crownFoot);
         }
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
         s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
