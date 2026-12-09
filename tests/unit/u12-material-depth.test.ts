@@ -272,7 +272,9 @@ describe("U12 review regressions", () => {
       for (const b of city.buildings) {
         const rect = s.geom.buildingRects.get(b.id)!;
         const sideW = Math.min(rect.w * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
-        if (sideW < 5) continue;
+        // Narrow faces put the sample within the slope's antialiased edge
+        // (a pixel the side quad partly covers); measure clear wedges only.
+        if (sideW < 8) continue;
         // pixel well inside the wedge: x a quarter into the side face,
         // y between the roofline and the slope (which sits at 0.375·sideW)
         const x = Math.round(rect.x + rect.w + sideW * 0.25);

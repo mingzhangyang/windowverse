@@ -12,8 +12,8 @@ import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
 import { architectureLight, facadeSheen, noirLight } from "./lighting";
 import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
-import { paintGlassBody, paintGlassPane, paintGlassFrame } from "./glassPrototype";
-const PROTO = typeof location !== "undefined" && location.search.includes("glass");
+import { paintGlassBody, paintGlassPane, paintGlassFrame, glassTones } from "./glassPainter";
+import { FACADE_DIRECTION } from "../themes/facadeDirection";
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -58,10 +58,18 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const material = PROTO && b.isDisplay ? "glass" : (winter || deco) && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
+      // Facade clarity (direction B): each theme chooses what its message
+      // towers and the rest of its city are built from.
+      const facadeDir = FACADE_DIRECTION[theme.id];
+      const material = b.isDisplay ? (facadeDir.displayMaterial ?? b.material) : (facadeDir.cityMaterial ?? b.material);
       const mat = theme.materials[material];
       const center = (bx + bw / 2) / W;
-      const light = architectureLight(theme, material, center, b.isDisplay);
+      const glassy = !theme.silhouette && material === "glass";
+      const baseLight = architectureLight(theme, material, center, b.isDisplay);
+      // Glass towers: roofs and side faces follow the reflected-sky shaft.
+      // Crowns keep the theme's own glass material so they stay solid
+      // against the sky instead of dissolving into it.
+      const light = glassy ? { ...baseLight, side: glassTones(theme, facadeDir.glass, bIndex).tones.side } : baseLight;
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
         ? { x: geom.offsetX + b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
@@ -124,10 +132,11 @@ export class ArchitecturePainter {
       s.fillRect(bx, top, bw, bh);
       // U12 grain: mottled concrete, uneven glass, brushed metal. The
       // pattern is shifted per building so neighbours never repeat.
-      const glassy = PROTO && material === "glass";
-      const grid = { firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5, cols: b.windowCols, rows: b.windowRows,
-        winW: b.windowWidth, winH: b.windowHeight, gapX: b.windowGapX, gapY: b.windowGapY };
-      if (glassy) paintGlassBody(s, bx, top, bw, horizon, theme, bIndex, W, geom.scaleX, scaleY, grid, b.isDisplay);
+      if (glassy) paintGlassBody(s, theme, facadeDir.glass, {
+        x: bx, top, w: bw, horizon,
+        pitchY: (b.windowHeight + b.windowGapY) * scaleY, gapY: b.windowGapY * scaleY,
+        unit: geom.scaleX, idx: bIndex, W, lightRight: light.right, display: b.isDisplay,
+      });
       const pat = glassy ? null : grain?.[material as MaterialKind];
       if (pat) {
         const ox = Math.floor(hash01(bIndex * 7 + 3) * 997);
@@ -219,7 +228,11 @@ export class ArchitecturePainter {
         const floor = hash01((bIndex + 1) * 7919 + win.row * 104729);
         const catchLight = jitter > 0.93 ? 0.35 : 0;
         // Values above 1 are ignored by Canvas2D, causing stale alpha.
-        if (glassy) { paintGlassPane(s, g.x, g.y, g.w, g.h, (bIndex + 1) * 100003 + wIndex * 131); wIndex++; continue; }
+        if (glassy) {
+          paintGlassPane(s, facadeDir.glass, g.x, g.y, g.w, g.h, (bIndex + 1) * 100003 + wIndex * 131, b.isDisplay);
+          wIndex++;
+          continue;
+        }
         s.globalAlpha = Math.min(1, 0.2 + floor * 0.28 + jitter * jitter * 0.22 + catchLight);
         s.fillStyle = mat.glass;
         s.fillRect(g.x, g.y, g.w, g.h);
@@ -228,7 +241,17 @@ export class ArchitecturePainter {
       s.globalAlpha = 1;
       // facade treatments: mullion grid for curtain glass, floor banding
       // for banded facades and concrete (§8.2)
-      if (glassy) paintGlassFrame(s, bx, top, bw, horizon - top, geom.scaleX, scaleY, grid);
+      if (glassy) {
+        const cols: [number, number][] = [], rows: [number, number][] = [];
+        for (const win of b.windows) {
+          const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
+          if (win.row === 0) cols.push([g.x, g.w]);
+          if (win.col === 0) rows.push([g.y, g.h]);
+        }
+        cols.sort((p, q) => p[0] - q[0]);
+        rows.sort((p, q) => p[0] - q[0]);
+        paintGlassFrame(s, facadeDir.glass, bx, top, bw, horizon - top, cols, rows, hairline, light.right);
+      }
       if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
@@ -255,14 +278,14 @@ export class ArchitecturePainter {
           s.fillRect(bx, gy, bw, slab);
         }
       }
-      if (moonlit && !glassy) paintMoonlitPiers(s, bx, top, bw, bh, geom.scaleX, scaleY,
+      if (moonlit) paintMoonlitPiers(s, bx, top, bw, bh, geom.scaleX, scaleY,
         b.windows[0]?.x ?? 4, b.windowCols, b.windowWidth, b.windowGapX);
-      if (neon && !glassy) paintNeonFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+      if (neon) paintNeonFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
         firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
       }, facing);
-      if (deco && !glassy) paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+      if (deco) paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
         firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
