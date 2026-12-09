@@ -296,7 +296,7 @@ const small = (src, max = 320) => {
   return c;
 };
 // --sweep-only keeps its own scratch directory so it can run beside a full run.
-const parts = join(output, arg("--sweep-only") || arg("--sweep-name") === "expanded" ? "parts-sweep" : "parts");
+const parts = arg("--parts") ?? join(output, arg("--sweep-only") ? "parts-sweep" : "parts");
 const thumbPath = (...k) => join(parts, k.join("--").replace(/[^a-z0-9.-]+/gi, "_") + ".png");
 
 // One theme per process: native canvas memory is released at process exit.
@@ -447,7 +447,7 @@ if (workerTheme === "sweep") {
     const merged = { name, spec, summary: null, rows: [] };
     for (const size of spec.sizes) for (const spacing of spec.spacings) {
       const cell = `${size}x${spacing}`;
-      execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--sweep-name", name, "--sweep-cell", cell, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
+      execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--sweep-name", name, "--sweep-cell", cell, "--parts", parts, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
       const r = JSON.parse(readFileSync(join(parts, `sweep-${name}-${cell}.json`), "utf8"));
       merged.summary = merged.summary ? Object.fromEntries(Object.entries(merged.summary).map(([k, v]) => [k, v + r.summary[k]])) : r.summary;
       merged.rows.push(...r.rows);
