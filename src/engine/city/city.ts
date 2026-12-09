@@ -128,6 +128,23 @@ export interface City {
   foreground: ForegroundShape[];
 }
 
+/** Rise of the crown drawn on a stepped roof, in world units: setbacks of
+ *  up to 17% of the height, but never taller than a fifth of the width, so
+ *  a tall message tower gets a crown, not a second building on its roof. */
+export function steppedCrownRise(b: Pick<Building, "height" | "width">): number {
+  return Math.min(b.height * 0.17, b.width * 0.2);
+}
+
+/** How far a building's roof reaches above its facade, in world units:
+ *  its mast, or the crown the renderer draws for a stepped or crowned
+ *  (at most 12 units) roof. Themed decorative buildings carry their own
+ *  conservative fireworkRoofEnvelope. */
+export function roofEnvelope(b: Building): number {
+  if (b.fireworkRoofEnvelope !== undefined) return b.fireworkRoofEnvelope;
+  const crown = b.roof === "stepped" || b.type === "stepped" ? Math.ceil(steppedCrownRise(b)) : b.roof === "crown" ? 12 : 0;
+  return b.height + Math.max(b.antennaHeight, crown);
+}
+
 /** Design-space height the renderer scales from. */
 export const WORLD_HEIGHT = 540;
 

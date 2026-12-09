@@ -1,4 +1,4 @@
-import type { City } from "../city/city";
+import { steppedCrownRise, type City } from "../city/city";
 import { ART_DIRECTION } from "../themes/artDirection";
 import type { Theme } from "../themes/themes";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
@@ -62,6 +62,30 @@ function paintMansard(s: any, x: number, top: number, w: number, rise: number, s
     s.fillStyle = lit ? "rgba(255,196,96,0.85)" : "rgba(8,14,22,0.7)";
     s.fillRect(cx - dw / 2, top - rise * 0.72, dw, dh);
   }
+}
+
+/** Paint a crown's receding side: its silhouette in the side-face tone,
+ *  shifted toward the side face, under the crown itself. The silhouette
+ *  comes from the crown's own paint routine via a small scratch canvas. */
+function paintCrownSide(s: any, paint: (c: any) => void, x0: number, x1: number, y0: number, y1: number,
+  shift: number, side: string, shadow: number): void {
+  if (shift < 0.5 || x1 <= x0 || y1 <= y0) return;
+  const ox = Math.floor(x0) - 1, oy = Math.floor(y0) - 1;
+  const w = Math.ceil(x1) + 1 - ox, h = Math.ceil(y1) - oy;
+  const m = createCanvas(w, h);
+  const c = m.getContext("2d");
+  // Minimal stub contexts (tests, exotic hosts) simply get no side face.
+  if (typeof c?.setTransform !== "function" || typeof s.drawImage !== "function") return;
+  c.translate(-ox, -oy);
+  paint(c);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = "source-in";
+  c.fillStyle = side;
+  c.fillRect(0, 0, w, h);
+  c.globalCompositeOperation = "source-atop";
+  c.fillStyle = `rgba(0,0,0,${shadow})`;
+  c.fillRect(0, 0, w, h);
+  s.drawImage(m, ox + shift, oy);
 }
 
 function shadeHex(color: string, k: number): string {
@@ -175,35 +199,11 @@ export class ArchitecturePainter {
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.sideRim})`;
       s.fillRect(bx + bw + Math.max(0, sideW - hairline), top + sideW * 0.25, Math.min(hairline, sideW), Math.max(0, bh - sideW * 0.25));
       // body with material gradient
-      if (b.roof === "stepped" || b.type === "stepped") {
-        const g2 = s.createLinearGradient(0, top, 0, top + bh);
-        g2.addColorStop(0, light.top);
-        g2.addColorStop(1, light.bottom);
-        s.fillStyle = g2;
-        s.fillRect(bx, top, bw, bh);
-        if (painted || starry) {
-          // Painterly themes: an old-town mansard with lit dormers instead
-          // of the modern setbacks (same height budget as the setbacks).
-          paintMansard(s, bx, top, bw, bh * 0.15, starry ? "#1e2c60" : "#18343f", bIndex);
-        } else if ((!neon && !deco) || !b.isDisplay) {
-          // The setbacks are a crown: lit from below like the others.
-          const g3 = s.createLinearGradient(0, top - bh * 0.17, 0, top);
-          g3.addColorStop(0, light.roof);
-          g3.addColorStop(1, crownFoot);
-          s.fillStyle = g3;
-          // Both tiers stand on the facade top: never reach down into
-          // its cornice margin, where the floodlit foot read as a band
-          // bleeding over the top row of windows.
-          s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.1);
-          s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.07);
-        }
-      } else {
-        const g = s.createLinearGradient(0, top, 0, top + bh);
-        g.addColorStop(0, light.top);
-        g.addColorStop(1, light.bottom);
-        s.fillStyle = g;
-        s.fillRect(bx, top, bw, bh);
-      }
+      const g = s.createLinearGradient(0, top, 0, top + bh);
+      g.addColorStop(0, light.top);
+      g.addColorStop(1, light.bottom);
+      s.fillStyle = g;
+      s.fillRect(bx, top, bw, bh);
       // U14c: the broad key-facing plane replaces the old fixed sheen.
       s.fillStyle = facadeSheen(s, bx, top, bw, bh, light);
       s.fillRect(bx, top, bw, bh);
@@ -250,57 +250,109 @@ export class ArchitecturePainter {
       }
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
-      s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
-      if ((winter || painted || starry) && b.winterRoof) {
-        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot, winter);
+      // Each crown is one paint routine so it can also cast its own side
+      // face; masts are drawn afterwards, from the crown's roofline.
+      const rimStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
+      const stepped = b.roof === "stepped" || b.type === "stepped";
+      const painterly = painted || starry;
+      let paintCrown: ((c: any) => void) | null = null;
+      let crownLeft = bx, crownRight = bx + bw, crownRise = 0;
+      let mastBase = top;
+      // The oil paintings are old towns: no modern masts or beacons.
+      const mast = !painterly && b.antennaHeight > 0 && (b.roof === "spire" || b.roof === "antenna");
+      if ((winter || painterly) && b.winterRoof) {
+        const roof = b.winterRoof;
+        crownRise = roof.rise * scaleY;
+        paintCrown = (c: any) => paintWinterRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot, winter);
       } else if (harbor && b.harborRoof) {
-        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, crownFoot);
+        const roof = b.harborRoof;
+        crownRise = roof.rise * scaleY;
+        paintCrown = (c: any) => paintHarborRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot);
       } else if (moonlit && b.moonlitRoof) {
-        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, light.roof, crownFoot);
+        const roof = b.moonlitRoof;
+        crownRise = roof.rise * scaleY;
+        paintCrown = (c: any) => paintMoonlitRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot);
       } else if (neon && b.neonRoof) {
-        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, light.roof, crownFoot, neonPlot);
-      } else if (neon && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
-        // Replace only the old rooftop volume, within its existing height.
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, light.roof, crownFoot);
-      } else if (neon && b.isDisplay && b.roof === "crown") {
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, light.roof, crownFoot);
+        const roof = b.neonRoof;
+        crownRise = roof.rise * scaleY;
+        if (neonPlot && roof.kind === "cantilever") { crownLeft = Math.min(bx, neonPlot.x); crownRight = Math.max(bx + bw, neonPlot.x + neonPlot.w); }
+        paintCrown = (c: any) => paintNeonRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot, neonPlot);
       } else if (deco && b.decoRoof) {
-        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, light.roof, crownFoot);
-      } else if (deco && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
+        const roof = b.decoRoof;
+        crownRise = roof.rise * scaleY;
+        paintCrown = (c: any) => paintDecoRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot);
+      } else if (stepped && painterly) {
+        // Painterly themes: an old-town mansard with lit dormers instead
+        // of the modern setbacks (same height budget as the setbacks).
+        crownRise = steppedCrownRise(b) * 0.9 * scaleY;
+        paintCrown = (c: any) => paintMansard(c, bx, top, bw, crownRise, starry ? "#1e2c60" : "#18343f", bIndex);
+      } else if (stepped && neon && b.isDisplay) {
+        // Two low stepped tiers replace the old rooftop volume.
+        crownRise = steppedCrownRise(b) * 0.7 * scaleY;
+        paintCrown = (c: any) => paintNeonRoof(c, bx, top, bw, scaleY, { kind: "split", rise: crownRise / scaleY, facing }, light.roof, crownFoot);
+      } else if (stepped && deco && b.isDisplay) {
         // Keep the original highest setback; the glyph-bearing body is exact.
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, light.roof, crownFoot);
-      } else if (deco && b.isDisplay && b.roof === "crown") {
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, light.roof, crownFoot);
+        crownRise = steppedCrownRise(b) * scaleY;
+        paintCrown = (c: any) => paintDecoRoof(c, bx, top, bw, scaleY, { kind: "setback", rise: steppedCrownRise(b) }, light.roof, crownFoot);
+      } else if (stepped) {
+        // The setbacks are a crown: lit from below like the others. Both
+        // tiers stand on the facade top, each with a slim rim.
+        crownRise = steppedCrownRise(b) * scaleY;
+        const lower = crownRise * 0.6;
+        paintCrown = (c: any) => {
+          const g3 = c.createLinearGradient(0, top - crownRise, 0, top);
+          g3.addColorStop(0, light.roof);
+          g3.addColorStop(1, crownFoot);
+          c.fillStyle = g3;
+          c.fillRect(bx + bw * 0.14, top - lower, bw * 0.72, lower);
+          c.fillRect(bx + bw * 0.3, top - crownRise, bw * 0.4, crownRise - lower);
+          c.fillStyle = rimStyle;
+          c.fillRect(bx + bw * 0.30, top - crownRise, bw * 0.40, hairline);
+          c.fillRect(bx + bw * 0.14, top - lower, bw * 0.72, hairline);
+        };
       } else if (b.roof === "crown") {
-        s.beginPath();
-        s.fillStyle = light.roof;
-        const crownH = Math.min(bw * 0.24, 12 * scaleY);
-        s.moveTo(bx, top);
-        s.lineTo(bx + bw * 0.30, top - crownH);
-        s.lineTo(bx + bw * 0.70, top - crownH);
-        s.lineTo(bx + bw, top);
-        s.closePath();
-        s.fill();
-        s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
-        s.fillRect(bx + bw * 0.30, top - crownH, bw * 0.40, hairline);
-      } else if (b.roof === "spire" || b.roof === "antenna") {
-        // Keep the actual mast and its aviation beacon aligned. Shoulders
-        // remain below the old tip and never change the firework envelope.
-        // Where a themed crown stands under the mast, the mast rises from
-        // the crown's roofline instead of being drawn across its body, and
-        // the cross-arm (which would sit inside the crown) is left off.
-        let mastBase = top;
-        if (neon && b.isDisplay && b.antennaHeight > 0) {
-          const rise = b.antennaHeight * 0.64;
-          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise, facing }, light.roof, crownFoot);
-          mastBase = top - rise * scaleY * neonCrownHeightAt("blade", facing, 0.5);
+        crownRise = Math.min(bw * 0.24, 12 * scaleY);
+        if (neon && b.isDisplay) {
+          paintCrown = (c: any) => paintNeonRoof(c, bx, top, bw, scaleY, { kind: "blade", rise: crownRise / scaleY, facing }, light.roof, crownFoot);
+        } else if (deco && b.isDisplay) {
+          paintCrown = (c: any) => paintDecoRoof(c, bx, top, bw, scaleY, { kind: "lantern", rise: crownRise / scaleY }, light.roof, crownFoot);
+        } else {
+          paintCrown = (c: any) => {
+            c.beginPath();
+            c.fillStyle = light.roof;
+            c.moveTo(bx, top);
+            c.lineTo(bx + bw * 0.30, top - crownRise);
+            c.lineTo(bx + bw * 0.70, top - crownRise);
+            c.lineTo(bx + bw, top);
+            c.closePath();
+            c.fill();
+            c.fillStyle = rimStyle;
+            c.fillRect(bx + bw * 0.30, top - crownRise, bw * 0.40, hairline);
+          };
         }
-        if (deco && b.isDisplay && b.antennaHeight > 0) {
-          // A tiered crown beneath the old mast tip. Keep its beacon aligned.
-          const rise = b.antennaHeight * 0.82;
-          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise }, light.roof, crownFoot);
-          mastBase = top - rise * scaleY;
-        }
+      } else if (mast && neon && b.isDisplay) {
+        // A low blade under the mast; the mast rises from its roofline.
+        const rise = b.antennaHeight * 0.64;
+        crownRise = rise * scaleY;
+        paintCrown = (c: any) => paintNeonRoof(c, bx, top, bw, scaleY, { kind: "blade", rise, facing }, light.roof, crownFoot);
+        mastBase = top - crownRise * neonCrownHeightAt("blade", facing, 0.5);
+      } else if (mast && deco && b.isDisplay) {
+        // A tiered crown beneath the old mast tip. Keep its beacon aligned.
+        const rise = b.antennaHeight * 0.82;
+        crownRise = rise * scaleY;
+        paintCrown = (c: any) => paintDecoRoof(c, bx, top, bw, scaleY, { kind: "finial", rise }, light.roof, crownFoot);
+        mastBase = top - crownRise;
+      }
+      if (paintCrown && crownRise > 0) {
+        // The crown's receding side, in the same plane as the body's side
+        // face, never past the plot reserved for a neon deck.
+        const shift = neonPlot ? Math.min(sideW, Math.max(0, neonPlot.x + neonPlot.w - crownRight)) : sideW;
+        paintCrownSide(s, paintCrown, crownLeft, crownRight, top - crownRise - hairline, top, shift, light.side, light.sideShadow);
+        paintCrown(s);
+      }
+      if (mast) {
+        // Keep the actual mast and its aviation beacon aligned. On a themed
+        // crown the mast starts at its roofline and has no cross-arm.
         const mastTop = top - b.antennaHeight * scaleY;
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
         if (mastBase - mastTop > 0) s.fillRect(bx + bw / 2 - hairline / 2, mastTop, hairline, mastBase - mastTop);
@@ -308,9 +360,6 @@ export class ArchitecturePainter {
           const crossW = Math.min(bw * 0.28, H * 0.014);
           s.fillRect(bx + bw / 2 - crossW / 2, top - b.antennaHeight * scaleY * 0.6, crossW, hairline);
         }
-      } else if (b.roof === "stepped" || b.type === "stepped") {
-        s.fillRect(bx + bw * 0.30, top - bh * 0.17, bw * 0.40, hairline);
-        s.fillRect(bx + bw * 0.14, top - bh * 0.10, bw * 0.72, hairline);
       }
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
       s.fillRect(bx, top, bw, hairline);

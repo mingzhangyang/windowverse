@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
-import { CityGenerator } from "../../src/engine/city/city";
+import { CityGenerator, roofEnvelope, steppedCrownRise } from "../../src/engine/city/city";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { ArchitecturePainter } from "../../src/engine/renderer/architecturePainter";
 import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
@@ -33,14 +33,51 @@ function paint(seed: number, theme: ThemeId) {
 }
 
 describe("rooftop crowns", () => {
-  it("measures the neon crown roofline across the facade", () => {
-    // Blade: the high point at u = 0.70 is the full rise, the low end 0.82.
-    expect(neonCrownHeightAt("blade", 1, 0.70)).toBeCloseTo(1);
-    expect(neonCrownHeightAt("blade", -1, 0.30)).toBeCloseTo(1);
-    expect(neonCrownHeightAt("blade", 1, 0.94)).toBeCloseTo(0.82);
-    expect(neonCrownHeightAt("blade", 1, 0.5)).toBeCloseTo(1 - (0.66 - 0.66 * 0.44 / 0.64));
-    expect(neonCrownHeightAt("split", 1, 0.48)).toBeCloseTo(0.48);
+  it("measures the simplified neon crown roofline across the facade", () => {
+    // Blade: one pitch, from half the rise up to the full rise.
+    expect(neonCrownHeightAt("blade", 1, 0.06)).toBeCloseTo(0.5);
+    expect(neonCrownHeightAt("blade", 1, 0.94)).toBeCloseTo(1);
+    expect(neonCrownHeightAt("blade", -1, 0.06)).toBeCloseTo(1);
+    expect(neonCrownHeightAt("blade", 1, 0.5)).toBeCloseTo(0.75);
+    // Split: two flat tiers, no notch.
+    expect(neonCrownHeightAt("split", 1, 0.3)).toBeCloseTo(0.58);
+    expect(neonCrownHeightAt("split", 1, 0.7)).toBeCloseTo(1);
     expect(neonCrownHeightAt("split", 1, 0.02)).toBe(0);
+  });
+
+  it("keeps decorative neon crowns low, without a deck hammerhead", () => {
+    for (const seed of [7, 42, 99, 20261129]) {
+      const city = new CityGenerator().generate(seed, 18, "skyline", 16, W / H, { theme: "neon-future" });
+      for (const b of city.buildings) if (b.neonRoof) expect(b.neonRoof.rise).toBeLessThanOrEqual(24);
+    }
+  });
+
+  it("counts stepped and crowned roofs in the firework roof envelope", () => {
+    let seen = 0;
+    for (const aspect of [16 / 9, 9 / 16, 1, 4 / 5]) for (const seed of [3, 7, 42, 20261129]) {
+      const city = new CityGenerator().generate(seed, 18, "skyline", 16, aspect);
+      for (const b of city.buildings) {
+        if (b.roof === "stepped" || b.type === "stepped") {
+          expect(roofEnvelope(b)).toBeGreaterThanOrEqual(b.height + steppedCrownRise(b));
+          expect(steppedCrownRise(b)).toBeLessThanOrEqual(b.width * 0.2);
+          seen++;
+        }
+        if (b.roof === "crown") expect(roofEnvelope(b)).toBe(b.height + 12);
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it("draws no modern masts in the oil-painting themes", () => {
+    for (const theme of ["painted-night", "starry-night"] as const) for (const seed of [7, 42, 99, 20261129]) {
+      const { city, geom, calls } = paint(seed, theme);
+      for (const b of city.buildings) {
+        if (b.antennaHeight <= 0) continue;
+        const r = geom.buildingRects.get(b.id)!;
+        const tip = r.top - b.antennaHeight * geom.scaleY;
+        expect(calls.some((c) => Math.abs(c.y - tip) < 1e-6 && Math.abs(c.x + c.w / 2 - (r.x + r.w / 2)) < 1e-6)).toBe(false);
+      }
+    }
   });
 
   it("keeps legacy setback crowns above the facade top", () => {

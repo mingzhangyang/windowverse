@@ -16,7 +16,7 @@
 // waterline), the same space as Building.x/height. The renderer maps x by
 // W/worldWidth and y by (0.74·H)/worldHeight; the dot pitch is chosen so a
 // dot cell is square on screen for the show's stage aspect.
-import type { City } from "../city/city";
+import { roofEnvelope, type City } from "../city/city";
 import type { BrightnessMatrix } from "../glyph/glyph";
 import { MAX_FLASH_HZ, clamp01, easeInOut, easeOutCubic } from "../animation/effects";
 
@@ -181,7 +181,7 @@ export function planFirework(
   city: City, letters: BrightnessMatrix[], letterTexts: string[], opts: FireworkOptions,
 ): FireworkPlan {
   const pages: FireworkPlan[] = [];
-  const tallestRoof = city.buildings.reduce((h, b) => Math.max(h, (b.fireworkRoofEnvelope ?? (b.height + b.antennaHeight))), 0);
+  const tallestRoof = city.buildings.reduce((h, b) => Math.max(h, roofEnvelope(b)), 0);
   const crowdedSky = skyTopWorld(city, opts.waterBand) * 0.95 - tallestRoof < 10 + (MIN_GLYPH_ROWS + 1) * MIN_FIT_PITCH;
   const addPage = (glyphs: BrightnessMatrix[], texts: string[]) => {
     const pageOpts = { ...opts, unitIndex: opts.unitIndex + pages.length };
@@ -251,7 +251,7 @@ function planFireworkPage(
     for (const b of city.buildings) {
       const span = b.fireworkRoofSpan ?? b;
       if (span.x + span.width < from || span.x > to) continue;
-      h = Math.max(h, (b.fireworkRoofEnvelope ?? (b.height + b.antennaHeight)));
+      h = Math.max(h, roofEnvelope(b));
     }
     return h;
   };

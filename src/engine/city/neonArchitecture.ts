@@ -22,10 +22,11 @@ export function planNeonTower(b: Building, rnd: () => number): {
   const fraction = kind === "cantilever" ? 0.64 + rnd() * 0.08 : 0.82 + rnd() * 0.12;
   const width = Math.min(b.width, Math.max(41, Math.round(b.width * fraction)));
   const slack = b.width - width;
+  // Low caps: a crown is a finish on the tower, not a second volume.
   const rise = Math.min(b.height - 85, kind === "cantilever"
-    ? Math.min(52, Math.max(28, Math.round(b.height * 0.22)))
-    : kind === "blade" ? Math.min(34, Math.max(14, Math.round(b.width * 0.39)))
-      : Math.min(25, Math.max(12, Math.round(b.height * 0.13))));
+    ? Math.min(24, Math.max(14, Math.round(b.height * 0.10)))
+    : kind === "blade" ? Math.min(22, Math.max(10, Math.round(b.width * 0.26)))
+      : Math.min(20, Math.max(10, Math.round(b.height * 0.09))));
   const height = Math.max(85, Math.min(b.height - rise, Math.round(b.height * (0.78 + rnd() * 0.20))));
   return {
     spec: { type: "futuristic", width, height, isDisplay: false, stratum: b.stratum },

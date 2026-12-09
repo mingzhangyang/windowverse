@@ -2,8 +2,12 @@ import type { NeonRoof } from "../city/neonArchitecture";
 
 type Point = readonly [number, number];
 
-const SPLIT: readonly Point[] = [[0.08, 1], [0.08, 0.26], [0.32, 0], [0.48, 0.52], [0.74, 0.14], [0.94, 0.32], [0.94, 1]];
-const BLADE: readonly Point[] = [[0.06, 1], [0.06, 0.66], [0.70, 0], [0.94, 0.18], [0.94, 1]];
+/** Thickness of a sky deck plate, as a fraction of the crown's rise. */
+const DECK = 0.4;
+
+// Simple, legible caps: a single-pitch blade and two flat stepped tiers.
+const SPLIT: readonly Point[] = [[0.08, 1], [0.08, 0.42], [0.50, 0.42], [0.50, 0], [0.94, 0], [0.94, 1]];
+const BLADE: readonly Point[] = [[0.06, 1], [0.06, 0.5], [0.94, 0], [0.94, 1]];
 
 /** Height of a core-only (blade or split) crown above the facade top at
  * horizontal position t (0..1 across the facade), as a fraction of its
@@ -19,8 +23,8 @@ export function neonCrownHeightAt(kind: "blade" | "split", facing: -1 | 1, t: nu
   return 0;
 }
 
-/** A solid blade, split crown or supported asymmetric sky deck. The deck
- * may extend beyond its core only within the supplied original plot.
+/** A single-pitch blade, two stepped tiers or a thin flat sky deck. The
+ * deck may extend beyond its core only within the supplied original plot.
  * All polygons end at the facade top; none intersects its windows. */
 export function paintNeonRoof(ctx: CanvasRenderingContext2D, x: number, top: number, w: number, scaleY: number,
   roof: NeonRoof, wallTop: string, wallBottom: string, plot?: { x: number; w: number }): void {
@@ -33,8 +37,8 @@ export function paintNeonRoof(ctx: CanvasRenderingContext2D, x: number, top: num
   if (deck) {
     const a = Math.max(0, roof.facing === 1 ? (x - left) / span : (left + span - x - w) / span);
     const b = Math.min(1, a + w / span);
-    pts = [[a, 1], [a, 0.32], [a + (b - a) * 0.18, 0.05], [0.84, 0],
-      [1, 0.28], [1, 0.55], [b, 0.67], [b, 1]];
+    // A flat plate across the plot on a short core: no hammerhead.
+    pts = [[a, 1], [a, 0], [1, 0], [1, DECK], [b, DECK], [b, 1]];
   } else {
     pts = roof.kind === "split" ? [...SPLIT] : [...BLADE];
   }
@@ -49,15 +53,13 @@ export function paintNeonRoof(ctx: CanvasRenderingContext2D, x: number, top: num
   });
   ctx.closePath();
   ctx.fill();
-  // Integrated glazing seam, not a bright outline or independent glow.
-  // Reuse the exact silhouette path so the finish cannot bleed outside it.
+  // A thin cyan lip along the roofline fading into a shaded cap, clipped
+  // to the exact silhouette path so the finish cannot bleed outside it.
   const seam = ctx.createLinearGradient(0, y, 0, top);
-  seam.addColorStop(0, "rgba(145,185,222,0.15)");
-  seam.addColorStop(0.33, "rgba(145,185,222,0.03)");
-  seam.addColorStop(0.35, "rgba(104,218,230,0.27)");
-  seam.addColorStop(0.42, "rgba(104,218,230,0.20)");
-  seam.addColorStop(0.44, "rgba(0,0,0,0.22)");
-  seam.addColorStop(1, "rgba(0,0,0,0.10)");
+  seam.addColorStop(0, "rgba(104,218,230,0.30)");
+  seam.addColorStop(Math.min(0.12, 2.5 / Math.max(rise, 1)), "rgba(104,218,230,0.05)");
+  seam.addColorStop(Math.min(0.13, 2.6 / Math.max(rise, 1)), "rgba(0,0,0,0)");
+  seam.addColorStop(1, "rgba(0,0,0,0.16)");
   ctx.fillStyle = seam;
   ctx.fill();
 }

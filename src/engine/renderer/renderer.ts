@@ -655,7 +655,8 @@ export class CanvasRenderer {
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
     // Noir omits the legacy mast geometry and its corresponding beacon.
-    if (theme.id !== "minimal-noir") this.drawAviationLights(ctx, city, geom, timeMs, theme);
+    // Neither Minimal Noir nor the two oil paintings carry modern masts.
+    if (theme.id !== "minimal-noir" && theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) this.drawAviationLights(ctx, city, geom, timeMs, theme);
     // A tall skyline can leave no usable sky; its bounded fallback stays visible.
     if (frame.firework?.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (frame.firework) this.drawFireworkFlash(ctx, frame.firework, geom, false);
