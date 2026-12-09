@@ -143,7 +143,7 @@ fullscreen everywhere, the recipient letter fills the screen
   while still covering both screen edges. The pixels are still the
   sender's — the stage is only scaled and positioned. Its backing store is
   capped at 1.5× the actual pixels of the unenlarged stage and never above
-  the global 1920×1080 canvas ceiling (`enlargedPixelBudget`), so the cost
+  the global canvas ceiling (`MAX_CANVAS_PIXELS`) (`enlargedPixelBudget`), so the cost
   stays close to U9; on phones each window still gets more device pixels
   than before, on a high-DPR tablet already at the ceiling the pixel count
   stays the same. If the measured bars

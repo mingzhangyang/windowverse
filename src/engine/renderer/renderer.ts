@@ -145,8 +145,13 @@ export function reflectionShimmer(x: number, y: number, timeMs: number, seedPhas
 // ---------------------------------------------------------------------------
 // Canvas sizing (§14): DPR cap + total-pixel cap for high-DPR devices.
 // ---------------------------------------------------------------------------
-/** Global backing-store ceiling for the stage canvas (1920×1080). */
-export const MAX_CANVAS_PIXELS = 2_073_600;
+/** Global backing-store ceiling for the stage canvas (2 × 1920×1080).
+ *  The old 1080p ceiling made a typical 2× desktop editor stage draw at
+ *  ~1.73× and be stretched by the browser — a non-integer resample that
+ *  softened every hairline and pane edge. At this ceiling the common
+ *  editor/player stages get their full 2× density; QualityScaler still
+ *  sheds per-frame work when a device cannot keep up. */
+export const MAX_CANVAS_PIXELS = 4_147_200;
 
 export function fitCanvasSize(
   cssWidth: number,

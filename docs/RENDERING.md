@@ -48,7 +48,7 @@ EMA of frame render time with streak hysteresis:
 - Level 2 (low): no glow sprite, no reflection pass, no vignette/grain, weather counts × 0.3 (water base only).
 
 ## Canvas sizing
-`fitCanvasSize()`: DPR capped at 2 and total pixels capped at 2,073,600 (≈1920×1080) so high-DPR devices cannot blow up memory.
+`fitCanvasSize()`: DPR capped at 2 and total pixels capped at `MAX_CANVAS_PIXELS` = 4,147,200 (2 × 1920×1080) so high-DPR devices cannot blow up memory. The ceiling was 2,073,600 until the facade-clarity pass: at that value a typical 2× desktop editor stage drew at ~1.73× and was stretched by the browser, a non-integer resample that softened every hairline; the per-frame cost of the larger store is left to `QualityScaler`.
 
 ## Perf budgets
 Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in [milestones/M3-PR-NOTES.md](milestones/M3-PR-NOTES.md), including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.

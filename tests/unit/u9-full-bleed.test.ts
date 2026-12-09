@@ -121,16 +121,23 @@ describe("fullBleedLayout", () => {
     expect(enlargedPixelBudget(390, 16 / 9, 3)).toBe(Math.round(phoneBase * 1.5));
     // (fitCanvasSize rounds each side, so allow half a percent)
     expect(pixels(780, 780 / (16 / 9), 3, enlargedPixelBudget(390, 16 / 9, 3))).toBeLessThanOrEqual(phoneBase * 1.5 * 1.005);
-    // 1024×1366 DPR-2 portrait tablet: the unenlarged stage already hits the
-    // ceiling, so a 2× stage keeps the same pixel count, never more.
+    // 1024×1366 DPR-2 portrait tablet: below the ceiling, the enlarged
+    // stage gets 1.5× its baseline like the phone.
     const band = { top: 0.42, bottom: 0.72, left: 0.38, right: 0.62 };
     const r = fullBleedLayout(1024, 1366, 16 / 9, 120, 90, band);
     expect(r.width).toBeGreaterThan(1024);
     const tabletBase = pixels(1024, 1024 / (16 / 9), 2);
-    expect(tabletBase).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.99);
-    const budget = enlargedPixelBudget(1024, 16 / 9, 2);
+    const tabletBudget = enlargedPixelBudget(1024, 16 / 9, 2);
+    expect(tabletBudget).toBe(Math.min(MAX_CANVAS_PIXELS, Math.round(tabletBase * 1.5)));
+    expect(pixels(r.width, r.height, 2, tabletBudget)).toBeLessThanOrEqual(tabletBudget * 1.005);
+    // A wider DPR-2 portrait screen whose unenlarged stage already hits the
+    // ceiling: a 2× stage keeps the same pixel count, never more.
+    const wideBase = pixels(1600, 1600 / (16 / 9), 2);
+    expect(wideBase).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.99);
+    const budget = enlargedPixelBudget(1600, 16 / 9, 2);
     expect(budget).toBe(MAX_CANVAS_PIXELS);
-    expect(pixels(r.width, r.height, 2, budget)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.005);
+    const w = fullBleedLayout(1600, 2560, 16 / 9, 120, 90, band);
+    expect(pixels(w.width, w.height, 2, budget)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.005);
     // never above the ceiling, at any width or DPR
     for (const vw of [320, 390, 430, 600, 820, 1024, 1366]) for (const dpr of [1, 1.5, 2, 3]) {
       expect(enlargedPixelBudget(vw, 16 / 9, dpr)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);
