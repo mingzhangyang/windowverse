@@ -279,6 +279,26 @@ export function makeGlowSprite(size = 64, color = "#ffd98a"): CanvasLike {
   return c;
 }
 
+/** Facade clarity: the lit pane's own halo. Same reach as the shared glow
+ *  sprite, but its energy sits close to the pane and falls to a long, faint
+ *  tail: the old profile kept 38% alpha at 30% radius, which filled the gap
+ *  between neighbouring panes and melted strokes into blobs. A hard core
+ *  and soft air read as sharper text with the same perceived glow. */
+export function makePaneHaloSprite(size = 96, color = "#ffd98a"): CanvasLike {
+  const c = createCanvas(size, size);
+  const ctx = c.getContext("2d");
+  const [r, g, b] = hexToRgb(color);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, `rgba(${r},${g},${b},0.9)`);
+  grad.addColorStop(0.14, `rgba(${r},${g},${b},0.5)`);
+  grad.addColorStop(0.3, `rgba(${r},${g},${b},0.17)`);
+  grad.addColorStop(0.6, `rgba(${r},${g},${b},0.05)`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return c;
+}
+
 interface LightBloom {
   /** quarter-size image of all bloom tiers, folded together */
   image: CanvasLike;
@@ -398,6 +418,17 @@ export class CanvasRenderer {
     s.fillStyle = water;
     s.fillRect(0, horizon, W, H - horizon);
     return sc;
+  }
+
+  private paneHaloFor(color: string): CanvasLike {
+    const key = "pane|" + color;
+    let sprite = this.glowSprites.get(key);
+    if (!sprite) {
+      if (this.glowSprites.size > 24) this.glowSprites.clear(); // bounded cache
+      sprite = makePaneHaloSprite(96, color);
+      this.glowSprites.set(key, sprite);
+    }
+    return sprite;
   }
 
   private glowFor(color: string): CanvasLike {
@@ -746,7 +777,7 @@ export class CanvasRenderer {
           const gx = gs - k * Math.max(0, gs - haloLimits.x);
           const gy = gs - k * Math.max(0, gs - haloLimits.y);
           ctx.globalAlpha = brightness * TEXT_GLOW_ALPHA;
-          ctx.drawImage(this.glowFor(color), g.x + g.w / 2 - gx / 2, g.y + g.h / 2 - gy / 2, gx, gy);
+          ctx.drawImage(this.paneHaloFor(color), g.x + g.w / 2 - gx / 2, g.y + g.h / 2 - gy / 2, gx, gy);
         }
         ctx.globalAlpha = brightness;
         fill(color);

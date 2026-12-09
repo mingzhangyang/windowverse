@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
-import { CanvasRenderer, makeGlowSprite, type FrameResult, type FrameWindow } from "../../src/engine/renderer/renderer";
+import { CanvasRenderer, makePaneHaloSprite, type FrameResult, type FrameWindow } from "../../src/engine/renderer/renderer";
 import type { SceneGeom, ScreenWin } from "../../src/engine/renderer/sceneGeometry";
 import { localHaloCompression, localHaloLimits } from "../../src/engine/renderer/textOptics";
 import { getTheme } from "../../src/engine/themes/themes";
@@ -39,7 +39,10 @@ function paint(px: number, py: number, quality: 0 | 1 | 2, bloom: number, bright
       .drawLitWindows(ctx, frame, geom, quality, bloom);
   } else {
     // Frozen 0.4.15 local pass: original sprite diameter and body/core.
-    const sprite = makeGlowSprite(96, color);
+    // Facade clarity replaced the halo's radial profile (makePaneHaloSprite:
+    // same reach, energy held near the pane); the reference uses that base
+    // so this suite still isolates U16b's compression.
+    const sprite = makePaneHaloSprite(96, color);
     for (const [key, fw] of lit) {
       const g = winGeom.get(key)!;
       const gs = g.w * (quality === 0 ? 3.7 : 2.7) * (.55 + .65 * bloom);
