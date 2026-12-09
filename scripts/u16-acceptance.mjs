@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { THEMES } from "./u13a-cases.mjs";
 import { sampleTextSeparation, compareTextSeparation } from "./u14f-text-separation.mjs";
 import { SWEEPS, SWEEP_LAYOUTS, sweepSeedCount, expectedSweepConfigs, sweepHasFailures } from "./u16-sweep-spec.mjs";
+import { fireworkSummary } from "./u16-firework-gates.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? undefined : process.argv[i + 1]; };
@@ -393,36 +394,6 @@ async function sweep(bundles, name, only) {
       }
   }
   writeFileSync(join(parts, `sweep-${name}-${only}.json`), JSON.stringify({ name, spec, summary: tally, rows }));
-}
-
-// Firework evidence with explicit denominators. A missing film or a target
-// spark count mismatch is a failure, never a zero that looks like a pass.
-function fireworkSummary(films) {
-  const out = { expected: films.length, perSide: {}, failures: [] };
-  const name = (f) => `${f.theme}|${f.aspect}|${f.lowMotion ? "reduced" : "normal"}`;
-  for (const side of ["base", "head"]) {
-    const measured = films.filter((f) => f[side]?.status === "measured");
-    for (const f of films) if (f[side]?.status !== "measured") out.failures.push({ side, film: name(f), status: f[side]?.status ?? "absent" });
-    const normal = measured.filter((f) => !f.lowMotion), reduced = measured.filter((f) => f.lowMotion);
-    const regs = measured.map((f) => f[side].registration);
-    const byStatus = regs.reduce((o, r) => (o[r.status] = (o[r.status] ?? 0) + 1, o), {});
-    for (const f of measured) if (f[side].registration.status.startsWith("failed")) out.failures.push({ side, film: name(f), status: f[side].registration.status, detail: f[side].registration });
-    const ok = regs.filter((r) => r.status === "registered");
-    const max = (v) => (v.length ? Math.max(...v) : null), min = (v) => (v.length ? Math.min(...v) : null);
-    const clear = normal.map((f) => f[side].clearance).filter(Boolean);
-    out.perSide[side] = {
-      measured: { normal: normal.length, reduced: reduced.length, of: films.length },
-      maxFlashesPerSecond: { value: max(measured.map((f) => f[side].flashesPerSecond)), films: measured.length },
-      normalFlashStarts: { value: normal.reduce((n, f) => n + f[side].flashStarts, 0), films: normal.length },
-      reducedMotionFlashStarts: { value: reduced.reduce((n, f) => n + f[side].flashStarts, 0), films: reduced.length },
-      reducedMotionRocketFrames: { value: reduced.reduce((n, f) => n + f[side].rocketFrames, 0), films: reduced.length },
-      maxTileStepOutsideFlash: { value: max(normal.map((f) => f[side].maxTileStepOutsideFlash)), films: normal.length },
-      registration: { byStatus, registeredFilms: ok.length, of: measured.length, dots: ok.reduce((n, r) => n + r.dots, 0),
-        maxError: max(ok.map((r) => r.maxError)), minInk: min(ok.map((r) => r.minInk)), maxInk: max(ok.map((r) => r.maxInk)) },
-      clearance: { films: clear.length, minTopPx: min(clear.map((c) => c.topPx)), minRoofPx: min(clear.map((c) => c.roofPx)), minSidePx: min(clear.map((c) => c.sidePx)) },
-    };
-  }
-  return out;
 }
 
 const workerTheme = arg("--worker");
