@@ -11,7 +11,8 @@
 // (adjacent entry, HEAD, HEAD again as an A/A control; frozen U13a reference,
 // HEAD) inside one process, in a balanced order: round r rotates the variant
 // list by r, odd rounds reverse it, so with 10 rounds every variant takes
-// every slot twice. Rounds are kept separate in the report.
+// every slot twice. Each round runs in its own process; rounds are kept
+// separate in the report.
 //
 // Adjudication (unchanged rule, 10% threshold from u13a-reference.mjs), per
 // comparison and metric: confirmed = pooled p95 change > 10% AND median of the
@@ -49,6 +50,13 @@ const pct = (v, p) => { const s = [...v].sort((a, b) => a - b); return s[Math.ce
 const median = (v) => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const change = (a, b) => (b / a - 1) * 100;
 const over = (v) => v > REVIEW_THRESHOLD_PCT + 1e-9;
+// Balanced order: round r rotates the variant list by r; the second block of
+// five rounds reverses it, so over 10 rounds each variant takes each slot twice.
+const roundOrder = (r) => {
+  const k = r % VARIANTS.length;
+  const order = [...VARIANTS.slice(k), ...VARIANTS.slice(0, k)];
+  return Math.floor(r / VARIANTS.length) % 2 ? order.reverse() : order;
+};
 
 if (arg("--worker")) {
   const [key, profileId] = arg("--worker").split("@");
@@ -74,20 +82,17 @@ if (arg("--worker")) {
     "frozen-reference": () => refPerf.measure(reference, frz.shot, profile, createCanvas, encodePNG, frz.cfg, frz.time),
     "frozen-head": () => refPerf.measure(head, frz.shot, profile, createCanvas, encodePNG, frz.cfg, frz.time),
   };
-  const perRound = [];
-  for (let r = 0; r < rounds; r++) {
-    const k = r % VARIANTS.length;
-    let order = [...VARIANTS.slice(k), ...VARIANTS.slice(0, k)];
-    if (Math.floor(r / VARIANTS.length) % 2) order = order.reverse();
-    const round = { order, samples: {} };
-    for (const v of order) {
-      const m = await run[v]();
-      round.samples[v] = m.samples;
-      globalThis.gc?.();
-    }
-    perRound.push(round);
+  // One round per worker process: native canvas memory is not released
+  // promptly, so ten rounds of five variants in one process run out of memory.
+  const r = Number(arg("--round"));
+  const order = roundOrder(r);
+  const round = { order, samples: {} };
+  for (const v of order) {
+    const m = await run[v]();
+    round.samples[v] = m.samples;
+    globalThis.gc?.();
   }
-  writeFileSync(arg("--out"), JSON.stringify({ key, profile: profileId, adjacentTimeMs: adj.time, frozenTimeMs: frz.time, perRound }));
+  writeFileSync(arg("--out"), JSON.stringify({ key, profile: profileId, adjacentTimeMs: adj.time, frozenTimeMs: frz.time, round }));
   process.exit(0);
 }
 
@@ -134,12 +139,18 @@ try {
   const rows = [];
   for (const profile of PROFILES) for (const key of SHOTS) {
     if (!CASES.some((c) => c.key === key)) throw Error("unknown shot " + key);
-    const out = join(tmp, `${key}@${profile.id}.json`);
-    execFileSync(process.execPath, ["--expose-gc", fileURLToPath(import.meta.url), "--worker", `${key}@${profile.id}`, "--tmp", tmp,
-      "--reference-dir", refDir, "--out", out, "--rounds", String(rounds), "--baseline", baseSha], { stdio: "inherit" });
-    const r = JSON.parse(readFileSync(out, "utf8"));
+    const perRound = [];
+    let adjacentTimeMs, frozenTimeMs;
+    for (let r = 0; r < rounds; r++) {
+      const out = join(tmp, `${key}@${profile.id}#${r}.json`);
+      execFileSync(process.execPath, ["--expose-gc", fileURLToPath(import.meta.url), "--worker", `${key}@${profile.id}`, "--tmp", tmp,
+        "--reference-dir", refDir, "--out", out, "--round", String(r), "--rounds", String(rounds), "--baseline", baseSha], { stdio: "inherit" });
+      const w = JSON.parse(readFileSync(out, "utf8"));
+      perRound.push(w.round); adjacentTimeMs = w.adjacentTimeMs; frozenTimeMs = w.frozenTimeMs;
+    }
+    const r = { perRound };
     const comparisons = Object.fromEntries(COMPARISONS.map(([name, b, a]) => [name, adjudicate(r.perRound, b, a)]));
-    rows.push({ profile: profile.id, key, rounds, orders: r.perRound.map((x) => x.order), comparisons, perRound: r.perRound });
+    rows.push({ profile: profile.id, key, rounds, adjacentTimeMs, frozenTimeMs, orders: r.perRound.map((x) => x.order), comparisons, perRound: r.perRound });
     const f = (x) => (x >= 0 ? "+" : "") + x.toFixed(1) + "%";
     for (const [name, c] of Object.entries(comparisons))
       console.log(`${profile.id} ${key} ${name}: frame pooled p95 ${f(c.frames.pooledP95ChangePct)} median ${f(c.frames.medianRoundP95ChangePct)} (${c.frames.alertedRounds}/${rounds}) | export pooled p95 ${f(c.exports.pooledP95ChangePct)} median ${f(c.exports.medianRoundP95ChangePct)} (${c.exports.alertedRounds}/${rounds}) | ${c.verdict}`);
