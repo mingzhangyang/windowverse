@@ -12,7 +12,7 @@ import { repaintAsBrushwork } from "./painterly";
 import { brushStroke } from "./brush";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
-import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
+import { paintNeonRoof, paintNeonFacade, neonCrownHeightAt } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
 import { architectureLight, facadeSheen, noirLight, LIGHTING_PROFILES, type ArchitectureLight } from "./lighting";
 import type { StoneProfile } from "../themes/facadeDirection";
@@ -191,8 +191,11 @@ export class ArchitecturePainter {
           g3.addColorStop(0, light.roof);
           g3.addColorStop(1, crownFoot);
           s.fillStyle = g3;
-          s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
-          s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
+          // Both tiers stand on the facade top: never reach down into
+          // its cornice margin, where the floodlit foot read as a band
+          // bleeding over the top row of windows.
+          s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.1);
+          s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.07);
         }
       } else {
         const g = s.createLinearGradient(0, top, 0, top + bh);
@@ -283,16 +286,25 @@ export class ArchitecturePainter {
       } else if (b.roof === "spire" || b.roof === "antenna") {
         // Keep the actual mast and its aviation beacon aligned. Shoulders
         // remain below the old tip and never change the firework envelope.
+        // Where a themed crown stands under the mast, the mast rises from
+        // the crown's roofline instead of being drawn across its body, and
+        // the cross-arm (which would sit inside the crown) is left off.
+        let mastBase = top;
         if (neon && b.isDisplay && b.antennaHeight > 0) {
-          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, light.roof, crownFoot);
+          const rise = b.antennaHeight * 0.64;
+          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise, facing }, light.roof, crownFoot);
+          mastBase = top - rise * scaleY * neonCrownHeightAt("blade", facing, 0.5);
         }
         if (deco && b.isDisplay && b.antennaHeight > 0) {
           // A tiered crown beneath the old mast tip. Keep its beacon aligned.
-          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, light.roof, crownFoot);
+          const rise = b.antennaHeight * 0.82;
+          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise }, light.roof, crownFoot);
+          mastBase = top - rise * scaleY;
         }
+        const mastTop = top - b.antennaHeight * scaleY;
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
-        s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
-        if (b.roof === "antenna") {
+        if (mastBase - mastTop > 0) s.fillRect(bx + bw / 2 - hairline / 2, mastTop, hairline, mastBase - mastTop);
+        if (b.roof === "antenna" && mastBase === top) {
           const crossW = Math.min(bw * 0.28, H * 0.014);
           s.fillRect(bx + bw / 2 - crossW / 2, top - b.antennaHeight * scaleY * 0.6, crossW, hairline);
         }
