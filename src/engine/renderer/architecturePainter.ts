@@ -10,10 +10,30 @@ import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
-import { architectureLight, facadeSheen, noirLight } from "./lighting";
+import { architectureLight, facadeSheen, noirLight, LIGHTING_PROFILES, type ArchitectureLight } from "./lighting";
+import type { StoneProfile } from "../themes/facadeDirection";
 import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
 import { paintGlassBody, paintGlassPane, paintGlassFrame, glassTones } from "./glassPainter";
 import { FACADE_DIRECTION } from "../themes/facadeDirection";
+
+/** Facade clarity: stone and metal walls at night take the sky's hue and
+ *  a night value. Applied to the light's colours (not as an overlay), so
+ *  walls, side faces and crowns stay one material. */
+export function gradeStone(light: ArchitectureLight, theme: Theme, stone: StoneProfile): ArchitectureLight {
+  if (stone.cool <= 0 && stone.darken <= 0) return light;
+  const sky = hexToRgb(theme.sky.upper);
+  const grade = (hex: string) => {
+    const c = hexToRgb(hex);
+    return "#" + c.map((v, i) => Math.round((v + (sky[i]! - v) * stone.cool) * (1 - stone.darken))
+      .toString(16).padStart(2, "0")).join("");
+  };
+  return { ...light, top: grade(light.top), bottom: grade(light.bottom), side: grade(light.side), roof: grade(light.roof) };
+}
+
+function shadeHex(color: string, k: number): string {
+  const m = color.match(/\d+/g)!.slice(0, 3).map(Number);
+  return "#" + m.map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("");
+}
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -67,9 +87,11 @@ export class ArchitecturePainter {
       const glassy = !theme.silhouette && material === "glass";
       const baseLight = architectureLight(theme, material, center, b.isDisplay);
       // Glass towers: roofs and side faces follow the reflected-sky shaft.
-      // Crowns keep the theme's own glass material so they stay solid
-      // against the sky instead of dissolving into it.
-      const light = glassy ? { ...baseLight, side: glassTones(theme, facadeDir.glass, bIndex).tones.side } : baseLight;
+      // Glass crowns are a shade darker than the shaft's reflected sky so
+      // they read as solid silhouettes, never as a pale cap or a hole.
+      const tones = glassy ? glassTones(theme, facadeDir.glass, bIndex).tones : null;
+      const light = tones ? { ...baseLight, side: tones.side, top: shadeHex(tones.top, 0.9), roof: shadeHex(tones.top, 0.78) }
+        : gradeStone(baseLight, theme, facadeDir.stone);
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
         ? { x: geom.offsetX + b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
@@ -156,6 +178,21 @@ export class ArchitecturePainter {
         s.fill();
         s.restore();
       }
+      if (!glassy && facadeDir.stone.bounce > 0) {
+        // Warm street light bounced onto the foot of the wall.
+        const footTop = horizon - bh * 0.22;
+        const foot = s.createLinearGradient(0, footTop, 0, horizon);
+        const bounceRgb = hexToRgb(LIGHTING_PROFILES[theme.id].bounce).join(",");
+        foot.addColorStop(0, `rgba(${bounceRgb},0)`);
+        foot.addColorStop(1, `rgba(${bounceRgb},${facadeDir.stone.bounce})`);
+        s.fillStyle = foot;
+        s.fillRect(bx, footTop, bw, horizon - footTop);
+      }
+      if (!glassy && H >= 480) {
+        // A cool rim on the corner turned toward the key light.
+        s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.3, art.edgeAlpha * (0.8 + light.sideRim * 2))})`;
+        s.fillRect(light.right ? bx + bw - hairline : bx, top, hairline, bh);
+      }
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
@@ -233,9 +270,26 @@ export class ArchitecturePainter {
           wIndex++;
           continue;
         }
-        s.globalAlpha = Math.min(1, 0.2 + floor * 0.28 + jitter * jitter * 0.22 + catchLight);
-        s.fillStyle = mat.glass;
+        // Facade clarity: a window in a stone or metal wall is a recess,
+        // darker than the wall around it; floors still vary and a few panes
+        // catch the sky. Large panes get a lintel shadow above and a faint
+        // lit sill below, which is what makes the wall read as thick.
+        s.globalAlpha = Math.min(1, 0.34 + floor * 0.22 + jitter * jitter * 0.14);
+        s.fillStyle = "#03060c";
         s.fillRect(g.x, g.y, g.w, g.h);
+        if (catchLight) {
+          s.globalAlpha = Math.min(1, 0.25 + floor * 0.2 + catchLight);
+          s.fillStyle = mat.glass;
+          s.fillRect(g.x, g.y, g.w, g.h);
+        }
+        if (g.h >= 4 && g.w >= 3 && H >= 480) {
+          s.globalAlpha = 0.32;
+          s.fillStyle = "#000000";
+          s.fillRect(g.x, g.y, g.w, 1);
+          s.globalAlpha = 0.1;
+          s.fillStyle = `rgb(${light.keyRgb})`;
+          s.fillRect(g.x, g.y + g.h, g.w, 1);
+        }
         wIndex++;
       }
       s.globalAlpha = 1;

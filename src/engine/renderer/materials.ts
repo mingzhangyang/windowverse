@@ -66,29 +66,36 @@ function grainSeed(kind: MaterialKind, seed: number): number {
 function grainAt(kind: MaterialKind, s: number, size: number, x: number, y: number): number {
   const u = x / size;
   const v = y / size;
+  // Facade clarity: per-texel speckle is kept faint. Magnified on a 2x
+  // stage it read as sandpaper / a dirty screen; the texture's character
+  // now comes from the large mottling, stains and the wall's structure.
   const fine = h01(s, x, y) * 2 - 1; // per-texel speckle
   if (kind === "concrete") {
     // Mottled patches (two octaves) + speckle + sparse vertical weather
     // stains running down from a seeded subset of columns.
     const blot = valueNoise(u, v, 6, 6, s) * 0.62 + valueNoise(u, v, 14, 14, s + 1) * 0.38;
-    const col = Math.floor(u * 24);
+    // Stains fade in and out across their column (sin² profile) instead of
+    // starting at a hard column edge, which read as printed stripes.
+    const cx = u * 24;
+    const col = Math.floor(cx);
     const stainOn = h01(s + 2, col, 0) > 0.78;
-    const stain = stainOn ? -0.5 * smooth(valueNoise(u, v, 24, 3, s + 3)) : 0;
-    return clamp((blot - 0.5) * 1.5 + fine * 0.32 + stain);
+    const across = Math.sin(Math.PI * (cx - col)) ** 2;
+    const stain = stainOn ? -0.5 * across * smooth(valueNoise(u, v, 24, 3, s + 3)) : 0;
+    return clamp((blot - 0.5) * 1.8 + fine * 0.12 + stain);
   }
   if (kind === "glass") {
     // Tall reflection patches (stretched noise) — panes catch the sky
     // unevenly — plus a faint diagonal ripple and fine speckle.
     const patch = valueNoise(u, v, 10, 3, s) - 0.5;
     const ripple = Math.sin((u * 3 + v) * Math.PI * 2 * 4 + valueNoise(u, v, 4, 4, s + 1) * 6) * 0.18;
-    return clamp(patch * 1.6 + ripple + fine * 0.14);
+    return clamp(patch * 1.6 + ripple + fine * 0.06);
   }
   // metal: horizontally brushed — per-row streaks whose strength wanders
   // slowly along x — plus soft panel blotches.
   const row = h01(s, 0, y) * 2 - 1;
   const wander = valueNoise(u, v, 3, 12, s + 1);
   const panel = valueNoise(u, v, 4, 8, s + 2) - 0.5;
-  return clamp(row * (0.08 + 0.16 * wander) + panel * 1.2 + fine * 0.14);
+  return clamp(row * (0.08 + 0.16 * wander) + panel * 1.2 + fine * 0.06);
 }
 
 function clamp(n: number): number {
