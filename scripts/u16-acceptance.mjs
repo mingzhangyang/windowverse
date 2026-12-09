@@ -346,9 +346,10 @@ async function worker(theme, bundles) {
 // 4 texts at the shipped 16x16 / spacing 2. "expanded": 5 matrix sizes x
 // 4 letter spacings x 12 seeds x 4 layouts x 4 aspects x 4 texts of 4-7
 // glyphs (multi-building runs, where a bridging path could be reached).
+// Matrix sizes must be ones ShowConfig accepts (8/16/24/32/48); an invalid size is a load error and fails the run.
 const SWEEPS = {
   default: { texts: ["我想你了", "生日快乐呀", "LOVE", "520"], seeds: 40, sizes: [16], spacings: [2] },
-  expanded: { texts: ["我好想你呀", "HELLO", "1314520", "晚安♡★"], seeds: 12, sizes: [12, 16, 20, 24, 32], spacings: [0, 1, 2, 4] },
+  expanded: { texts: ["我好想你呀", "HELLO", "1314520", "晚安♡★"], seeds: 12, sizes: [8, 16, 24, 32, 48], spacings: [0, 1, 2, 4] },
 };
 const canonicalUnits = (engine) => engine.units.map((u) => ({ text: u.text, kind: u.kind, fallback: u.fallback, reason: u.map.reason,
   placements: u.map.placements.map((p) => `${p.buildingId}:${p.row}:${p.col}:${p.brightness}`).sort() }));
