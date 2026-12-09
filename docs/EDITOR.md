@@ -207,7 +207,7 @@ a localized descriptive accessible name. See U5-PR-NOTES for acceptance gates.
 - `#unitLine` (the lit unit and phase) is visually hidden: it stays in the DOM for tests and assistive tech, not as visible chrome. The transport is one 44 px row.
 - The character count appears only from 450 code units.
 - Keyboard shortcuts sit behind a 「键盘快捷键」 disclosure in Write, hidden on touch-only devices and phone widths.
-- Reset sits apart from Send in the header (before the language toggle) and is undoable.
+- The header holds only a settings button (gear) and Send. The settings menu has the language switch (named in the other language: English / 中文) and Reset, which is undoable.
 
 ## U10 polish
 

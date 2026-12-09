@@ -81,7 +81,6 @@ body.immersive #panel{display:none}
 #clock{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px;white-space:nowrap}
 #unitLine{font-size:12px;color:var(--muted);min-height:15px}
 #panelScroll{flex:1;overflow-y:auto}
-#langToggle{min-width:44px;min-height:44px;padding:0 10px;font-size:12.5px;letter-spacing:.04em}
 /* wide CJK tracking reads as gaps in Latin text */
 html[lang="en"] .loadTag,html[lang="en"] .brand p,html[lang="en"] details.group>summary,html[lang="en"] #playBrand{letter-spacing:.06em}
 details.group{border-top:1px solid var(--line);padding:8px 0 14px}
@@ -181,11 +180,9 @@ textarea:focus-visible, summary:focus-visible, a:focus-visible {
 #editorHeader .brand p { margin: 0; padding: 0; letter-spacing: .08em;
   font-size: 12px; white-space: nowrap; color: var(--muted); }
 #headerActions { display: flex; align-items: center; gap: 8px; flex: none; }
-#langToggle { position: static; min-width: 44px; min-height: 44px; }
 #headerActions button { background: transparent; border-color: transparent; }
 #headerActions #btnShare { background: var(--accent); border-color: var(--accent);
   color: var(--on-accent); font-weight: 600; min-width: 86px; border-radius: 999px; }
-#btnReset { color: var(--muted); font-size: 12px; }
 body:not(.play-mode) #stageWrap { grid-row: 2; grid-column: 1;
   container: editor-stage / inline-size;
   padding: 12px 12px var(--transport-space); background: var(--stage-backdrop); }
@@ -250,7 +247,6 @@ body:not(.play-mode) #stageWrap:fullscreen { padding: 0; background: #000; }
   #editorHeader .brand h1 { font-size: 13px; }
   #headerActions { gap: 0; }
   #headerActions button { padding: 6px; min-height: 44px; }
-  #btnReset { font-size: 11px; min-width: 44px; }
   body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) { padding: 0 0 var(--transport-space); }
   #panel { position: relative; left: auto; right: auto; bottom: auto;
     grid-row: 3; grid-column: 1; width: 100%; max-height:min(calc(var(--app-height) * .52),420px);
@@ -508,7 +504,6 @@ html[lang="en"] .paneHeading,html[lang="en"] #shareSheet h2{letter-spacing:0}
 body.keyboard-editing #panelScroll{overscroll-behavior:auto}
 
 /* ---------- U6 ---------- */
-#headerActions #btnReset { margin-right: 2px; }
 #undoToast { position: absolute; z-index: 7; top: 10px; left: 50%; transform: translateX(-50%);
   width: max-content; max-width: calc(100% - 20px); box-sizing: border-box;
   display: flex; align-items: center; gap: 10px; padding: 4px 4px 4px 14px; font-size: 13px;
@@ -589,10 +584,13 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
     <div class="brand"><h1><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
         <p>有些话，值得点亮一座城</p></div>
     <div id="headerActions">
-      <details id="editorOptions"><summary aria-label="更多设置">更多设置</summary>
-        <div class="studio-options-popover"><button id="btnReset" type="button" title="恢复默认（可撤销）">恢复默认</button></div>
+      <details id="editorOptions"><summary aria-label="设置" title="设置"><svg class="gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></summary>
+        <div class="studio-options-popover">
+          <button id="langToggle" type="button" lang="en" aria-label="Switch to English"><svg class="opt-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5a14.5 14.5 0 0 1 0 19M12 2.5a14.5 14.5 0 0 0 0 19"/></svg><span id="langToggleText">English</span></button>
+          <button id="btnReset" type="button" title="恢复默认（可撤销）"><svg class="opt-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L3 10"/></svg><span>恢复默认</span></button>
+        </div>
       </details>
-      <button id="langToggle" type="button" lang="en" aria-label="Switch to English">EN</button><button id="btnShare">寄出</button></div>
+      <button id="btnShare">寄出</button></div>
   </header>
   <main id="stageWrap">
     <canvas id="stage" width="960" height="540" role="img" aria-label="天际来信灯光秀"></canvas>

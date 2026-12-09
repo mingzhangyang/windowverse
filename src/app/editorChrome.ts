@@ -17,6 +17,7 @@ export function wireEditorChrome(): void {
     if (restoreFocus) summary.focus();
   }
   $("btnReset").addEventListener("click", () => closeOptions(true));
+  $("langToggle").addEventListener("click", () => closeOptions(true));
   document.addEventListener("pointerdown", (e) => {
     if (e.target instanceof Node && !options.contains(e.target)) closeOptions(false);
   });
