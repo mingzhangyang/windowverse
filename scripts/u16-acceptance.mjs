@@ -11,6 +11,7 @@
 // contact sheets. Measurement only: no renderer, threshold or art change.
 //
 //   node scripts/u16-acceptance.mjs [--baseline <ref>] [--quick]
+//   node scripts/u16-acceptance.mjs --sweep-only expanded   # expanded U16a structural sweep only
 import { build } from "esbuild";
 import { GlobalFonts, createCanvas, loadImage } from "@napi-rs/canvas";
 import { createHash } from "node:crypto";
@@ -197,7 +198,7 @@ async function fireworkFilm(rt, theme, content, a, lowMotion) {
   const { canvas, engine } = await engineFor(rt, cfg, w, h);
   try {
     const ui = engine.units.findIndex((u) => u.kind === "firework");
-    if (ui < 0) return null;
+    if (ui < 0) return { status: "missing-firework-unit", units: engine.units.map((u) => u.kind) };
     const s = engine.schedule.segments[ui];
     const fps = 60, series = [], flashFrames = [];
     let flashStarts = 0, rocketFrames = 0, prevFlash = false, maxStep = 0, maxStepAt = null;
@@ -230,16 +231,21 @@ async function fireworkFilm(rt, theme, content, a, lowMotion) {
     const under = sb ? [...g.buildingRects.values()].filter((x) => x.x < sb.maxX && x.x + x.w > sb.minX) : [];
     const roofs = under.length ? Math.min(...under.map((x) => x.top)) : Infinity;
     const clearance = sb ? { topPx: (sb.minY - halfDot) * 3, roofPx: (roofs - sb.maxY - halfDot) * 3, sidePx: Math.min(sb.minX, w - sb.maxX) * 3 } : null;
-    let registration = null;
-    if (fw && (plan.pages?.length ?? 1) === 1) {
-      const dots = plan.shells.flatMap((x) => x.dots);
-      if (fw.sparks.length === dots.length) {
-        const err = dots.map((d, i) => Math.hypot((fw.sparks[i].x - d.x) / plan.pitchX, (fw.sparks[i].y - d.y) / plan.pitchY));
-        const ink = dots.map((d, i) => fw.sparks[i].a / d.b);
-        registration = { dots: dots.length, maxError: Math.max(...err), minInk: Math.min(...ink), maxInk: Math.max(...ink) };
-      } else registration = { dots: dots.length, sparks: fw.sparks.length };
+    // Every film gets an explicit registration status. Only single-page,
+    // sky-planned words have one lattice to register to; paginated and
+    // foreground words are "inapplicable" (not measured, never a pass).
+    let registration;
+    const dots = plan.shells.flatMap((x) => x.dots);
+    if ((plan.pages?.length ?? 1) > 1) registration = { status: "inapplicable-paginated", pages: plan.pages.length };
+    else if (plan.foreground) registration = { status: "inapplicable-foreground" };
+    else if (!fw || !dots.length) registration = { status: "failed-no-frame", dots: dots.length };
+    else if (fw.sparks.length !== dots.length) registration = { status: "failed-count-mismatch", dots: dots.length, sparks: fw.sparks.length };
+    else {
+      const err = dots.map((d, i) => Math.hypot((fw.sparks[i].x - d.x) / plan.pitchX, (fw.sparks[i].y - d.y) / plan.pitchY));
+      const ink = dots.map((d, i) => fw.sparks[i].a / d.b);
+      registration = { status: "registered", dots: dots.length, maxError: Math.max(...err), minInk: Math.min(...ink), maxInk: Math.max(...ink) };
     }
-    return { pages: plan.pages?.length ?? 1, foreground: !!plan.foreground, frames: series.length, flashStarts, rocketFrames,
+    return { status: "measured", pages: plan.pages?.length ?? 1, foreground: !!plan.foreground, frames: series.length, flashStarts, rocketFrames,
       flashesPerSecond: flashesPerSecond(series, fps), maxTileStepOutsideFlash: maxStep, maxStepAtMs: maxStepAt, registration, clearance };
   } finally { engine.destroy(); }
 }
@@ -289,7 +295,8 @@ const small = (src, max = 320) => {
   c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
   return c;
 };
-const parts = join(output, "parts");
+// --sweep-only keeps its own scratch directory so it can run beside a full run.
+const parts = join(output, arg("--sweep-only") || arg("--sweep-name") === "expanded" ? "parts-sweep" : "parts");
 const thumbPath = (...k) => join(parts, k.join("--").replace(/[^a-z0-9.-]+/gi, "_") + ".png");
 
 // One theme per process: native canvas memory is released at process exit.
@@ -332,48 +339,94 @@ async function worker(theme, bundles) {
   writeFileSync(join(parts, theme + ".json"), JSON.stringify({ rows, sizes, films, stills }));
 }
 
-// U16a structural sweep (no pixels): many seeds, every layout and aspect,
-// whole-mode segments. Counts glyphs the entry mapper split across a street
-// and what HEAD does with the same segment instead.
-const SWEEP_TEXTS = ["我想你了", "生日快乐呀", "LOVE", "520"];
-async function sweep(bundles) {
+// U16a structural sweep (no pixels). Compares the canonical mapping of
+// every unit (text, kind, fallback, reason and the sorted placement records)
+// plus the generated city, entry vs HEAD, and counts glyphs the entry mapper
+// split across a street. "default": 40 seeds x 4 layouts x 4 aspects x
+// 4 texts at the shipped 16x16 / spacing 2. "expanded": 5 matrix sizes x
+// 4 letter spacings x 12 seeds x 4 layouts x 4 aspects x 4 texts of 4-7
+// glyphs (multi-building runs, where a bridging path could be reached).
+const SWEEPS = {
+  default: { texts: ["我想你了", "生日快乐呀", "LOVE", "520"], seeds: 40, sizes: [16], spacings: [2] },
+  expanded: { texts: ["我好想你呀", "HELLO", "1314520", "晚安♡★"], seeds: 12, sizes: [12, 16, 20, 24, 32], spacings: [0, 1, 2, 4] },
+};
+const canonicalUnits = (engine) => engine.units.map((u) => ({ text: u.text, kind: u.kind, fallback: u.fallback, reason: u.map.reason,
+  placements: u.map.placements.map((p) => `${p.buildingId}:${p.row}:${p.col}:${p.brightness}`).sort() }));
+async function sweep(bundles, name) {
+  const spec = SWEEPS[name];
+  if (!spec) throw Error("unknown sweep " + name);
   const base = await import(pathToFileURL(join(bundles, "base.mjs")).href);
   const head = await import(pathToFileURL(join(bundles, "head.mjs")).href);
   base.setCanvasFactory(createCanvas); head.setCanvasFactory(createCanvas);
   const rows = [];
-  for (let seed = 1; seed <= (quick ? 6 : 40); seed++) for (const layout of ["single-tower", "twin-towers", "continuous-group", "skyline"])
-    for (const a of ASPECTS) for (const text of SWEEP_TEXTS) {
-      const side = async (rt) => {
-        const cfg = { ...configFor(rt, "midnight-gold", { text, mode: "whole" }, a.aspect), seed, city: { layout, buildingCount: 18 } };
-        const e = new rt.CityLightEngineImpl();
-        try {
-          await e.load(cfg);
-          return e.units.map((u) => { const inks = inkPerGlyph(e, u); const complete = u.map.placements.length === inks.reduce((x, y) => x + y, 0);
-            return { text: u.text, fallback: u.fallback, complete, split: complete ? glyphsAcrossStreets(u, inks) : null }; });
-        } finally { e.destroy(); }
-      };
-      const b = await side(base), h = await side(head);
-      rows.push({ seed, layout, aspect: a.aspect, text, base: b, head: h });
-    }
-  const whole = (units) => units.length === 1;
-  const summary = {
-    configs: rows.length,
-    baseSplitConfigs: rows.filter((r) => r.base.some((u) => u.split > 0)).length,
-    baseSplitGlyphs: rows.reduce((n, r) => n + r.base.reduce((m, u) => m + (u.split ?? 0), 0), 0),
-    headSplitGlyphs: rows.reduce((n, r) => n + r.head.reduce((m, u) => m + (u.split ?? 0), 0), 0),
-    incompleteBase: rows.filter((r) => r.base.some((u) => !u.complete)).length,
-    incompleteHead: rows.filter((r) => r.head.some((u) => !u.complete)).length,
-    changed: rows.filter((r) => JSON.stringify(r.base.map((u) => u.text)) !== JSON.stringify(r.head.map((u) => u.text))).length,
-    baseWholeHeadPerChar: rows.filter((r) => whole(r.base) && !whole(r.head)).length,
-    baseWholeHeadPerCharWithoutSplit: rows.filter((r) => whole(r.base) && !whole(r.head) && !r.base.some((u) => u.split > 0)).length,
-    basePerCharHeadWhole: rows.filter((r) => !whole(r.base) && whole(r.head)).length,
-  };
-  writeFileSync(join(parts, "sweep.json"), JSON.stringify({ summary, rows }));
+  const tally = { configs: 0, loadErrors: 0, changedMapping: 0, changedCity: 0, changedUnits: 0, baseSplitConfigs: 0, baseSplitGlyphs: 0,
+    headSplitGlyphs: 0, incompleteBase: 0, incompleteHead: 0, baseWholeHeadPerChar: 0, basePerCharHeadWhole: 0 };
+  for (const size of spec.sizes) for (const spacing of spec.spacings)
+    for (let seed = 1; seed <= (quick ? Math.min(3, spec.seeds) : spec.seeds); seed++) for (const layout of ["single-tower", "twin-towers", "continuous-group", "skyline"])
+      for (const a of ASPECTS) for (const text of spec.texts) {
+        const side = async (rt) => {
+          const c = configFor(rt, "midnight-gold", { text, mode: "whole" }, a.aspect);
+          const cfg = { ...c, seed, city: { layout, buildingCount: 18 }, typography: { ...c.typography, matrixSize: size, letterSpacing: spacing } };
+          const e = new rt.CityLightEngineImpl();
+          try {
+            await e.load(cfg);
+            const units = e.units.map((u) => { const inks = inkPerGlyph(e, u); const complete = u.map.placements.length === inks.reduce((x, y) => x + y, 0);
+              return { text: u.text, complete, split: complete ? glyphsAcrossStreets(u, inks) : null }; });
+            return { units, mapping: digest(JSON.stringify(canonicalUnits(e))), city: digest(JSON.stringify(e.city)) };
+          } finally { e.destroy(); }
+        };
+        let b, h;
+        try { b = await side(base); h = await side(head); } catch (err) { tally.loadErrors++; rows.push({ size, spacing, seed, layout, aspect: a.aspect, text, error: String(err) }); continue; }
+        tally.configs++;
+        const bs = b.units.reduce((m, u) => m + (u.split ?? 0), 0), hs = h.units.reduce((m, u) => m + (u.split ?? 0), 0);
+        tally.baseSplitGlyphs += bs; tally.headSplitGlyphs += hs; if (bs) tally.baseSplitConfigs++;
+        if (b.units.some((u) => !u.complete)) tally.incompleteBase++;
+        if (h.units.some((u) => !u.complete)) tally.incompleteHead++;
+        if (b.mapping !== h.mapping) tally.changedMapping++;
+        if (b.city !== h.city) tally.changedCity++;
+        if (JSON.stringify(b.units.map((u) => u.text)) !== JSON.stringify(h.units.map((u) => u.text))) tally.changedUnits++;
+        if (b.units.length === 1 && h.units.length > 1) tally.baseWholeHeadPerChar++;
+        if (b.units.length > 1 && h.units.length === 1) tally.basePerCharHeadWhole++;
+        rows.push({ size, spacing, seed, layout, aspect: a.aspect, text,
+          base: { mapping: b.mapping, city: b.city, splitGlyphs: bs, units: b.units.length },
+          head: { mapping: h.mapping, city: h.city, splitGlyphs: hs, units: h.units.length } });
+      }
+  writeFileSync(join(parts, `sweep-${name}.json`), JSON.stringify({ name, spec, summary: tally, rows }));
+}
+
+// Firework evidence with explicit denominators. A missing film or a target
+// spark count mismatch is a failure, never a zero that looks like a pass.
+function fireworkSummary(films) {
+  const out = { expected: films.length, perSide: {}, failures: [] };
+  const name = (f) => `${f.theme}|${f.aspect}|${f.lowMotion ? "reduced" : "normal"}`;
+  for (const side of ["base", "head"]) {
+    const measured = films.filter((f) => f[side]?.status === "measured");
+    for (const f of films) if (f[side]?.status !== "measured") out.failures.push({ side, film: name(f), status: f[side]?.status ?? "absent" });
+    const normal = measured.filter((f) => !f.lowMotion), reduced = measured.filter((f) => f.lowMotion);
+    const regs = measured.map((f) => f[side].registration);
+    const byStatus = regs.reduce((o, r) => (o[r.status] = (o[r.status] ?? 0) + 1, o), {});
+    for (const f of measured) if (f[side].registration.status.startsWith("failed")) out.failures.push({ side, film: name(f), status: f[side].registration.status, detail: f[side].registration });
+    const ok = regs.filter((r) => r.status === "registered");
+    const max = (v) => (v.length ? Math.max(...v) : null), min = (v) => (v.length ? Math.min(...v) : null);
+    const clear = normal.map((f) => f[side].clearance).filter(Boolean);
+    out.perSide[side] = {
+      measured: { normal: normal.length, reduced: reduced.length, of: films.length },
+      maxFlashesPerSecond: { value: max(measured.map((f) => f[side].flashesPerSecond)), films: measured.length },
+      normalFlashStarts: { value: normal.reduce((n, f) => n + f[side].flashStarts, 0), films: normal.length },
+      reducedMotionFlashStarts: { value: reduced.reduce((n, f) => n + f[side].flashStarts, 0), films: reduced.length },
+      reducedMotionRocketFrames: { value: reduced.reduce((n, f) => n + f[side].rocketFrames, 0), films: reduced.length },
+      maxTileStepOutsideFlash: { value: max(normal.map((f) => f[side].maxTileStepOutsideFlash)), films: normal.length },
+      registration: { byStatus, registeredFilms: ok.length, of: measured.length, dots: ok.reduce((n, r) => n + r.dots, 0),
+        maxError: max(ok.map((r) => r.maxError)), minInk: min(ok.map((r) => r.minInk)), maxInk: max(ok.map((r) => r.maxInk)) },
+      clearance: { films: clear.length, minTopPx: min(clear.map((c) => c.topPx)), minRoofPx: min(clear.map((c) => c.roofPx)), minSidePx: min(clear.map((c) => c.sidePx)) },
+    };
+  }
+  return out;
 }
 
 const workerTheme = arg("--worker");
 if (workerTheme === "sweep") {
-  await sweep(arg("--bundles"));
+  await sweep(arg("--bundles"), arg("--sweep-name"));
 } else if (workerTheme) {
   await worker(workerTheme, arg("--bundles"));
 } else try {
@@ -383,13 +436,23 @@ if (workerTheme === "sweep") {
   symlinkSync(join(root, "node_modules"), join(baseRoot, "node_modules"), "dir");
   await bundle(baseRoot, join(tmp, "base.mjs"));
   await bundle(root, join(tmp, "head.mjs"));
+  const runSweep = (name) => {
+    execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--sweep-name", name, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
+    const r = JSON.parse(readFileSync(join(parts, `sweep-${name}.json`), "utf8"));
+    console.log(`done: sweep ${name}`, JSON.stringify(r.summary));
+    return r;
+  };
+  if (arg("--sweep-only")) {
+    // Structural sweep only, e.g. --sweep-only expanded (about 12 minutes).
+    const r = runSweep(arg("--sweep-only"));
+    writeFileSync(join(output, `u16-sweep-${arg("--sweep-only")}.json`), JSON.stringify({ baseSha, headSha, ...r }, null, 2) + "\n");
+    if (r.summary.loadErrors || r.summary.headSplitGlyphs || r.summary.incompleteHead) process.exitCode = 1;
+  } else {
   for (const theme of themes) {
     execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", theme, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
     console.log("done:", theme);
   }
-  execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
-  const sweepResult = JSON.parse(readFileSync(join(parts, "sweep.json"), "utf8"));
-  console.log("done: sweep", JSON.stringify(sweepResult.summary));
+  const sweepResult = runSweep("default");
   const loaded = themes.map((t) => JSON.parse(readFileSync(join(parts, t + ".json"), "utf8")));
   const rows = loaded.flatMap((p) => p.rows), sizes = loaded.flatMap((p) => p.sizes), films = loaded.flatMap((p) => p.films);
   const img = (...k) => loadImage(readFileSync(thumbPath(...k)));
@@ -444,22 +507,16 @@ if (workerTheme === "sweep") {
       meanCenterRatio: (() => { const d = rows.filter((r) => r.separation.status === "compared" && r.base.textCenterMean).map((r) => r.head.textCenterMean / r.base.textCenterMean); return d.length ? { mean: d.reduce((s, v) => s + v, 0) / d.length, min: Math.min(...d) } : null; })(),
     },
     sizes,
-    fireworks: {
-      films: films.length,
-      maxFlashesPerSecond: { base: Math.max(...films.map((f) => f.base?.flashesPerSecond ?? 0)), head: Math.max(...films.map((f) => f.head?.flashesPerSecond ?? 0)) },
-      reducedMotionFlashStarts: { base: films.filter((f) => f.lowMotion).reduce((s, f) => s + (f.base?.flashStarts ?? 0), 0), head: films.filter((f) => f.lowMotion).reduce((s, f) => s + (f.head?.flashStarts ?? 0), 0) },
-      reducedMotionRocketFrames: { base: films.filter((f) => f.lowMotion).reduce((s, f) => s + (f.base?.rocketFrames ?? 0), 0), head: films.filter((f) => f.lowMotion).reduce((s, f) => s + (f.head?.rocketFrames ?? 0), 0) },
-      normalFlashStarts: { base: films.filter((f) => !f.lowMotion).reduce((s, f) => s + (f.base?.flashStarts ?? 0), 0), head: films.filter((f) => !f.lowMotion).reduce((s, f) => s + (f.head?.flashStarts ?? 0), 0) },
-      maxTileStepOutsideFlash: { base: Math.max(...films.filter((f) => !f.lowMotion).map((f) => f.base?.maxTileStepOutsideFlash ?? 0)), head: Math.max(...films.filter((f) => !f.lowMotion).map((f) => f.head?.maxTileStepOutsideFlash ?? 0)) },
-    },
+    fireworks: fireworkSummary(films),
   };
-  const reg = (side) => films.filter((f) => !f.lowMotion && f[side]?.registration?.maxError != null).map((f) => f[side].registration);
-  const clear = films.filter((f) => !f.lowMotion && f.head?.clearance).map((f) => f.head.clearance);
-  summary.fireworks.clearanceHead = { minTopPx: Math.min(...clear.map((c) => c.topPx)), minRoofPx: Math.min(...clear.map((c) => c.roofPx)), minSidePx: Math.min(...clear.map((c) => c.sidePx)) };
-  summary.fireworks.registration = Object.fromEntries(["base", "head"].map((k) => { const r = reg(k); return [k, r.length ? { films: r.length, maxError: Math.max(...r.map((x) => x.maxError)), minInk: Math.min(...r.map((x) => x.minInk)), maxInk: Math.max(...r.map((x) => x.maxInk)) } : null]; }));
   summary.wholeGlyphSweep = sweepResult.summary;
   writeFileSync(join(output, "u16-acceptance.json"), JSON.stringify({ baseSha, headSha, fontFiles, summary, rows, films, sweep: sweepResult.rows }, null, 2) + "\n");
   console.log(JSON.stringify({ baseSha, headSha, summary }, null, 2));
+  const fail = summary.fireworks.failures.length || summary.staticUnits.incompleteHead || summary.separation.failed.length ||
+    summary.determinism.seek < summary.cases || summary.determinism.instance < summary.cases || summary.determinism.export < summary.cases ||
+    summary.wholeGlyphSweep.loadErrors || summary.wholeGlyphSweep.headSplitGlyphs;
+  if (fail) { console.error("U16 acceptance: FAILED (see summary.fireworks.failures and the counts above)"); process.exitCode = 1; }
+  }
 } finally {
   try { git("worktree", "remove", "--force", baseRoot); } catch { /* already gone */ }
   rmSync(tmp, { recursive: true, force: true });
