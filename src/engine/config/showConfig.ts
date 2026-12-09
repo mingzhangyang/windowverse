@@ -8,13 +8,13 @@ import {WEATHER_KINDS} from "../renderer/weather";
 import {CAMERA_MODES} from "../renderer/camera";
 export const SCHEMA_VERSION=1; export const RENDERER_VERSION="0.4.18"; export const GLYPH_VERSION="embedded-16-v1";
 export type PlaybackMode="per-char"|"whole"|"per-word"|"per-line"|"scroll";
-export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir";
+export type ThemeId="midnight-gold"|"neon-future"|"moonlit-city"|"winter-letter"|"harbor-lights"|"minimal-noir"|"painted-night";
 export interface Scene{text:string;durationMs?:number;enter?:string;hold?:string;exit?:string}
 export interface PlaybackConfig{mode:PlaybackMode;loop:boolean;enterMs:number;holdMs:number;exitMs:number;speed?:number;preset?:string;enter?:string;hold?:string;exit?:string;segmentSeparator?:string;scrollDirection?:string;lowMotion?:boolean;/** U7: "word" lights Latin words whole (fireworks past 8 letters); absent or "letter" = letter by letter, as every pre-U7 show */latinUnits?:LatinUnits}
 export interface ShowConfig{schemaVersion:number;rendererVersion:string;glyphVersion:string;seed:number;title:string;scenes:Scene[];theme:ThemeId;city:{layout:string;buildingCount:number};typography:{matrixSize:number;letterSpacing:number;lineSpacing:number};lighting:{brightness:number;glow:number;ambient:number};weather:{kind:string;intensity:number};camera:{mode:string};playback:PlaybackConfig;aspectRatio:string;textColor?:string;glyphSnapshots?:GlyphSnapshot[]}
 export function createDefaultShowConfig():ShowConfig{return{schemaVersion:SCHEMA_VERSION,rendererVersion:RENDERER_VERSION,glyphVersion:GLYPH_VERSION,seed:20261129,title:"我想你了",scenes:[{text:"我想你了♡"}],theme:"midnight-gold",city:{layout:"skyline",buildingCount:18},typography:{matrixSize:16,letterSpacing:2,lineSpacing:2},lighting:{brightness:1,glow:0.8,ambient:0.35},weather:{kind:"auto",intensity:0},camera:{mode:"auto"},playback:{mode:"scroll",loop:true,enterMs:900,holdMs:1400,exitMs:700,speed:1,preset:"romantic-letter",enter:"random-converge",hold:"breathe",exit:"fade",segmentSeparator:"",scrollDirection:"rtl",lowMotion:false},aspectRatio:"16:9"}}
 export const LIMITS={textLength:500,scenes:32,matrixSize:48,buildingCount:64,titleLength:80,phaseMs:60000,timelineMs:600000};
-const themes=["midnight-gold","neon-future","moonlit-city","winter-letter","harbor-lights","minimal-noir"];
+const themes=["midnight-gold","neon-future","moonlit-city","winter-letter","harbor-lights","minimal-noir","painted-night"];
 const modes=["per-char","whole","per-word","per-line","scroll"];
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 const integer=(v:unknown,min:number,max:number):v is number=>typeof v==="number"&&Number.isInteger(v)&&v>=min&&v<=max;

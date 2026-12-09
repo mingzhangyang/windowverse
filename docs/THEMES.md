@@ -8,7 +8,7 @@ themes run on the same engine; switching a theme only changes data in
 in the renderer — static/structure caches rebuild once per switch, glow
 sprites are bounded and shared).
 
-## The six themes
+## The seven themes
 
 | Theme | Sky | Text | Ambient | Water (band / refl / squash) | Weather default | Camera default | Preset | Post (bloom / vig / grain) |
 |---|---|---|---|---|---|---|---|---|
@@ -18,6 +18,7 @@ sprites are bounded and shared).
 | `winter-letter` 雪夜来信 | **dusk** (rose horizon `#57404a`), small moon | `#ffd9a0` hearth warm | warm residential ×1.15 | 0.24 / 0.40 / 0.50 | **snow 0.8** | slow-zoom-out ×0.7 | poetic-night | 0.75 / 0.38 / 0.05 |
 | `harbor-lights` 海港灯火 | deep-night, moon left | `#ffdf9e` harbor gold | mixed warm/blue/pink ×1.0 | **0.34 / 0.60 / 0.62** | clear | pan ×0.8 | city-awakens | 0.95 / 0.30 / 0.04 |
 | `minimal-noir` 极简黑夜 | pure black, no moon/clouds | `#ffffff` white | grey ×0.45 | 0.18 / 0.30 / 0.50 | clear | fixed | silent-memorial | 0.35 / 0.55 / 0.03 |
+| `painted-night` 夜色油画 | **teal dusk**, brushwork + gold flecks, no moon | `#ffd27a` lamp gold | amber ×1.1 | 0.26 / 0.54 / 0.50 (wet cobblestones) | clear | pan ×0.6 | starlight-blessing | 0.92 / 0.42 / 0.06 |
 
 Distinctness is structural, not just hue: noir flattens buildings to
 silhouettes (`silhouette: true` — facade gradients, mullions and sheen are
@@ -114,3 +115,28 @@ Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`)
 | Minimal Noir | silhouette, unchanged | silhouette | none |
 
 Stone and metal walls in every theme except Noir are graded toward the sky's hue and a night value (`stone.cool`, `stone.darken`) with a warm street bounce at the foot (`stone.bounce`).
+
+## Painted Night (夜色油画)
+
+The seventh theme is an oil-painting evening in an old town: a teal-blue
+sky and stucco walls, amber windows, bare plane trees holding their last
+gold leaves, and a square of wet cobblestones that carries the lamps'
+reflections. It is the only theme whose finish is painterly rather than
+photographic. All of it lives in `src/engine/renderer/paintedNight.ts` and
+is decoration only:
+
+| Element | Where | Guard |
+| --- | --- | --- |
+| Sky brushwork: short dabs along a smooth seeded flow field, plus gold / pale-green flecks | static layer, after the celestial pass, before the distant skyline | baked once per (seed, size, theme) |
+| Wet cobblestones: rows of stones shrinking toward the horizon, a few warmed by the lamps | static layer, over the water base | reflections are still drawn per frame on top |
+| Wall brushwork: mostly vertical dabs, warm near the street | structure cache, `source-atop` (bodies only) | under every lit window, so glyph colour and brightness are unchanged |
+| Bare trees: recursive branches, gold leaf dabs at the twig tips | foreground cache (replaces the leafy crown) | clipped to the space outside the message's keep-clear span plus a parallax margin; none on compact stages |
+| Falling leaves | per frame, quality 0 (replaces the blue motes) | closed-form in time (seekable); skipped inside the live text bounds |
+
+The city reuses Winter Letter's old-town houses (`planWinterHouse`, on its
+own `painted-night` seed stream) and paints their roofs without snow, with
+a warm lamp-lit eave line instead. Message towers and the city are stucco
+(`concrete`), graded strongly toward the sky's teal (`stone.cool` 0.45)
+while the materials stay inside the U14f night-value guard (top luma ≤ 58,
+bottom ≤ 32) so lit text keeps its separation. Chrome accent `#f2b866`;
+sound root F major.

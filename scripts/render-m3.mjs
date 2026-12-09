@@ -51,7 +51,7 @@ async function renderFrame(cfgPatch, t, file, label) {
   eng.destroy();
 }
 
-const THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"];
+const THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night"];
 for (const theme of THEMES) {
   // camera "auto" + weather "auto": the theme's own defaults drive the look
   await renderFrame({ theme, camera: { mode: "auto" }, weather: { kind: "auto", intensity: 0 } }, 1600, `m3-preview-${theme}.png`, `hold of 我`);

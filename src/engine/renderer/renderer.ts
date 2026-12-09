@@ -34,6 +34,7 @@ import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
 export { airRgb } from "./architecturePainter";
 import { planForeground, type ForegroundPlan } from "./foreground";
+import { PAINTED_THEME, paintBrushSky, paintCobbles, planPaintedTrees, paintPaintedTrees, drawFallingLeaves } from "./paintedNight";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -411,6 +412,7 @@ export class CanvasRenderer {
     // U14b: atmospheric field and celestial pass share the existing static cache.
     paintAtmosphericSky(s, city.seed, W, H, horizon, theme, art);
     paintCelestial(s, city.seed, W, H, horizon, theme);
+    if (theme.id === PAINTED_THEME) paintBrushSky(s, city.seed, W, H, horizon);
     // U14a: compose two receding decorative tiers and horizon mist in the static cache.
     paintCinematicDepth(s, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art);
     // water base (layer 6 base; reflections are drawn per frame)
@@ -419,6 +421,7 @@ export class CanvasRenderer {
     water.addColorStop(1, theme.water.bottom);
     s.fillStyle = water;
     s.fillRect(0, horizon, W, H - horizon);
+    if (theme.id === PAINTED_THEME) paintCobbles(s, city.seed, W, H, horizon);
     return sc;
   }
 
@@ -669,7 +672,15 @@ export class CanvasRenderer {
         ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
       }
       // Leave negative space quiet; explicit weather remains supported.
-      if (theme.id !== "minimal-noir") {
+      if (theme.id === PAINTED_THEME) {
+        // Text bounds are facade space; the leaves are drawn in screen space.
+        const tb = this.textBounds(frame);
+        const lt = layerTransform(effective, PARALLAX.display, W, H);
+        const sx = (x: number) => W / 2 + lt.tx + (x - W / 2) * lt.s;
+        const sy = (y: number) => horizon + lt.ty + (y - horizon) * lt.s;
+        drawFallingLeaves(ctx, city.seed, W, H, timeMs,
+          tb ? { minX: sx(tb.minX), maxX: sx(tb.maxX), minY: sy(tb.minY), maxY: sy(tb.maxY) } : null);
+      } else if (theme.id !== "minimal-noir") {
         ctx.fillStyle = "rgba(200,220,255,0.16)";
         for (let i = 0; i < 22; i++) {
           const px = ((i * 173 + Math.floor(timeMs / 60) * (1 + (i % 3))) % (W + 40)) - 20;
@@ -1333,13 +1344,16 @@ export class CanvasRenderer {
     const plan = planForeground(city.seed, this.foregroundScreenRects(city), W, H,
       Number.isFinite(min) ? { min, max } : null, theme.silhouette || geom.compact);
     const ext = Math.max(40, W * 0.08);
+    const trees = theme.id === PAINTED_THEME && !geom.compact
+      ? planPaintedTrees(city.seed, W, H, plan.shoreTop, plan.keepClear) : null;
     const x0 = Math.floor(-ext);
-    const y0 = Math.floor(plan.top - H * 0.04);
+    const y0 = Math.floor(Math.min(plan.top, trees?.top ?? Infinity) - H * 0.04);
     const cw = Math.ceil(W + ext * 2);
     const ch = Math.ceil(H + Math.max(40, H * 0.08) - y0);
     const canvas = createCanvas(cw, ch);
     const c = canvas.getContext("2d");
     c.translate(-x0, -y0);
+    if (trees) paintPaintedTrees(c, trees, W, H, ext, theme.foreground.fill);
     this.paintForeground(c, plan, W, H, theme, ext);
     this.foregroundCache = { key, canvas, x0, y0, plan };
     return this.foregroundCache;
@@ -1368,7 +1382,8 @@ export class CanvasRenderer {
     }
     // trees and the low boathouse
     c.fillStyle = theme.foreground.fill;
-    for (const tr of plan.trees) {
+    // Painted Night draws its own bare trees instead of the leafy crown.
+    for (const tr of theme.id === PAINTED_THEME ? [] : plan.trees) {
       c.fillRect(tr.x - line, tr.trunkTop - H * 0.01, line * 2, shoreTop - tr.trunkTop + H * 0.012);
       c.beginPath();
       for (const [px, py, pr] of tr.puffs) {

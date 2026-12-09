@@ -19,6 +19,7 @@ export const DEPTH_PROFILES: Readonly<Record<Theme["id"], DepthProfile>> = {
   "winter-letter": { far: 1.18, near: 0.90, focus: 0.42, valley: 0.20, mist: 0.23 },
   "harbor-lights": { far: 1.12, near: 0.82, focus: 0.55, valley: 0.32, mist: 0.20 },
   "minimal-noir": { far: 1.05, near: 0.90, focus: 0.50, valley: 0.23, mist: 0.12 },
+  "painted-night": { far: 1.10, near: 0.88, focus: 0.50, valley: 0.26, mist: 0.21 },
 };
 
 export function distantHeight(b: DistantBuilding, profile: DepthProfile, aspect: number): number {

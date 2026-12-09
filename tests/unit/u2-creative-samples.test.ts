@@ -10,7 +10,7 @@ import { THEME_MOODS, PRESET_MOODS } from "../../src/app/creativeCopy";
 import { renderThemeCovers, MAX_THEME_COVER_BYTES } from "../../build/themeCovers";
 
 describe("U2 creative samples", () => {
-  it("all six themes and eight presets have bilingual descriptions and valid deterministic samples", () => {
+  it("all seven themes and eight presets have bilingual descriptions and valid deterministic samples", () => {
     for (const theme of THEMES) {
       const choice = themeSampleChoice(theme.id);
       const a = sampleConfig(choice), b = sampleConfig(choice);
@@ -79,9 +79,9 @@ describe("U2 creative samples", () => {
       expect(engine.durationMs).toBeLessThanOrEqual(8000);
     } finally { engine.destroy(); }
   });
-  it("renders six distinct bounded JPEGs using the actual engine", async () => {
+  it("renders seven distinct bounded JPEGs using the actual engine", async () => {
     const covers = await renderThemeCovers();
-    expect(covers.size).toBe(6);
+    expect(covers.size).toBe(7);
     const signatures = new Set<string>();
     for (const [id, bytes] of covers) {
       expect(bytes.length, id).toBeGreaterThan(1000);
@@ -90,6 +90,6 @@ describe("U2 creative samples", () => {
       // Different themes must not accidentally emit the same encoded cover.
       signatures.add(Array.from(bytes).join(","));
     }
-    expect(signatures.size).toBe(6);
+    expect(signatures.size).toBe(7);
   }, 60_000);
 });

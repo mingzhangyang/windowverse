@@ -6,6 +6,7 @@ import type { SceneGeom } from "./sceneGeometry";
 import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
+import { paintWallBrushwork, PAINTED_THEME } from "./paintedNight";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
@@ -60,6 +61,7 @@ export class ArchitecturePainter {
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";
+    const painted = theme.id === PAINTED_THEME;
     const harbor = theme.id === "harbor-lights";
     const moonlit = theme.id === "moonlit-city";
     const neon = theme.id === "neon-future";
@@ -213,8 +215,8 @@ export class ArchitecturePainter {
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
-      if (winter && b.winterRoof) {
-        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot);
+      if ((winter || painted) && b.winterRoof) {
+        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot, !painted);
       } else if (harbor && b.harborRoof) {
         paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, crownFoot);
       } else if (moonlit && b.moonlitRoof) {
@@ -399,6 +401,8 @@ export class ArchitecturePainter {
       s.fillRect(bx - hairline, horizon - hairline, bw + sideW + hairline * 2, hairline * 2);
       bIndex++;
     }
+    // Painted Night: brushwork on the bodies, under every lit window.
+    if (painted) paintWallBrushwork(s, city.seed, W, H, horizon);
     return sc;
   }
 

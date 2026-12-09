@@ -139,6 +139,7 @@ export const WEATHER_STYLES: Readonly<Record<ThemeId, WeatherStyle>> = {
   "winter-letter": { pace: .80, wind: .82, opacity: .93 },
   "harbor-lights": { pace: 1.04, wind: 1.18, opacity: .94 },
   "minimal-noir": { pace: .75, wind: .75, opacity: .70 },
+  "painted-night": { pace: .82, wind: .80, opacity: .90 },
 };
 
 /** Rain affects the same wave field in all reflection/emission passes. */

@@ -13,9 +13,9 @@ function fingerprint(bytes: Uint8ClampedArray): number {
 }
 
 describe("U3 cinematic art direction", () => {
-  it("uses six distinct, bounded, aspect-relative and seeded two-tier skylines", () => {
+  it("uses seven distinct, bounded, aspect-relative and seeded two-tier skylines", () => {
     expect(Object.keys(ART_DIRECTION).sort()).toEqual(THEMES.map(t => t.id).sort());
-    expect(new Set(THEMES.map(t => JSON.stringify(ART_DIRECTION[t.id]))).size).toBe(6);
+    expect(new Set(THEMES.map(t => JSON.stringify(ART_DIRECTION[t.id]))).size).toBe(7);
     for (const theme of THEMES) {
       const art = ART_DIRECTION[theme.id];
       for (const aspect of [9 / 16, 4 / 5, 1, 16 / 9, 4, 1000]) {
@@ -44,7 +44,7 @@ describe("U3 cinematic art direction", () => {
     }
   });
 
-  it("renders all six themes at landscape and portrait sizes, with stable pixels on seek and cached layers", async () => {
+  it("renders all seven themes at landscape and portrait sizes, with stable pixels on seek and cached layers", async () => {
     const previous = getCanvasFactory();
     setCanvasFactory((w, h) => createCanvas(w, h));
     try {

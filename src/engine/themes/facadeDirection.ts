@@ -99,4 +99,11 @@ export const FACADE_DIRECTION: Record<ThemeId, FacadeDirection> = {
     stone: { cool: 0, darken: 0, bounce: 0 },
     crown: { rgb: "0,0,0", amount: 0, city: 0 },
   },
+  "painted-night": {
+    // Old-town stucco walls, painted in the night's own teal, warm at the foot.
+    displayMaterial: "concrete", cityMaterial: "concrete",
+    glass: { ...NIGHT_GLASS, coats: ["24,84,98", "30,70,92"], coatMix: 0.3, frameRgb: "176,214,212", frameAlpha: 0.12 },
+    stone: { cool: 0.45, darken: 0.22, bounce: 0.22 },
+    crown: { rgb: "240,170,90", amount: 0.2, city: 0.55 },
+  },
 };

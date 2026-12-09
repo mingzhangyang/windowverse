@@ -4,7 +4,7 @@ import type { WinterRoof } from "../city/winterArchitecture";
  * grid. A dark slate slope and muted snow cap, not a glowing outline. */
 export function paintWinterRoof(
   ctx: CanvasRenderingContext2D, x: number, top: number, w: number, scaleY: number,
-  roof: WinterRoof, wallTop: string, wallBottom: string,
+  roof: WinterRoof, wallTop: string, wallBottom: string, snow = true,
 ): void {
   const rise = roof.rise * scaleY;
   if (rise <= 0 || w <= 0) return;
@@ -31,15 +31,22 @@ export function paintWinterRoof(
   ctx.lineTo(x + w * 0.56, top);
   ctx.closePath();
   ctx.fill();
-  const snow = rise * 0.19;
+  // Painted Night reuses the old-town roofs without snow: a warm lamp-lit
+  // eave line instead of the snow cap.
+  if (!snow) {
+    ctx.fillStyle = "rgba(226,160,86,0.22)";
+    ctx.fillRect(x, top - Math.max(0.6, rise * 0.05), w, Math.max(0.6, rise * 0.05));
+    return;
+  }
+  const cap = rise * 0.19;
   ctx.fillStyle = "rgba(183,197,215,0.62)";
   ctx.beginPath();
   ctx.moveTo(x, top);
   ctx.lineTo(lx, y);
   ctx.lineTo(rx, y);
   ctx.lineTo(x + w, top);
-  ctx.lineTo(rx, y + snow * 0.72);
-  ctx.lineTo(lx, y + snow);
+  ctx.lineTo(rx, y + cap * 0.72);
+  ctx.lineTo(lx, y + cap);
   ctx.closePath();
   ctx.fill();
 }
