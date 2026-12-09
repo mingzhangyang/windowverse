@@ -280,3 +280,15 @@ Chromium production build: editor 1440×900 ≈ 39 fps on both main and U12
 (this container's software GPU); phone 390×844 and the recipient `#p=`
 page ≈ 60 fps on both; no console errors.
 
+
+## Facade clarity (renderer 0.4.18)
+
+The towers looked grey and soft: concrete message towers lifted to ≈RGB(78,72,70) against a (6,13,28) sky, light-tinted panes brighter than their wall, speckle grain magnified into sandpaper, and a stage drawn at ~1.73× then stretched by the browser. Five passes, all inside the existing caches (no new per-frame work):
+
+1. **Resolution and pixel grid.** `MAX_CANVAS_PIXELS` doubled (see *Canvas sizing*). `computeSceneGeometry` puts tower edges on whole pixels; panes of at least `PANE_SNAP_MIN` (4 px) snap with one uniform size per tower (the gaps absorb the rounding), smaller panes keep exact geometry so dense glyphs and text extents at cover sizes are unchanged. Stage-size hairlines are whole pixels. A supersampled structure cache for camera zoom was considered and rejected: bilinear resampling at zoom 1.00–1.07 costs about the same one-pixel edge as vector antialiasing, not worth 2.25× cache memory.
+2. **Light around letters** (see *Window light & bloom*): a dedicated pane-halo sprite with the energy held near the pane, ~40% less wall spill, ~15% weaker water reflections.
+3. **Night glass** (`renderer/glassPainter.ts`). Glass has no colour of its own at night: the shaft is a dark mirror of the sky (deep at the top, the far shore at the foot), tinted by a per-tower coating; it shows reflected towers opposite and the moon streak, both shifted a little at every floor (no two panes are flat); vision panes are darker than the frame; mullions and transoms sit in the snapped pane gaps; a cool rim marks the lit corner. On message towers reflections are faint and there are no reflected or interior lights, which could be mistaken for letter cells.
+4. **Night stone and metal.** `gradeStone` pulls the light's colours toward the sky's hue and a night value (applied to the colours, so wall, side face and crown stay one material); a warm street bounce rises from each wall's foot; a cool rim marks the corner facing the key light. Windows in stone are recesses — darker than the wall, with a lintel shadow above and a faint lit sill below on panes ≥ 4 px. Grain speckle is faint (concrete 0.32 → 0.12, glass/metal 0.14 → 0.06), concrete mottling stronger, stains fade across their column instead of starting at a hard edge.
+5. **Floodlit crowns.** Every crown tier is lit from below: its foot takes the theme's crown light and fades to the dark tip, so tops separate from the sky. Geometry and firework envelopes are unchanged.
+
+What each theme builds with, and its glass, stone and crown light, is data in `themes/facadeDirection.ts` (`FACADE_DIRECTION`). Before/after, real engine, 1600×900, quality 0: [facade-clarity-before-after.jpg](assets/art-of-light/facade-clarity-before-after.jpg).

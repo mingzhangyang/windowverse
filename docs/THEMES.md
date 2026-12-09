@@ -99,3 +99,18 @@ and `wallSpill` (warm light on the tower around lit text: 0.14 noir to
 ## U10 chrome accent
 
 Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`), applied to the editor and recipient chrome — not to the artwork: midnight-gold `#e5c38c`, neon-future `#7ee8f2`, moonlit-city `#c3cff0`, winter-letter `#d8e4f0` (cool white, against the theme's warm text), harbor-lights `#f0b878`, minimal-noir `#e4e4e6`. The stage backdrop takes the theme's `haze.rgb` at 7% and the canvas background its `sky.top`. Sound (optional, `src/app/sound.ts`) keys each theme to a pentatonic root: D, A minor, E, G, C, B minor.
+
+## Facade direction (renderer 0.4.18)
+
+`FACADE_DIRECTION` (`src/engine/themes/facadeDirection.ts`) decides what each theme is built from. Message towers are glass where the theme is a modern skyline; the other themes keep a material that carries their identity.
+
+| Theme | Message towers | Rest of the city | Crown light |
+| --- | --- | --- | --- |
+| Midnight Gold | glass (blue / indigo coatings, champagne mullions) | dark Art Deco stone | gold, strongest of all themes |
+| Neon Future | glass (teal / violet coatings) | city mix | cyan |
+| Moonlit City | glass, value 0.8 so the silver-white message keeps contrast | city mix | silver |
+| Winter Letter | warm stone (residential) | city mix | warm |
+| Harbor Lights | glass (sea-green coatings) | city mix | warm harbour gold |
+| Minimal Noir | silhouette, unchanged | silhouette | none |
+
+Stone and metal walls in every theme except Noir are graded toward the sky's hue and a night value (`stone.cool`, `stone.darken`) with a warm street bounce at the foot (`stone.bounce`).
