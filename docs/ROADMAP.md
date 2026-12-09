@@ -30,7 +30,7 @@ Planned, not implemented. Full design charter, illustrated reference boards, dep
 - [ ] U13 Architecture — independent city identities and architecture.
 - [ ] U14 Cinematography — layered scenes, lighting and water.
 - [ ] U15 Immersion — artwork-first desktop and mobile studio; [implementation candidate and acceptance](milestones/U15-IMMERSION.md).
-- [ ] U16 Light Typography — legible, expressive window and firework typography; [U16a layout and symbol candidate](milestones/U16A-LIGHT-TYPOGRAPHY.md), [U16b local optics candidate](milestones/U16B-OPTICAL-REFINEMENT.md), [U16c firework typography candidate](milestones/U16C-FIREWORK-TYPOGRAPHY.md); [cumulative acceptance](milestones/U16-ACCEPTANCE.md): engineering, golden, real-font typography matrix, firework films and performance closed (no confirmed regression); independent art review and physical devices open.
+- [x] U16 Light Typography — legible, expressive window and firework typography; [U16a layout and symbol candidate](milestones/U16A-LIGHT-TYPOGRAPHY.md), [U16b local optics candidate](milestones/U16B-OPTICAL-REFINEMENT.md), [U16c firework typography candidate](milestones/U16C-FIREWORK-TYPOGRAPHY.md); [acceptance](milestones/U16-ACCEPTANCE.md): engineering, golden, real-font typography matrix, firework films and performance closed (no confirmed regression); art review accepted by the owner 2026-12-09; physical-device and full photosensitivity checks carried into U19.
 - [ ] U17 Collectible Art — refined art, letter and share posters.
 - [ ] U18 Emotional Experience — complete delivery and recipient narrative.
 - [ ] U19 Masterpiece — cross-platform refinement and visual acceptance.
