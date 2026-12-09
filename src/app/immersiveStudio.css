@@ -8,7 +8,8 @@ body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) {
   isolation: isolate;
   overflow: hidden;
 }
-/* Keep the only destructive action one level below the primary header. */
+/* One settings menu (language, Reset): the destructive action stays one
+   level below the primary header. */
 #editorOptions { position: relative; flex: none; }
 #editorOptions > summary {
   display: grid; place-items: center; width: 44px; height: 44px;
@@ -16,7 +17,12 @@ body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) {
   font-size: 0;
 }
 #editorOptions > summary::-webkit-details-marker { display: none; }
-#editorOptions > summary::before { content: "\2022\2022\2022"; font-size: 15px; letter-spacing: 2px; }
+#editorOptions > summary .gear, #editorOptions .opt-icon {
+  fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+#editorOptions > summary .gear { width: 20px; height: 20px; transition: transform .25s ease; }
+#editorOptions[open] > summary .gear { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { #editorOptions > summary .gear { transition: none; } }
 #editorOptions[open] > summary, #editorOptions > summary:hover { background: var(--hover); color: var(--text); }
 #editorOptions .studio-options-popover {
   position: absolute; z-index: 1; inset-inline-end: 0; top: calc(100% + 4px);
@@ -24,11 +30,13 @@ body:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) {
   padding: 4px; background: var(--panel); border: 1px solid var(--control-line);
   border-radius: 12px; box-shadow: var(--modal-shadow);
 }
-#headerActions #editorOptions #btnReset {
-  display: block; width: 100%; min-height: 44px; margin: 0; padding: 10px 14px;
-  text-align: start; font-size: 13px; color: var(--text);
+#headerActions #editorOptions .studio-options-popover button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 44px;
+  margin: 0; padding: 10px 14px; text-align: start; font-size: 13px; letter-spacing: normal;
+  color: var(--text); border-radius: 8px;
 }
-#headerActions #editorOptions #btnReset:hover { background: var(--hover); }
+#headerActions #editorOptions .studio-options-popover button:hover { background: var(--hover); }
+#editorOptions .opt-icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
 #editorOptions:not([open]) .studio-options-popover { display: none; }
 /* Secondary controls stay legible; emphasize the actual writing surface. */
 body:not(.play-mode):not(.immersive) #panel { background: #10141c; }

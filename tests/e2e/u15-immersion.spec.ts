@@ -72,6 +72,25 @@ test("secondary Reset menu is keyboard operable, closes and retains undo", async
   await expect(menu).toBeFocused();
 });
 
+test("one settings button holds the language switch and Reset", async ({ page }) => {
+  await page.goto("/");
+  await editorReady(page);
+  const menu = page.locator("#editorOptions > summary");
+  const lang = page.locator("#langToggle");
+  // Nothing else sits beside Send in the header.
+  await expect(page.locator("#headerActions > button:visible")).toHaveCount(await page.locator("#btnShare").isVisible() ? 1 : 0);
+  await expect(lang).toBeHidden();
+  await menu.click();
+  await expect(lang).toBeVisible();
+  await expect(page.locator("#btnReset")).toBeVisible();
+  const before = await page.locator("html").getAttribute("lang");
+  await lang.click();
+  await expect(lang).toBeHidden();
+  await expect(menu).toBeFocused();
+  await expect(page.locator("html")).not.toHaveAttribute("lang", before!);
+  await expect(menu).toHaveAttribute("aria-label", before === "en" ? "设置" : "Settings");
+});
+
 test("desktop and Dock presentation do not change the shared artwork", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

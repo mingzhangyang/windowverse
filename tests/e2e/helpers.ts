@@ -66,3 +66,9 @@ export async function expectThemeInventory(page: Page): Promise<void> {
   await expect(cards).toHaveCount(SHIPPED_THEMES.length);
   expect(await cards.evaluateAll(els => els.map(el => (el as HTMLElement).dataset.theme))).toEqual([...SHIPPED_THEMES]);
 }
+
+/** Switch the interface language from the header's settings menu. */
+export async function switchLanguage(page: Page): Promise<void> {
+  await page.locator("#editorOptions > summary").click();
+  await page.locator("#langToggle").click();
+}

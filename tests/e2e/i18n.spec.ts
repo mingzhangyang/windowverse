@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { editorReady } from "./helpers";
+import { editorReady, switchLanguage } from "./helpers";
 
 const CJK = /[㐀-鿿！-～　-〿]/;
 
@@ -35,13 +35,13 @@ test.describe("English browser", () => {
 
     const toggle = page.locator("#langToggle");
     await expect(toggle).toHaveText("中文");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     await expect(page.locator("#writeHeading")).toHaveText("写信");
     await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("午夜鎏金");
     await expect(page.locator("#unitLine")).toContainText("正在点亮");
-    await expect(toggle).toHaveText("EN");
+    await expect(toggle).toHaveText("English");
     // The untouched starter show follows the language.
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await expect(page.locator("#pbMode")).toHaveValue("scroll");
@@ -50,7 +50,7 @@ test.describe("English browser", () => {
     await page.reload();
     await editorReady(page);
     await expect(page.locator("#btnShare")).toHaveText("寄出");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     expect(await panelCopy(page)).not.toMatch(CJK);
@@ -61,13 +61,13 @@ test.describe("English browser", () => {
     await editorReady(page);
     await page.locator("#text").fill("Happy birthday");
     await page.waitForTimeout(600);
-    await page.locator("#langToggle").click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("Happy birthday");
     await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
-    await page.locator("#langToggle").click();
+    await switchLanguage(page);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
@@ -78,7 +78,7 @@ test.describe("English browser", () => {
     await page.goto("/#c=b.AAA");
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
-    await page.locator("#langToggle").click();
+    await switchLanguage(page);
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
   });
 
@@ -91,15 +91,14 @@ test.describe("English browser", () => {
     await page.reload();
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
-    const toggle = page.locator("#langToggle");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     // ...and again from the Chinese mirror, the other way round.
     await expect.poll(() => page.evaluate(() => location.hash)).not.toBe(enHash);
     await page.reload();
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
   });
 
@@ -108,7 +107,6 @@ test.describe("English browser", () => {
     await editorReady(page);
     await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#c=/);
     const starterHash = await page.evaluate(() => location.hash);
-    const toggle = page.locator("#langToggle");
     // Open a Chinese sender's default show in the same tab (a new entry).
     await page.evaluate(() => { location.hash = "#c=b.AAA"; });
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
@@ -117,11 +115,11 @@ test.describe("English browser", () => {
     await page.goBack();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(starterHash);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await expect.poll(() => page.evaluate(() => location.hash)).not.toBe(starterHash);
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     await expect.poll(() => page.evaluate(() => location.hash)).toBe(starterHash);
@@ -129,15 +127,15 @@ test.describe("English browser", () => {
     await page.goForward();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#c=b.AAA");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("寄出");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     // ...and Back once more still finds the starter's own entry.
     await page.goBack();
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
-    await toggle.click();
+    await switchLanguage(page);
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
   });
 
@@ -148,10 +146,10 @@ test.describe("English browser", () => {
     await page.waitForTimeout(800); // let the editor mirror the link back
     await page.reload();
     await editorReady(page);
-    await page.locator("#langToggle").click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("寄出");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
-    await page.locator("#langToggle").click();
+    await switchLanguage(page);
     await expect(page.locator("#btnShare")).toHaveText("Send");
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
   });

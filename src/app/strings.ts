@@ -27,6 +27,7 @@ export const HTML_EN: Record<string, string> = {
   "演绎": "Motion",
   "创作工具": "Creative tools",
   "更多设置": "More settings",
+  "设置": "Settings",
   "收起编辑面板": "Collapse editor panel",
   "播放控制": "Playback controls",
   // transport
@@ -171,7 +172,7 @@ export const MESSAGES = {
   pageTitle: { zh: "天际来信 · SkyLetter — 有些话，值得点亮一座城", en: "SkyLetter — Some words deserve a whole city's light" },
   showTitle: { zh: "{title} · 天际来信", en: "{title} · SkyLetter" },
   stageLabel: { zh: "灯光秀：{text}", en: "Light show: {text}" },
-  langToggle: { zh: "EN", en: "中文" },
+  langToggle: { zh: "English", en: "中文" },
   langToggleLabel: { zh: "Switch to English", en: "切换到中文" },
 
   // transport + status
