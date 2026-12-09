@@ -219,6 +219,7 @@ export const MESSAGES = {
   shareGenerating: { zh: "正在生成链接…", en: "Creating link…" },
   sharePlayHint: { zh: "对方打开即可欣赏，无需编辑。", en: "Opens directly in the viewing experience." },
   shareEditHint: { zh: "对方可以打开并编辑自己的副本。", en: "Opens an editable copy for the recipient." },
+  skipOpening: { zh: "跳过序章", en: "Skip intro" },
   recipientPlay: { zh: "播放", en: "Play" },
   recipientPause: { zh: "暂停", en: "Pause" },
   recipientRenderFailed: { zh: "暂时无法点亮这座城市。请刷新页面重试，或打开编辑器。", en: "The city couldn't light up. Refresh to try again, or open the editor." },

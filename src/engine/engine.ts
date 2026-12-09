@@ -1,5 +1,6 @@
 import { canPulseHush, hushedAmbientScale, hushScaleAt, meanLit } from "./animation/hush";
 import { ART_DIRECTION } from "./themes/artDirection";
+import { OPENING_MS, presentationAt, presentationDuration, presentationSeek, type PresentationMoment } from "./animation/presentation";
 import {
   validateShowConfig,
   aspectRatioValue,
@@ -138,7 +139,10 @@ export class CityLightEngineImpl implements CityLightEngine {
   private minimumTextMean = 1;
   private cameraEnvelope: Bounds | null = null;
 
-  constructor(canvas?: CanvasLike) {
+  /** Presentation is opt-in for interactive players; raw content tools keep their original time axis. */
+  singlePass = false;
+
+  constructor(canvas?: CanvasLike, readonly presentation = false) {
     if (canvas) this.renderer = new CanvasRenderer(canvas);
   }
 
@@ -147,7 +151,16 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   /** total show duration in show-time ms (one pass, before looping) */
   get durationMs(): number {
-    return this.schedule?.totalMs ?? 0;
+    return presentationDuration(this.schedule?.totalMs ?? 0, this.looping, this.presentation);
+  }
+  get looping(): boolean { return !!this.schedule?.loop && !this.singlePass; }
+  get openingMs(): number { return this.presentation && this.schedule ? OPENING_MS : 0; }
+  get cycleIndex(): number { return this.momentAt(this.elapsedMs).cycle; }
+  momentAt(timeMs: number): PresentationMoment {
+    return presentationAt(timeMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation, this.reducedMotion);
+  }
+  seekInCycle(position: number): void {
+    this.seek(presentationSeek(position, this.elapsedMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation));
   }
   get playbackSpeed(): number {
     return this.speed;
@@ -165,13 +178,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     const elapsed = this.playing
       ? this.pausedElapsed + (performance.now() - this.startStamp) * this.speed
       : this.pausedElapsed;
-    return this.schedule && !this.schedule.loop ? Math.min(elapsed, this.durationMs) : elapsed;
+    return this.schedule && !this.looping ? Math.min(elapsed, this.durationMs) : elapsed;
   }
   /** Bounded UI position; the frame clock stays cumulative for looping. */
   get positionMs(): number {
-    const duration = this.durationMs;
-    if (!duration) return 0;
-    return this.schedule?.loop ? this.elapsedMs % duration : Math.min(this.elapsedMs, duration);
+    return this.momentAt(this.elapsedMs).positionMs;
   }
   /** effective reduced-motion: config flag or the explicit engine switch */
   get reducedMotion(): boolean {
@@ -208,8 +219,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     const mode = this.config && isCameraMode(this.config.camera.mode)
       ? this.config.camera.mode
       : theme.camera.mode;
-    const total = this.durationMs;
-    const progress = total > 0 ? Math.min(1, Math.max(0, timeMs / total)) : 0;
+    const total = this.schedule?.totalMs ?? 0;
+    const progress = total > 0 ? Math.min(1, Math.max(0, this.momentAt(timeMs).contentMs / total)) : 0;
     return cameraAt(mode, progress, theme.camera.amount);
   }
 
@@ -461,18 +472,22 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
 
   /** Lightweight transport lookup (no frame computation). */
-  transportAt(timeMs: number): (ScheduleAt & { unit: PlaybackUnit | undefined }) | null {
+  transportAt(timeMs: number): (ScheduleAt & { unit: PlaybackUnit | undefined; presentationPhase: PresentationMoment["phase"] }) | null {
     if (!this.schedule) return null;
-    const at = scheduleAt(this.schedule, timeMs);
-    return { ...at, unit: this.units[at.segment.index] };
+    const moment = this.momentAt(timeMs);
+    const at = scheduleAt(this.schedule, moment.contentMs);
+    if (this.presentation && moment.phase !== "letter") return { ...at, phase: "done", unit: undefined, presentationPhase: moment.phase };
+    return { ...at, unit: this.units[at.segment.index], presentationPhase: moment.phase };
   }
 
   /** The animated frame at show-time t. Pure: identical t, identical frame. */
   frameAt(timeMs: number): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
     if (!this.config || !this.city || !this.schedule) throw new Error("engine not loaded");
     const cfg = this.config;
-    const at = scheduleAt(this.schedule, timeMs);
-    const unit = this.units[at.segment.index];
+    const moment = this.momentAt(timeMs);
+    const contentAt = scheduleAt(this.schedule, moment.contentMs);
+    const at: ScheduleAt = moment.phase === "letter" ? contentAt : { ...contentAt, phase: "done" };
+    const unit = !this.presentation || moment.phase === "letter" ? this.units[at.segment.index] : undefined;
     const reduced = this.reducedMotion;
     // U8: the city holds its breath while a unit is lit.
     const idx = at.segment.index;
@@ -481,11 +496,13 @@ export class CityLightEngineImpl implements CityLightEngine {
       normalScale, 1, ART_DIRECTION[this.theme.id].hush, cfg.lighting.brightness * mean,
     );
     const previousUnit = this.units[idx - 1] ??
-      (cfg.playback.loop && timeMs >= this.durationMs ? this.units[this.units.length - 1] : undefined);
-    const nextUnit = this.units[idx + 1] ?? (cfg.playback.loop ? this.units[0] : undefined);
+      (this.looping && moment.cycle > 0 ? this.units[this.units.length - 1] : undefined);
+    const nextUnit = this.units[idx + 1] ?? (this.looping ? this.units[0] : undefined);
     // A constant show-wide ceiling avoids repeated global pulses (including
     // changes between bright and faint glyphs), without speed-change jumps.
-    const ambientScale = reduced || !this.hushPulsesSafe
+    const ambientScale = this.presentation
+      ? normalScale + (target(this.minimumTextMean) - normalScale) * moment.ambientMix
+      : reduced || !this.hushPulsesSafe
       ? target(this.minimumTextMean)
       : hushScaleAt(at, normalScale, target(unit ? unitTextMean(unit) : 1),
         previousUnit && target(unitTextMean(previousUnit)),
@@ -529,11 +546,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     let triple: AnimationTriple = reduced ? sanitizeForReducedMotion(unit.triple) : unit.triple;
     triple = { ...triple, hold: safeHoldEffect(triple.hold, at.segment.holdMs, this.speed) };
     const previous = this.units[at.segment.index - 1] ??
-      (cfg.playback.loop && timeMs >= this.durationMs ? this.units[this.units.length - 1] : undefined);
+      (this.looping && moment.cycle > 0 ? this.units[this.units.length - 1] : undefined);
     const incomingMorph = !reduced && at.phase === "enter" && unit.kind === "unit" &&
       previous?.kind === "unit" && previous.triple.exit === "morph";
     if (at.phase === "exit" && unit.triple.exit === "morph" && !reduced) {
-      const next = this.units[at.segment.index + 1] ?? (cfg.playback.loop ? this.units[0] : undefined);
+      const next = this.units[at.segment.index + 1] ?? (this.looping ? this.units[0] : undefined);
       if (next && next.kind === "unit") nextMap = next.map;
       else triple = { ...triple, exit: "fade" };
     }
@@ -583,7 +600,7 @@ export class CityLightEngineImpl implements CityLightEngine {
 
   play(): void {
     if (this.playing) return;
-    if (this.schedule && !this.schedule.loop && this.pausedElapsed >= this.durationMs) this.seek(0);
+    if (this.schedule && !this.looping && this.pausedElapsed >= this.durationMs) this.seek(0);
     this.playing = true;
     this.startStamp = performance.now();
   }
@@ -599,7 +616,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   seek(timeMs: number): void {
     // The engine clock is cumulative in loop mode: seeking to a later
     // cycle must retain its incoming morph. Replay explicitly seeks to 0.
-    this.pausedElapsed = this.schedule?.loop
+    this.pausedElapsed = this.looping
       ? Math.max(0, timeMs)
       : Math.min(this.durationMs, Math.max(0, timeMs));
     if (this.playing) this.startStamp = performance.now();

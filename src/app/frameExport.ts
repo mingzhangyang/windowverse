@@ -17,6 +17,8 @@ export type FrameExportScale = 1 | 2;
 export interface FrameRenderSettings {
   quality: 0 | 1 | 2;
   reducedMotion: boolean;
+  presentation?: boolean;
+  singlePass?: boolean;
 }
 
 export const FRAME_EXPORT_SCALES: readonly FrameExportScale[] = [1, 2];
@@ -50,7 +52,8 @@ export async function renderFrameExportCanvas(
   const width = Math.max(1, Math.round(baseWidth * scale));
   const height = Math.max(1, Math.round(baseHeight * scale));
   const canvas = createCanvas(width, height);
-  const engine = new CityLightEngineImpl(canvas);
+  const engine = new CityLightEngineImpl(canvas, settings?.presentation ?? false);
+  engine.singlePass = settings?.singlePass ?? false;
   try {
     await engine.load(config);
     if (settings) {

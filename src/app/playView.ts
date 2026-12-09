@@ -30,6 +30,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   const errorBox = $("playError");
   const toggleBtn = $("playToggle") as HTMLButtonElement;
   const replayBtn = $("playReplay") as HTMLButtonElement;
+  const skipBtn = $("playSkip") as HTMLButtonElement;
+  skipBtn.textContent = t("skipOpening");
   const fullscreenBtn = $("playFs") as HTMLButtonElement;
   const soundBtn = $("playSound") as HTMLButtonElement;
   const cta = $("playCta") as HTMLAnchorElement;
@@ -90,6 +92,10 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       if (toggleBtn.textContent !== symbol) toggleBtn.textContent = symbol;
       if (toggleBtn.getAttribute("aria-label") !== label) toggleBtn.setAttribute("aria-label", label);
       bigPlay.hidden = !ready || playing;
+      const opening = ready && player.engine.elapsedMs < player.engine.openingMs;
+      if (!opening && document.activeElement === skipBtn) toggleBtn.focus();
+      skipBtn.hidden = !opening;
+      cta.hidden = opening;
       if (ready && s.durationMs > 0 && player.engine.elapsedMs >= s.durationMs - 1) reveal();
     },
   });
@@ -180,6 +186,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     else { player.play(); player.emitStatus(); }
   };
   const replay = (): void => { if (ready) player.replay(); };
+  const skip = (): void => { if (ready) player.skipOpening(); };
   // U10: the recipient hears nothing until they ask for sound.
   const sound = LetterSound.supported
     ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
@@ -209,6 +216,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   bigPlay.addEventListener("click", toggle);
   toggleBtn.addEventListener("click", toggle);
   replayBtn.addEventListener("click", replay);
+  skipBtn.addEventListener("click", skip);
   fullscreenBtn.addEventListener("click", fullscreen);
   soundBtn.addEventListener("click", toggleSound);
   document.addEventListener("fullscreenchange", applyLayout);
@@ -229,6 +237,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     bigPlay.removeEventListener("click", toggle);
     toggleBtn.removeEventListener("click", toggle);
     replayBtn.removeEventListener("click", replay);
+    skipBtn.removeEventListener("click", skip);
     fullscreenBtn.removeEventListener("click", fullscreen);
     soundBtn.removeEventListener("click", toggleSound);
     sound?.destroy();

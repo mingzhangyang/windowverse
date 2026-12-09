@@ -1,0 +1,49 @@
+// U18a: a one-time cinematic prologue, then the existing letter schedule.
+// All times are show-time; looping skips the prologue after the first pass.
+export const OPENING_MS = 2000;
+export const CITY_MS = 1200;
+export const HUSH_END_MS = 1800;
+export const CLOSING_MS = 1600;
+export type PresentationPhase = "city" | "hush" | "silence" | "letter" | "return" | "done";
+export interface PresentationMoment {
+  phase: PresentationPhase;
+  contentMs: number;
+  positionMs: number;
+  cycle: number;
+  ambientMix: number; // 0 = normal city; 1 = hushed city
+}
+const ease = (x: number): number => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+export function presentationDuration(content: number, loop: boolean, enabled: boolean): number {
+  return content > 0 ? content + (enabled ? OPENING_MS + (loop ? 0 : CLOSING_MS) : 0) : 0;
+}
+export function presentationAt(time: number, content: number, loop: boolean, enabled: boolean, reduced = false): PresentationMoment {
+  const t = Math.max(0, time);
+  const opening = enabled ? OPENING_MS : 0;
+  const duration = presentationDuration(content, loop, enabled);
+  if (content <= 0) return { phase: "done", contentMs: 0, positionMs: 0, cycle: 0, ambientMix: 0 };
+  if (t < opening) {
+    const phase = t < CITY_MS ? "city" : t < HUSH_END_MS ? "hush" : "silence";
+    const ambientMix = reduced ? ease(t / HUSH_END_MS) : ease((t - CITY_MS) / (HUSH_END_MS - CITY_MS));
+    return { phase, contentMs: 0, positionMs: t, cycle: 0, ambientMix };
+  }
+  const local = t - opening;
+  if (loop || local < content) {
+    const cycle = loop ? Math.floor(local / content) : 0;
+    return { phase: "letter", contentMs: local, positionMs: opening + (loop ? local % content : local), cycle, ambientMix: 1 };
+  }
+  const phase = t < duration ? "return" : "done";
+  return { phase, contentMs: content, positionMs: Math.min(t, duration), cycle: 0,
+    ambientMix: phase === "return" ? 1 - ease((local - content) / CLOSING_MS) : 0 };
+}
+/** Map a scrubber position to the active cycle; only explicit replay reopens it. */
+export function presentationSeek(position: number, elapsed: number, content: number, loop: boolean, enabled: boolean): number {
+  const duration = presentationDuration(content, loop, enabled);
+  if (!loop || content <= 0) return Math.max(0, Math.min(duration, position));
+  const opening = enabled ? OPENING_MS : 0;
+  const cycle = presentationAt(elapsed, content, loop, enabled).cycle;
+  const bounded = Math.max(cycle > 0 ? opening : 0, Math.min(duration - 0.000001, position));
+  return cycle * content + bounded;
+}

@@ -38,12 +38,12 @@ export class Player {
 
   constructor(private canvas: HTMLCanvasElement, opts: { onStatus?: (s: PlayerStatus) => void } = {}) {
     this.onStatus = opts.onStatus;
-    this.engine = new CityLightEngineImpl(canvas);
+    this.engine = new CityLightEngineImpl(canvas, true);
     window.addEventListener("resize", this.boundResize);
     document.addEventListener("visibilitychange", this.boundVisibility);
   }
 
-  async load(cfg: ShowConfig): Promise<void> {
+  async load(cfg: ShowConfig, skipOpening = false): Promise<void> {
     if (this.destroyed) return;
     const revision = ++this.loadRevision;
     this.loading = true;
@@ -52,7 +52,12 @@ export class Player {
       this.fit();
       await this.engine.load(cfg);
       if (revision !== this.loadRevision) return;
-      this.engine.renderAt(this.engine.elapsedMs);
+      if (skipOpening) {
+        const first = this.engine.schedule?.segments[0];
+        const offset = this.wantsPlayback || !first ? 0 : first.kind === "scroll"
+          ? (first.endMs - first.startMs) / 2 : first.enterMs + first.holdMs / 2;
+        this.engine.seek(this.engine.openingMs + offset);
+      } else this.engine.renderAt(this.engine.elapsedMs);
       this.emitStatus();
     } catch (error) {
       // A failed load can leave a partially built city/schedule. Do not
@@ -86,7 +91,7 @@ export class Player {
       this.engine.renderAt(this.engine.elapsedMs);
       this.engine.noteFrameDuration(performance.now() - t0);
       if (this.qualityOverride !== null) this.engine.quality.level = this.qualityOverride;
-      if (!this.engine.schedule?.loop && this.engine.elapsedMs >= this.engine.durationMs) {
+      if (!this.engine.looping && this.engine.elapsedMs >= this.engine.durationMs) {
         this.wantsPlayback = false;
         this.stopLoop();
         this.emitStatus();
@@ -125,15 +130,12 @@ export class Player {
   /** Scrub within the current cycle; Replay alone resets to cycle zero. */
   seek(timeMs: number): void {
     if (this.loading || !this.engine.city) return;
-    const duration = this.engine.durationMs;
-    if (this.engine.schedule?.loop && duration > 0) {
-      const cycle = Math.floor(this.engine.elapsedMs / duration);
-      const position = Math.min(Math.max(0, duration - 0.000001), Math.max(0, timeMs));
-      this.engine.seek(cycle * duration + position);
-    } else {
-      this.engine.seek(timeMs);
-    }
+    this.engine.seekInCycle(timeMs);
     this.emitStatus();
+  }
+
+  skipOpening(): void {
+    if (!this.loading && this.engine.elapsedMs < this.engine.openingMs) this.seek(this.engine.openingMs);
   }
 
   setSpeed(speed: number): void {
