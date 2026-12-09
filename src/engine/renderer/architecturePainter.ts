@@ -12,6 +12,8 @@ import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
 import { architectureLight, facadeSheen, noirLight } from "./lighting";
 import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
+import { paintGlassBody, paintGlassPane, paintGlassFrame } from "./glassPrototype";
+const PROTO = typeof location !== "undefined" && location.search.includes("glass");
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -52,7 +54,7 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const material = (winter || deco) && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
+      const material = PROTO && b.isDisplay ? "glass" : (winter || deco) && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
       const mat = theme.materials[material];
       const center = (bx + bw / 2) / W;
       const light = architectureLight(theme, material, center, b.isDisplay);
@@ -118,7 +120,11 @@ export class ArchitecturePainter {
       s.fillRect(bx, top, bw, bh);
       // U12 grain: mottled concrete, uneven glass, brushed metal. The
       // pattern is shifted per building so neighbours never repeat.
-      const pat = grain?.[material as MaterialKind];
+      const glassy = PROTO && material === "glass";
+      const grid = { firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5, cols: b.windowCols, rows: b.windowRows,
+        winW: b.windowWidth, winH: b.windowHeight, gapX: b.windowGapX, gapY: b.windowGapY };
+      if (glassy) paintGlassBody(s, bx, top, bw, horizon, theme, bIndex, W, geom.scaleX, scaleY, grid, b.isDisplay);
+      const pat = glassy ? null : grain?.[material as MaterialKind];
       if (pat) {
         const ox = Math.floor(hash01(bIndex * 7 + 3) * 997);
         const oy = Math.floor(hash01(bIndex * 13 + 5) * 991);
@@ -209,6 +215,7 @@ export class ArchitecturePainter {
         const floor = hash01((bIndex + 1) * 7919 + win.row * 104729);
         const catchLight = jitter > 0.93 ? 0.35 : 0;
         // Values above 1 are ignored by Canvas2D, causing stale alpha.
+        if (glassy) { paintGlassPane(s, g.x, g.y, g.w, g.h, (bIndex + 1) * 100003 + wIndex * 131); wIndex++; continue; }
         s.globalAlpha = Math.min(1, 0.2 + floor * 0.28 + jitter * jitter * 0.22 + catchLight);
         s.fillStyle = mat.glass;
         s.fillRect(g.x, g.y, g.w, g.h);
@@ -217,7 +224,8 @@ export class ArchitecturePainter {
       s.globalAlpha = 1;
       // facade treatments: mullion grid for curtain glass, floor banding
       // for banded facades and concrete (§8.2)
-      if (!moonlit && !neon && !deco && b.facade === "curtain-glass") {
+      if (glassy) paintGlassFrame(s, bx, top, bw, horizon - top, geom.scaleX, scaleY, grid);
+      if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
           const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
@@ -233,7 +241,7 @@ export class ArchitecturePainter {
       }
       // U12 floor slabs: a faint shadow under every spandrel, so floors
       // read as horizontal courses rather than a printed grid.
-      if (!moonlit && !neon && !deco && grain && b.windowRows > 1) {
+      if (!glassy && !moonlit && !neon && !deco && grain && b.windowRows > 1) {
         s.fillStyle = "rgba(0,0,0,0.16)";
         const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
         const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));
@@ -243,14 +251,14 @@ export class ArchitecturePainter {
           s.fillRect(bx, gy, bw, slab);
         }
       }
-      if (moonlit) paintMoonlitPiers(s, bx, top, bw, bh, geom.scaleX, scaleY,
+      if (moonlit && !glassy) paintMoonlitPiers(s, bx, top, bw, bh, geom.scaleX, scaleY,
         b.windows[0]?.x ?? 4, b.windowCols, b.windowWidth, b.windowGapX);
-      if (neon) paintNeonFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+      if (neon && !glassy) paintNeonFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
         firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
       }, facing);
-      if (deco) paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+      if (deco && !glassy) paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
         firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
