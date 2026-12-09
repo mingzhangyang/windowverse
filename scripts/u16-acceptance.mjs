@@ -353,7 +353,7 @@ const SWEEPS = {
 };
 const canonicalUnits = (engine) => engine.units.map((u) => ({ text: u.text, kind: u.kind, fallback: u.fallback, reason: u.map.reason,
   placements: u.map.placements.map((p) => `${p.buildingId}:${p.row}:${p.col}:${p.brightness}`).sort() }));
-async function sweep(bundles, name) {
+async function sweep(bundles, name, only) {
   const spec = SWEEPS[name];
   if (!spec) throw Error("unknown sweep " + name);
   const base = await import(pathToFileURL(join(bundles, "base.mjs")).href);
@@ -362,7 +362,8 @@ async function sweep(bundles, name) {
   const rows = [];
   const tally = { configs: 0, loadErrors: 0, changedMapping: 0, changedCity: 0, changedUnits: 0, baseSplitConfigs: 0, baseSplitGlyphs: 0,
     headSplitGlyphs: 0, incompleteBase: 0, incompleteHead: 0, baseWholeHeadPerChar: 0, basePerCharHeadWhole: 0 };
-  for (const size of spec.sizes) for (const spacing of spec.spacings)
+  for (const size of spec.sizes) for (const spacing of spec.spacings) {
+    if (only && only !== `${size}x${spacing}`) continue;
     for (let seed = 1; seed <= (quick ? Math.min(3, spec.seeds) : spec.seeds); seed++) for (const layout of ["single-tower", "twin-towers", "continuous-group", "skyline"])
       for (const a of ASPECTS) for (const text of spec.texts) {
         const side = async (rt) => {
@@ -392,7 +393,8 @@ async function sweep(bundles, name) {
           base: { mapping: b.mapping, city: b.city, splitGlyphs: bs, units: b.units.length },
           head: { mapping: h.mapping, city: h.city, splitGlyphs: hs, units: h.units.length } });
       }
-  writeFileSync(join(parts, `sweep-${name}.json`), JSON.stringify({ name, spec, summary: tally, rows }));
+  }
+  writeFileSync(join(parts, `sweep-${name}-${only}.json`), JSON.stringify({ name, spec, summary: tally, rows }));
 }
 
 // Firework evidence with explicit denominators. A missing film or a target
@@ -427,7 +429,7 @@ function fireworkSummary(films) {
 
 const workerTheme = arg("--worker");
 if (workerTheme === "sweep") {
-  await sweep(arg("--bundles"), arg("--sweep-name"));
+  await sweep(arg("--bundles"), arg("--sweep-name"), arg("--sweep-cell"));
 } else if (workerTheme) {
   await worker(workerTheme, arg("--bundles"));
 } else try {
@@ -437,14 +439,24 @@ if (workerTheme === "sweep") {
   symlinkSync(join(root, "node_modules"), join(baseRoot, "node_modules"), "dir");
   await bundle(baseRoot, join(tmp, "base.mjs"));
   await bundle(root, join(tmp, "head.mjs"));
+  // One process per (matrix size, letter spacing) cell: native canvas memory
+  // is released late, and the whole expanded sweep in one process is killed.
   const runSweep = (name) => {
-    execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--sweep-name", name, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
-    const r = JSON.parse(readFileSync(join(parts, `sweep-${name}.json`), "utf8"));
-    console.log(`done: sweep ${name}`, JSON.stringify(r.summary));
-    return r;
+    const spec = SWEEPS[name];
+    if (!spec) throw Error("unknown sweep " + name);
+    const merged = { name, spec, summary: null, rows: [] };
+    for (const size of spec.sizes) for (const spacing of spec.spacings) {
+      const cell = `${size}x${spacing}`;
+      execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--worker", "sweep", "--sweep-name", name, "--sweep-cell", cell, "--bundles", tmp, ...(quick ? ["--quick"] : [])], { stdio: "inherit" });
+      const r = JSON.parse(readFileSync(join(parts, `sweep-${name}-${cell}.json`), "utf8"));
+      merged.summary = merged.summary ? Object.fromEntries(Object.entries(merged.summary).map(([k, v]) => [k, v + r.summary[k]])) : r.summary;
+      merged.rows.push(...r.rows);
+    }
+    console.log(`done: sweep ${name}`, JSON.stringify(merged.summary));
+    return merged;
   };
   if (arg("--sweep-only")) {
-    // Structural sweep only, e.g. --sweep-only expanded (about 12 minutes).
+    // Structural sweep only, e.g. --sweep-only expanded.
     const r = runSweep(arg("--sweep-only"));
     writeFileSync(join(output, `u16-sweep-${arg("--sweep-only")}.json`), JSON.stringify({ baseSha, headSha, ...r }, null, 2) + "\n");
     if (r.summary.loadErrors || r.summary.headSplitGlyphs || r.summary.incompleteHead) process.exitCode = 1;
