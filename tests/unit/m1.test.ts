@@ -20,6 +20,7 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import {
   computeFrame,
   fitCanvasSize,
+  MAX_CANVAS_PIXELS,
   QualityScaler,
   staticCacheKey,
   structureCacheKey,
@@ -236,7 +237,7 @@ describe("performance guards (§14)", () => {
     expect(fitCanvasSize(800, 450, 3).scale).toBe(2);
     expect(fitCanvasSize(800, 450, 1).scale).toBe(1);
     const big = fitCanvasSize(3000, 2000, 2);
-    expect(big.width * big.height).toBeLessThanOrEqual(2_073_600 + 3000);
+    expect(big.width * big.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS + 3000);
     expect(big.scale).toBeLessThan(1);
   });
   it("quality scaler degrades under sustained slow frames and recovers", () => {

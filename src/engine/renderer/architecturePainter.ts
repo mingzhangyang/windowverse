@@ -10,8 +10,35 @@ import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
 import { paintNoirVolume } from "./noirArchitecturePainter";
-import { architectureLight, facadeSheen, noirLight } from "./lighting";
+import { architectureLight, facadeSheen, noirLight, LIGHTING_PROFILES, type ArchitectureLight } from "./lighting";
+import type { StoneProfile } from "../themes/facadeDirection";
 import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
+import { paintGlassBody, paintGlassPane, paintGlassFrame, glassTones } from "./glassPainter";
+import { FACADE_DIRECTION } from "../themes/facadeDirection";
+
+/** Facade clarity: stone and metal walls at night take the sky's hue and
+ *  a night value. Applied to the light's colours (not as an overlay), so
+ *  walls, side faces and crowns stay one material. */
+export function gradeStone(light: ArchitectureLight, theme: Theme, stone: StoneProfile): ArchitectureLight {
+  if (stone.cool <= 0 && stone.darken <= 0) return light;
+  const sky = hexToRgb(theme.sky.upper);
+  const grade = (hex: string) => {
+    const c = hexToRgb(hex);
+    return "#" + c.map((v, i) => Math.round((v + (sky[i]! - v) * stone.cool) * (1 - stone.darken))
+      .toString(16).padStart(2, "0")).join("");
+  };
+  return { ...light, top: grade(light.top), bottom: grade(light.bottom), side: grade(light.side), roof: grade(light.roof) };
+}
+
+function mixHex(hex: string, rgb: string, t: number): string {
+  const a = hexToRgb(hex), c = rgb.split(",").map(Number);
+  return "#" + a.map((v, i) => Math.round(v + (c[i]! - v) * t).toString(16).padStart(2, "0")).join("");
+}
+
+function shadeHex(color: string, k: number): string {
+  const m = color.match(/\d+/g)!.slice(0, 3).map(Number);
+  return "#" + m.map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("");
+}
 
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
@@ -37,7 +64,11 @@ export class ArchitecturePainter {
     const moonlit = theme.id === "moonlit-city";
     const neon = theme.id === "neon-future";
     const deco = theme.id === "midnight-gold";
-    const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
+    // Facade clarity: at stage sizes hairlines are whole pixels (a 1.6 px
+    // line straddles three pixels and reads as a blur); tiny covers keep
+    // the sub-pixel weight so their trim does not double in strength.
+    const hairline = H >= 480 ? Math.max(1, Math.round(H * 0.0011)) : Math.max(0.45, H * 0.0015);
+    const px = (v: number) => (H >= 480 ? Math.round(v) : v);
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
     // U12 aerial perspective: the air colour and a low mist band at the
@@ -52,10 +83,27 @@ export class ArchitecturePainter {
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id)!;
       const { x: bx, top, w: bw, h: bh } = rect;
-      const material = (winter || deco) && b.isDisplay ? "concrete" : harbor && b.isDisplay ? "metal" : moonlit && b.isDisplay ? "glass" : b.material;
+      // Facade clarity (direction B): each theme chooses what its message
+      // towers and the rest of its city are built from.
+      const facadeDir = FACADE_DIRECTION[theme.id];
+      const material = b.isDisplay ? (facadeDir.displayMaterial ?? b.material) : (facadeDir.cityMaterial ?? b.material);
       const mat = theme.materials[material];
       const center = (bx + bw / 2) / W;
-      const light = architectureLight(theme, material, center, b.isDisplay);
+      const glassy = !theme.silhouette && material === "glass";
+      const baseLight = architectureLight(theme, material, center, b.isDisplay);
+      // Glass towers: roofs and side faces follow the reflected-sky shaft.
+      // Glass crowns are a shade darker than the shaft's reflected sky so
+      // they read as solid silhouettes, never as a pale cap or a hole.
+      const tones = glassy ? glassTones(theme, facadeDir.glass, bIndex).tones : null;
+      const light = tones ? { ...baseLight, side: tones.side, top: shadeHex(tones.top, 0.9), roof: shadeHex(tones.top, 0.78) }
+        : gradeStone(baseLight, theme, facadeDir.stone);
+      // Facade clarity: crowns are floodlit from below — the foot of every
+      // crown tier takes the theme's crown light and fades to the dark
+      // silhouette at its tip, so tops separate from the night sky.
+      const crown = facadeDir.crown;
+      const crownFoot = crown.amount > 0
+        ? mixHex(light.top, crown.rgb, crown.amount * (b.isDisplay ? 1 : crown.city))
+        : light.top;
       const facing: -1 | 1 = b.neonRoof?.facing ?? (bIndex % 2 ? -1 : 1);
       const neonPlot = neon && b.neonRoof && b.fireworkRoofSpan
         ? { x: geom.offsetX + b.fireworkRoofSpan.x * geom.scaleX, w: b.fireworkRoofSpan.width * geom.scaleX }
@@ -103,6 +151,11 @@ export class ArchitecturePainter {
         s.fillStyle = g2;
         s.fillRect(bx, top, bw, bh);
         if ((!neon && !deco) || !b.isDisplay) {
+          // The setbacks are a crown: lit from below like the others.
+          const g3 = s.createLinearGradient(0, top - bh * 0.17, 0, top);
+          g3.addColorStop(0, light.roof);
+          g3.addColorStop(1, crownFoot);
+          s.fillStyle = g3;
           s.fillRect(bx + bw * 0.14, top - bh * 0.1, bw * 0.72, bh * 0.12);
           s.fillRect(bx + bw * 0.3, top - bh * 0.17, bw * 0.4, bh * 0.09);
         }
@@ -118,7 +171,12 @@ export class ArchitecturePainter {
       s.fillRect(bx, top, bw, bh);
       // U12 grain: mottled concrete, uneven glass, brushed metal. The
       // pattern is shifted per building so neighbours never repeat.
-      const pat = grain?.[material as MaterialKind];
+      if (glassy) paintGlassBody(s, theme, facadeDir.glass, {
+        x: bx, top, w: bw, horizon,
+        pitchY: (b.windowHeight + b.windowGapY) * scaleY, gapY: b.windowGapY * scaleY,
+        unit: geom.scaleX, idx: bIndex, W, lightRight: light.right, display: b.isDisplay,
+      });
+      const pat = glassy ? null : grain?.[material as MaterialKind];
       if (pat) {
         const ox = Math.floor(hash01(bIndex * 7 + 3) * 997);
         const oy = Math.floor(hash01(bIndex * 13 + 5) * 991);
@@ -137,29 +195,44 @@ export class ArchitecturePainter {
         s.fill();
         s.restore();
       }
+      if (!glassy && facadeDir.stone.bounce > 0) {
+        // Warm street light bounced onto the foot of the wall.
+        const footTop = horizon - bh * 0.22;
+        const foot = s.createLinearGradient(0, footTop, 0, horizon);
+        const bounceRgb = hexToRgb(LIGHTING_PROFILES[theme.id].bounce).join(",");
+        foot.addColorStop(0, `rgba(${bounceRgb},0)`);
+        foot.addColorStop(1, `rgba(${bounceRgb},${facadeDir.stone.bounce})`);
+        s.fillStyle = foot;
+        s.fillRect(bx, footTop, bw, horizon - footTop);
+      }
+      if (!glassy && H >= 480) {
+        // A cool rim on the corner turned toward the key light.
+        s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.3, art.edgeAlpha * (0.8 + light.sideRim * 2))})`;
+        s.fillRect(light.right ? bx + bw - hairline : bx, top, hairline, bh);
+      }
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
       if (winter && b.winterRoof) {
-        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, light.top);
+        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot);
       } else if (harbor && b.harborRoof) {
-        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, light.top);
+        paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, crownFoot);
       } else if (moonlit && b.moonlitRoof) {
-        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, light.roof, light.top);
+        paintMoonlitRoof(s, bx, top, bw, scaleY, b.moonlitRoof, light.roof, crownFoot);
       } else if (neon && b.neonRoof) {
-        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, light.roof, light.top, neonPlot);
+        paintNeonRoof(s, bx, top, bw, scaleY, b.neonRoof, light.roof, crownFoot, neonPlot);
       } else if (neon && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
         // Replace only the old rooftop volume, within its existing height.
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, light.roof, light.top);
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "split", rise: bh * 0.17 / scaleY, facing }, light.roof, crownFoot);
       } else if (neon && b.isDisplay && b.roof === "crown") {
-        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, light.roof, light.top);
+        paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY, facing }, light.roof, crownFoot);
       } else if (deco && b.decoRoof) {
-        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, light.roof, light.top);
+        paintDecoRoof(s, bx, top, bw, scaleY, b.decoRoof, light.roof, crownFoot);
       } else if (deco && b.isDisplay && (b.roof === "stepped" || b.type === "stepped")) {
         // Keep the original highest setback; the glyph-bearing body is exact.
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, light.roof, light.top);
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "setback", rise: b.height * 0.17 }, light.roof, crownFoot);
       } else if (deco && b.isDisplay && b.roof === "crown") {
-        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, light.roof, light.top);
+        paintDecoRoof(s, bx, top, bw, scaleY, { kind: "lantern", rise: Math.min(bw * 0.24, 12 * scaleY) / scaleY }, light.roof, crownFoot);
       } else if (b.roof === "crown") {
         s.beginPath();
         s.fillStyle = light.roof;
@@ -176,11 +249,11 @@ export class ArchitecturePainter {
         // Keep the actual mast and its aviation beacon aligned. Shoulders
         // remain below the old tip and never change the firework envelope.
         if (neon && b.isDisplay && b.antennaHeight > 0) {
-          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, light.roof, light.top);
+          paintNeonRoof(s, bx, top, bw, scaleY, { kind: "blade", rise: b.antennaHeight * 0.64, facing }, light.roof, crownFoot);
         }
         if (deco && b.isDisplay && b.antennaHeight > 0) {
           // A tiered crown beneath the old mast tip. Keep its beacon aligned.
-          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, light.roof, light.top);
+          paintDecoRoof(s, bx, top, bw, scaleY, { kind: "finial", rise: b.antennaHeight * 0.82 }, light.roof, crownFoot);
         }
         s.fillStyle = `rgba(${art.edgeRgb},${Math.min(0.42, art.edgeAlpha * 2.2)})`;
         s.fillRect(bx + bw / 2 - hairline / 2, top - b.antennaHeight * scaleY, hairline, b.antennaHeight * scaleY);
@@ -209,31 +282,64 @@ export class ArchitecturePainter {
         const floor = hash01((bIndex + 1) * 7919 + win.row * 104729);
         const catchLight = jitter > 0.93 ? 0.35 : 0;
         // Values above 1 are ignored by Canvas2D, causing stale alpha.
-        s.globalAlpha = Math.min(1, 0.2 + floor * 0.28 + jitter * jitter * 0.22 + catchLight);
-        s.fillStyle = mat.glass;
+        if (glassy) {
+          paintGlassPane(s, facadeDir.glass, g.x, g.y, g.w, g.h, (bIndex + 1) * 100003 + wIndex * 131, b.isDisplay);
+          wIndex++;
+          continue;
+        }
+        // Facade clarity: a window in a stone or metal wall is a recess,
+        // darker than the wall around it; floors still vary and a few panes
+        // catch the sky. Large panes get a lintel shadow above and a faint
+        // lit sill below, which is what makes the wall read as thick.
+        s.globalAlpha = Math.min(1, 0.34 + floor * 0.22 + jitter * jitter * 0.14);
+        s.fillStyle = "#03060c";
         s.fillRect(g.x, g.y, g.w, g.h);
+        if (catchLight) {
+          s.globalAlpha = Math.min(1, 0.25 + floor * 0.2 + catchLight);
+          s.fillStyle = mat.glass;
+          s.fillRect(g.x, g.y, g.w, g.h);
+        }
+        if (g.h >= 4 && g.w >= 3 && H >= 480) {
+          s.globalAlpha = 0.32;
+          s.fillStyle = "#000000";
+          s.fillRect(g.x, g.y, g.w, 1);
+          s.globalAlpha = 0.1;
+          s.fillStyle = `rgb(${light.keyRgb})`;
+          s.fillRect(g.x, g.y + g.h, g.w, 1);
+        }
         wIndex++;
       }
       s.globalAlpha = 1;
       // facade treatments: mullion grid for curtain glass, floor banding
       // for banded facades and concrete (§8.2)
-      if (!moonlit && !neon && !deco && b.facade === "curtain-glass") {
+      if (glassy) {
+        const cols: [number, number][] = [], rows: [number, number][] = [];
+        for (const win of b.windows) {
+          const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
+          if (win.row === 0) cols.push([g.x, g.w]);
+          if (win.col === 0) rows.push([g.y, g.h]);
+        }
+        cols.sort((p, q) => p[0] - q[0]);
+        rows.sort((p, q) => p[0] - q[0]);
+        paintGlassFrame(s, facadeDir.glass, bx, top, bw, horizon - top, cols, rows, hairline, light.right);
+      }
+      if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
-          const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
+          const gx = px(bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX);
           s.fillRect(gx, top, hairline, bh);
         }
       }
       if (!moonlit && !neon && !deco && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
-          const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
+          const gy = px(top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY);
           s.fillRect(bx, gy, bw, hairline);
         }
       }
       // U12 floor slabs: a faint shadow under every spandrel, so floors
       // read as horizontal courses rather than a printed grid.
-      if (!moonlit && !neon && !deco && grain && b.windowRows > 1) {
+      if (!glassy && !moonlit && !neon && !deco && grain && b.windowRows > 1) {
         s.fillStyle = "rgba(0,0,0,0.16)";
         const pitchY = (b.windowHeight + b.windowGapY) * scaleY;
         const slab = Math.max(0.5, Math.min(hairline, b.windowGapY * scaleY * 0.45));

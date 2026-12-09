@@ -12,11 +12,11 @@ sprites are bounded and shared).
 
 | Theme | Sky | Text | Ambient | Water (band / refl / squash) | Weather default | Camera default | Preset | Post (bloom / vig / grain) |
 |---|---|---|---|---|---|---|---|---|
-| `midnight-gold` 午夜鎏金 | deep-night, small crescent moon | `#ffe9b0` warm gold | warm palette ×1.0 | 0.22 / 0.50 / 0.55 | clear | slow-zoom-out ×1.0 | romantic-letter | 0.80 / 0.35 / 0.05 |
-| `neon-future` 未来霓虹 | midnight purple, no moon | `#7df9ff` cyan | neon palette (cyan/magenta/green) ×0.8 | 0.24 / 0.62 / 0.60 | light-rain 0.6 | push-in ×0.8 | future-pulse | 1.25 / 0.45 / 0.08 |
-| `moonlit-city` 月下之城 | midnight silver, **large moon** (r×1.5, phase 0.3), thin clouds | `#eef2ff` silver-white | cool desaturated ×0.7 | 0.22 / 0.55 / 0.55 | fog 0.3 | rise ×0.6 | silent-memorial | 0.60 / 0.40 / 0.06 |
-| `winter-letter` 雪夜来信 | **dusk** (rose horizon `#57404a`), small moon | `#ffd9a0` hearth warm | warm residential ×1.15 | 0.24 / 0.45 / 0.50 | **snow 0.8** | slow-zoom-out ×0.7 | poetic-night | 0.75 / 0.38 / 0.05 |
-| `harbor-lights` 海港灯火 | deep-night, moon left | `#ffdf9e` harbor gold | mixed warm/blue/pink ×1.0 | **0.34 / 0.68 / 0.62** | clear | pan ×0.8 | city-awakens | 0.95 / 0.30 / 0.04 |
+| `midnight-gold` 午夜鎏金 | deep-night, small crescent moon | `#ffe9b0` warm gold | warm palette ×1.0 | 0.22 / 0.42 / 0.55 | clear | slow-zoom-out ×1.0 | romantic-letter | 0.80 / 0.35 / 0.05 |
+| `neon-future` 未来霓虹 | midnight purple, no moon | `#7df9ff` cyan | neon palette (cyan/magenta/green) ×0.8 | 0.24 / 0.52 / 0.60 | light-rain 0.6 | push-in ×0.8 | future-pulse | 1.25 / 0.45 / 0.08 |
+| `moonlit-city` 月下之城 | midnight silver, **large moon** (r×1.5, phase 0.3), thin clouds | `#eef2ff` silver-white | cool desaturated ×0.7 | 0.22 / 0.46 / 0.55 | fog 0.3 | rise ×0.6 | silent-memorial | 0.60 / 0.40 / 0.06 |
+| `winter-letter` 雪夜来信 | **dusk** (rose horizon `#57404a`), small moon | `#ffd9a0` hearth warm | warm residential ×1.15 | 0.24 / 0.40 / 0.50 | **snow 0.8** | slow-zoom-out ×0.7 | poetic-night | 0.75 / 0.38 / 0.05 |
+| `harbor-lights` 海港灯火 | deep-night, moon left | `#ffdf9e` harbor gold | mixed warm/blue/pink ×1.0 | **0.34 / 0.60 / 0.62** | clear | pan ×0.8 | city-awakens | 0.95 / 0.30 / 0.04 |
 | `minimal-noir` 极简黑夜 | pure black, no moon/clouds | `#ffffff` white | grey ×0.45 | 0.18 / 0.30 / 0.50 | clear | fixed | silent-memorial | 0.35 / 0.55 / 0.03 |
 
 Distinctness is structural, not just hue: noir flattens buildings to
@@ -99,3 +99,18 @@ and `wallSpill` (warm light on the tower around lit text: 0.14 noir to
 ## U10 chrome accent
 
 Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`), applied to the editor and recipient chrome — not to the artwork: midnight-gold `#e5c38c`, neon-future `#7ee8f2`, moonlit-city `#c3cff0`, winter-letter `#d8e4f0` (cool white, against the theme's warm text), harbor-lights `#f0b878`, minimal-noir `#e4e4e6`. The stage backdrop takes the theme's `haze.rgb` at 7% and the canvas background its `sky.top`. Sound (optional, `src/app/sound.ts`) keys each theme to a pentatonic root: D, A minor, E, G, C, B minor.
+
+## Facade direction (renderer 0.4.18)
+
+`FACADE_DIRECTION` (`src/engine/themes/facadeDirection.ts`) decides what each theme is built from. Message towers are glass where the theme is a modern skyline; the other themes keep a material that carries their identity.
+
+| Theme | Message towers | Rest of the city | Crown light |
+| --- | --- | --- | --- |
+| Midnight Gold | glass (blue / indigo coatings, champagne mullions) | dark Art Deco stone | gold, strongest of all themes |
+| Neon Future | glass (teal / violet coatings) | city mix | cyan |
+| Moonlit City | glass, value 0.8 so the silver-white message keeps contrast | city mix | silver |
+| Winter Letter | warm stone (residential) | city mix | warm |
+| Harbor Lights | glass (sea-green coatings) | city mix | warm harbour gold |
+| Minimal Noir | silhouette, unchanged | silhouette | none |
+
+Stone and metal walls in every theme except Noir are graded toward the sky's hue and a night value (`stone.cool`, `stone.darken`) with a warm street bounce at the foot (`stone.bounce`).

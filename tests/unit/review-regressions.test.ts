@@ -88,8 +88,10 @@ it("reflects roof and ground rows in reverse order with attenuated light and glo
  new CanvasRenderer(canvas).render(city,mapped,1);
  const lit=fills.filter(f=>f.style==="#ffe9b0");expect(lit).toHaveLength(4);
  expect(lit[0]!.y).toBeLessThan(lit[1]!.y);expect(lit[2]!.y).toBeGreaterThan(lit[3]!.y);
- expect(lit[2]!.alpha).toBeCloseTo(lit[0]!.alpha*0.6);expect(lit[3]!.alpha).toBeCloseTo(lit[1]!.alpha*0.6);
- expect(glows[2]!.alpha).toBeCloseTo(glows[0]!.alpha*0.55/0.85);expect(glows[3]!.alpha).toBeCloseTo(glows[1]!.alpha*0.55/0.85);
+ // Reflection ratios scale with the theme's water strength (reflectionAlpha / 0.5).
+ const strength=getTheme("midnight-gold").water.reflectionAlpha/0.5;
+ expect(lit[2]!.alpha).toBeCloseTo(lit[0]!.alpha*0.6*strength);expect(lit[3]!.alpha).toBeCloseTo(lit[1]!.alpha*0.6*strength);
+ expect(glows[2]!.alpha).toBeCloseTo(glows[0]!.alpha*0.55/0.85*strength);expect(glows[3]!.alpha).toBeCloseTo(glows[1]!.alpha*0.55/0.85*strength);
 });
 it.each(["midnight-gold","minimal-noir"] as const)("far skyline draws positive bounded rectangles for extreme and fractional seeds (%s)",(themeId)=>{
  const theme=getTheme(themeId);

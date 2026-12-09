@@ -17,6 +17,8 @@ Parallax factors (`PARALLAX`): sky 0.05, far 0.15, mid/display 0.6, water 0.6, f
 ## Window light & bloom (§8.1)
 Each lit text window is drawn as three parts: a **pre-rendered glow sprite** (per-color cache, bounded at 24 entries), the **color body**, and a **white-hot core** inset (quality 0). No per-window `shadowBlur` anywhere. Glow size follows the window **width** (3.7× at quality 0, 2.7× at quality 1 since U8; 3.1×/2.3× before; scaled by the bloom factor) — scaling by height was tried and merged adjacent strokes into a blob (caught in the M3 frame review). Glass variation: every window's unlit glass has a seeded alpha jitter baked into the structure cache, and lit windows get a seeded glass sheen overlay (skipped for silhouette themes). Tests sample real pixels: text-window mean luminance > 1.5× ambient mean, and < 25% of text samples may be near-white clipped (no blowout).
 
+Facade clarity: the lit pane's halo uses its own sprite (`makePaneHaloSprite`) with the same reach but a tighter radial profile — 0.5 alpha at 14% radius, 0.17 at 30%, a 0.05 tail at 60% — instead of the shared glow sprite's 0.38 at 30%, which filled the gaps between neighbouring panes and melted strokes together. Wall spill (`ART_DIRECTION.wallSpill`) dropped ~40% per theme so the wall around a letter no longer turns into a warm grey haze, and every theme's `water.reflectionAlpha` dropped ~15% (ordering unchanged; harbor keeps the richest water), so the mirrored message no longer competes with the facade.
+
 U16b: [local optical refinement](milestones/U16B-OPTICAL-REFINEMENT.md) keeps this U8 base halo, then softly compresses excess diameter toward 2.1 projected cell pitches independently on each axis, only for bright panes (smooth from zero at brightness .7 to 25% of excess at 1). The body/core, wall spill, broad bloom and reflected halo remain independent and unchanged.
 
 ## Reflection (§8.5)
@@ -48,7 +50,7 @@ EMA of frame render time with streak hysteresis:
 - Level 2 (low): no glow sprite, no reflection pass, no vignette/grain, weather counts × 0.3 (water base only).
 
 ## Canvas sizing
-`fitCanvasSize()`: DPR capped at 2 and total pixels capped at 2,073,600 (≈1920×1080) so high-DPR devices cannot blow up memory.
+`fitCanvasSize()`: DPR capped at 2 and total pixels capped at `MAX_CANVAS_PIXELS` = 4,147,200 (2 × 1920×1080) so high-DPR devices cannot blow up memory. The ceiling was 2,073,600 until the facade-clarity pass: at that value a typical 2× desktop editor stage drew at ~1.73× and was stretched by the browser, a non-integer resample that softened every hairline; `QualityScaler` sheds per-frame effects but never resizes the backing store, so the larger store's fill cost remains on slow devices — high-DPR frame rates need a real-device check.
 
 ## Perf budgets
 Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in [milestones/M3-PR-NOTES.md](milestones/M3-PR-NOTES.md), including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
@@ -278,3 +280,15 @@ Chromium production build: editor 1440×900 ≈ 39 fps on both main and U12
 (this container's software GPU); phone 390×844 and the recipient `#p=`
 page ≈ 60 fps on both; no console errors.
 
+
+## Facade clarity (renderer 0.4.18)
+
+The towers looked grey and soft: concrete message towers lifted to ≈RGB(78,72,70) against a (6,13,28) sky, light-tinted panes brighter than their wall, speckle grain magnified into sandpaper, and a stage drawn at ~1.73× then stretched by the browser. Five passes, all inside the existing caches (no new per-frame work):
+
+1. **Resolution and pixel grid.** `MAX_CANVAS_PIXELS` doubled (see *Canvas sizing*). `computeSceneGeometry` puts tower edges on whole pixels; panes of at least `PANE_SNAP_MIN` (4 px) snap with one uniform size per tower (the gaps absorb the rounding), smaller panes keep exact geometry so dense glyphs and text extents at cover sizes are unchanged. Stage-size hairlines are whole pixels. A supersampled structure cache for camera zoom was considered and rejected: bilinear resampling at zoom 1.00–1.07 costs about the same one-pixel edge as vector antialiasing, not worth 2.25× cache memory.
+2. **Light around letters** (see *Window light & bloom*): a dedicated pane-halo sprite with the energy held near the pane, ~40% less wall spill, ~15% weaker water reflections.
+3. **Night glass** (`renderer/glassPainter.ts`). Glass has no colour of its own at night: the shaft is a dark mirror of the sky (deep at the top, the far shore at the foot), tinted by a per-tower coating; it shows reflected towers opposite and the moon streak, both shifted a little at every floor (no two panes are flat); vision panes are darker than the frame; mullions and transoms sit in the snapped pane gaps; a cool rim marks the lit corner. On message towers reflections are faint and there are no reflected or interior lights, which could be mistaken for letter cells.
+4. **Night stone and metal.** `gradeStone` pulls the light's colours toward the sky's hue and a night value (applied to the colours, so wall, side face and crown stay one material); a warm street bounce rises from each wall's foot; a cool rim marks the corner facing the key light. Windows in stone are recesses — darker than the wall, with a lintel shadow above and a faint lit sill below on panes ≥ 4 px. Grain speckle is faint (concrete 0.32 → 0.12, glass/metal 0.14 → 0.06), concrete mottling stronger, stains fade across their column instead of starting at a hard edge.
+5. **Floodlit crowns.** Every crown tier is lit from below: its foot takes the theme's crown light and fades to the dark tip, so tops separate from the sky. Geometry and firework envelopes are unchanged.
+
+What each theme builds with, and its glass, stone and crown light, is data in `themes/facadeDirection.ts` (`FACADE_DIRECTION`). Before/after, real engine, 1600×900, quality 0: [facade-clarity-before-after.jpg](assets/art-of-light/facade-clarity-before-after.jpg).

@@ -8,6 +8,7 @@ import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, type ThemeId } from "../../src/engine/config/showConfig";
 import { THEME_IDS } from "../../src/engine/themes/themes";
+import { FACADE_DIRECTION } from "../../src/engine/themes/facadeDirection";
 import { ART_DIRECTION } from "../../src/engine/themes/artDirection";
 import { CanvasRenderer, atmosphericHaze } from "../../src/engine/renderer/renderer";
 import { grainTilePixels, grainTileSize, grainValue } from "../../src/engine/renderer/materials";
@@ -91,7 +92,12 @@ describe("U12 facade grain", () => {
       ART_DIRECTION[theme].grain = saved.find((s) => s.id === theme)!.grain;
       const geom = (rendererOf(a.engine) as unknown as { geom: { buildingRects: Map<string, { x: number; top: number; w: number; h: number }> } }).geom;
       let sum = 0, n = 0;
-      for (const r of geom.buildingRects.values()) {
+      // Facade clarity: glass towers carry no grain (their texture is the
+      // reflected sky), so measure the stone/metal walls the grain is for.
+      const glassDisplay = FACADE_DIRECTION[theme].displayMaterial === "glass";
+      for (const bld of a.engine.city!.buildings) {
+        if (glassDisplay && bld.isDisplay) continue;
+        const r = geom.buildingRects.get(bld.id)!;
         for (let y = Math.ceil(r.top + 2); y < r.top + r.h - 2; y += 2) {
           for (let x = Math.ceil(r.x + 2); x < r.x + r.w - 2; x++) {
             const i = (y * W + x) * 4;
@@ -272,7 +278,9 @@ describe("U12 review regressions", () => {
       for (const b of city.buildings) {
         const rect = s.geom.buildingRects.get(b.id)!;
         const sideW = Math.min(rect.w * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
-        if (sideW < 5) continue;
+        // Narrow faces put the sample within the slope's antialiased edge
+        // (a pixel the side quad partly covers); measure clear wedges only.
+        if (sideW < 8) continue;
         // pixel well inside the wedge: x a quarter into the side face,
         // y between the roofline and the slope (which sits at 0.375·sideW)
         const x = Math.round(rect.x + rect.w + sideW * 0.25);

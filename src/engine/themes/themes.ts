@@ -94,7 +94,7 @@ export const THEMES: Theme[] = [
     clouds: { count: 10, alpha: 0.05, tint: "#9daec8" },
     haze: { rgb: "224,186,130", alpha: 0.09 },
     farSkyline: "rgba(10,17,32,0.85)",
-    water: { top: "#101f32", bottom: "#050c19", band: 0.22, reflectionAlpha: 0.5, squash: 0.55 },
+    water: { top: "#101f32", bottom: "#050c19", band: 0.22, reflectionAlpha: 0.42, squash: 0.55 },
     materials: {
       glass: { top: "#233951", bottom: "#101c2c", glass: "rgba(153,178,209,0.08)", overlay: "rgba(170,195,222,0.055)" },
       concrete: { top: "#38333a", bottom: "#1a1923", glass: "rgba(197,175,145,0.075)", overlay: "rgba(215,188,143,0.045)" },
@@ -122,7 +122,7 @@ export const THEMES: Theme[] = [
     clouds: { count: 12, alpha: 0.07, tint: "#8b83bf" },
     haze: { rgb: "192,107,177", alpha: 0.12 },
     farSkyline: "rgba(15,12,30,0.9)",
-    water: { top: "#172039", bottom: "#070a19", band: 0.24, reflectionAlpha: 0.62, squash: 0.6 },
+    water: { top: "#172039", bottom: "#070a19", band: 0.24, reflectionAlpha: 0.52, squash: 0.6 },
     materials: {
       glass: { top: "#193a4e", bottom: "#101a2b", glass: "rgba(112,213,225,0.085)", overlay: "rgba(124,205,221,0.065)" },
       concrete: { top: "#2c243c", bottom: "#160f26", glass: "rgba(191,143,210,0.075)", overlay: "rgba(211,149,195,0.05)" },
@@ -150,7 +150,7 @@ export const THEMES: Theme[] = [
     clouds: { count: 16, alpha: 0.1, tint: "#c5d2e0" },
     haze: { rgb: "181,200,221", alpha: 0.08 },
     farSkyline: "rgba(13,21,33,0.85)",
-    water: { top: "#172638", bottom: "#080f19", band: 0.22, reflectionAlpha: 0.55, squash: 0.55 },
+    water: { top: "#172638", bottom: "#080f19", band: 0.22, reflectionAlpha: 0.46, squash: 0.55 },
     materials: {
       glass: { top: "#1c2530", bottom: "#0b1017", glass: "rgba(190,207,225,0.065)", overlay: "rgba(186,204,222,0.045)" },
       concrete: { top: "#1e232a", bottom: "#10141b", glass: "rgba(188,201,215,0.065)", overlay: "rgba(185,198,210,0.04)" },
@@ -178,7 +178,7 @@ export const THEMES: Theme[] = [
     clouds: { count: 14, alpha: 0.09, tint: "#dfdbe1" },
     haze: { rgb: "229,182,148", alpha: 0.10 },
     farSkyline: "rgba(24,24,36,0.88)",
-    water: { top: "#19273a", bottom: "#0a1321", band: 0.24, reflectionAlpha: 0.45, squash: 0.5 },
+    water: { top: "#19273a", bottom: "#0a1321", band: 0.24, reflectionAlpha: 0.4, squash: 0.5 },
     materials: {
       glass: { top: "#212a37", bottom: "#0e151e", glass: "rgba(199,210,229,0.075)", overlay: "rgba(199,211,225,0.05)" },
       concrete: { top: "#2a2022", bottom: "#171217", glass: "rgba(245,202,157,0.08)", overlay: "rgba(228,185,151,0.045)" },
@@ -206,7 +206,7 @@ export const THEMES: Theme[] = [
     clouds: { count: 8, alpha: 0.05, tint: "#9fbec0" },
     haze: { rgb: "222,180,119", alpha: 0.14 },
     farSkyline: "rgba(9,25,31,0.85)",
-    water: { top: "#163d42", bottom: "#071d24", band: 0.34, reflectionAlpha: 0.68, squash: 0.62 },
+    water: { top: "#163d42", bottom: "#071d24", band: 0.34, reflectionAlpha: 0.6, squash: 0.62 },
     materials: {
       glass: { top: "#1c3437", bottom: "#0c1a1f", glass: "rgba(149,199,195,0.075)", overlay: "rgba(143,187,188,0.05)" },
       concrete: { top: "#26302e", bottom: "#121c1d", glass: "rgba(160,190,180,0.075)", overlay: "rgba(160,188,177,0.045)" },

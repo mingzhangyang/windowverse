@@ -42,7 +42,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     skyGlowX: 0.46, skyGlowAlpha: 0.13, edgeRgb: "194,177,146", edgeAlpha: 0.13,
     distantLightRgb: "225,181,111", distantLightAlpha: 0.16,
     waterRgb: "177,177,172", waterDetail: 0.64, weatherRgb: "164,184,211", shoreLight: 0.48,
-    hush: 0.5, wallSpill: 0.28,
+    hush: 0.5, wallSpill: 0.17,
     atmosphere: 0.15, grain: 1,
   },
   "neon-future": {
@@ -50,7 +50,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     skyGlowX: 0.62, skyGlowAlpha: 0.18, edgeRgb: "127,188,205", edgeAlpha: 0.18,
     distantLightRgb: "133,193,208", distantLightAlpha: 0.20,
     waterRgb: "132,163,193", waterDetail: 0.82, weatherRgb: "163,185,216", shoreLight: 0.38,
-    hush: 0.58, wallSpill: 0.25,
+    hush: 0.58, wallSpill: 0.16,
     atmosphere: 0.16, grain: 0.85,
   },
   "moonlit-city": {
@@ -58,7 +58,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     skyGlowX: 0.70, skyGlowAlpha: 0.085, edgeRgb: "180,199,220", edgeAlpha: 0.13,
     distantLightRgb: "174,190,208", distantLightAlpha: 0.10,
     waterRgb: "165,186,208", waterDetail: 0.43, weatherRgb: "190,207,225", shoreLight: 0.23,
-    hush: 0.5, wallSpill: 0.2,
+    hush: 0.5, wallSpill: 0.13,
     atmosphere: 0.17, grain: 1,
   },
   "winter-letter": {
@@ -66,7 +66,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     skyGlowX: 0.37, skyGlowAlpha: 0.16, edgeRgb: "214,203,190", edgeAlpha: 0.14,
     distantLightRgb: "236,184,126", distantLightAlpha: 0.17,
     waterRgb: "177,190,204", waterDetail: 0.38, weatherRgb: "216,222,231", shoreLight: 0.43,
-    hush: 0.55, wallSpill: 0.28,
+    hush: 0.55, wallSpill: 0.18,
     atmosphere: 0.19, grain: 0.9,
   },
   "harbor-lights": {
@@ -74,7 +74,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     skyGlowX: 0.55, skyGlowAlpha: 0.17, edgeRgb: "152,184,179", edgeAlpha: 0.15,
     distantLightRgb: "227,189,128", distantLightAlpha: 0.16,
     waterRgb: "142,190,183", waterDetail: 1, weatherRgb: "163,194,197", shoreLight: 0.58,
-    hush: 0.6, wallSpill: 0.25,
+    hush: 0.6, wallSpill: 0.16,
     atmosphere: 0.16, grain: 1,
   },
   "minimal-noir": {
