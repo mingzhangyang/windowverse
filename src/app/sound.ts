@@ -30,6 +30,8 @@ export const THEME_TONES: Record<ThemeId, { root: number; minor: boolean; bed: n
   "winter-letter": { root: 392.0, minor: false, bed: 0.04, noise: 0.014 }, // G
   "harbor-lights": { root: 261.63, minor: false, bed: 0.05, noise: 0.02 }, // C, more water
   "minimal-noir": { root: 246.94, minor: true, bed: 0.035, noise: 0.008 }, // B minor
+  "painted-night": { root: 349.23, minor: false, bed: 0.045, noise: 0.016 }, // F, soft rain bed
+  "starry-night": { root: 311.13, minor: false, bed: 0.05, noise: 0.012 }, // E-flat, a wider night
 };
 
 const MAJOR = [0, 2, 4, 7, 9];

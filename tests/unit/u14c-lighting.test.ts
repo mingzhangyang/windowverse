@@ -6,7 +6,7 @@ import { paintNoirVolume } from "../../src/engine/renderer/noirArchitecturePaint
 
 describe("U14c directional architectural light",()=>{
   it("uses bounded independent theme fields without mutating materials or emission",()=>{
-    expect(new Set(Object.values(LIGHTING_PROFILES).map(p=>JSON.stringify(p))).size).toBe(6);
+    expect(new Set(Object.values(LIGHTING_PROFILES).map(p=>JSON.stringify(p))).size).toBe(8);
     for(const theme of THEMES){
       const before=JSON.stringify(theme);
       const key=theme.moon.visible?theme.moon.x:LIGHTING_PROFILES[theme.id].keyX;

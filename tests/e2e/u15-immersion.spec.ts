@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { editorReady, openEditorPane, editorShareLink, decodeLink } from "./helpers";
+import { editorReady, openEditorPane, editorShareLink, decodeLink, expectThemeInventory } from "./helpers";
 
 const phones = [{ width: 320, height: 568 }, { width: 375, height: 667 },
   { width: 390, height: 844 }, { width: 430, height: 932 }];
@@ -40,7 +40,7 @@ for (const locale of ["zh-CN", "en-US"]) {
           await expect.poll(async () => (await geometry()).fits).toBe(true);
         }
         await openEditorPane(page, "scene");
-        await expect(page.locator("#themeGrid .theme-card")).toHaveCount(6);
+        await expectThemeInventory(page);
         await expect(page.locator("#themeGrid .theme-card[aria-pressed=true]")).toHaveCount(1);
         await info.attach("scene-studio", { body: await page.screenshot(), contentType: "image/png" });
       });

@@ -54,3 +54,15 @@ export async function openEditorPane(page: Page, pane: "write" | "scene" | "moti
     if (await details.isVisible() && !(await details.evaluate((el: HTMLDetailsElement) => el.open))) await details.locator("summary").click();
   }
 }
+
+/** Every theme the editor ships, in grid order. Spelled out here rather than
+ *  read from the source so a theme that goes missing (or appears unannounced)
+ *  fails the inventory checks. */
+export const SHIPPED_THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night"] as const;
+
+/** The Scene pane's theme grid lists exactly the shipped themes, in order. */
+export async function expectThemeInventory(page: Page): Promise<void> {
+  const cards = page.locator("#themeGrid .theme-card");
+  await expect(cards).toHaveCount(SHIPPED_THEMES.length);
+  expect(await cards.evaluateAll(els => els.map(el => (el as HTMLElement).dataset.theme))).toEqual([...SHIPPED_THEMES]);
+}

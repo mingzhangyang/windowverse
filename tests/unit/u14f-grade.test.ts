@@ -15,8 +15,8 @@ describe("U14f source palette grade",()=>{
   it("has separate tonal ramps for sky, water and architecture without a post-filter",()=>{
     const rgb=(s:string)=>[1,3,5].map(i=>parseInt(s.slice(i,i+2),16));
     const luma=(s:string)=>rgb(s).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i]!,0);
-    expect(new Set(THEMES.map(t=>t.sky.horizon)).size).toBe(6);
-    expect(new Set(THEMES.map(t=>t.water.top)).size).toBe(6);
+    expect(new Set(THEMES.map(t=>t.sky.horizon)).size).toBe(8);
+    expect(new Set(THEMES.map(t=>t.water.top)).size).toBe(8);
     for(const t of THEMES){
       expect(luma(t.sky.top)).toBeLessThan(luma(t.sky.upper));
       expect(luma(t.sky.upper)).toBeLessThan(luma(t.sky.horizon));

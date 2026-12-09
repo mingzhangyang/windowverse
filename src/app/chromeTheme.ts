@@ -26,6 +26,8 @@ export const CHROME_ACCENTS: Record<ThemeId, ChromeAccent> = {
   "winter-letter": { accent: "#d8e4f0", onAccent: "#15202c", hover: "#eaf0f7" },
   "harbor-lights": { accent: "#f0b878", onAccent: "#2a1906", hover: "#f6cb98" },
   "minimal-noir": { accent: "#e4e4e6", onAccent: "#141416", hover: "#f2f2f3" },
+  "painted-night": { accent: "#f2b866", onAccent: "#2a1806", hover: "#f7cb8c" },
+  "starry-night": { accent: "#f5d36a", onAccent: "#1c1a08", hover: "#f8e092" },
 };
 
 /** CSS custom properties for a theme's chrome. Unknown ids get the default. */

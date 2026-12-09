@@ -27,7 +27,7 @@ export const LEVELS = 15;
 export const quantize = (v: number) => (v <= 0.05 ? 0 : Math.max(1, Math.min(LEVELS, Math.round(v * LEVELS))));
 export const dequantize = (q: number) => Math.round((q / LEVELS) * 1000) / 1000;
 
-const THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"];
+const THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night"];
 const LAYOUTS = ["skyline", "single-tower", "twin-towers", "continuous-group"];
 const WEATHER = ["auto", "clear", "light-rain", "heavy-rain", "snow", "fog"];
 const CAMERA = ["auto", "fixed", "push-in", "pull-out", "slow-zoom-out", "pan", "rise"];

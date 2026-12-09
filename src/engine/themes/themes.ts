@@ -1,7 +1,7 @@
 // Visual themes (spec §9). A theme is a COMPLETE configuration — sky,
 // celestial bodies, building-material treatment, window palettes, water,
 // weather default, camera default, default animation preset and post
-// processing — not a color swap. All six themes run on the same engine;
+// processing — not a color swap. All eight themes run on the same engine;
 // switching a theme only changes this data (plus cache invalidation keyed
 // by theme id in the renderer).
 //
@@ -251,6 +251,71 @@ export const THEMES: Theme[] = [
     preset: "silent-memorial",
     post: { bloom: 0.35, vignette: 0.55, grain: 0 },
     foreground: { fill: "rgba(0,0,0,0.97)", shore: "#020202" },
+  },
+  {
+    // Painted Night: an oil-painting evening. Teal-blue sky and stucco
+    // walls, amber windows, bare trees with the last gold leaves, wet
+    // cobblestones that hold the lamps' reflections, and a visible brush
+    // texture over the whole frame (see renderer/paintedNight.ts).
+    id: "painted-night",
+    nameZh: "夜色油画",
+    nameEn: "Painted Night",
+    sky: { variant: "dusk", top: "#0a2f44", upper: "#165a70", horizon: "#3c8c97", bottom: "#123f52" },
+    stars: { count: 60, maxAlpha: 0.45 },
+    moon: { visible: false, x: 0.8, y: 0.14, radius: 1, color: "#f5eeda", haloAlpha: 0, phase: 0 },
+    clouds: { count: 10, alpha: 0.08, tint: "#8fc7cf" },
+    haze: { rgb: "236,186,112", alpha: 0.12 },
+    farSkyline: "rgba(14,52,66,0.85)",
+    water: { top: "#1c5a68", bottom: "#0a2a37", band: 0.26, reflectionAlpha: 0.54, squash: 0.5 },
+    materials: {
+      glass: { top: "#12425a", bottom: "#0a2433", glass: "rgba(150,210,214,0.08)", overlay: "rgba(170,215,214,0.05)" },
+      concrete: { top: "#134256", bottom: "#0a2432", glass: "rgba(36,40,52,0.5)", overlay: "rgba(176,214,212,0.05)" },
+      metal: { top: "#103c50", bottom: "#082030", glass: "rgba(150,204,210,0.08)", overlay: "rgba(170,210,210,0.045)" },
+    },
+    silhouette: false,
+    textColor: "#ffd27a",
+    ambientPalette: ["#ffb04a", "#ff9a3c", "#ffcc6e", "#f08636", "#ffd890"],
+    ambientScale: 1.1,
+    glowColor: "#ffc26a",
+    aviationColor: "#ff6a3a",
+    weather: { kind: "clear", intensity: 0 },
+    camera: { mode: "pan", amount: 0.6 },
+    preset: "starlight-blessing",
+    post: { bloom: 0.92, vignette: 0.42, grain: 0.06 },
+    foreground: { fill: "rgba(10,16,20,0.94)", shore: "#123642" },
+  },
+  {
+    // Starry Night: an homage to Van Gogh's swirling night skies. Cobalt
+    // sky in short parallel strokes that coil into two great spirals,
+    // haloed stars that breathe, a crescent moon, rolling hills, a village
+    // with a spire, a cypress like a dark flame, and a river that carries
+    // long gold reflections (see renderer/starryNight.ts).
+    id: "starry-night",
+    nameZh: "星月夜",
+    nameEn: "Starry Night",
+    sky: { variant: "midnight", top: "#0c1e50", upper: "#1d3f88", horizon: "#4a6aa8", bottom: "#132a60" },
+    stars: { count: 40, maxAlpha: 0.5 },
+    moon: { visible: false, x: 0.86, y: 0.14, radius: 1, color: "#ffe070", haloAlpha: 0, phase: 0 },
+    clouds: { count: 0, alpha: 0, tint: "#9cb8e0" },
+    haze: { rgb: "246,214,120", alpha: 0.08 },
+    farSkyline: "rgba(16,30,72,0.88)",
+    water: { top: "#18357a", bottom: "#08163c", band: 0.24, reflectionAlpha: 0.6, squash: 0.62 },
+    materials: {
+      glass: { top: "#1c2e64", bottom: "#0c1638", glass: "rgba(150,186,226,0.08)", overlay: "rgba(150,186,226,0.05)" },
+      concrete: { top: "#22305e", bottom: "#101a3c", glass: "rgba(14,20,44,0.5)", overlay: "rgba(160,190,226,0.05)" },
+      metal: { top: "#1e2c5a", bottom: "#0e1838", glass: "rgba(150,186,226,0.08)", overlay: "rgba(150,186,226,0.045)" },
+    },
+    silhouette: false,
+    textColor: "#ffe27a",
+    ambientPalette: ["#ffd84a", "#ffc23a", "#ffe680", "#f6a93a"],
+    ambientScale: 1.05,
+    glowColor: "#ffd860",
+    aviationColor: "#ff7a3a",
+    weather: { kind: "clear", intensity: 0 },
+    camera: { mode: "slow-zoom-out", amount: 0.6 },
+    preset: "poetic-night",
+    post: { bloom: 0.95, vignette: 0.36, grain: 0.05 },
+    foreground: { fill: "rgba(8,14,26,0.95)", shore: "#0f1d40" },
   },
 ];
 

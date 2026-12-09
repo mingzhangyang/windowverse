@@ -4,7 +4,7 @@ import { createDefaultShowConfig, type ThemeId } from "../../src/engine/config/s
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 
 const panes = ["write", "scene", "motion"] as const;
-const themes: ThemeId[] = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"];
+const themes: ThemeId[] = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night"];
 
 async function capture(page: Page, info: TestInfo, name: string): Promise<void> {
   await page.screenshot({ path: info.outputPath("u5-" + name + ".png"), animations: "disabled" });

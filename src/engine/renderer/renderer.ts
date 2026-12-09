@@ -34,6 +34,9 @@ import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
 export { airRgb } from "./architecturePainter";
 import { planForeground, type ForegroundPlan } from "./foreground";
+import { repaintBand } from "./painterly";
+import { STARRY_THEME, planStarrySky, paintStarrySky, paintStarryHills, paintStarryWater, drawStarPulse, planCypress, paintCypress, type StarrySky } from "./starryNight";
+import { PAINTED_THEME, paintBrushSky, paintCobbles, planPaintedTrees, paintPaintedTrees, paintedTreeBounds, paintCafe, drawFallingLeaves } from "./paintedNight";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -329,6 +332,9 @@ export interface RenderFrameOpts {
   bloom?: number;
 }
 
+/** A cropped foreground canvas for one tall painterly piece (tree, cypress). */
+interface TallPiece { canvas: CanvasLike; x0: number; y0: number }
+
 export class CanvasRenderer {
   private readonly architecture = new ArchitecturePainter();
   private staticCache: CanvasLike | null = null;
@@ -348,6 +354,8 @@ export class CanvasRenderer {
   private bloomGradientCache: { key: string; grad: any } | null = null;
   private reflectionFadeCache: { key: string; grad: any } | null = null;
   private weatherField: WeatherField | null = null;
+  /** Starry Night: the sky plan baked with the static layer (pulse reuses it). */
+  private starrySky: StarrySky | null = null;
   private weatherKey = "";
   /** Light-bloom chain (1/4 → 1/8 → 1/16 of the frame): see buildLightBloom. */
   private bloomBufs: { key: string; bufs: CanvasLike[] } | null = null;
@@ -411,14 +419,26 @@ export class CanvasRenderer {
     // U14b: atmospheric field and celestial pass share the existing static cache.
     paintAtmosphericSky(s, city.seed, W, H, horizon, theme, art);
     paintCelestial(s, city.seed, W, H, horizon, theme);
+    if (theme.id === PAINTED_THEME) paintBrushSky(s, city.seed, W, H, horizon);
+    this.starrySky = theme.id === STARRY_THEME ? planStarrySky(city.seed, W, H, horizon) : null;
+    if (this.starrySky) {
+      paintStarrySky(s, city.seed, W, H, horizon, this.starrySky);
+      paintStarryHills(s, city.seed, W, H, horizon);
+    }
     // U14a: compose two receding decorative tiers and horizon mist in the static cache.
     paintCinematicDepth(s, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art);
+    // Painterly themes: the distant skyline, too, becomes strokes.
+    if (theme.id === PAINTED_THEME || theme.id === STARRY_THEME) {
+      repaintBand(s, W, H, city.seed, theme.id === STARRY_THEME ? "starry" : "painted", horizon - H * 0.32, horizon, 0.3);
+    }
     // water base (layer 6 base; reflections are drawn per frame)
     const water = s.createLinearGradient(0, horizon, 0, H);
     water.addColorStop(0, theme.water.top);
     water.addColorStop(1, theme.water.bottom);
     s.fillStyle = water;
     s.fillRect(0, horizon, W, H - horizon);
+    if (theme.id === PAINTED_THEME) paintCobbles(s, city.seed, W, H, horizon);
+    if (theme.id === STARRY_THEME) paintStarryWater(s, city.seed, W, H, horizon);
     return sc;
   }
 
@@ -604,6 +624,8 @@ export class CanvasRenderer {
 
     // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
+    // Starry Night: stars breathe in the sky, behind the city.
+    if (this.starrySky && theme.id === STARRY_THEME && quality < 2) drawStarPulse(ctx, this.starrySky, timeMs);
     // Clouds are already baked behind the distant skyline; no per-frame cloud blits.
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
@@ -669,7 +691,15 @@ export class CanvasRenderer {
         ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
       }
       // Leave negative space quiet; explicit weather remains supported.
-      if (theme.id !== "minimal-noir") {
+      if (theme.id === PAINTED_THEME) {
+        // Text bounds are facade space; the leaves are drawn in screen space.
+        const tb = this.textBounds(frame);
+        const lt = layerTransform(effective, PARALLAX.display, W, H);
+        const sx = (x: number) => W / 2 + lt.tx + (x - W / 2) * lt.s;
+        const sy = (y: number) => horizon + lt.ty + (y - horizon) * lt.s;
+        drawFallingLeaves(ctx, city.seed, W, H, timeMs,
+          tb ? { minX: sx(tb.minX), maxX: sx(tb.maxX), minY: sy(tb.minY), maxY: sy(tb.maxY) } : null);
+      } else if (theme.id !== "minimal-noir" && theme.id !== STARRY_THEME) {
         ctx.fillStyle = "rgba(200,220,255,0.16)";
         for (let i = 0; i < 22; i++) {
           const px = ((i * 173 + Math.floor(timeMs / 60) * (1 + (i % 3))) % (W + 40)) - 20;
@@ -1308,7 +1338,7 @@ export class CanvasRenderer {
   /** U12 near shore, baked once per (city, size, theme): a stone quay,
    *  railing, parapet blocks, lamp posts with halos, and a tree / low
    *  boathouse beside — never in front of — the message. */
-  private foregroundCache: { key: string; canvas: CanvasLike; x0: number; y0: number; plan: ForegroundPlan } | null = null;
+  private foregroundCache: { key: string; canvas: CanvasLike; x0: number; y0: number; plan: ForegroundPlan; tall: TallPiece[] } | null = null;
 
   /** The near-shore plan for the current scene (QA / tests). */
   foregroundPlan(city: City): ForegroundPlan | null {
@@ -1333,6 +1363,32 @@ export class CanvasRenderer {
     const plan = planForeground(city.seed, this.foregroundScreenRects(city), W, H,
       Number.isFinite(min) ? { min, max } : null, theme.silhouette || geom.compact);
     const ext = Math.max(40, W * 0.08);
+    const trees = theme.id === PAINTED_THEME && !geom.compact
+      ? planPaintedTrees(city.seed, W, H, plan.shoreTop, plan.keepClear) : null;
+    const cypress = theme.id === STARRY_THEME && !geom.compact
+      ? planCypress(city.seed, W, H, plan.shoreTop, plan.keepClear) : null;
+    // Tall painterly pieces (trees, cypress) get their own canvases cropped
+    // to their bounds, so the per-frame blit stays as small as the quay's.
+    const tall: TallPiece[] = [];
+    const piece = (minX: number, minY: number, maxX: number, maxY: number, paint: (c: any) => void) => {
+      const px0 = Math.floor(Math.max(-ext, minX)), py0 = Math.floor(minY);
+      const pw = Math.ceil(Math.min(W + ext, maxX) - px0), ph = Math.ceil(maxY - py0);
+      if (pw <= 0 || ph <= 0) return;
+      const pc = createCanvas(pw, ph);
+      const cx = pc.getContext("2d");
+      cx.translate(-px0, -py0);
+      paint(cx);
+      tall.push({ canvas: pc, x0: px0, y0: py0 });
+    };
+    if (trees) for (const t of trees.trees) {
+      const b = paintedTreeBounds(t);
+      piece(b.minX, b.minY, b.maxX, b.maxY, (cx) => paintPaintedTrees(cx, { ...trees, trees: [t] }, W, H, ext, theme.foreground.fill));
+    }
+    if (cypress) {
+      const pad = H * 0.02;
+      piece(cypress.x - cypress.width - pad, cypress.base - cypress.height - pad, cypress.x + cypress.width + pad, cypress.base + pad,
+        (cx) => paintCypress(cx, city.seed, cypress, W, H, ext));
+    }
     const x0 = Math.floor(-ext);
     const y0 = Math.floor(plan.top - H * 0.04);
     const cw = Math.ceil(W + ext * 2);
@@ -1341,7 +1397,8 @@ export class CanvasRenderer {
     const c = canvas.getContext("2d");
     c.translate(-x0, -y0);
     this.paintForeground(c, plan, W, H, theme, ext);
-    this.foregroundCache = { key, canvas, x0, y0, plan };
+    if (trees) paintCafe(c, city.seed, W, H, plan.shoreTop, trees.clear, theme.foreground.fill);
+    this.foregroundCache = { key, canvas, x0, y0, plan, tall };
     return this.foregroundCache;
   }
 
@@ -1368,7 +1425,8 @@ export class CanvasRenderer {
     }
     // trees and the low boathouse
     c.fillStyle = theme.foreground.fill;
-    for (const tr of plan.trees) {
+    // Painted Night draws its own bare trees instead of the leafy crown.
+    for (const tr of theme.id === PAINTED_THEME || theme.id === STARRY_THEME ? [] : plan.trees) {
       c.fillRect(tr.x - line, tr.trunkTop - H * 0.01, line * 2, shoreTop - tr.trunkTop + H * 0.012);
       c.beginPath();
       for (const [px, py, pr] of tr.puffs) {
@@ -1391,12 +1449,15 @@ export class CanvasRenderer {
       c.closePath();
       c.fill();
     }
-    // railing: posts, top rail and a mid rail
-    for (const x of plan.posts) c.fillRect(x, railTop, line, shoreTop - railTop + 1);
-    c.fillRect(left, railTop, width, line * 1.2);
-    c.globalAlpha = 0.7;
-    c.fillRect(left, railTop + (shoreTop - railTop) * 0.5, width, line * 0.8);
-    c.globalAlpha = 1;
+    // railing: posts, top rail and a mid rail (Painted Night is an open
+    // square, like the reference painting: no railing)
+    if (theme.id !== PAINTED_THEME) {
+      for (const x of plan.posts) c.fillRect(x, railTop, line, shoreTop - railTop + 1);
+      c.fillRect(left, railTop, width, line * 1.2);
+      c.globalAlpha = 0.7;
+      c.fillRect(left, railTop + (shoreTop - railTop) * 0.5, width, line * 0.8);
+      c.globalAlpha = 1;
+    }
     // lamp posts and lanterns
     for (const l of plan.lamps) {
       c.fillRect(l.x - line * 0.75, l.top, line * 1.5, shoreTop - l.top + 1);
@@ -1473,6 +1534,7 @@ export class CanvasRenderer {
       ctx.scale(t.s, t.s);
       ctx.translate(-W / 2, -H);
     } else this.applyLayer(ctx, cam, PARALLAX.foreground, W, geom.horizon);
+    for (const t of fg.tall) ctx.drawImage(t.canvas, t.x0, t.y0);
     ctx.drawImage(fg.canvas, fg.x0, fg.y0);
     ctx.restore();
   }

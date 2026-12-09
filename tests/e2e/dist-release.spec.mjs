@@ -107,8 +107,12 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await editorReady(offline);
     // U2 covers belong to the installed, fingerprinted asset graph.
     await offline.locator('[data-pane="scene"]').click();
+    const shipped = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night"];
+    const cards = offline.locator("#themeGrid .theme-card");
+    await expect(cards).toHaveCount(shipped.length);
+    expect(await cards.evaluateAll(els => els.map(el => el.dataset.theme))).toEqual(shipped);
     const covers = offline.locator("#themeGrid img");
-    await expect(covers).toHaveCount(6);
+    await expect(covers).toHaveCount(shipped.length);
     for (const cover of await covers.all()) {
       await cover.scrollIntoViewIfNeeded();
       await expect.poll(() => cover.evaluate(el => el.complete && el.naturalWidth === 384 && el.naturalHeight === 216)).toBe(true);

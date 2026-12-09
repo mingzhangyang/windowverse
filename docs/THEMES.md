@@ -8,7 +8,7 @@ themes run on the same engine; switching a theme only changes data in
 in the renderer — static/structure caches rebuild once per switch, glow
 sprites are bounded and shared).
 
-## The six themes
+## The eight themes
 
 | Theme | Sky | Text | Ambient | Water (band / refl / squash) | Weather default | Camera default | Preset | Post (bloom / vig / grain) |
 |---|---|---|---|---|---|---|---|---|
@@ -18,6 +18,8 @@ sprites are bounded and shared).
 | `winter-letter` 雪夜来信 | **dusk** (rose horizon `#57404a`), small moon | `#ffd9a0` hearth warm | warm residential ×1.15 | 0.24 / 0.40 / 0.50 | **snow 0.8** | slow-zoom-out ×0.7 | poetic-night | 0.75 / 0.38 / 0.05 |
 | `harbor-lights` 海港灯火 | deep-night, moon left | `#ffdf9e` harbor gold | mixed warm/blue/pink ×1.0 | **0.34 / 0.60 / 0.62** | clear | pan ×0.8 | city-awakens | 0.95 / 0.30 / 0.04 |
 | `minimal-noir` 极简黑夜 | pure black, no moon/clouds | `#ffffff` white | grey ×0.45 | 0.18 / 0.30 / 0.50 | clear | fixed | silent-memorial | 0.35 / 0.55 / 0.03 |
+| `painted-night` 夜色油画 | **teal dusk**, brushwork + gold flecks, no moon | `#ffd27a` lamp gold | amber ×1.1 | 0.26 / 0.54 / 0.50 (wet cobblestones) | clear | pan ×0.6 | starlight-blessing | 0.92 / 0.42 / 0.06 |
+| `starry-night` 星月夜 | **cobalt swirl**, two spirals, haloed stars, crescent moon | `#ffe27a` star gold | gold/amber ×1.05 | 0.24 / 0.60 / 0.62 (river) | clear | slow-zoom-out ×0.6 | poetic-night | 0.95 / 0.36 / 0.05 |
 
 Distinctness is structural, not just hue: noir flattens buildings to
 silhouettes (`silhouette: true` — facade gradients, mullions and sheen are
@@ -114,3 +116,108 @@ Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`)
 | Minimal Noir | silhouette, unchanged | silhouette | none |
 
 Stone and metal walls in every theme except Noir are graded toward the sky's hue and a night value (`stone.cool`, `stone.darken`) with a warm street bounce at the foot (`stone.bounce`).
+
+## Painted Night (夜色油画)
+
+The seventh theme is an oil-painting evening in an old town: a teal-blue
+sky and stucco walls, amber windows, bare plane trees holding their last
+gold leaves, and a square of wet cobblestones that carries the lamps'
+reflections. It is the only theme whose finish is painterly rather than
+photographic. All of it lives in `src/engine/renderer/paintedNight.ts` and
+is decoration only:
+
+| Element | Where | Guard |
+| --- | --- | --- |
+| Sky brushwork: short dabs along a smooth seeded flow field, plus gold / pale-green flecks | static layer, after the celestial pass, before the distant skyline | baked once per (seed, size, theme) |
+| Wet cobblestones: rows of stones shrinking toward the horizon, a few warmed by the lamps | static layer, over the water base | reflections are still drawn per frame on top |
+| Wall brushwork: mostly vertical dabs, warm near the street | structure cache, `source-atop` (bodies only) | under every lit window, so glyph colour and brightness are unchanged |
+| Facade details: cornice bands every 3–4 floors, balcony rails, wall lamps with a pool of yellow light | structure cache, in the gaps between window rows | never over a pane; lamps only on buildings that do not carry the message |
+| Café tables and chairs on the square, each group in warm light | foreground cache | beside the message only (same span as the trees) |
+| Bare trees: recursive branches, gold leaf dabs at the twig tips | foreground cache (replaces the leafy crown) | clipped to the space outside the message's keep-clear span plus a parallax margin; none on compact stages |
+| Falling leaves | per frame, quality 0 (replaces the blue motes) | closed-form in time (seekable); skipped inside the live text bounds |
+
+The city reuses Winter Letter's old-town houses (`planWinterHouse`, on its
+own `painted-night` seed stream) and paints their roofs without snow, with
+a warm lamp-lit eave line instead. Message towers and the city are stucco
+(`concrete`), graded strongly toward the sky's teal (`stone.cool` 0.45)
+while the materials stay inside the U14f night-value guard (top luma ≤ 58,
+bottom ≤ 32) so lit text keeps its separation; the measured local text
+separation (`scripts/u14f-text-separation.mjs`, seed 42, 「我想你」 hold)
+stays within the range of the existing themes. Chrome accent `#f2b866`;
+sound root F major.
+
+## Starry Night (星月夜)
+
+The eighth theme is an homage to Van Gogh's swirling night skies, over a
+village by a river. Code: `src/engine/renderer/starryNight.ts`; like Painted
+Night it is decoration only.
+
+| Element | Where | Guard |
+| --- | --- | --- |
+| Sky: short parallel dashes following a seeded swirl field (westerly wind bent around two vortices and every star); pale banding reveals the spirals | static layer, after the sky gradient | baked once per (seed, size, theme) |
+| Stars: 4–10 (fewer on a narrow sky), each a ring halo of tangential dashes and a bright core | static layer | kept apart from each other and from the moon |
+| Crescent moon in a large halo, cut from a gold disc so the sky shows through | static layer | — |
+| Star pulse: a soft glow that swells and fades per star | per frame, drawn right after the static layer | the city covers it like the sky; closed-form in time |
+| Rolling hills, river surface in horizontal dashes | static layer | reflections still drawn per frame on top |
+| Walls in short blue dashes | structure cache, `source-atop` | under every lit window |
+| Village spire over one small neighbour | structure cache | never on or over a tower that carries the message |
+| Cypress: a dark flame of curling green strokes | foreground cache (replaces the leafy crown) | clipped beside the message; none on compact stages |
+
+Village houses as in Painted Night (`planWinterHouse`, own seed stream,
+no snow). Chrome accent `#f5d36a`; sound root E-flat major.
+
+## Painterly repaint (Painted Night, Starry Night)
+
+Without it the two painterly themes showed flat, ruler-straight towers laid
+over a brushwork sky. `src/engine/renderer/painterly.ts` makes the city part
+of the painting: after the structure layer is built, the city is painted
+over with brush strokes whose colours are sampled from a **softened copy of
+the layer itself** (about one stroke wide, small hue/value jitter), so the
+walls become clean paint in their own colours instead of a smudge of
+whichever pane or mullion pixel a stroke landed on.
+
+- **Brush** (`brush.ts`): every stroke is a filled brush shape — blunt
+  where the loaded brush lands, tapering where it lifts — with a darker
+  bristle groove (two on wide strokes) and a lighter ridge highlight,
+  placed per stroke from a hash of its position (deterministic). Round-capped
+  lines read as vector pills when enlarged; this is the main image-quality
+  step. Sky, hills, water, moon, leaves and the repaint all use it.
+- **Bodies:** strokes kept on the bodies (`source-atop`). Painted Night lays
+  short, mostly horizontal stucco strokes; Starry Night short vertical and
+  horizontal strokes, as Van Gogh built his walls.
+- **Windows:** after the repaint every window is laid back in as one
+  deliberate stroke of shadow (deep teal / navy), so the grid reads as
+  painted panes.
+- **Silhouettes:** strokes straddle every skyline and vertical edge,
+  breaking the straight line; Starry Night adds a broken dark contour.
+- **Distant skyline:** the static layer's band above the horizon is
+  repainted the same way (no edges, lower density).
+- **Roofs:** the modern setback crowns become old-town mansards with
+  dormers, some lit; crown light is turned down.
+- **Recesses:** unlit windows are shallow and coloured rather than
+  near-black, so the dense grid no longer turns the wall into a dark mass.
+- **Trees:** branches that would reach into the message's cleared span are
+  mirrored back or dropped while planning, so no crown is cut by a straight
+  clip edge; limbs get a cool rim of sky light, leaves are brush strokes.
+- **Moon:** Starry Night's crescent is laid in curved strokes following its
+  rim, not a smooth gradient.
+- **Reflections** use the cached structure, so the water mirrors the
+  painted city too.
+
+The lit windows are drawn afterwards, on top, so the message keeps its
+crisp light. Measured local text separation (seed 42, 「我想你」 hold,
+16:9 / 9:16 medians, p10 in brackets) is 18 / 15 (−6 / −12) for Painted
+Night and 25 / 26 (−5 / 0) for Starry Night, inside the range of the
+existing themes (medians 9–67, Noir 129; p10 down to −13). Painted Night's
+portrait p10 is close to the edge of that range: its walls should not get
+any brighter.
+
+Cost: the repaint and the brushwork run only when the static/structure
+caches are rebuilt (load, resize, theme switch), never per frame. At
+1920×1080 on `@napi-rs/canvas`: Painted Night ~0.8 s (static ~0.44 s,
+structure ~0.36 s), Starry Night ~1.45 s (static ~0.94 s, structure
+~0.51 s); Winter Letter ~25 ms. In headless software Chromium (DPR 2,
+1280×800 viewport) a switch shows one long task of ~0.6 s (Painted Night)
+and ~0.8 s (Starry Night). Strokes hidden behind the city (hills) are
+sparse. The tall trees and the cypress are cached on their own cropped
+canvases so the per-frame foreground blit stays as small as the quay's.

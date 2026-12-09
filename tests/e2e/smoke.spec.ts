@@ -1,4 +1,4 @@
-import { openEditorPane } from "./helpers";
+import { expectThemeInventory, openEditorPane } from "./helpers";
 import { test, expect } from "@playwright/test";
 import { decodeShowConfig } from "../../src/sharing/codec/codec";
 
@@ -8,7 +8,7 @@ test("editor loads with stage, transport and all control groups", async ({ page 
   await expect(page.locator("#text")).toBeVisible();
   await expect(page.locator("#btnPlayPause")).toBeVisible();
   await expect(page.locator("#seek")).toBeVisible();
-  await expect(page.locator("#themeGrid .theme-card")).toHaveCount(6);
+  await expectThemeInventory(page);
   await expect(page.locator("#aspectSeg button")).toHaveCount(4);
   await expect(page.locator("#pane-scene")).toBeHidden();
   await openEditorPane(page, "scene");
