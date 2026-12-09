@@ -4,7 +4,7 @@
 //   launch  shell rises from the street with a trail          ~0.45 s
 //   burst   one flash, radial sparks                           ~0.3 s
 //   form    sparks decelerate onto the word's dot targets      ~0.75 s
-//   hold    gentle twinkle and droop                           configured hold
+//   hold    settled dot lattice, gentle scintillation        configured hold
 //   exit    the word dims slightly, then willow fall and fade  configured exit
 //           (the first 40% keeps the word's shape)
 //
@@ -441,8 +441,7 @@ export function fireworkAt(
   // The word keeps its shape (dimming a little) for the first part of the
   // exit, so it is still readable as it begins to go; then the willow falls.
   const fallU = clamp01((exitU - WILLOW_DELAY) / (1 - WILLOW_DELAY));
-  const holdU = localMs >= build ? clamp01((localMs - build) / Math.max(1, exitStart - build)) : 0;
-  const droop = pY * 0.45;
+  const trailFade = (back: number) => easeInOut(clamp01(fallU / back));
 
   plan.shells.forEach((s, si) => {
     const t0 = si * delay;
@@ -451,7 +450,9 @@ export function fireworkAt(
     const burstAt = launchMs;
     // --- launch: shell rises with a short trail, decelerating ---
     if (t < burstAt) {
-      const u = t / Math.max(1, launchMs);
+      // The schedule permits sub-millisecond shell phases. Their positive
+      // actual duration, not a one-ms floor, defines the endpoint.
+      const u = t / launchMs;
       const rise = (q: number) => 1 - (1 - q) * (1 - q);
       const sway = (q: number) => Math.sin(q * Math.PI) * pX * 0.8 * (rnd(plan.key, si, 0, 9) - 0.5);
       for (let k = 0; k < ROCKET_TRAIL; k++) {
@@ -469,6 +470,11 @@ export function fireworkAt(
       if (f > 0.02) out.flashes.push({ x: s.burstX, y: s.burstY, a: f, r: s.radius * 2.2 * (plan.pitchX / plan.pitchY) });
     }
     const formStart = burstMs;
+    const formEnd = formStart + formMs;
+    // Each shell settles on its own clock. Freeze scintillation at exit
+    // start so the farewell dims monotonically rather than pulsing.
+    const settledMs = Math.max(0, Math.min(tb, exitStart - t0 - burstAt) - formEnd);
+    const shimmerDepth = 0.10 * easeInOut(clamp01(settledMs / 350));
     // Exit willow, shared by every spark that reached the sky.
     const willow = (x: number, y: number, i: number): { x: number; y: number; fade: number } => {
       if (exitU <= 0) return { x, y, fade: 1 };
@@ -483,63 +489,70 @@ export function fireworkAt(
     s.dots.forEach((d, i) => {
       const r1 = rnd(plan.key, si, i, 1);
       const r2 = rnd(plan.key, si, i, 2);
-      const r3 = rnd(plan.key, si, i, 3);
-      // A round burst first (uniform over a disc), then each spark
-      // swings onto its dot.
-      const ang = r1 * Math.PI * 2;
-      const dist = s.radius * Math.sqrt(0.08 + 0.92 * r2);
-      // Burst end point: radial, not yet the target.
-      const bx = s.burstX + Math.cos(ang) * dist * (pX / pY);
-      const by = s.burstY + Math.sin(ang) * dist;
       let x: number, y: number, a: number;
-      if (tb < formStart) {
-        const u = easeOutCubic(clamp01(tb / Math.max(1, burstMs)));
-        x = s.burstX + (bx - s.burstX) * u;
-        y = s.burstY + (by - s.burstY) * u - pY * 0.6 * u * u;
-        a = 0.7 + 0.3 * r3;
-      } else if (tb < formStart + formMs) {
-        const u = clamp01((tb - formStart) / Math.max(1, formMs));
-        // Quintic ease-out: the sparks settle early in the form phase, so
-        // the word is legible well before the phase ends.
-        const e = 1 - Math.pow(1 - u, 5);
-        // A slight arc, so sparks swirl in rather than slide.
-        const bend = Math.sin(u * Math.PI) * (1 - e) * (r3 - 0.5) * pY * 8;
-        x = bx + (d.x - bx) * e + bend * (pX / pY) * 0.3;
-        y = by - pY * 0.6 + (d.y - (by - pY * 0.6)) * e + bend;
-        a = (0.75 + 0.25 * u) * (0.85 + 0.15 * d.b);
-      } else {
-        // hold: twinkle (slow, < 1 Hz per spark) and droop
+      if (tb >= formEnd) {
+        // A formed word stays registered to its target lattice. Only a
+        // restrained, continuous scintillation remains (90–100% of ink).
         x = d.x;
-        y = d.y - droop * easeInOut(holdU);
-        const tw = Math.sin((localMs / (1700 + 900 * r2)) * Math.PI * 2 + r1 * 6.283);
-        a = d.b * (0.86 + 0.14 * tw);
+        y = d.y;
+        const tw = Math.sin((settledMs / (1700 + 900 * r2)) * Math.PI * 2 + r1 * 6.283);
+        a = d.b * (1 - shimmerDepth * (0.5 - 0.5 * tw));
+      } else {
+        const r3 = rnd(plan.key, si, i, 3);
+        const burstA = 0.7 + 0.3 * r3;
+        // Burst geometry is needed only while a spark is in flight.
+        const ang = r1 * Math.PI * 2;
+        const dist = s.radius * Math.sqrt(0.08 + 0.92 * r2);
+        const bx = s.burstX + Math.cos(ang) * dist * (pX / pY);
+        const by = s.burstY + Math.sin(ang) * dist;
+        if (tb < formStart) {
+          const u = easeOutCubic(clamp01(tb / burstMs));
+          x = s.burstX + (bx - s.burstX) * u;
+          y = s.burstY + (by - s.burstY) * u - pY * 0.6 * u * u;
+          a = burstA;
+        } else {
+          const u = clamp01((tb - formStart) / formMs);
+          // Settle early, with the original quintic trajectory. Ease the
+          // light from burst intensity to the authored gray dot instead
+          // of snapping to gray when formation ends.
+          const e = 1 - Math.pow(1 - u, 5);
+          const bend = Math.sin(u * Math.PI) * (1 - e) * (r3 - 0.5) * pY * 8;
+          x = bx + (d.x - bx) * e + bend * (pX / pY) * 0.3;
+          y = by - pY * 0.6 + (d.y - (by - pY * 0.6)) * e + bend;
+          a = burstA + (d.b - burstA) * easeInOut(u);
+        }
       }
       const w = willow(x, y, i);
       out.sparks.push({ x: w.x, y: w.y, a: Math.min(1, a) * w.fade, r: 1 });
       if (fallU > 0 && fallU < 1 && i % 2 === 0) {
-        // willow streaks: two fading points above the falling spark
+        // Grow the streaks out of the falling dot without a brightness
+        // jump. Sample both axes of the same earlier willow trajectory.
+        const fall = Math.max(pY * 6, y * (0.22 + 0.16 * rnd(plan.key, si, i, 5)));
+        const drift = (rnd(plan.key, si, i, 6) - 0.5) * pX * 3;
         for (const back of [0.05, 0.1]) {
           if (trailBudget <= 0) break;
           trailBudget--;
           const ub = Math.max(0, fallU - back);
-          const fall = Math.max(pY * 6, y * (0.22 + 0.16 * rnd(plan.key, si, i, 5)));
-          out.sparks.push({ x: w.x, y: y - fall * ub * ub, a: Math.min(1, a) * w.fade * (0.4 - back * 2), r: 0.6 });
+          out.sparks.push({ x: x + drift * ub, y: y - fall * ub * ub,
+            a: Math.min(1, a) * w.fade * (0.4 - back * 2) * trailFade(back), r: 0.6 });
         }
       }
     });
     // --- decorative sparks: burst, fall and fade before the hold ---
-    const decoEnd = formStart + formMs;
+    const decoEnd = formEnd;
     if (tb < decoEnd) {
       for (let i = 0; i < s.extra; i++) {
         const r1 = rnd(plan.key, si, i + 100000, 1);
         const r2 = rnd(plan.key, si, i + 100000, 2);
         const ang = r1 * Math.PI * 2;
         const dist = s.radius * (0.85 + 0.45 * r2);
-        const u = clamp01(tb / Math.max(1, decoEnd));
-        const e = easeOutCubic(Math.min(1, tb / Math.max(1, burstMs * 1.6)));
+        const u = clamp01(tb / decoEnd);
+        const e = easeOutCubic(Math.min(1, tb / (burstMs * 1.6)));
         const x = s.burstX + Math.cos(ang) * dist * (pX / pY) * e;
         const y = s.burstY + Math.sin(ang) * dist * e - pY * 10 * u * u;
-        const a = (1 - u) * (0.5 + 0.5 * r2);
+        // Decorative sparks yield to the readable word sooner, without
+        // changing the plan, burst radius, or particle budget.
+        const a = (1 - u) ** 2 * (0.5 + 0.5 * r2);
         if (a > 0.02) out.sparks.push({ x, y, a, r: 0.75 });
       }
     }
