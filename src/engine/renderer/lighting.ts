@@ -18,6 +18,7 @@ export const LIGHTING_PROFILES: Readonly<Record<Theme["id"], LightProfile>> = {
   "harbor-lights": { keyX: .15, key: "#aac3bf", sky: "#29474b", bounce: "#aa8353", exposure: .10, fill: .10, floor: .065, contrast: .24, spill: .78 },
   "minimal-noir": { keyX: .78, key: "#aaaaaa", sky: "#181818", bounce: "#111111", exposure: .035, fill: .035, floor: 0, contrast: .30, spill: .65 },
   "painted-night": { keyX: .30, key: "#9fd2d8", sky: "#1f6476", bounce: "#d39a52", exposure: .13, fill: .14, floor: .09, contrast: .16, spill: .90 },
+  "starry-night": { keyX: .84, key: "#d8c88a", sky: "#2a4a96", bounce: "#c89a48", exposure: .11, fill: .12, floor: .07, contrast: .20, spill: .86 },
 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));

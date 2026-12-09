@@ -5,8 +5,8 @@ import { ART_DIRECTION } from "../../src/engine/themes/artDirection";
 import { WATER_PROFILES, waterMotion, waterDepth, waterShift, reflectionBands, waterVeil, paintWaterSurface } from "../../src/engine/renderer/water";
 
 describe("U14d water",()=>{
-  it("has seven distinct bounded depth fields that are continuous, resolution-relative and time-addressable",()=>{
-    expect(new Set(Object.values(WATER_PROFILES).map(v=>JSON.stringify(v))).size).toBe(7);
+  it("has eight distinct bounded depth fields that are continuous, resolution-relative and time-addressable",()=>{
+    expect(new Set(Object.values(WATER_PROFILES).map(v=>JSON.stringify(v))).size).toBe(8);
     for(const theme of THEMES)for(const phase of [0,1.8,5.4]){
       const H=720,h=H*(1-theme.water.band);
       const a=waterMotion(theme,phase,H,h,1800),b=waterMotion(theme,phase,H,h,1800),c=waterMotion(theme,phase,H*2,h*2,1800);

@@ -44,7 +44,7 @@ describe("site origin in the production build", () => {
     expect(files.get("robots.txt")).toContain("Sitemap: https://skyletter.orangely.xyz/sitemap.xml");
     expect(files.get("sitemap.xml")).toContain("<loc>https://skyletter.orangely.xyz/</loc>");
     const covers = [...files.keys()].filter((name) => /^assets\/skyletter-theme-.*\.jpg$/.test(name));
-    expect(covers).toHaveLength(7);
+    expect(covers).toHaveLength(8);
     for (const cover of covers) {
       expect(Number(files.get(cover))).toBeGreaterThan(1000);
       expect(files.get("sw-build.js")).toContain("/" + cover);

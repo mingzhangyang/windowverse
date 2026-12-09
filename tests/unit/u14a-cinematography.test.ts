@@ -7,8 +7,8 @@ import { THEMES } from "../../src/engine/themes/themes";
 import type { Building } from "../../src/engine/city/city";
 
 describe("U14a cinematic depth", () => {
-  it("reserves a focal valley, retains seven profiles and bounds distant masses at all aspects", () => {
-    expect(new Set(Object.values(DEPTH_PROFILES).map(v=>JSON.stringify(v))).size).toBe(7);
+  it("reserves a focal valley, retains eight profiles and bounds distant masses at all aspects", () => {
+    expect(new Set(Object.values(DEPTH_PROFILES).map(v=>JSON.stringify(v))).size).toBe(8);
     for (const theme of THEMES) {
       const profile = DEPTH_PROFILES[theme.id];
       const center: DistantBuilding = { x: profile.focus - .025, width: .05, height: .2, roof: "flat", tier: 1, lamps: 0, detail: .5 };

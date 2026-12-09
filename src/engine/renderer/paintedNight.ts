@@ -19,13 +19,15 @@ export const PAINTED_THEME = "painted-night";
 /** Teal-to-turquoise dab colours for sky and walls, plus warm accents. */
 const COOL_DABS = ["34,104,124", "48,128,146", "22,80,100", "64,148,160", "28,92,116", "82,160,166"];
 const WARM_DABS = ["240,180,92", "226,150,70", "250,208,120"];
+/** Lighter turquoise for the stucco: the walls glow in the reference. */
+const WALL_DABS = ["64,150,164", "84,170,178", "52,132,150", "100,182,186", "44,118,138"];
 const LEAF_DABS = ["236,168,70", "214,132,52", "248,196,96", "196,110,44"];
 
-type Rand = () => number;
-const pick = <T>(rand: Rand, list: readonly T[]): T => list[Math.floor(rand() * list.length) % list.length]!;
+export type Rand = () => number;
+export const pick = <T>(rand: Rand, list: readonly T[]): T => list[Math.floor(rand() * list.length) % list.length]!;
 
 /** One short, slightly curved brush dab. */
-function dab(c: any, x: number, y: number, len: number, wid: number, angle: number, rgb: string, alpha: number): void {
+export function dab(c: any, x: number, y: number, len: number, wid: number, angle: number, rgb: string, alpha: number): void {
   const dx = Math.cos(angle) * len * 0.5, dy = Math.sin(angle) * len * 0.5;
   c.strokeStyle = `rgba(${rgb},${alpha.toFixed(3)})`;
   c.lineWidth = wid;
@@ -122,11 +124,12 @@ export function paintWallBrushwork(s: any, seed: number, W: number, H: number, h
   const count = Math.round((W * horizon) / (70 * unit * unit));
   for (let i = 0; i < count; i++) {
     const x = rand() * W, y = rand() * horizon;
-    // walls are brushed mostly vertically, the street light warms the foot
-    const angle = Math.PI / 2 + flow(x, y, H, phase) * 0.5;
+    // short stucco dabs in every direction (vertical dabs read as rain);
+    // the street light warms the foot
+    const angle = flow(x, y, H, phase) * 2.2;
     const nearFoot = y > horizon - H * 0.08 && rand() < 0.35;
-    const rgb = nearFoot ? pick(rand, WARM_DABS) : pick(rand, COOL_DABS);
-    dab(s, x, y, (4 + rand() * 6) * unit, (1.8 + rand() * 2.2) * unit, angle, rgb, 0.04 + rand() * 0.06);
+    const rgb = nearFoot ? pick(rand, WARM_DABS) : pick(rand, WALL_DABS);
+    dab(s, x, y, (4 + rand() * 6) * unit, (1.8 + rand() * 2.2) * unit, angle, rgb, 0.07 + rand() * 0.09);
   }
   s.restore();
 }
@@ -251,5 +254,124 @@ export function drawFallingLeaves(ctx: any, seed: number, W: number, H: number, 
     ctx.beginPath();
     ctx.ellipse(px, y, size * 1.4, Math.max(0.4, size * 0.7 * Math.abs(spin)), spin, 0, Math.PI * 2);
     ctx.fill();
+  }
+}
+
+/** Structure layer: the old-town facade details of the reference —
+ *  cornice bands every few floors, small balcony rails, and wall lamps that
+ *  throw a pool of yellow light on the stucco. Everything sits in the gaps
+ *  between window rows (never over a pane), and lamps go only on buildings
+ *  that do not carry the message. */
+export function paintPaintedFacades(
+  s: any,
+  seed: number,
+  buildings: readonly { id: string; isDisplay: boolean; windows: readonly { row: number; col: number }[] }[],
+  rects: Map<string, { x: number; top: number; w: number; h: number }>,
+  win: Map<string, { x: number; y: number; w: number; h: number }>,
+  H: number,
+  horizon: number,
+): void {
+  const unit = Math.max(1, H / 720);
+  const lamps: [number, number, number][] = [];
+  for (const b of buildings) {
+    const r = rects.get(b.id);
+    if (!r || r.w < 6) continue;
+    const rand = mulberry32(`${seed}|painted-facade|${b.id}`);
+    // one representative pane per row, ordered top to bottom
+    const rows = new Map<number, { y: number; h: number }>();
+    for (const w of b.windows) {
+      const g = win.get(`${b.id}:${w.row}:${w.col}`);
+      if (g && !rows.has(w.row)) rows.set(w.row, { y: g.y, h: g.h });
+    }
+    const ordered = [...rows.values()].sort((a, c) => a.y - c.y);
+    const every = 3 + Math.floor(rand() * 2);
+    for (let i = 0; i + 1 < ordered.length; i++) {
+      const bottom = ordered[i]!.y + ordered[i]!.h, next = ordered[i + 1]!.y;
+      const gap = next - bottom;
+      if (gap < 1.2) continue;
+      if ((i + 1) % every === 0) {
+        const band = Math.max(0.8, gap * 0.55);
+        s.fillStyle = "rgba(178,222,220,0.20)";
+        s.fillRect(r.x, bottom + (gap - band) / 2, r.w, band * 0.6);
+        s.fillStyle = "rgba(4,20,28,0.30)";
+        s.fillRect(r.x, bottom + (gap - band) / 2 + band * 0.6, r.w, band * 0.4);
+      }
+    }
+    // balcony rails under a few panes
+    for (const w of b.windows) {
+      if (rand() > 0.07) continue;
+      const g = win.get(`${b.id}:${w.row}:${w.col}`);
+      if (!g) continue;
+      const rail = Math.max(0.6, g.h * 0.12);
+      s.fillStyle = "rgba(6,22,30,0.55)";
+      s.fillRect(g.x - g.w * 0.12, g.y + g.h + rail * 0.4, g.w * 1.24, rail * 0.5);
+      for (let k = 0; k <= 3; k++) s.fillRect(g.x - g.w * 0.12 + (g.w * 1.24 - rail * 0.3) * k / 3, g.y + g.h + rail * 0.4, Math.max(0.4, rail * 0.3), rail * 1.1);
+    }
+    // a wall lamp near the foot of a neighbouring (non-message) building
+    if (!b.isDisplay && ordered.length > 1 && rand() < 0.7) {
+      const lowest = ordered[ordered.length - 1]!;
+      const above = ordered[ordered.length - 2]!;
+      const y = (above.y + above.h + lowest.y) / 2;
+      if (y < horizon - H * 0.01) lamps.push([r.x + r.w * (0.25 + rand() * 0.5), y, r.w]);
+    }
+  }
+  if (!lamps.length || typeof s.globalCompositeOperation !== "string") return;
+  s.save();
+  s.globalCompositeOperation = "source-atop"; // light the stucco, not the sky
+  for (const [x, y, w] of lamps) {
+    const rad = Math.min(H * 0.11, Math.max(H * 0.07, w * 0.8));
+    const g = s.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, "rgba(255,224,128,0.78)");
+    g.addColorStop(0.25, "rgba(244,198,104,0.40)");
+    g.addColorStop(1, "rgba(240,190,96,0)");
+    s.fillStyle = g;
+    s.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  s.restore();
+  for (const [x, y] of lamps) {
+    s.fillStyle = "rgba(8,18,22,0.85)";
+    s.fillRect(x - 0.6 * unit, y - 3.2 * unit, 1.2 * unit, 3 * unit);
+    s.fillStyle = "rgba(255,232,150,0.95)";
+    s.fillRect(x - 1.1 * unit, y - 0.4 * unit, 2.2 * unit, 2.6 * unit);
+  }
+}
+
+/** Foreground: café tables and chairs on the square, in small groups
+ *  beside the message, each group in a pool of warm light. */
+export function paintCafe(c: any, seed: number, W: number, H: number, shoreTop: number, clear: { min: number; max: number }, fill: string): void {
+  const rand = mulberry32(`${seed}|painted-cafe|${Math.round((W / H) * 100)}`);
+  const s = H / 400;
+  const tableH = 12 * s, tableW = 17 * s, chairH = 15 * s, leg = Math.max(0.8, 1.1 * s);
+  const spots: number[] = [];
+  for (const [lo, hi] of [[0, clear.min], [clear.max, W]] as const) {
+    const space = hi - lo;
+    if (space < 60 * s) continue;
+    const n = Math.min(2, Math.floor(space / (70 * s)));
+    for (let i = 0; i < n; i++) spots.push(lo + space * (i + 0.3 + rand() * 0.4) / n);
+  }
+  for (const x of spots) {
+    const pool = c.createRadialGradient(x, shoreTop, 0, x, shoreTop, 46 * s);
+    pool.addColorStop(0, "rgba(246,190,100,0.20)");
+    pool.addColorStop(1, "rgba(246,190,100,0)");
+    c.fillStyle = pool;
+    c.fillRect(x - 46 * s, shoreTop - 46 * s, 92 * s, 50 * s);
+  }
+  c.fillStyle = fill;
+  for (const x of spots) {
+    const base = shoreTop + 1;
+    // round table: top, stem, foot
+    c.beginPath();
+    c.ellipse(x, base - tableH, tableW / 2, Math.max(leg, 1.6 * s), 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillRect(x - leg / 2, base - tableH, leg, tableH);
+    c.fillRect(x - tableW * 0.28, base - leg, tableW * 0.56, leg);
+    // a bistro chair on each side, facing the table
+    for (const side of [-1, 1]) {
+      const cx = x + side * (tableW * 0.5 + 5 * s);
+      const back = cx + side * 3.5 * s;
+      c.fillRect(back - leg / 2, base - chairH, leg, chairH);
+      c.fillRect(Math.min(cx, back) - 0.5 * s, base - chairH * 0.55, 4.5 * s, leg);
+      c.fillRect(cx - side * 0.5 * s - leg / 2, base - chairH * 0.55, leg, chairH * 0.55);
+    }
   }
 }

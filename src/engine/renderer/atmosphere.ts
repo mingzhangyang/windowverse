@@ -18,6 +18,7 @@ export const SKY_PROFILES: Readonly<Record<Theme["id"], SkyProfile>> = {
   "harbor-lights": { band: .63, spread: .23, cover: .45, opacity: .22, stretch: 2.4, stars: .63, glow: .73 },
   "minimal-noir": { band: .50, spread: .20, cover: .50, opacity: 0, stretch: 1, stars: .35, glow: 0 },
   "painted-night": { band: .52, spread: .40, cover: .40, opacity: .20, stretch: 1.5, stars: .40, glow: .80 },
+  "starry-night": { band: .46, spread: .30, cover: .30, opacity: .10, stretch: 1.3, stars: .30, glow: .82 },
 };
 
 function smooth(x: number): number {

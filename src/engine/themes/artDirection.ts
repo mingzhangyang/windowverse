@@ -93,6 +93,14 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     hush: 0.55, wallSpill: 0.15,
     atmosphere: 0.14, grain: 1.15,
   },
+  "starry-night": {
+    skylineDensity: 0.70, skylineHeight: 0.62, skylineFill: 0.7, distantRgb: "26,44,98", distantAlpha: 0.55,
+    skyGlowX: 0.5, skyGlowAlpha: 0.10, edgeRgb: "150,186,226", edgeAlpha: 0.14,
+    distantLightRgb: "250,210,90", distantLightAlpha: 0.24,
+    waterRgb: "150,180,226", waterDetail: 0.9, weatherRgb: "170,196,230", shoreLight: 0.6,
+    hush: 0.55, wallSpill: 0.16,
+    atmosphere: 0.12, grain: 1.1,
+  },
 };
 
 export type SkylineRoof = "flat" | "step" | "mast" | "blade" | "deco";

@@ -1,7 +1,7 @@
 // Visual themes (spec §9). A theme is a COMPLETE configuration — sky,
 // celestial bodies, building-material treatment, window palettes, water,
 // weather default, camera default, default animation preset and post
-// processing — not a color swap. All seven themes run on the same engine;
+// processing — not a color swap. All eight themes run on the same engine;
 // switching a theme only changes this data (plus cache invalidation keyed
 // by theme id in the renderer).
 //
@@ -283,6 +283,39 @@ export const THEMES: Theme[] = [
     preset: "starlight-blessing",
     post: { bloom: 0.92, vignette: 0.42, grain: 0.06 },
     foreground: { fill: "rgba(10,16,20,0.94)", shore: "#123642" },
+  },
+  {
+    // Starry Night: an homage to Van Gogh's swirling night skies. Cobalt
+    // sky in short parallel strokes that coil into two great spirals,
+    // haloed stars that breathe, a crescent moon, rolling hills, a village
+    // with a spire, a cypress like a dark flame, and a river that carries
+    // long gold reflections (see renderer/starryNight.ts).
+    id: "starry-night",
+    nameZh: "星月夜",
+    nameEn: "Starry Night",
+    sky: { variant: "midnight", top: "#0c1e50", upper: "#1d3f88", horizon: "#4a6aa8", bottom: "#132a60" },
+    stars: { count: 40, maxAlpha: 0.5 },
+    moon: { visible: false, x: 0.86, y: 0.14, radius: 1, color: "#ffe070", haloAlpha: 0, phase: 0 },
+    clouds: { count: 0, alpha: 0, tint: "#9cb8e0" },
+    haze: { rgb: "246,214,120", alpha: 0.08 },
+    farSkyline: "rgba(16,30,72,0.88)",
+    water: { top: "#18357a", bottom: "#08163c", band: 0.24, reflectionAlpha: 0.6, squash: 0.62 },
+    materials: {
+      glass: { top: "#1c2e64", bottom: "#0c1638", glass: "rgba(150,186,226,0.08)", overlay: "rgba(150,186,226,0.05)" },
+      concrete: { top: "#22305e", bottom: "#101a3c", glass: "rgba(14,20,44,0.5)", overlay: "rgba(160,190,226,0.05)" },
+      metal: { top: "#1e2c5a", bottom: "#0e1838", glass: "rgba(150,186,226,0.08)", overlay: "rgba(150,186,226,0.045)" },
+    },
+    silhouette: false,
+    textColor: "#ffe27a",
+    ambientPalette: ["#ffd84a", "#ffc23a", "#ffe680", "#f6a93a"],
+    ambientScale: 1.05,
+    glowColor: "#ffd860",
+    aviationColor: "#ff7a3a",
+    weather: { kind: "clear", intensity: 0 },
+    camera: { mode: "slow-zoom-out", amount: 0.6 },
+    preset: "poetic-night",
+    post: { bloom: 0.95, vignette: 0.36, grain: 0.05 },
+    foreground: { fill: "rgba(8,14,26,0.95)", shore: "#0f1d40" },
   },
 ];
 

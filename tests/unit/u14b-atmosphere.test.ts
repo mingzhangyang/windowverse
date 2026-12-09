@@ -9,7 +9,7 @@ beforeAll(()=>setCanvasFactory((w,h)=>createCanvas(w,h) as never));
 
 describe("U14b atmospheric sky",()=>{
   it("uses continuous, bounded, independent non-tiled fields; noir stays cloud-free",()=>{
-    expect(new Set(Object.values(SKY_PROFILES).map(p=>JSON.stringify(p))).size).toBe(7);
+    expect(new Set(Object.values(SKY_PROFILES).map(p=>JSON.stringify(p))).size).toBe(8);
     for(const theme of THEMES){
       const p=SKY_PROFILES[theme.id], values:number[]=[], other:number[]=[];
       for(let j=0;j<21;j++)for(let i=0;i<31;i++){

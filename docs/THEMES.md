@@ -8,7 +8,7 @@ themes run on the same engine; switching a theme only changes data in
 in the renderer — static/structure caches rebuild once per switch, glow
 sprites are bounded and shared).
 
-## The seven themes
+## The eight themes
 
 | Theme | Sky | Text | Ambient | Water (band / refl / squash) | Weather default | Camera default | Preset | Post (bloom / vig / grain) |
 |---|---|---|---|---|---|---|---|---|
@@ -19,6 +19,7 @@ sprites are bounded and shared).
 | `harbor-lights` 海港灯火 | deep-night, moon left | `#ffdf9e` harbor gold | mixed warm/blue/pink ×1.0 | **0.34 / 0.60 / 0.62** | clear | pan ×0.8 | city-awakens | 0.95 / 0.30 / 0.04 |
 | `minimal-noir` 极简黑夜 | pure black, no moon/clouds | `#ffffff` white | grey ×0.45 | 0.18 / 0.30 / 0.50 | clear | fixed | silent-memorial | 0.35 / 0.55 / 0.03 |
 | `painted-night` 夜色油画 | **teal dusk**, brushwork + gold flecks, no moon | `#ffd27a` lamp gold | amber ×1.1 | 0.26 / 0.54 / 0.50 (wet cobblestones) | clear | pan ×0.6 | starlight-blessing | 0.92 / 0.42 / 0.06 |
+| `starry-night` 星月夜 | **cobalt swirl**, two spirals, haloed stars, crescent moon | `#ffe27a` star gold | gold/amber ×1.05 | 0.24 / 0.60 / 0.62 (river) | clear | slow-zoom-out ×0.6 | poetic-night | 0.95 / 0.36 / 0.05 |
 
 Distinctness is structural, not just hue: noir flattens buildings to
 silhouettes (`silhouette: true` — facade gradients, mullions and sheen are
@@ -130,6 +131,8 @@ is decoration only:
 | Sky brushwork: short dabs along a smooth seeded flow field, plus gold / pale-green flecks | static layer, after the celestial pass, before the distant skyline | baked once per (seed, size, theme) |
 | Wet cobblestones: rows of stones shrinking toward the horizon, a few warmed by the lamps | static layer, over the water base | reflections are still drawn per frame on top |
 | Wall brushwork: mostly vertical dabs, warm near the street | structure cache, `source-atop` (bodies only) | under every lit window, so glyph colour and brightness are unchanged |
+| Facade details: cornice bands every 3–4 floors, balcony rails, wall lamps with a pool of yellow light | structure cache, in the gaps between window rows | never over a pane; lamps only on buildings that do not carry the message |
+| Café tables and chairs on the square, each group in warm light | foreground cache | beside the message only (same span as the trees) |
 | Bare trees: recursive branches, gold leaf dabs at the twig tips | foreground cache (replaces the leafy crown) | clipped to the space outside the message's keep-clear span plus a parallax margin; none on compact stages |
 | Falling leaves | per frame, quality 0 (replaces the blue motes) | closed-form in time (seekable); skipped inside the live text bounds |
 
@@ -138,5 +141,27 @@ own `painted-night` seed stream) and paints their roofs without snow, with
 a warm lamp-lit eave line instead. Message towers and the city are stucco
 (`concrete`), graded strongly toward the sky's teal (`stone.cool` 0.45)
 while the materials stay inside the U14f night-value guard (top luma ≤ 58,
-bottom ≤ 32) so lit text keeps its separation. Chrome accent `#f2b866`;
+bottom ≤ 32) so lit text keeps its separation; the measured local text
+separation (`scripts/u14f-text-separation.mjs`, seed 42, 「我想你」 hold)
+stays within the range of the existing themes. Chrome accent `#f2b866`;
 sound root F major.
+
+## Starry Night (星月夜)
+
+The eighth theme is an homage to Van Gogh's swirling night skies, over a
+village by a river. Code: `src/engine/renderer/starryNight.ts`; like Painted
+Night it is decoration only.
+
+| Element | Where | Guard |
+| --- | --- | --- |
+| Sky: short parallel dashes following a seeded swirl field (westerly wind bent around two vortices and every star); pale banding reveals the spirals | static layer, after the sky gradient | baked once per (seed, size, theme) |
+| Stars: 4–10 (fewer on a narrow sky), each a ring halo of tangential dashes and a bright core | static layer | kept apart from each other and from the moon |
+| Crescent moon in a large halo, cut from a gold disc so the sky shows through | static layer | — |
+| Star pulse: a soft glow that swells and fades per star | per frame, drawn right after the static layer | the city covers it like the sky; closed-form in time |
+| Rolling hills, river surface in horizontal dashes | static layer | reflections still drawn per frame on top |
+| Walls in short blue dashes | structure cache, `source-atop` | under every lit window |
+| Village spire over one small neighbour | structure cache | never on or over a tower that carries the message |
+| Cypress: a dark flame of curling green strokes | foreground cache (replaces the leafy crown) | clipped beside the message; none on compact stages |
+
+Village houses as in Painted Night (`planWinterHouse`, own seed stream,
+no snow). Chrome accent `#f5d36a`; sound root E-flat major.

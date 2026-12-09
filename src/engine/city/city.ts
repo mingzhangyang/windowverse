@@ -222,9 +222,10 @@ export class CityGenerator {
     // and RNG sequence have finished. Every display building and every plot
     // retains its coordinates, IDs, grid and ambient stream; even the city
     // scale and firework obstacle envelope remain unchanged.
-    // Painted Night shares the old-town houses (its own seed stream, no snow).
-    if (opts.theme === "winter-letter" || opts.theme === "painted-night") {
-      const tag = opts.theme === "winter-letter" ? "u13c-winter" : "painted-night";
+    // Painted Night and Starry Night share the old-town houses (each on its
+    // own seed stream, no snow).
+    if (opts.theme === "winter-letter" || opts.theme === "painted-night" || opts.theme === "starry-night") {
+      const tag = opts.theme === "winter-letter" ? "u13c-winter" : opts.theme;
       for (const [i, b] of buildings.entries()) {
         const houseRnd = mulberry32(`${seed}|${tag}|${b.id}`);
         const plan = planWinterHouse(b, houseRnd);

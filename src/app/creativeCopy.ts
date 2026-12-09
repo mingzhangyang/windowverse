@@ -10,6 +10,7 @@ export const THEME_MOODS: Record<ThemeId, Copy> = {
   "harbor-lights": { nameZh: "辽阔 · 自由", nameEn: "Open · Serene" },
   "minimal-noir": { nameZh: "克制 · 纯粹", nameEn: "Spare · Pure" },
   "painted-night": { nameZh: "笔触 · 微光", nameEn: "Brushed · Glowing" },
+  "starry-night": { nameZh: "旋涌 · 炽热", nameEn: "Swirling · Ardent" },
 };
 
 export const PRESET_MOODS: Record<string, Copy> = {

@@ -6,7 +6,8 @@ import type { SceneGeom } from "./sceneGeometry";
 import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
-import { paintWallBrushwork, PAINTED_THEME } from "./paintedNight";
+import { paintWallBrushwork, paintPaintedFacades, PAINTED_THEME } from "./paintedNight";
+import { paintStarryWalls, paintSpire, STARRY_THEME } from "./starryNight";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade } from "./neonArchitecturePainter";
@@ -62,6 +63,7 @@ export class ArchitecturePainter {
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";
     const painted = theme.id === PAINTED_THEME;
+    const starry = theme.id === STARRY_THEME;
     const harbor = theme.id === "harbor-lights";
     const moonlit = theme.id === "moonlit-city";
     const neon = theme.id === "neon-future";
@@ -215,8 +217,8 @@ export class ArchitecturePainter {
       // Rooftops read as dark architecture with a slim rim, not bright
       // triangles or thick neon outlines. Mapped facade geometry is unchanged.
       s.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
-      if ((winter || painted) && b.winterRoof) {
-        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot, !painted);
+      if ((winter || painted || starry) && b.winterRoof) {
+        paintWinterRoof(s, bx, top, bw, scaleY, b.winterRoof, light.roof, crownFoot, winter);
       } else if (harbor && b.harborRoof) {
         paintHarborRoof(s, bx, top, bw, scaleY, b.harborRoof, light.roof, crownFoot);
       } else if (moonlit && b.moonlitRoof) {
@@ -402,7 +404,15 @@ export class ArchitecturePainter {
       bIndex++;
     }
     // Painted Night: brushwork on the bodies, under every lit window.
-    if (painted) paintWallBrushwork(s, city.seed, W, H, horizon);
+    if (painted) {
+      paintPaintedFacades(s, city.seed, city.buildings, geom.buildingRects, geom.winGeom, H, horizon);
+      paintWallBrushwork(s, city.seed, W, H, horizon);
+    }
+    // Starry Night: blue dashes on the walls and the village spire.
+    if (starry) {
+      paintStarryWalls(s, city.seed, W, H, horizon);
+      paintSpire(s, city.buildings, geom.buildingRects, W, H);
+    }
     return sc;
   }
 

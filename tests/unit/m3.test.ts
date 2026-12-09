@@ -91,7 +91,7 @@ function textAmbientMeans(engine: CityLightEngineImpl, img: SampledImage) {
 }
 
 describe("M3 themes (§9)", () => {
-  it("defines exactly the seven themes, each resolving every required field", () => {
+  it("defines exactly the eight themes, each resolving every required field", () => {
     expect(THEMES.map((t) => t.id)).toEqual([...THEME_IDS]);
     for (const theme of THEMES) {
       expect(theme.nameZh.length).toBeGreaterThan(0);
@@ -163,8 +163,8 @@ describe("M3 themes (§9)", () => {
     }
     const stats = engine.rendererStats!;
     // one static + one structure build per load, nothing accumulates
-    expect(stats.staticBuilds).toBe(14);
-    expect(stats.structureBuilds).toBe(14);
+    expect(stats.staticBuilds).toBe(16);
+    expect(stats.structureBuilds).toBe(16);
     // glow sprite cache is internally bounded (clears past 24 entries)
     const sprites = (rendererOf(engine) as unknown as { glowSprites: Map<string, unknown> }).glowSprites;
     expect(sprites.size).toBeLessThanOrEqual(25);

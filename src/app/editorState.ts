@@ -236,7 +236,7 @@ const STRING_KEYS = [
 const NUMBER_KEYS = ["enterMs", "holdMs", "exitMs", "speed", "seed", "buildingCount", "weatherIntensity"] as const;
 const BOOLEAN_KEYS = ["loop", "lowMotion"] as const;
 const THEME_IDS: readonly string[] = [
-  "midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night",
+  "midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night",
 ];
 const MODE_IDS: readonly string[] = ["per-char", "whole", "per-word", "per-line", "scroll"];
 const QUALITY_IDS: readonly string[] = ["auto", "high", "medium", "low"];

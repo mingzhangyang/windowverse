@@ -9,6 +9,7 @@ export const WATER_PROFILES: Readonly<Record<Theme["id"], WaterProfile>> = {
   "harbor-lights": { roughness: .91, speed: .79, decay: .65, surface: .90 },
   "minimal-noir": { roughness: .26, speed: .35, decay: .82, surface: .30 },
   "painted-night": { roughness: .64, speed: .40, decay: .70, surface: .78 },
+  "starry-night": { roughness: .80, speed: .52, decay: .62, surface: .86 },
 };
 
 const WATER_STEPS = 32;
