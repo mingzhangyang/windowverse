@@ -39,7 +39,11 @@ export class ArchitecturePainter {
     const moonlit = theme.id === "moonlit-city";
     const neon = theme.id === "neon-future";
     const deco = theme.id === "midnight-gold";
-    const hairline = Math.max(0.45, Math.min(1.6, H * 0.0015));
+    // Facade clarity: at stage sizes hairlines are whole pixels (a 1.6 px
+    // line straddles three pixels and reads as a blur); tiny covers keep
+    // the sub-pixel weight so their trim does not double in strength.
+    const hairline = H >= 480 ? Math.max(1, Math.round(H * 0.0011)) : Math.max(0.45, H * 0.0015);
+    const px = (v: number) => (H >= 480 ? Math.round(v) : v);
     // U12 materials: one seamless grain tile per material, as a pattern.
     const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
     // U12 aerial perspective: the air colour and a low mist band at the
@@ -228,14 +232,14 @@ export class ArchitecturePainter {
       if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
         for (let c = 0; c <= b.windowCols; c += 3) {
-          const gx = bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX;
+          const gx = px(bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX);
           s.fillRect(gx, top, hairline, bh);
         }
       }
       if (!moonlit && !neon && !deco && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
         for (let r = 0; r <= b.windowRows; r += 4) {
-          const gy = top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY;
+          const gy = px(top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY);
           s.fillRect(bx, gy, bw, hairline);
         }
       }

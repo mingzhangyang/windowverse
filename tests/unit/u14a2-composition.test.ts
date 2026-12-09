@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { sceneProjection, compactShoreTransform } from "../../src/engine/renderer/composition";
-import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
+import { computeSceneGeometry, PANE_SNAP_MIN } from "../../src/engine/renderer/sceneGeometry";
 import { CityGenerator } from "../../src/engine/city/city";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { CanvasRenderer, PARALLAX } from "../../src/engine/renderer/renderer";
@@ -34,14 +34,31 @@ describe("U14a-2 shared composition lens",()=>{
       expect(g.winGeom.size).toBe(city.buildings.reduce((n,b)=>n+b.windows.length,0));
       for(const b of city.buildings){
         const rect=g.buildingRects.get(b.id)!;
-        expect(rect.x).toBeCloseTo(p.offsetX+b.x*p.scaleX,9);
+        // Facade clarity: tower edges snap to whole pixels (≤ ½ px from the
+        // exact projection); the base stays on the horizon.
+        const rawX=p.offsetX+b.x*p.scaleX, rawTop=p.horizon-b.height*p.scaleY;
+        expect(Math.abs(rect.x-rawX)).toBeLessThanOrEqual(.5);
+        expect(Number.isInteger(rect.x)&&Number.isInteger(rect.top)).toBe(true);
         expect(rect.top+rect.h).toBeCloseTo(p.horizon,9);
+        const snapX=b.windowWidth*p.scaleX>=PANE_SNAP_MIN, snapY=b.windowHeight*p.scaleY>=PANE_SNAP_MIN;
         for(const win of b.windows){
           const pane=g.winGeom.get(`${b.id}:${win.row}:${win.col}`)!;
-          expect(pane.x).toBeCloseTo(rect.x+win.x*p.scaleX,9);
-          expect(pane.y).toBeCloseTo(rect.top+win.y*p.scaleY,9);
-          expect(pane.w).toBe(Math.max(1,win.width*p.scaleX));
-          expect(pane.h).toBe(Math.max(1,win.height*p.scaleY));
+          const x=rawX+win.x*p.scaleX, y=rawTop+win.y*p.scaleY;
+          if(snapX){
+            expect(Math.abs(pane.x-x)).toBeLessThanOrEqual(.5);
+            expect(pane.w).toBe(Math.max(1,Math.round(win.width*p.scaleX)));
+            expect(Number.isInteger(pane.x)).toBe(true);
+          }else{
+            expect(pane.x).toBeCloseTo(x,9);
+            expect(pane.w).toBe(Math.max(1,win.width*p.scaleX));
+          }
+          if(snapY){
+            expect(Math.abs(pane.y-y)).toBeLessThanOrEqual(.5);
+            expect(pane.h).toBe(Math.max(1,Math.round(win.height*p.scaleY)));
+          }else{
+            expect(pane.y).toBeCloseTo(y,9);
+            expect(pane.h).toBe(Math.max(1,win.height*p.scaleY));
+          }
         }
       }
     }
