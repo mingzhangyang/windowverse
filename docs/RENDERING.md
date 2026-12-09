@@ -108,12 +108,15 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   seeking, frame export, posters and recordings are exact (tested: seek away
   and back, and a fresh engine, give identical sparks). Launch with a short
   decelerating trail; one flash; a round burst (uniform disc, round on
-  screen); sparks swing onto their dots with an ease-out; slow twinkle and
-  droop; the word dims slightly for the first 40% of the exit, then a willow
-  fall with short streaks. Formed dots are drawn at 0.58 × the dot pitch. ≤600 particles per frame (target
-  dots first, with bounded decorative sparks, rocket trails and willow
+  screen); sparks swing onto their dots with an ease-out. U16c blends burst
+  brightness into each target's actual gray ink, then keeps the formed word
+  fixed on the dot lattice with restrained 90–100% scintillation. Decoration
+  recedes earlier; the word dims monotonically for the first 40% of the exit,
+  then a willow fall grows short, path-registered streaks from zero alpha.
+  Formed dots are drawn at 0.58 × the dot pitch. ≤600 particles per frame
+  (target dots first, with bounded decorative sparks, rocket trails and willow
   streaks). Oversized pages fade only at the unit edges, without launches
-  or burst flashes.
+  or burst flashes. See [U16c](milestones/U16C-FIREWORK-TYPOGRAPHY.md).
 - **Drawing**: in the display layer (same parallax as the towers), before
   the structure cache, so shells rise from behind the towers (except the
   no-open-sky foreground fallback); the burst

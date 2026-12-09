@@ -39,7 +39,7 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 const jsonHash = obj => digest(JSON.stringify(obj));
 const png = (path,canvas) => writeFileSync(path,canvas.toBuffer("image/png"));
 const raw = canvas => canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
-async function draw(runtime,cfg,shot,time,inspectLighting=false,inspectText=false) {
+async function draw(runtime,cfg,shot,time,inspectLighting=false,inspectText=false,inspectFirework=false) {
   const canvas=createCanvas(shot.width,shot.height);
   const engine=new runtime.CityLightEngineImpl(canvas);
   try {
@@ -89,7 +89,23 @@ async function draw(runtime,cfg,shot,time,inspectLighting=false,inspectText=fals
     const textMean=textSamples?textLuma/textSamples:null;
     const localText=inspectText?sampleTextSeparation(pixels,shot.width,shot.height,geom,frame.lit,cam):null;
     const sameCaches=skyCache===renderer.staticCache&&buildingCache===renderer.structureCache&&staticBuilds===renderer.stats.staticBuilds&&structureBuilds===renderer.stats.structureBuilds;
-    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,textMean,textSamples,localText,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
+    // The fixed firework-hold fixture is beyond the entire shell build.
+    // Measure the actual particles against the unchanged plan, not against
+    // a candidate renderer's own declared positions or brightness.
+    let fireworkHold=null;
+    if(inspectFirework&&shot.id==="firework-hold"){
+      const plan=engine.units[0]?.firework, fw=frame.firework;
+      if(!plan||!fw)throw Error("Missing firework hold fixture: "+shot.key);
+      if(!engine.reducedMotion&&!plan.foreground&&(plan.pages?.length??1)===1){
+        const dots=plan.shells.flatMap(s=>s.dots);
+        const valid=dots.length>0&&fw.sparks.length===dots.length&&fw.sparks.every(s=>s.r===1)&&!fw.rockets.length&&!fw.flashes.length;
+        const errors=valid?dots.map((d,i)=>Math.hypot((fw.sparks[i].x-d.x)/plan.pitchX,(fw.sparks[i].y-d.y)/plan.pitchY)):[];
+        const ratios=valid?dots.map((d,i)=>fw.sparks[i].a/d.b):[];
+        fireworkHold={valid,targetCount:dots.length,maxTargetError:valid?Math.max(...errors):null,
+          minInkRatio:valid?Math.min(...ratios):null,maxInkRatio:valid?Math.max(...ratios):null};
+      }
+    }
+    return {canvas,pixels,hash,resolved,t,firstFrameMs,layers,sameCaches,camera,safeCamera,textMean,textSamples,localText,fireworkHold,weather:engine.effectiveWeather,reducedMotion:engine.reducedMotion,fullLitHash:jsonHash([...frame.lit]), durationMs:engine.durationMs,
       projection:{scaleX:geom.scaleX,scaleY:geom.scaleY,offsetX:geom.offsetX??0,horizon:geom.horizon,windows:geom.winGeom},
       cityHash:jsonHash(engine.city), mappingHash:jsonHash(engine.units.map(u=>({kind:u.kind,map:u.map,strip:u.strip,firework:u.firework}))),
       textWindows:frame.textCount,fireworkSparks:frame.firework?.sparks.length??0,
@@ -156,6 +172,7 @@ try {
   // cannot hold whole glyphs. These 42 frozen square-mask shots are controls.
   const typographyLayoutTransition=baseVersion==="0.4.14"&&headVersion==="0.4.15";
   const typographyOpticsTransition=baseVersion==="0.4.15"&&headVersion==="0.4.16";
+  const typographyFireworkTransition=baseVersion==="0.4.16"&&headVersion==="0.4.17";
   let improvedDenseOptics=0;
   let u14Entry=null,cumulativeSheet=null,cumulativeCtx=null;
   const cumulativeRows=[];
@@ -183,10 +200,10 @@ try {
   ctx.fillStyle="#fff";ctx.font="18px sans-serif";ctx.fillText("Baseline "+baseSha.slice(0,7),245,25);ctx.fillText("Candidate "+headSha.slice(0,7),675,25);
   for (const [i,shot] of CASES.entries()) {
     const cfg=configFor(base,shot);
-    const inspectLayers=lightingTransition||waterTransition||motionTransition||gradeTransition||typographyOpticsTransition;
+    const inspectLayers=lightingTransition||waterTransition||motionTransition||gradeTransition||typographyOpticsTransition||typographyFireworkTransition;
     const inspectText=gradeTransition||typographyOpticsTransition;
-    const a=await draw(base,cfg,shot,undefined,inspectLayers,inspectText);
-    const b=await draw(head,cfg,shot,a.t,inspectLayers,inspectText);
+    const a=await draw(base,cfg,shot,undefined,inspectLayers,inspectText,typographyFireworkTransition);
+    const b=await draw(head,cfg,shot,a.t,inspectLayers,inspectText,typographyFireworkTransition);
     let changed=0,maxDelta=0,changedBelowHorizon=0,changedAboveWater=0;
     const lowerRow=Math.ceil(a.projection.horizon)+2;
     // Display and water camera share vertical translation. Allow the small
@@ -226,7 +243,7 @@ try {
       failures++;console.error("U14b sky scope/projection/content violation: "+shot.key);
     }
     const sameFullLit=a.fullLitHash===b.fullLitHash;
-    const sameStaticLayer=(lightingTransition||waterTransition||motionTransition||gradeTransition||typographyOpticsTransition)?a.layers.skyHash===b.layers.skyHash:null;
+    const sameStaticLayer=(lightingTransition||waterTransition||motionTransition||gradeTransition||typographyOpticsTransition||typographyFireworkTransition)?a.layers.skyHash===b.layers.skyHash:null;
     let changedStructurePixels=0,structureSupportMismatch=0;
     if(lightingTransition){
       const p=a.layers.structurePixels,q=b.layers.structurePixels;
@@ -285,6 +302,22 @@ try {
       if(!ok){failures++;console.error("U14g compact composition violation: "+shot.key+" "+JSON.stringify(compositionCheck));}
     }
     const sameCamera=jsonHash(a.camera)===jsonHash(b.camera);
+    let fireworkCheck=null;
+    if(typographyFireworkTransition){
+      const sameStructure=digest(a.layers.structurePixels)===digest(b.layers.structurePixels);
+      // All non-firework shots and flash-free fallback holds are exact
+      // pixel controls. Only a normally animated word may change.
+      const animated=!!a.fireworkHold;
+      const hold=b.fireworkHold;
+      const registered=animated?!!(hold?.valid&&a.fireworkHold.valid&&hold.targetCount===a.fireworkHold.targetCount&&
+        hold.maxTargetError<=1e-7&&hold.minInkRatio>=.9-1e-9&&hold.maxInkRatio<=1+1e-9):hold===null;
+      fireworkCheck={animated,sameStructure,registered,baseline:a.fireworkHold,candidate:hold};
+      if(!sameStructure||!sameStaticLayer||!sameGeometry||!sameMapping||!sameTime||!sameContent||!sameText||!sameFullLit||!samePhase||
+        !sameProjection||!sameCamera||!a.safeCamera||!b.safeCamera||!a.sameCaches||!b.sameCaches||!registered||
+        (!animated&&(changed!==0||!sameFirework))){
+        failures++;console.error("U16c firework scope/registration violation: "+shot.key+" "+JSON.stringify(fireworkCheck));
+      }
+    }
     const textLumaRatio=a.textMean===null||a.textMean===0?null:b.textMean/a.textMean;
     const localTextSeparation=gradeTransition||typographyOpticsTransition?compareTextSeparation(a.localText,b.localText):null;
     let opticsCheck=null;
@@ -354,7 +387,7 @@ try {
     png(join(output,"candidate",shot.key+".png"),b.canvas);
     const t=createCanvas(240,240);thumb(a.canvas,t.getContext("2d"),0,0,240,240);png(join(thumbDir,shot.key+".png"),t);
     rows.push({...shot,timeMs:a.t,candidateResolvedTimeMs:b.resolved,baselineDurationMs:a.durationMs,candidateDurationMs:b.durationMs,
-      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,localTextSeparation,opticsCheck,compositionCheck,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
+      baselineHash:a.hash,candidateHash:b.hash,changedPixels:changed,maxChannelDelta:maxDelta,sameGeometry,sameMapping,sameTime,sameContent,sameText,sameFirework,samePhase,sameFramingContract,sameProjection,changedBelowHorizon,changedAboveWater,sameFullLit,sameStaticLayer,changedStructurePixels,structureSupportMismatch,sameCamera,textLumaRatio,localTextSeparation,opticsCheck,fireworkCheck,compositionCheck,baselineTextMean:a.textMean,candidateTextMean:b.textMean,sameCaches:a.sameCaches&&b.sameCaches,candidateCamera:b.camera,candidateSafeCamera:b.safeCamera,candidateReducedMotion:b.reducedMotion,
       baselineFirstFrameMs:a.firstFrameMs,candidateFirstFrameMs:b.firstFrameMs,
       baselineTextWindows:a.textWindows,candidateTextWindows:b.textWindows,baselineFireworkSparks:a.fireworkSparks,candidateFireworkSparks:b.fireworkSparks});
   }
@@ -375,7 +408,7 @@ try {
   const grayscale=gc.getImageData(0,0,sheet.width,sheet.height);
   for(let i=0;i<grayscale.data.length;i+=4){const v=Math.round(0.2126*grayscale.data[i]+0.7152*grayscale.data[i+1]+0.0722*grayscale.data[i+2]);grayscale.data[i]=grayscale.data[i+1]=grayscale.data[i+2]=v;}
   gc.putImageData(grayscale,0,0);png(join(output,"contact-sheet-gray.png"),graySheet);
-  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,gradeTransition,compositionTransition,typographyOpticsTransition,improvedDenseOptics,affectedTheme,failures,rows},null,2)+"\n");
+  writeFileSync(join(output,"golden-report.json"),JSON.stringify({baseSha,headSha,strict,winterTransition,harborTransition,moonlitTransition,neonTransition,noirTransition,decoTransition,cinemaTransition,framingTransition,skyTransition,lightingTransition,waterTransition,motionTransition,gradeTransition,compositionTransition,typographyOpticsTransition,typographyFireworkTransition,improvedDenseOptics,affectedTheme,failures,rows},null,2)+"\n");
   if (!process.argv.includes("--no-perf")) {
     const perf=await benchmarkPair(base,head,createCanvas,c=>c.toBuffer("image/png"));
     await bundle(referenceRoot,join(tmp,"reference.mjs"),"node");
