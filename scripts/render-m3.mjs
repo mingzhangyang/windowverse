@@ -1,7 +1,7 @@
 // Headless visual verification (M3): runs the REAL engine + themed renderer
 // on @napi-rs/canvas and exports frames of the default show (seed 42,
 // 1280x720) at the fully-lit hold moment of 「我」 (t=1600ms) for EACH of
-// the six themes, plus weather showcases:
+// the eight themes, plus weather showcases:
 //   m3-preview-<theme>.png        — hold of 我 under the theme (its own
 //                                   default weather/camera/preset apply)
 //   m3-preview-winter-snow.png    — winter-letter mid-enter with snowfall

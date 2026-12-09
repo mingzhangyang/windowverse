@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { decodeLink, editorReady, editorShareLink, openEditorPane } from "./helpers";
+import { decodeLink, editorReady, editorShareLink, expectThemeInventory, openEditorPane } from "./helpers";
 
 test("U2: every theme has a real decoded cover and existing theme selection stays authoritative", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -7,7 +7,7 @@ test("U2: every theme has a real decoded cover and existing theme selection stay
   await editorReady(page);
   await openEditorPane(page, "scene");
   const cards = page.locator("#themeGrid .theme-card");
-  await expect(cards).toHaveCount(6);
+  await expectThemeInventory(page);
   for (const card of await cards.all()) {
     await card.scrollIntoViewIfNeeded();
     const img = card.locator("img");

@@ -50,4 +50,19 @@ describe("Painted Night (夜色油画)", () => {
     }
     expect(painted).toBeGreaterThan(0);
   });
+
+  it("keeps whole leaves, not just their centres, out of the text bounds at 4K", () => {
+    // Leaf radius grows with H, so a fixed centre margin let a leaf's edge
+    // cross into the message at high resolution (review of PR #50).
+    const W = 3840, H = 2160;
+    const avoid = { minX: 960, maxX: 2880, minY: 540, maxY: 1404 };
+    for (const [seed, t] of [[21, 10700], [7, 0], [3, 4200], [99, 23000]] as const) {
+      const c = createCanvas(W, H);
+      drawFallingLeaves(c.getContext("2d"), seed, W, H, t, avoid);
+      const d = c.getContext("2d").getImageData(avoid.minX, avoid.minY, avoid.maxX - avoid.minX, avoid.maxY - avoid.minY).data;
+      let inside = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) inside++;
+      expect(inside, `seed ${seed} t ${t}`).toBe(0);
+    }
+  });
 });

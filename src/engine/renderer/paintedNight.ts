@@ -259,7 +259,10 @@ export function drawFallingLeaves(ctx: any, seed: number, W: number, H: number, 
     const y = ((start + t * speed) % span) - H * 0.1;
     const x = x0 + Math.sin(t * (Math.PI * 2 / period) + i) * sway + t * 4 * unit;
     const px = ((x % (W + 40)) + W + 40) % (W + 40) - 20;
-    if (avoid && px > avoid.minX - 12 && px < avoid.maxX + 12 && y > avoid.minY - 12 && y < avoid.maxY + 12) continue;
+    // The ellipse's longest radius is size*1.4 whatever its spin; keep the
+    // whole leaf, plus a pixel of anti-aliasing, clear of the message.
+    const m = Math.max(12, size * 1.4 + 1);
+    if (avoid && px > avoid.minX - m && px < avoid.maxX + m && y > avoid.minY - m && y < avoid.maxY + m) continue;
     const spin = Math.sin(t * 2.3 + i * 1.7);
     ctx.fillStyle = `rgba(${rgb},0.82)`;
     ctx.beginPath();
