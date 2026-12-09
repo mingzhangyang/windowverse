@@ -91,6 +91,21 @@ test("one settings button holds the language switch and Reset", async ({ page })
   await expect(menu).toHaveAttribute("aria-label", before === "en" ? "设置" : "Settings");
 });
 
+for (const [width, height] of [[1280, 800], [844, 390]] as const) {
+  test(`the settings icon is centred on the Send button at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await editorReady(page);
+    const mid = async (selector: string) => {
+      const box = (await page.locator(selector).boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const send = await mid("#btnShare");
+    expect(Math.abs(await mid("#editorOptions > summary") - send)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(await mid("#editorOptions > summary svg") - send)).toBeLessThanOrEqual(0.5);
+  });
+}
+
 test("desktop and Dock presentation do not change the shared artwork", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
