@@ -1345,11 +1345,11 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
 
 /** Re-render every piece of copy the editor built in TypeScript. */
 function relocalizeEditor(): void {
-  // The settings menu names the other language in that language.
+  // The language switch speaks the other language: its label and its
+  // accessible name both, so the button itself carries that lang.
   const toggle = $("langToggle");
-  const toggleText = $("langToggleText");
-  toggleText.textContent = t("langToggle");
-  toggleText.lang = getLang() === "en" ? "zh-CN" : "en";
+  $("langToggleText").textContent = t("langToggle");
+  toggle.lang = getLang() === "en" ? "zh-CN" : "en";
   toggle.setAttribute("aria-label", t("langToggleLabel"));
   fillOptions(select("preset"), ANIMATION_PRESETS.map((p) => p.id),
     new Map(ANIMATION_PRESETS.map((p) => [p.id, localName(p)])));

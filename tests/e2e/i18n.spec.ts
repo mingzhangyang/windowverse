@@ -35,6 +35,8 @@ test.describe("English browser", () => {
 
     const toggle = page.locator("#langToggle");
     await expect(toggle).toHaveText("中文");
+    await expect(toggle).toHaveAttribute("lang", "zh-CN");
+    await expect(toggle).toHaveAttribute("aria-label", "切换到中文");
     await switchLanguage(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     await expect(page.locator("#writeHeading")).toHaveText("写信");
@@ -42,6 +44,8 @@ test.describe("English browser", () => {
     await expect(page.locator('#themeGrid .theme-card[data-theme="midnight-gold"]')).toContainText("午夜鎏金");
     await expect(page.locator("#unitLine")).toContainText("正在点亮");
     await expect(toggle).toHaveText("English");
+    await expect(toggle).toHaveAttribute("lang", "en");
+    await expect(toggle).toHaveAttribute("aria-label", "Switch to English");
     // The untouched starter show follows the language.
     await expect(page.locator("#text")).toHaveValue("我想你了♡");
     await expect(page.locator("#pbMode")).toHaveValue("scroll");
