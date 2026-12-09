@@ -67,6 +67,14 @@ export function paintGlassBody(s: CanvasRenderingContext2D, theme: Theme, profil
   edge.addColorStop(1, "rgba(0,0,0,0.26)");
   s.fillStyle = edge;
   s.fillRect(x, top, w, h);
+  // Every detail stays on the shaft: the last floor is usually partial
+  // (heights are rows·pitch + margin), and anything past the horizon would
+  // be baked into the structure cache over the water.
+  const fill = (fx: number, fy: number, fw: number, fh: number) => {
+    const l = Math.max(x, fx), r = Math.min(x + w, fx + fw);
+    const t = Math.max(top, fy), b = Math.min(horizon, fy + fh);
+    if (r > l && b > t) s.fillRect(l, t, r - l, b - t);
+  };
   const pitch = Math.max(1, pitchY);
   const floors = Math.max(1, Math.ceil(h / pitch));
   const jitter = (k: number) => (hash01(k) - 0.5) * 2.2 * a.unit;
@@ -86,10 +94,10 @@ export function paintGlassBody(s: CanvasRenderingContext2D, theme: Theme, profil
       const right = Math.min(x + w, left + rw);
       if (right <= left) continue;
       s.fillStyle = `rgba(2,6,14,${dark.toFixed(3)})`;
-      s.fillRect(left, Math.max(y, rTop), right - left, Math.min(pitch, y + pitch - Math.max(y, rTop)));
+      fill(left, Math.max(y, rTop), right - left, y + pitch - Math.max(y, rTop));
       if (!display && hash01(idx * 3 + i * 5 + f * 7) > 0.86) {
         s.fillStyle = "rgba(255,205,140,0.15)";
-        s.fillRect(left + (right - left) * 0.3, y + pitch * 0.3, Math.max(1, (right - left) * 0.15), Math.max(1, pitch * 0.35));
+        fill(left + (right - left) * 0.3, y + pitch * 0.3, Math.max(1, (right - left) * 0.15), Math.max(1, pitch * 0.35));
       }
     }
   }
@@ -114,7 +122,7 @@ export function paintGlassBody(s: CanvasRenderingContext2D, theme: Theme, profil
       hg2.addColorStop(0.5, `rgba(220,230,245,${(strength * fall).toFixed(3)})`);
       hg2.addColorStop(1, "rgba(220,230,245,0)");
       s.fillStyle = hg2;
-      s.fillRect(l, y, r - l, Math.max(1, pitch - Math.max(1, a.gapY * 0.5)));
+      fill(l, y, r - l, Math.max(1, pitch - Math.max(1, a.gapY * 0.5)));
     }
   }
 }
