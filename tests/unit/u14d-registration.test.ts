@@ -6,7 +6,7 @@ import { paintReflectionSlices, reflectionBands, waterMotion } from "../../src/e
 describe("U14d registered reflection transport", () => {
   it("uses the architecture's exact band shifts for pane bodies, glows and glints on both sides of every seam", () => {
     const W = 960, H = 720, x = 400, w = 10, h = 8, seed = 6;
-    const structure = {}, sprite = {};
+    const structure = { width: W, height: H }, sprite = {};
     for (const theme of THEMES) for (const quality of [0, 1] as const) for (const time of [0, 1800, 4400]) {
       const horizon = H * (1 - theme.water.band), squash = theme.water.squash;
       const motion = waterMotion(theme, (seed % 7) * .9, H, horizon, time);
@@ -33,7 +33,7 @@ describe("U14d registered reflection transport", () => {
           }, createLinearGradient() { return { addColorStop() {} }; },
         };
         const renderer = { canvas: { width: W, height: H }, structureCache: structure, reflectionFadeCache: null,
-          applyLayer() {}, glowFor() { return sprite; } };
+          applyLayer() {}, glowFor() { return sprite; }, blitStructure: (CanvasRenderer.prototype as any).blitStructure };
         const frame = { lit: new Map([["b:0:0", { isText: true, color: "#ffffff", brightness: 1 }]]) };
         const geom = { horizon, winGeom: new Map([["b:0:0", g]]) };
         (CanvasRenderer.prototype as any).drawReflection.call(renderer, ctx, { seed }, frame, geom, theme,

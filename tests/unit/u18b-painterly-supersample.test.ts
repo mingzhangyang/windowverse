@@ -26,7 +26,7 @@ function facadeDiff(a: Canvas, b: Canvas, top: number, bottom: number): number {
     for (let y = y0; y < y0 + C && solid; y++) for (let x = x0; x < x0 + C; x++) {
       const i = (y * W + x) * 4;
       if (da[i + 3]! < 250 || db[i + 3]! < 250) { solid = false; break; }
-      for (let c = 0; c < 3; c++) { sa[c] += da[i + c]!; sb[c] += db[i + c]!; }
+      for (let c = 0; c < 3; c++) { sa[c]! += da[i + c]!; sb[c]! += db[i + c]!; }
     }
     if (!solid) continue;
     for (let c = 0; c < 3; c++) s += Math.abs(sa[c]! - sb[c]!) / (C * C);
