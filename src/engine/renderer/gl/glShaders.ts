@@ -1,13 +1,16 @@
-// U19b · Light-first prototype — GLSL ES 3.00 sources.
+// U19c · Light-first renderer — GLSL ES 3.00 sources.
 //
 // Units: every pass works in scene-linear radiance. A lit room is ≈ 0.3–1,
-// a letter pane ≈ 5, a street lamp ≈ 5, the moon ≈ 7. Nothing is clamped
-// until the final pass, which tone-maps once, so bright things keep their
-// energy through reflection and bloom and dark things stay dark.
+// a letter pane ≈ 3.4, a street lamp ≈ 5, the moon ≈ 1.6. Nothing is
+// clamped until the final pass, which tone-maps once, so bright things keep
+// their energy through reflection and bloom and dark things stay dark.
 //
-// Coordinates: `vPx` / `px()` are full-resolution frame pixels, y down,
-// whatever the size of the target being drawn — so the low-resolution
-// light passes and the full-resolution scene evaluate the same functions.
+// Coordinates: `vPx` is a scene pixel (full-resolution frame pixels, y down,
+// before the camera); `vScr` is where it lands on screen after the layer's
+// camera transform (zoom about `uAnchor`, then pan). Geometry is evaluated
+// in scene pixels, screen-space buffers (the light field) are read at
+// `vScr`, so the low-resolution light pass and the full-resolution scene
+// evaluate the same functions whatever the size of the target.
 
 export const COMMON = /* glsl */ `#version 300 es
 precision highp float;
@@ -53,7 +56,8 @@ out vec2 vUv;
 void main(){ vUv = aCorner; gl_Position = vec4(aCorner * 2.0 - 1.0, 0.0, 1.0); }
 `;
 
-/** Instanced axis-aligned quads in frame pixels. */
+/** Instanced axis-aligned quads in scene pixels, placed on screen by the
+ *  layer's camera transform: screen = anchor + (scene − anchor)·s + t. */
 export const RECT_VS = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 aCorner;
@@ -64,12 +68,16 @@ in vec4 aC;
 in vec4 aD;
 in vec4 aE;
 uniform vec2 uRes;
+uniform vec3 uLayer;   // s, tx, ty
+uniform vec2 uAnchor;
 out vec2 vPx;
+out vec2 vScr;
 flat out vec4 vRect, vA, vB, vC, vD, vE;
 void main(){
   vec2 p = aRect.xy + aCorner * aRect.zw;
-  vPx = p; vRect = aRect; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE;
-  gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, aD.w, 1.0);
+  vec2 q = uAnchor + (p - uAnchor) * uLayer.x + uLayer.yz;
+  vPx = p; vScr = q; vRect = aRect; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE;
+  gl_Position = vec4(q.x / uRes.x * 2.0 - 1.0, 1.0 - q.y / uRes.y * 2.0, aD.w, 1.0);
 }
 `;
 
@@ -139,6 +147,7 @@ export const FAR_FS = COMMON + /* glsl */ `
 in vec2 vPx;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
+uniform float uFarK;   // how many far rooms are lit (the bustling prologue lights more)
 // vA: tier, seed, fog, occupancy ; vB: silhouette rgb (linear), alpha ; vC: warm rgb, 0 ; vD: cool rgb, z
 void main(){
   vec2 p = vPx;
@@ -151,7 +160,7 @@ void main(){
   vec2 g = vec2((p.x - x0) / pitchX, (p.y - top) / pitchY);
   vec2 gi = floor(g), gf = fract(g);
   float floorBusy = hash21(vec2(gi.y, vA.y));
-  float on = step(hash21(gi + vA.y * 13.1), vA.w * (0.4 + 1.2 * floorBusy));
+  float on = step(hash21(gi + vA.y * 13.1), vA.w * uFarK * (0.4 + 1.2 * floorBusy));
   float dotS = max(0.6, uRes.y * 0.0016);
   float inX = cover(gf.x * pitchX, 0.5 * pitchX - dotS * 0.5, 0.5 * pitchX + dotS * 0.5);
   float inY = cover(gf.y * pitchY, 0.4 * pitchY - dotS * 0.55, 0.4 * pitchY + dotS * 0.55);
@@ -170,6 +179,7 @@ void main(){
 // derived from the face size, as production does.
 export const BUILDING_FS = COMMON + /* glsl */ `
 in vec2 vPx;
+in vec2 vScr;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
 uniform sampler2D uIrr;      // blurred emission: light falling on walls
@@ -343,7 +353,7 @@ void main(){
   }
   vec3 col = vec3(0.0); float cov = 0.0;
   float fy = clamp((p.y - top) / max(1.0, h), 0.0, 1.0);
-  vec3 irr = irradiance(p);
+  vec3 irr = irradiance(vScr);
   // street light rising from the promenade at the tower's foot
   float street = exp(-(uHorizon - p.y) / (uRes.y * 0.03));
   if (p.x >= x0 && p.x < x1 && p.y >= top) {
@@ -424,11 +434,12 @@ void main(){
 
 // ---------------------------------------------------------------- windows
 // One instance per window cell. vRect: pane x, y, w, h (px).
-// vA: rgb (linear light colour), energy. vB: kind (0 off, 1 room, 2 text),
-// seed, isDisplay, material. vC: frame px, building haze, room style, 0.
-// vD: 0,0,0, z.
+// vA: rgb (linear light colour), energy: 0 off, > 0 a lit room, < 0 a
+// letter pane (the only per-frame data). vB: 0, seed, isDisplay, material.
+// vC: frame px, building haze, 0, 0. vD: 0,0,0, z.
 export const WINDOW_FS = COMMON + /* glsl */ `
 in vec2 vPx;
+in vec2 vScr;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
 uniform sampler2D uIrr;
@@ -500,8 +511,9 @@ void main(){
   vec4 pane = vec4(vRect.xy + fr, vRect.zw - 2.0 * fr);
   float inPane = cover(p.x, pane.x, pane.x + pane.z) * cover(p.y, pane.y, pane.y + pane.w);
   vec2 uv = (p - pane.xy) / pane.zw;
-  float kind = vB.x, seed = vB.y, display = vB.z, mat = vB.w;
-  vec3 light = vA.rgb * vA.a;
+  float kind = vA.a < 0.0 ? 2.0 : vA.a > 0.0 ? 1.0 : 0.0;
+  float seed = vB.y, display = vB.z, mat = vB.w;
+  vec3 light = vA.rgb * abs(vA.a);
   vec3 emit = vec3(0.0);
   if (kind > 1.5) {
     // A letter pane: an even, hot field with a slightly hotter core.
@@ -519,7 +531,7 @@ void main(){
     oColor = vec4(emit * inPane, 1.0);
     return;
   }
-  vec3 irr = texture(uIrr, uvOf(p)).rgb;
+  vec3 irr = texture(uIrr, uvOf(vScr)).rgb;
   vec3 col;
   if (kind > 0.5) {
     col = emit;
@@ -553,12 +565,25 @@ void main(){
 `;
 
 // ---------------------------------------------------------------- point lights
-// vRect: quad; vA: centre x, y, radius x, radius y; vB: rgb × energy, shape.
+// vRect: quad; vA: centre x, y, radius x, radius y; vB: rgb × energy, shape
+// (0 a soft point, 1 a beam, 2 a firework spark). vC: street flag (CPU
+// only), spark halo share, spark white-hot core, 0.
 export const LIGHT_FS = COMMON + /* glsl */ `
 in vec2 vPx;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
 void main(){
+  if (vB.w > 1.5) {
+    // a firework spark: a crisp square dot (the letters are written in
+    // them) with a little air glow; its wide halo is the bloom.
+    vec2 d = abs(vPx - vA.xy);
+    float core = cover(d.x, -vA.z, vA.z) * cover(d.y, -vA.z, vA.z);
+    float hot = cover(d.x, -vA.z * 0.5, vA.z * 0.5) * cover(d.y, -vA.z * 0.5, vA.z * 0.5) * vC.z;
+    vec2 g = (vPx - vA.xy) / max(vA.w, 0.5);
+    float halo = exp(-dot(g, g) * 2.0) * vC.y;
+    oColor = vec4(vB.rgb * (core + halo) + vec3(luma(vB.rgb)) * hot, 0.0);
+    return;
+  }
   if (vB.w > 0.5) {
     // a beam in the air: from vA.xy, signed length vA.z, end half-width vA.w
     vec2 d = vPx - vA.xy;
@@ -582,7 +607,7 @@ out vec4 oColor;
 uniform sampler2D uScene;
 uniform vec3 uWaterTop, uWaterBottom;
 uniform float uSquash, uReflect, uRough;
-uniform vec4 uQuay;   // top y, rail y, post pitch, 0
+uniform int uTaps;    // facet samples per pixel (quality)
 uniform sampler2D uLampRow;  // street lamps and traffic, emission along x
 uniform float uLampDot;
 
@@ -613,14 +638,14 @@ void main(){
   // how far the facets of this band look up or down (in reflected px)
   float spread = uRes.y * (0.004 + 0.1 * z * (0.6 + 0.4 * z)) * uRough;
   vec3 acc = vec3(0.0);
-  const int K = 8;
-  for (int i = 0; i < K; i++) {
+  for (int i = 0; i < 8; i++) {
+    if (i >= uTaps) break;
     float tilt = hash21(vec2(bi * 1.37 + float(i) * 11.3, floor(wob * 3.0 + float(i) * 0.41))) * 2.0 - 1.0;
     tilt *= abs(tilt);                                  // most facets are nearly flat
     float ry = uHorizon - d / uSquash + tilt * spread;
     acc += scene(vec2(p.x + tear, min(ry, uHorizon - 1.0)));
   }
-  vec3 refl = acc / float(K);
+  vec3 refl = acc / float(uTaps);
   float fres = mix(0.6, 0.14, pow(z, 0.55)) * uReflect;
   vec3 col = base * 0.55 + refl * fres;
   // Glitter: a street lamp is thousands of times brighter than a wall, so
@@ -636,15 +661,68 @@ void main(){
   float dash = mix(1.0, smoothstep(0.45, 0.85, hash21(vec2(bi * 0.91, cell))), smoothstep(0.0, uRes.y * 0.008, d));
   float fall = exp(-d / (uRes.y * 0.05 * uRough));
   col += row * dash * fall * 0.3 * uReflect;
-  // the near quay: a dark edge with a railing against the lit water
-  if (uQuay.x > 0.0) {
-    float q = step(uQuay.x, p.y);
-    float rail = cover(p.y, uQuay.y - 0.7, uQuay.y + 0.7);
-    float post = cover(fract(p.x / uQuay.z) * uQuay.z, 0.0, max(1.0, uRes.y * 0.002)) * step(uQuay.y, p.y);
-    float sil = max(q, max(rail, post) * step(p.y, uQuay.x + 1.0));
-    col = mix(col, vec3(0.002, 0.003, 0.006) + uStreet * 0.004, sil);
-  }
   oColor = vec4(col, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- weather
+// Rain streaks and snowflakes, lit by what is around them: the sky, the
+// street, and the light field (a drop beside a letter glows its colour).
+// vRect: quad. vA: segment start x, y, end x, y (screen px). vB: half
+// width px, alpha, 0 rain / 1 snow, 0. vD.w: z.
+export const PARTICLE_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+in vec2 vScr;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+uniform sampler2D uIrr;
+uniform vec3 uTint;      // the theme's weather colour (linear)
+void main(){
+  vec2 a = vA.xy, b = vA.zw, pa = vPx - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+  float dist = length(pa - ba * h);
+  float hw = vB.x;
+  // coverage of a thin stroke or a small disc (sub-pixel strokes fade)
+  float cov = clamp(hw + 0.5 - dist, 0.0, 1.0) * min(1.0, hw * 2.0 + 0.25);
+  if (cov <= 0.0) discard;
+  vec3 irr = texture(uIrr, uvOf(vScr)).rgb;
+  float street = exp(-max(0.0, uHorizon - vPx.y) / (uRes.y * 0.08));
+  // Blending happens in linear light, so a drop needs real radiance to read
+  // as the light streak (or white flake) it is against the night sky.
+  vec3 lit = vB.z > 0.5
+    ? mix(uTint, vec3(0.92, 0.94, 1.0), 0.5) * 0.62 + irr * 3.0 + uStreet * street * 3.0
+    : uTint * 0.2 + irr * 2.0 + uStreet * street * 3.0;
+  float aa = vB.y * cov;
+  oColor = vec4(lit * aa, aa);
+}
+`;
+
+// Fog: soft horizontal bands of lit mist. vA: centre y, height, alpha, 0.
+export const FOG_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+uniform vec3 uTint;
+void main(){
+  float t = 1.0 - abs(vPx.y - vA.x) / (vA.y * 0.5);
+  float a = vA.z * clamp(t, 0.0, 1.0);
+  vec3 c = uTint * 0.3 + uHaze * 2.0;
+  oColor = vec4(c * a, a);
+}
+`;
+
+// The near shore, painted once on a 2D canvas (railing, posts, trees,
+// lamps) and composited here so it is graded with everything else.
+export const FG_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+uniform sampler2D uTex;
+vec3 lin(vec3 c){ return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+void main(){
+  vec2 uv = (vPx - vRect.xy) / vRect.zw;
+  vec4 t = texture(uTex, uv);
+  oColor = vec4(lin(t.rgb) * t.a, t.a);
 }
 `;
 

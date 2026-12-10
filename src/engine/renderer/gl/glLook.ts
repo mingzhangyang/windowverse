@@ -1,4 +1,4 @@
-// U19b · Light-first prototype — the look of a theme as light, not paint.
+// U19c · Light-first renderer — the look of a theme as light, not paint.
 //
 // The production renderer describes a theme with hundreds of tuned alphas
 // (halo 0.38, spill 0.55, reflection 0.42 …) that each compensate for
@@ -7,8 +7,8 @@
 // temperatures the city burns, how thick the air is, how rough the water
 // is, and one exposure. Everything else (halo, wall spill, reflections,
 // streaks, highlight roll-off) follows from those numbers.
-import type { Theme } from "../../src/engine/themes/themes";
-import { FACADE_DIRECTION } from "../../src/engine/themes/facadeDirection";
+import type { Theme } from "../../themes/themes";
+import { FACADE_DIRECTION } from "../../themes/facadeDirection";
 
 export type RGB = [number, number, number];
 

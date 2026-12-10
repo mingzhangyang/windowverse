@@ -21,6 +21,7 @@ import {
   weatherParticlesAt,
   DISPLAY_WEATHER_ALPHA,
   WEATHER_DEPTHS, WEATHER_STYLES, weatherWaveForce,
+  particleOverDisplay, rainStrokeWidth,
   type ParticleScreen,
   type WeatherField,
   type WeatherKind,
@@ -38,6 +39,8 @@ import { planNightLife, nightLifeKey, drawStreetLife, drawStreetStreaks, paintLa
 import { repaintBand } from "./painterly";
 import { STARRY_THEME, planStarrySky, paintStarrySky, paintStarryHills, paintStarryWater, drawStarPulse, planCypress, paintCypress, type StarrySky } from "./starryNight";
 import { PAINTED_THEME, paintBrushSky, paintCobbles, planPaintedTrees, paintPaintedTrees, paintedTreeBounds, paintCafe, drawFallingLeaves } from "./paintedNight";
+import { disableGl, glBackendModule, loadGlBackend, rendererPreference, wantsGl, type RendererBackend } from "./gl/glSupport";
+import type { GlScene } from "./gl/glBackend";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -530,8 +533,94 @@ export class CanvasRenderer {
   /** result of the last camera clamp (§8.6): what was asked vs what was used */
   lastCameraClamp: { clamped: boolean; requested: CameraTransform; effective: CameraTransform } | null = null;
   stats = { staticBuilds: 0, structureBuilds: 0, framesDrawn: 0, cameraClamps: 0 };
+  /** U19c: which renderer drew the last frame. */
+  backend: RendererBackend = "canvas2d";
+  /** U19c: the light-first WebGL2 backend, when it draws this theme. */
+  private glScene: GlScene | null = null;
+  /** consecutive GPU frames that stayed slow at the lowest quality */
+  private glSlowFrames = 0;
 
   constructor(private canvas: CanvasLike) {}
+
+  /** U19c: the GPU scene for this theme, or null when Canvas 2D draws it
+   *  (no WebGL2, a painted theme, the user asked for 2D, the GPU path
+   *  failed). Starts loading the backend if it is wanted and not loaded. */
+  private gpuScene(themeId: string): GlScene | null {
+    if (!wantsGl(themeId)) return null;
+    if (this.glScene && (this.glScene.lost || this.glScene.destroyed)) this.glScene = null;
+    if (this.glScene) return this.glScene;
+    const mod = glBackendModule();
+    if (!mod) {
+      void loadGlBackend().then((m) => m?.prepareContext(rendererPreference() === "webgl"));
+      return null;
+    }
+    this.glScene = mod.createGlScene();
+    if (!this.glScene) void mod.prepareContext(rendererPreference() === "webgl");
+    return this.glScene;
+  }
+
+  /** U19c: GPU milliseconds of a recent frame (0 when Canvas 2D draws or
+   *  the GPU does not say). Fed to the quality scaler with the CPU time. */
+  get gpuFrameMs(): number {
+    const g = this.backend === "webgl2" ? this.glScene : null;
+    if (!g) return 0;
+    return Math.max(g.gpuMs ?? 0, g.gpuBusy ? 40 : 0);
+  }
+
+  /** U19c: draw the frame with the light-first backend and copy it onto
+   *  this canvas. False when the GPU could not draw it (then Canvas 2D does). */
+  private drawWithGl(
+    gpu: GlScene, ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme,
+    quality: 0 | 1 | 2, cam: CameraTransform, field: WeatherField, bloom: number, timeMs: number,
+  ): boolean {
+    const W = this.canvas.width, H = this.canvas.height;
+    if (typeof ctx.drawImage !== "function") return false;
+    const fg = this.foregroundFor(city, geom, theme);
+    const art = ART_DIRECTION[theme.id];
+    const fgLayer = geom.compact ? compactShoreTransform(cam, W) : layerTransform(cam, PARALLAX.foreground, W, H);
+    let out;
+    try {
+      out = gpu.render({
+        city, frame, theme, timeMs, quality, width: W, height: H,
+        camera: cam, display: layerTransform(cam, PARALLAX.display, W, H),
+        weather: field, bloom, bustle: frame.bustle ?? 0,
+        foreground: {
+          key: fg.key, canvas: fg.canvas, x0: fg.x0, y0: fg.y0,
+          layer: fgLayer, ax: W / 2, ay: geom.compact ? H : geom.horizon,
+          lamps: fg.plan.lamps.map((l) => ({ x: l.x + l.arm * H * 0.012, y: l.top + H * 0.006 })),
+          lampRgb: art.distantLightRgb, shoreLight: art.shoreLight,
+        },
+      });
+    } catch (e) {
+      disableGl(`a frame failed (${e instanceof Error ? e.message : String(e)})`);
+      out = null;
+    }
+    if (!out) {
+      this.glScene?.destroy();
+      this.glScene = null;
+      return false;
+    }
+    ctx.save();
+    ctx.setTransform?.(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    if (out.sw !== W || out.sh !== H) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+    }
+    ctx.drawImage(out.source, out.sx, out.sy, out.sw, out.sh, 0, 0, W, H);
+    ctx.restore();
+    // Still too slow at the lowest quality: Canvas 2D is lighter. (An
+    // explicit ?renderer=webgl keeps the GPU path whatever it costs.)
+    if (quality === 2 && this.gpuFrameMs > 34) this.glSlowFrames++;
+    else this.glSlowFrames = Math.max(0, this.glSlowFrames - 2);
+    if (this.glSlowFrames > 240 && rendererPreference() !== "webgl") {
+      disableGl("frames stayed slow at the lowest quality");
+      this.glScene?.destroy();
+      this.glScene = null;
+    }
+    return true;
+  }
 
   get theme(): Theme {
     return getTheme(this.themeId);
@@ -559,18 +648,29 @@ export class CanvasRenderer {
     const H = this.canvas.height;
     if (!W || !H) return;
     const th = this.theme;
+    // U19c: the GPU draws this theme itself; the 2D layers are only built
+    // if it ever hands the show back to Canvas 2D.
+    const gpu = this.gpuScene(theme) !== null;
     const sKey = staticCacheKey(city.seed, W, H, theme);
-    if (this.staticKey !== sKey) {
+    if (!gpu && this.staticKey !== sKey) {
       this.staticCache = this.buildStaticLayer(city, W, H, th);
       this.staticKey = sKey;
       this.stats.staticBuilds++;
     }
     const gKey = structureCacheKey(city, W, H, theme);
-    if (this.structureKey !== gKey ||
-        (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)))) {
+    const changed = this.structureKey !== gKey ||
+        (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)));
+    if (changed) {
       this.geom = computeSceneGeometry(city, W, H, th);
+      this.structureCache = null;
+      this.structureReflect = null;
+      // The quay plan also depends on display bounds; the coarse key can collide.
+      this.foregroundCache = null;
+      this.structureKey = gKey;
+    }
+    if (!gpu && !this.structureCache) {
       const k = structureSupersample(W, H);
-      this.structureCache = this.architecture.buildStructureLayer(city, this.geom, W, H, th, k);
+      this.structureCache = this.architecture.buildStructureLayer(city, this.geom!, W, H, th, k);
       this.structureReflect = null;
       if (k !== 1) {
         const r = createCanvas(W, H);
@@ -582,9 +682,6 @@ export class CanvasRenderer {
           this.structureReflect = r;
         }
       }
-      // The quay plan also depends on display bounds; the coarse key can collide.
-      this.foregroundCache = null;
-      this.structureKey = gKey;
       this.stats.structureBuilds++;
     }
     this.cityRef = city;
@@ -801,6 +898,17 @@ export class CanvasRenderer {
       this.weatherKey = wKey;
     }
     const field = this.weatherField!;
+
+    // U19c: the light-first GPU renderer draws the whole frame when it can.
+    const gpu = this.gpuScene(theme.id);
+    if (gpu && this.drawWithGl(gpu, ctx, city, frame, geom, theme, quality, effective, field, bloom, timeMs)) {
+      this.backend = "webgl2";
+      this.stats.framesDrawn++;
+      return;
+    }
+    this.backend = "canvas2d";
+    // A GPU frame that failed hands the show to Canvas 2D: build its layers.
+    if (gpu && (!this.staticCache || !this.structureCache)) this.setScene(city, theme.id);
 
     // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
@@ -1935,16 +2043,9 @@ export class CanvasRenderer {
       return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
     });
     const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
-    const rainStrokeWidth = (p: ParticleScreen) => p.depth === undefined
-      ? 1 : Math.max(.55, H / 540 * WEATHER_DEPTHS[p.depth].stroke);
     // Include the actual drawn half-width/radius and an antialias fringe.
     // Use the effective display transform, including on scaled exports.
-    const overDisplay = (p: ParticleScreen): boolean => {
-      const pad = (isRain ? rainStrokeWidth(p) / 2 : p.radius) + 1;
-      const minX = p.x - p.len * .1 - pad, maxX = p.x + pad;
-      const minY = p.y - pad, maxY = p.y + p.len + pad;
-      return displayRects.some(r => minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
-    };
+    const overDisplay = (p: ParticleScreen): boolean => particleOverDisplay(p, displayRects, isRain, H);
     const accept = (p: ParticleScreen) => pass === "all" || (pass === "far" ? p.depth === 0 : p.depth !== 0);
     const rgb = ART_DIRECTION[this.theme.id].weatherRgb;
     if (isRain && typeof ctx.stroke === "function") {
@@ -1962,7 +2063,7 @@ export class CanvasRenderer {
         if (!bucket.length) continue;
         const first = bucket[0]!, legacy = first.depth === undefined;
         const d = WEATHER_DEPTHS[first.depth ?? 2];
-        ctx.lineWidth = rainStrokeWidth(first);
+        ctx.lineWidth = rainStrokeWidth(first, H);
         const alpha = (i % 2 ? .22 * DISPLAY_WEATHER_ALPHA : field.kind === "heavy-rain" ? .30 : .22)
           * density * (legacy ? 1 : d.opacity * WEATHER_STYLES[this.theme.id].opacity);
         ctx.strokeStyle = `rgba(${rgb},${alpha})`;
@@ -2024,6 +2125,8 @@ export class CanvasRenderer {
     this.vignetteCache = null;
     this.weatherField = null;
     this.weatherKey = "";
+    this.glScene?.destroy();
+    this.glScene = null;
   }
 }
 

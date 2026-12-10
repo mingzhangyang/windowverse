@@ -1,0 +1,1164 @@
+// U19c · The light-first renderer (WebGL2, HDR): CanvasRenderer's GPU
+// backend, loaded lazily (see ./glSupport).
+//
+// Same inputs as the Canvas 2D renderer (the engine's City, FrameResult
+// and theme; computeSceneGeometry for every rectangle; the same camera,
+// weather field and firework frame), so both draw the same city with the
+// same letters on the same panes. What differs is how light is made:
+//
+//   1. light buffer (¼ res): every emitter (letter panes, rooms, lamps,
+//      fireworks), occluded by the towers in front, blurred into a light
+//      field that falls on walls, mullions, rain and snow;
+//   2. scene (full res, HDR): sky, far city, towers lit by the moon, the
+//      sky and that light field, interior-mapped rooms, street lamps,
+//      traffic, firework sparks, fog;
+//   3. water: the HDR scene mirrored and torn by ripple bands, with long
+//      broken glitter columns under every lamp;
+//   4. the painted near shore and the near rain or snow on top;
+//   5. a bloom pyramid on what is actually bright;
+//   6. one tone map, grade, native-resolution grain and dither.
+//
+// One WebGL2 context serves every CanvasRenderer of the page (the stage,
+// the sample preview, a frame export): browsers allow only a few contexts.
+// Each renderer keeps its own targets and instance buffers and copies the
+// result onto its 2D canvas right after drawing it, so recording, export
+// and pixel reads of the stage canvas work as they always did.
+import type { Building, City } from "../../city/city";
+import { mulberry32 } from "../../city/city";
+import type { FrameResult } from "../renderer";
+import type { Theme } from "../../themes/themes";
+import { computeSceneGeometry, type SceneGeom } from "../sceneGeometry";
+import { ART_DIRECTION, planDistantSkyline } from "../../themes/artDirection";
+import { DEPTH_PROFILES, distantHeight } from "../cinematography";
+import { FACADE_DIRECTION } from "../../themes/facadeDirection";
+import { transformBounds, type Bounds, type CameraTransform, type LayerTransform } from "../camera";
+import {
+  DISPLAY_WEATHER_ALPHA, WEATHER_DEPTHS, WEATHER_STYLES, particleOverDisplay, rainStrokeWidth,
+  weatherParticlesAt, weatherWaveForce, type WeatherField,
+} from "../weather";
+import type { CanvasLike } from "../canvasFactory";
+import * as SH from "./glShaders";
+import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
+import { disableGl } from "./glSupport";
+
+const STRIDE = 24; // floats per instance: aRect + aA..aE
+const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE"] as const;
+/** The GPU path renders at most a 4K frame and scales up beyond it (a 5K
+ *  stage or a ×2 export of one): float targets at 16 MP would need ~0.5 GB. */
+export const GL_MAX_PIXELS = 3840 * 2160;
+
+const ROOF: Record<string, number> = { flat: 0, spire: 1, antenna: 2, stepped: 3, crown: 4 };
+const DECO: Record<string, number> = { setback: 5, lantern: 6, finial: 7 };
+const MOONLIT: Record<string, number> = { needle: 8, chamfer: 9, terrace: 10 };
+const NEON: Record<string, number> = { cantilever: 11, blade: 12, split: 13 };
+const WINTER: Record<string, number> = { gable: 14, hip: 15 };
+const MATERIAL: Record<string, number> = { glass: 0, concrete: 1, metal: 2 };
+
+/** The theme's own roof (data from the city plan), as a shader code and its
+ *  rise in px. Facing −1 is encoded as +100. */
+export function roofCode(b: Building, scaleY: number): { kind: number; R: number } {
+  if (b.decoRoof) return { kind: DECO[b.decoRoof.kind] ?? 5, R: b.decoRoof.rise * scaleY };
+  if (b.moonlitRoof) return { kind: MOONLIT[b.moonlitRoof.kind] ?? 9, R: b.moonlitRoof.rise * scaleY };
+  if (b.neonRoof) return { kind: (NEON[b.neonRoof.kind] ?? 13) + (b.neonRoof.facing < 0 ? 100 : 0), R: b.neonRoof.rise * scaleY };
+  if (b.winterRoof) return { kind: WINTER[b.winterRoof.kind] ?? 14, R: b.winterRoof.rise * scaleY };
+  if (b.harborRoof) return { kind: b.harborRoof.kind === "lighthouse" ? 18 : b.harborRoof.bays === 3 ? 17 : 16, R: b.harborRoof.rise * scaleY };
+  return { kind: ROOF[b.roof] ?? 0, R: 0 };
+}
+
+/** Internal render size: the frame itself up to GL_MAX_PIXELS and the
+ *  GPU's largest target, else scaled down by k (and scaled back up when
+ *  copied onto the canvas). */
+export function glRenderSize(W: number, H: number, maxSide = 16384, maxPixels = GL_MAX_PIXELS): { w: number; h: number; k: number } {
+  const k = Math.min(1, Math.sqrt(maxPixels / Math.max(1, W * H)), maxSide / Math.max(1, W), maxSide / Math.max(1, H));
+  return { w: Math.max(1, Math.round(W * k)), h: Math.max(1, Math.round(H * k)), k };
+}
+
+// ======================================================================
+// Shared context
+// ======================================================================
+type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null>; vs: WebGLShader; fs: WebGLShader; name: string };
+type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render driver/i;
+
+class GlContext {
+  readonly progs = new Map<string, Prog>();
+  readonly quad: WebGLBuffer;
+  readonly fsVao: WebGLVertexArrayObject;
+  readonly maxSide: number;
+  readonly timer: any;
+  lost = false;
+  private width = 1;
+  private height = 1;
+
+  constructor(readonly canvas: AnyCanvas, readonly gl: WebGL2RenderingContext) {
+    this.quad = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    this.fsVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.fsVao);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+    this.maxSide = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), vp[0] ?? 4096, vp[1] ?? 4096);
+    this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    (canvas as any).addEventListener?.("webglcontextlost", (e: Event) => {
+      e.preventDefault();
+      this.lost = true;
+      disableGl("the GPU context was lost");
+    });
+  }
+
+  /** Compile every program; with KHR_parallel_shader_compile the driver
+   *  does it off the main thread and this waits without blocking. */
+  async compile(): Promise<void> {
+    const gl = this.gl;
+    const list: [string, string, string][] = [
+      ["sky", SH.FULLSCREEN_VS, SH.SKY_FS], ["far", SH.RECT_VS, SH.FAR_FS],
+      ["bld", SH.RECT_VS, SH.BUILDING_FS], ["win", SH.RECT_VS, SH.WINDOW_FS],
+      ["light", SH.RECT_VS, SH.LIGHT_FS], ["particle", SH.RECT_VS, SH.PARTICLE_FS],
+      ["fog", SH.RECT_VS, SH.FOG_FS], ["fg", SH.RECT_VS, SH.FG_FS],
+      ["water", SH.FULLSCREEN_VS, SH.WATER_FS], ["down", SH.FULLSCREEN_VS, SH.DOWN_FS],
+      ["up", SH.FULLSCREEN_VS, SH.UP_FS], ["final", SH.FULLSCREEN_VS, SH.FINAL_FS],
+    ];
+    const sh = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    for (const [name, vs, fs] of list) {
+      const p = gl.createProgram()!;
+      const v = sh(gl.VERTEX_SHADER, vs), f = sh(gl.FRAGMENT_SHADER, fs);
+      gl.attachShader(p, v);
+      gl.attachShader(p, f);
+      ATTRS.forEach((a, i) => gl.bindAttribLocation(p, i, a));
+      gl.linkProgram(p);
+      this.progs.set(name, { p, u: new Map(), vs: v, fs: f, name });
+    }
+    const par = gl.getExtension("KHR_parallel_shader_compile");
+    if (par) {
+      const pending = () => [...this.progs.values()].some((p) => !gl.getProgramParameter(p.p, par.COMPLETION_STATUS_KHR));
+      for (let i = 0; i < 600 && pending(); i++) await new Promise((r) => setTimeout(r, 10));
+    }
+    for (const prog of this.progs.values()) {
+      if (gl.getProgramParameter(prog.p, gl.LINK_STATUS)) continue;
+      const log = gl.getShaderInfoLog(prog.fs) || gl.getShaderInfoLog(prog.vs) || gl.getProgramInfoLog(prog.p);
+      throw new Error(`${prog.name} shader: ${log}`);
+    }
+  }
+
+  /** Make the drawing buffer at least w×h (it only grows). */
+  fit(w: number, h: number): void {
+    if (w <= this.width && h <= this.height) return;
+    this.width = Math.max(this.width, w);
+    this.height = Math.max(this.height, h);
+    this.canvas.width = this.width;
+    this.canvas.height = this.height;
+  }
+  get drawingHeight(): number { return this.canvas.height; }
+}
+
+let shared: GlContext | null = null;
+let starting: Promise<GlContext | null> | null = null;
+
+function makeContext(force: boolean): { canvas: AnyCanvas; gl: WebGL2RenderingContext } | null {
+  const g = globalThis as any;
+  const attrs: WebGLContextAttributes = {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    premultipliedAlpha: false, preserveDrawingBuffer: false,
+    failIfMajorPerformanceCaveat: !force,
+  };
+  const candidates: (() => AnyCanvas)[] = [];
+  if (typeof g.OffscreenCanvas !== "undefined") candidates.push(() => new g.OffscreenCanvas(1, 1));
+  if (g.document?.createElement) candidates.push(() => g.document.createElement("canvas"));
+  for (const make of candidates) {
+    try {
+      const canvas = make();
+      const gl = canvas.getContext("webgl2", attrs) as WebGL2RenderingContext | null;
+      if (gl) return { canvas, gl };
+    } catch { /* try the next kind of canvas */ }
+  }
+  return null;
+}
+
+/** Bring up the shared context once. Resolves false (and turns the GPU
+ *  path off for the page) when it cannot draw this renderer well. */
+export async function prepareContext(force = false): Promise<boolean> {
+  if (shared && !shared.lost) return true;
+  if (shared?.lost) return false;
+  starting ??= (async () => {
+    const made = makeContext(force);
+    if (!made) { disableGl("WebGL2 is not available"); return null; }
+    const { gl } = made;
+    if (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) {
+      disableGl("no floating-point render targets");
+      return null;
+    }
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    if (!force && SOFTWARE.test(renderer)) {
+      disableGl(`only a software rasterizer (${renderer})`);
+      return null;
+    }
+    const ctx = new GlContext(made.canvas, gl);
+    try {
+      await ctx.compile();
+    } catch (e) {
+      disableGl(e instanceof Error ? e.message : String(e));
+      return null;
+    }
+    return ctx;
+  })();
+  shared = await starting;
+  return Boolean(shared && !shared.lost);
+}
+
+/** A scene renderer on the shared context, or null if it is not up. */
+export function createGlScene(): GlScene | null {
+  return shared && !shared.lost ? new GlScene(shared) : null;
+}
+
+// ======================================================================
+// Per-renderer scene
+// ======================================================================
+interface Target { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number; depth?: WebGLRenderbuffer | undefined }
+interface Batch {
+  vao: WebGLVertexArrayObject; buf: WebGLBuffer; data: Float32Array; count: number; cap: number;
+  /** windows: aA (light colour × energy) in its own buffer, the only data
+   *  that changes per frame */
+  dyn?: { buf: WebGLBuffer; data: Float32Array } | undefined;
+}
+type Setter = (u: string, ...v: number[]) => void;
+
+/** The near shore, painted once per scene on a 2D canvas by CanvasRenderer. */
+export interface GlForeground {
+  key: string;
+  canvas: CanvasLike;
+  x0: number;
+  y0: number;
+  /** its camera layer, anchored at (ax, ay), in canvas px */
+  layer: LayerTransform;
+  ax: number;
+  ay: number;
+  /** promenade lamp heads (canvas px) and their light */
+  lamps: { x: number; y: number }[];
+  lampRgb: string;
+  shoreLight: number;
+}
+
+export interface GlFrameInput {
+  city: City;
+  frame: FrameResult;
+  theme: Theme;
+  /** decorative clock (frozen under reduced motion) */
+  timeMs: number;
+  quality: 0 | 1 | 2;
+  /** the canvas this frame is for */
+  width: number;
+  height: number;
+  /** the effective (clamped) camera and its display layer, canvas px */
+  camera: CameraTransform;
+  display: LayerTransform;
+  weather: WeatherField;
+  /** theme.post.bloom × the show's glow (the engine's bloom) */
+  bloom: number;
+  /** 0..1: the bustling prologue city */
+  bustle: number;
+  foreground: GlForeground | null;
+}
+
+export interface GlOutput { source: AnyCanvas; sx: number; sy: number; sw: number; sh: number }
+
+export interface GlSceneStats { windows: number; buildings: number; lights: number; sparks: number; particles: number; w: number; h: number; scale: number }
+
+export class GlScene {
+  private readonly gl: WebGL2RenderingContext;
+  private targets = new Map<string, Target>();
+  private city: City | null = null;
+  private key = "";
+  private geom: SceneGeom | null = null;
+  private look!: Look;
+  private theme!: Theme;
+  private buildings: Batch | null = null;
+  private windows: Batch | null = null;
+  private far: Batch | null = null;
+  private lights: Batch | null = null;
+  private fx: Batch | null = null;
+  private farParticles: Batch | null = null;
+  private nearParticles: Batch | null = null;
+  private fog: Batch | null = null;
+  private fgBatch: Batch | null = null;
+  private fgLights: Batch | null = null;
+  private winKeys: string[] = [];
+  private winMeta: { display: boolean; fade: number }[] = [];
+  private lamps: { x: number; y: number; r: number; rgb: RGB }[] = [];
+  private cars: { lane: number; offset: number; speed: number; e: number }[] = [];
+  private lighthouses: { x: number; y: number; w: number }[] = [];
+  private displayRects: { x: number; top: number; w: number; h: number }[] = [];
+  private span = 0;
+  private ext = 0;
+  private colorCache = new Map<string, RGB>();
+  private lampRow: WebGLTexture | null = null;
+  private lampRowData = new Float32Array(4);
+  private fgTex: WebGLTexture | null = null;
+  private fgKey = "";
+  private fence: WebGLSync | null = null;
+  private queries: WebGLQuery[] = [];
+  private fxBehind = true;
+  /** GPU milliseconds of a recent frame (timer query), when the GPU says */
+  gpuMs: number | null = null;
+  /** the GPU had not finished the previous frame when this one began */
+  gpuBusy = false;
+  destroyed = false;
+  stats: GlSceneStats = { windows: 0, buildings: 0, lights: 0, sparks: 0, particles: 0, w: 0, h: 0, scale: 1 };
+
+  constructor(private readonly ctx: GlContext) {
+    this.gl = ctx.gl;
+  }
+
+  get lost(): boolean { return this.ctx.lost; }
+
+  // ------------------------------------------------------------ plumbing
+  private use(name: string): Setter {
+    const gl = this.gl;
+    const prog = this.ctx.progs.get(name)!;
+    gl.useProgram(prog.p);
+    return (u, ...v) => {
+      let loc = prog.u.get(u);
+      if (loc === undefined) { loc = gl.getUniformLocation(prog.p, u); prog.u.set(u, loc); }
+      if (loc === null) return;
+      if (v.length === 1) gl.uniform1f(loc, v[0]!);
+      else if (v.length === 2) gl.uniform2f(loc, v[0]!, v[1]!);
+      else if (v.length === 3) gl.uniform3f(loc, v[0]!, v[1]!, v[2]!);
+      else if (v.length === 4) gl.uniform4f(loc, v[0]!, v[1]!, v[2]!, v[3]!);
+    };
+  }
+  private int(name: string, u: string, v: number): void {
+    const prog = this.ctx.progs.get(name)!;
+    let loc = prog.u.get(u);
+    if (loc === undefined) { loc = this.gl.getUniformLocation(prog.p, u); prog.u.set(u, loc); }
+    if (loc !== null) this.gl.uniform1i(loc, v);
+  }
+
+  private target(name: string, w: number, h: number, depth = false): Target {
+    const gl = this.gl;
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+    const old = this.targets.get(name);
+    if (old && old.w === w && old.h === h) return old;
+    if (old) this.freeTarget(old);
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    let rb: WebGLRenderbuffer | undefined;
+    if (depth) {
+      rb = gl.createRenderbuffer()!;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    }
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`render target ${name} incomplete (${st})`);
+    const t = { fbo, tex, w, h, depth: rb };
+    this.targets.set(name, t);
+    return t;
+  }
+  private freeTarget(t: Target): void {
+    const gl = this.gl;
+    gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex);
+    if (t.depth) gl.deleteRenderbuffer(t.depth);
+  }
+  private t(name: string): Target { return this.targets.get(name)!; }
+
+  private bind(t: Target | null, w = 0, h = 0): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
+    gl.viewport(0, 0, t ? t.w : w, t ? t.h : h);
+  }
+  private tex(unit: number, t: Target | WebGLTexture | null): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, t && "fbo" in (t as Target) ? (t as Target).tex : (t as WebGLTexture | null));
+  }
+
+  private batch(cap: number, dynA = false): Batch {
+    const gl = this.gl;
+    cap = Math.max(1, cap);
+    const vao = gl.createVertexArray()!;
+    const buf = gl.createBuffer()!;
+    const data = new Float32Array(cap * STRIDE);
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.ctx.quad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+    for (let i = 0; i < 6; i++) {
+      gl.enableVertexAttribArray(1 + i);
+      gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRIDE * 4, i * 16);
+      gl.vertexAttribDivisor(1 + i, 1);
+    }
+    let dyn: Batch["dyn"];
+    if (dynA) {
+      const dbuf = gl.createBuffer()!;
+      const ddata = new Float32Array(cap * 4);
+      gl.bindBuffer(gl.ARRAY_BUFFER, dbuf);
+      gl.bufferData(gl.ARRAY_BUFFER, ddata.byteLength, gl.DYNAMIC_DRAW);
+      gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 16, 0);
+      dyn = { buf: dbuf, data: ddata };
+    }
+    gl.bindVertexArray(null);
+    return { vao, buf, data, count: 0, cap, dyn };
+  }
+  /** A batch that holds at least n instances (grown, never shrunk). */
+  private ensure(b: Batch | null, n: number): Batch {
+    if (b && b.cap >= n) return b;
+    if (b) this.freeBatch(b);
+    return this.batch(Math.max(n, Math.ceil((b?.cap ?? 0) * 1.5), 16));
+  }
+  private freeBatch(b: Batch | null): void {
+    if (!b) return;
+    const gl = this.gl;
+    gl.deleteVertexArray(b.vao); gl.deleteBuffer(b.buf);
+    if (b.dyn) gl.deleteBuffer(b.dyn.buf);
+  }
+  private upload(b: Batch): void {
+    if (!b.count) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.data, 0, b.count * STRIDE);
+  }
+  private uploadDyn(b: Batch): void {
+    if (!b.count || !b.dyn) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, b.dyn.buf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.dyn.data, 0, b.count * 4);
+  }
+  private draw(b: Batch | null): void {
+    if (!b || !b.count) return;
+    const gl = this.gl;
+    gl.bindVertexArray(b.vao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b.count);
+    gl.bindVertexArray(null);
+  }
+  private fullscreen(): void {
+    const gl = this.gl;
+    gl.bindVertexArray(this.ctx.fsVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindVertexArray(null);
+  }
+  private color(css: string): RGB {
+    let c = this.colorCache.get(css);
+    if (!c) { c = cssLinear(css); this.colorCache.set(css, c); }
+    return c;
+  }
+
+  // ------------------------------------------------------------ scene setup
+  private setScene(city: City, theme: Theme, W: number, H: number): void {
+    const geom = computeSceneGeometry(city, W, H, theme);
+    this.geom = geom;
+    this.theme = theme;
+    this.look = lookFor(theme);
+    const look = this.look;
+    const horizon = geom.horizon;
+    const fd = FACADE_DIRECTION[theme.id];
+    // Far to near: the alpha-blended roof edges composite in order; the
+    // depth buffer keeps each tower's windows behind the towers in front.
+    const order = [...city.buildings].sort((a, b) => a.depth - b.depth);
+    const n = order.length;
+    const zOf = new Map<string, number>();
+    order.forEach((b, i) => zOf.set(b.id, 0.9 - 0.8 * (i / Math.max(1, n - 1))));
+    // Noir and the masts: the 2D renderer drops the legacy mast there too.
+    const masts = theme.id !== "minimal-noir";
+
+    this.lighthouses = [];
+    this.displayRects = [];
+    this.freeBatch(this.buildings);
+    const bld = this.buildings = this.batch(n);
+    bld.count = n;
+    order.forEach((b, i) => {
+      const r = geom.buildingRects.get(b.id)!;
+      if (b.isDisplay) this.displayRects.push(r);
+      const mat = (b.isDisplay ? fd.displayMaterial : fd.cityMaterial) ?? b.material;
+      const tone = theme.materials[mat];
+      const sideW = Math.min(r.w * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
+      const rise = Math.min(r.h * 0.17, r.w * 0.2);
+      const { kind: roofKind, R } = roofCode(b, geom.scaleY);
+      const generic = roofKind >= 3 ? rise * 1.7 : roofKind === 1 ? rise * 0.6 + Math.min(r.w * 0.9, r.h * 0.22) : r.w * 0.14;
+      const roofExt = R > 0 ? R * 1.3 + r.w * 0.25 : generic;
+      if (b.harborRoof?.kind === "lighthouse") this.lighthouses.push({ x: r.x + r.w * 0.5, y: r.top - R * 0.865, w: r.w });
+      const antenna = masts && b.antennaHeight > 0 ? b.antennaHeight * geom.scaleY : 0;
+      const top = r.top - roofExt - antenna - 6;
+      const d = bld.data, o = i * STRIDE;
+      const wt = hexLinear(tone.top), wb = hexLinear(tone.bottom);
+      d.set([r.x - 2 - r.w * 0.25, top, r.w * 1.5 + sideW + 4, horizon + 1 - top], o);
+      d.set([r.x, r.top, r.w, r.h], o + 4);                                         // aA face
+      d.set([roofKind, antenna, (i * 7.31 + city.seed * 0.001) % 97, b.isDisplay ? 1 : 0], o + 8); // aB
+      d.set([wt[0], wt[1], wt[2], b.floors], o + 12);                               // aC
+      d.set([wb[0], wb[1], wb[2], zOf.get(b.id)!], o + 16);                          // aD (z)
+      d.set([sideW, geom.haze.get(b.id) ?? 0, MATERIAL[mat] ?? 1, R], o + 20);       // aE
+    });
+    this.upload(bld);
+
+    // windows: static part now, light state per frame
+    const keys: string[] = [];
+    const meta: { display: boolean; fade: number }[] = [];
+    let count = 0;
+    for (const b of order) for (const w of b.windows) if (geom.winGeom.has(`${b.id}:${w.row}:${w.col}`)) count++;
+    this.freeBatch(this.windows);
+    const win = this.windows = this.batch(count, true);
+    win.count = count;
+    let i = 0;
+    for (const b of order) {
+      const mat = (b.isDisplay ? fd.displayMaterial : fd.cityMaterial) ?? b.material;
+      const gx = b.windowGapX * geom.scaleX, gy = b.windowGapY * geom.scaleY;
+      const fr = Math.max(0.5, Math.min(gx, gy) * 0.4);
+      const z = zOf.get(b.id)! - 1e-4;
+      for (const w of b.windows) {
+        const key = `${b.id}:${w.row}:${w.col}`;
+        const sw = geom.winGeom.get(key);
+        if (!sw) continue;
+        const d = win.data, o = i * STRIDE;
+        d.set([sw.x - fr, sw.y - fr, sw.w + 2 * fr, sw.h + 2 * fr], o);
+        d.set([0, (w.ambientSeed % 1000) + w.row * 0.37 + w.col * 1.71, b.isDisplay ? 1 : 0, MATERIAL[mat] ?? 1], o + 8);
+        d.set([fr, geom.haze.get(b.id) ?? 0, 0, 0], o + 12);
+        d.set([0, 0, 0, z], o + 16);
+        keys.push(key);
+        meta.push({ display: b.isDisplay, fade: sw.fade });
+        i++;
+      }
+    }
+    this.upload(win);
+    this.winKeys = keys;
+    this.winMeta = meta;
+
+    // far city
+    const art = ART_DIRECTION[theme.id];
+    const plan = planDistantSkyline(city.seed, W / H, art).sort((a, b) => a.tier - b.tier);
+    this.freeBatch(this.far);
+    const far = this.far = this.batch(plan.length);
+    far.count = plan.length;
+    const silM = theme.farSkyline.match(/rgba?\(([^)]+)\)/);
+    const silParts = silM ? silM[1]!.split(",").map(Number) : [10, 17, 32, 0.85];
+    const sil = tripletLinear(silParts.slice(0, 3).join(","));
+    const silA = silParts[3] ?? 1;
+    const warm = tripletLinear(art.distantLightRgb);
+    const cool = art.bustle.coolShare > 0 ? hexLinear(art.bustle.cool) : warm;
+    const restrained = theme.id === "minimal-noir" ? 0.4 : 1;
+    // The far towers stand a little below the horizon: a camera that rises
+    // lowers the waterline, and the water covers their feet either way.
+    const foot = H * 0.03;
+    plan.forEach((b, k) => {
+      const x = b.x * W, w = b.width * W;
+      const h = Math.min(horizon * 0.44, distantHeight(b, DEPTH_PROFILES[theme.id], W / H) * H);
+      const d = far.data, o = k * STRIDE;
+      d.set([x, horizon - h, w, h + foot], o);
+      d.set([b.tier, (k * 13.7) % 101, b.tier === 0 ? 0.55 : 0.25, (b.tier === 0 ? 0.22 : 0.34) * restrained], o + 4);
+      d.set([sil[0], sil[1], sil[2], silA * (b.tier === 0 ? 0.75 : 1)], o + 8);
+      d.set([warm[0] * 1.3, warm[1] * 1.3, warm[2] * 1.3, 0], o + 12);
+      d.set([cool[0], cool[1], cool[2], 0.99], o + 16);
+      d.set([0, 0, 0, 0], o + 20);
+    });
+    this.upload(far);
+
+    // street lamps along the waterline, and the traffic beneath them
+    const rnd = mulberry32(`${city.seed}|u19b-street|${theme.id}`);
+    const dot = Math.max(0.9, H * 0.0021);
+    this.ext = Math.max(40, W * 0.08);
+    this.span = W + 2 * this.ext;
+    const kMin = Math.min(...this.displayRects.map((r) => r.x)), kMax = Math.max(...this.displayRects.map((r) => r.x + r.w));
+    this.lamps = [];
+    const life = art.nightLife;
+    if (look.lampEnergy > 0 && life.street > 0) {
+      const spacing = H * look.lampSpacing;
+      for (let x = -this.ext + rnd() * spacing; x < W + this.ext; x += spacing * (0.7 + rnd() * 0.6)) {
+        const k = look.lampKelvin[Math.floor(rnd() * look.lampKelvin.length)]!;
+        const under = x > kMin && x < kMax ? 0.45 : 1;
+        const e = look.lampEnergy * (0.55 + 0.45 * rnd()) * under;
+        const c = kelvin(k);
+        this.lamps.push({ x, y: horizon - H * 0.0068, r: dot * 0.75, rgb: [c[0] * e, c[1] * e, c[2] * e] });
+      }
+    }
+    this.cars = [];
+    if (look.traffic > 0 && life.traffic > 0) {
+      const nCars = Math.round(this.span / (H * 0.06) * look.traffic);
+      for (let c = 0; c < nCars; c++) {
+        this.cars.push({ lane: rnd() < 0.5 ? 0 : 1, offset: rnd() * this.span, speed: H * (0.018 + 0.02 * rnd()), e: 0.6 + 0.4 * rnd() });
+      }
+    }
+    this.freeBatch(this.lights);
+    this.lights = this.batch(this.lamps.length * 2 + this.cars.length * 2 + this.lighthouses.length * 2 + 4);
+
+    // targets
+    this.target("E", W / 4, H / 4, true);
+    this.target("e1", W / 8, H / 8); this.target("e2", W / 16, H / 16); this.target("e3", W / 32, H / 32);
+    this.target("u2", W / 16, H / 16); this.target("irr", W / 8, H / 8);
+    this.target("S", W, H, true);
+    this.target("C", W, H);
+    for (let l = 1; l <= 6; l++) { this.target(`b${l}`, W / 2 ** l, H / 2 ** l); if (l < 6) this.target(`ub${l}`, W / 2 ** l, H / 2 ** l); }
+    this.stats = { ...this.stats, windows: count, buildings: n, lights: this.lamps.length + this.cars.length * 2, w: W, h: H };
+  }
+
+  // ------------------------------------------------------------ per frame
+  private updateWindows(frame: FrameResult, bustle: number): void {
+    const win = this.windows!;
+    const d = win.dyn!.data, look = this.look;
+    // Message towers keep their rooms dim so the letter sits on dark glass;
+    // in the bustling prologue they are offices like any other.
+    const displayRooms = 0.3 + 0.6 * bustle;
+    for (let i = 0; i < this.winKeys.length; i++) {
+      const o = i * 4;
+      const fw = frame.lit.get(this.winKeys[i]!);
+      if (!fw || fw.brightness <= 0.005) { d[o] = 0; d[o + 1] = 0; d[o + 2] = 0; d[o + 3] = 0; continue; }
+      const c = this.color(fw.color);
+      let e: number;
+      if (fw.isText) e = -look.textEnergy * fw.brightness;   // negative: a letter pane
+      else {
+        const b = fw.brightness;
+        const tone = b < 0.7 ? 0.7 * Math.pow(b / 0.7, 0.42) : b;
+        const m = this.winMeta[i]!;
+        e = look.roomEnergy * tone * m.fade * (m.display ? displayRooms : 1);
+      }
+      d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = e;
+    }
+    this.uploadDyn(win);
+  }
+
+  private updateLights(timeMs: number, W: number, H: number, horizon: number, disp: LayerTransform): void {
+    const lights = this.lights!;
+    const d = lights.data;
+    let n = 0;
+    // street = 1: a light at the waterline (it also draws a glitter column)
+    const put = (x: number, y: number, rx: number, ry: number, rgb: RGB, k: number, street = 1) => {
+      const o = n * STRIDE;
+      d.set([x - rx * 2.2, y - ry * 2.2, rx * 4.4, ry * 4.4], o);
+      d.set([x, y, rx, ry], o + 4);
+      d.set([rgb[0] * k, rgb[1] * k, rgb[2] * k, 0], o + 8);
+      d.set([street, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
+      n++;
+    };
+    const dot = Math.max(0.9, H * 0.0021);
+    for (const l of this.lamps) {
+      put(l.x, l.y, l.r, l.r, l.rgb, 1);
+      // the pool of light each lamp throws on the promenade
+      put(l.x, horizon - H * 0.0022, H * 0.012, H * 0.0018, l.rgb, 0.035);
+    }
+    const head = kelvin(5200), tail: RGB = [1.6, 0.06, 0.03];
+    for (const c of this.cars) {
+      const t = c.speed * timeMs / 1000;
+      const p = c.lane === 0 ? c.offset + t : c.offset - t;
+      const x = ((p % this.span) + this.span) % this.span - this.ext;
+      const y = horizon - H * (c.lane === 0 ? 0.0026 : 0.0016);
+      const rgb = c.lane === 0 ? head : tail;
+      const k = (c.lane === 0 ? 3.2 : 2.4) * c.e * this.look.traffic;
+      put(x - dot * 0.55, y, dot * 0.5, dot * 0.4, rgb, k);
+      put(x + dot * 0.55, y, dot * 0.5, dot * 0.4, rgb, k);
+    }
+    // A lighthouse: its beam sweeps round (seen from the side it swings left
+    // and right, longest when side-on) and flashes when it faces us.
+    for (const lh of this.lighthouses) {
+      const th = (timeMs / 1000) * (Math.PI * 2 / 8);
+      const sn = Math.sin(th), cs = Math.cos(th);
+      const L = Math.abs(sn) * W * 0.32 + 1;
+      const o = n * STRIDE, hwEnd = H * 0.012;
+      d.set([lh.x - L - 2, lh.y - hwEnd * 2.5 - 2, 2 * L + 4, hwEnd * 5 + L * 0.04 + 4], o);
+      d.set([lh.x, lh.y, sn >= 0 ? L : -L, hwEnd], o + 4);
+      const warm = kelvin(3200), e = 0.5 * (0.35 + 0.65 * Math.abs(sn));
+      d.set([warm[0] * e, warm[1] * e, warm[2] * e, 1], o + 8);
+      d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
+      n++;
+      const flash = 1.5 + 14 * Math.pow(Math.max(0, cs), 12);
+      put(lh.x, lh.y, dot * (1 + Math.max(0, cs) * 1.5), dot * (1 + Math.max(0, cs) * 1.5), warm, flash, 0);
+    }
+    lights.count = n;
+    this.upload(lights);
+    // The same lights as one row of emission along x (where they land on
+    // screen), for the water's glitter.
+    if (this.lampRowData.length !== W * 4) this.lampRowData = new Float32Array(W * 4);
+    const row = this.lampRowData;
+    row.fill(0);
+    const ax = W / 2;
+    for (let k = 0; k < n; k++) {
+      const o = k * STRIDE;
+      if (d[o + 12] !== 1 || d[o + 11]! > 0.5) continue;  // waterline points only
+      const rx = d[o + 6]! * disp.s, ry = d[o + 7]! * disp.s;
+      if (ry > rx || rx > dot * 2 * disp.s) continue;     // not the flat pools
+      const cx = ax + (d[o + 4]! - ax) * disp.s + disp.tx;
+      const r = d[o + 8]!, g0 = d[o + 9]!, b = d[o + 10]!;
+      for (let x = Math.max(0, Math.floor(cx - rx * 2.5)); x <= Math.min(W - 1, Math.ceil(cx + rx * 2.5)); x++) {
+        const u = (x + 0.5 - cx) / rx;
+        const g = Math.exp(-u * u * 2);
+        row[x * 4] = row[x * 4]! + r * g;
+        row[x * 4 + 1] = row[x * 4 + 1]! + g0 * g;
+        row[x * 4 + 2] = row[x * 4 + 2]! + b * g;
+      }
+    }
+    const gl = this.gl;
+    if (!this.lampRow) {
+      this.lampRow = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.lampRow);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, this.lampRow);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, 1, 0, gl.RGBA, gl.FLOAT, row);
+  }
+
+  /** Firework sparks, shells and burst flashes as light. */
+  private updateFireworks(frame: FrameResult): void {
+    const fw = frame.firework;
+    const geom = this.geom!;
+    const total = fw ? fw.sparks.length + fw.rockets.length + fw.flashes.length * 2 : 0;
+    const fx = this.fx = this.ensure(this.fx, total);
+    fx.count = 0;
+    if (!fw || !total) { this.stats.sparks = 0; return; }
+    this.fxBehind = !fw.foreground;
+    const z = fw.foreground ? 0 : 0.95;
+    const rgb = this.color(fw.color);
+    const pitch = Math.max(0.8, fw.pitchY * geom.scaleY);
+    const d = fx.data;
+    let n = 0;
+    const at = (x: number, y: number): [number, number] => [geom.offsetX + x * geom.scaleX, geom.horizon - y * geom.scaleY];
+    const spark = (sp: { x: number; y: number; a: number; r: number }, hot: boolean) => {
+      if (sp.a <= 0.01) return;
+      const [x, y] = at(sp.x, sp.y);
+      const half = Math.max(0.4, pitch * 0.29 * sp.r);
+      const halo = pitch * 0.9 * sp.r;
+      const e = Math.min(1, sp.a) * 2.6;
+      const ext = Math.max(half + 1, halo * 2.2);
+      const o = n * STRIDE;
+      d.set([x - ext, y - ext, ext * 2, ext * 2], o);
+      d.set([x, y, half, halo], o + 4);
+      d.set([rgb[0] * e, rgb[1] * e, rgb[2] * e, 2], o + 8);
+      d.set([0, 0.1, hot ? 0.6 * e : 0, 0], o + 12);
+      d.set([0, 0, 0, z], o + 16); d.set([0, 0, 0, 0], o + 20);
+      n++;
+    };
+    for (const sp of fw.rockets) spark(sp, true);
+    for (const sp of fw.sparks) spark(sp, sp.r >= 1);
+    for (const f of fw.flashes) {
+      if (f.a <= 0.01) continue;
+      const [x, y] = at(f.x, f.y);
+      const r = Math.max(4, f.r * geom.scaleX);
+      const put = (rad: number, e: number, c: RGB) => {
+        const o = n * STRIDE;
+        d.set([x - rad * 2.2, y - rad * 2.2, rad * 4.4, rad * 4.4], o);
+        d.set([x, y, rad, rad], o + 4);
+        d.set([c[0] * e, c[1] * e, c[2] * e, 0], o + 8);
+        d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, z], o + 16); d.set([0, 0, 0, 0], o + 20);
+        n++;
+      };
+      put(r * 0.55, Math.min(1, f.a) * 0.45, rgb);
+      put(Math.max(1, r * 0.09), Math.min(1, f.a * f.a) * 4, [1, 1, 1]);
+    }
+    fx.count = n;
+    this.upload(fx);
+    this.stats.sparks = n;
+  }
+
+  /** Rain, snow and fog for this frame (screen space, like the 2D renderer). */
+  private updateWeather(field: WeatherField, timeMs: number, W: number, H: number, cam: CameraTransform, disp: LayerTransform, horizonScr: number): void {
+    const theme = this.theme;
+    const parts = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], cam);
+    const rain = field.kind === "light-rain" || field.kind === "heavy-rain";
+    const g = this.geom!;
+    const rects: Bounds[] = this.displayRects.map((r) =>
+      transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, disp, W / 2, g.horizon));
+    const farB = this.farParticles = this.ensure(this.farParticles, parts.length);
+    const nearB = this.nearParticles = this.ensure(this.nearParticles, parts.length);
+    farB.count = 0; nearB.count = 0;
+    const density = .35 + .65 * field.intensity;
+    const style = WEATHER_STYLES[theme.id];
+    parts.forEach((p, i) => {
+      const over = p.depth !== 0 && particleOverDisplay(p, rects, rain, H);
+      let alpha: number, hw: number, ax: number, ay: number, bx: number, by: number;
+      if (rain) {
+        if (over && i % 2 === 0) return;
+        const depthOpacity = p.depth === undefined ? 1 : WEATHER_DEPTHS[p.depth].opacity * style.opacity;
+        alpha = (over ? .22 * DISPLAY_WEATHER_ALPHA : field.kind === "heavy-rain" ? .30 : .22) * density * depthOpacity;
+        hw = rainStrokeWidth(p, H) / 2;
+        ax = p.x; ay = p.y; bx = p.x - p.len * .1; by = p.y + p.len;
+      } else {
+        alpha = over ? p.alpha * DISPLAY_WEATHER_ALPHA : p.alpha;
+        hw = p.radius;
+        ax = bx = p.x; ay = by = p.y;
+      }
+      const b = p.depth === 0 ? farB : nearB;
+      const o = b.count * STRIDE, pad = hw + 2;
+      const d = b.data;
+      d.set([Math.min(ax, bx) - pad, Math.min(ay, by) - pad, Math.abs(bx - ax) + pad * 2, Math.abs(by - ay) + pad * 2], o);
+      d.set([ax, ay, bx, by], o + 4);
+      d.set([hw, Math.min(1, alpha), rain ? 0 : 1, 0], o + 8);
+      d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
+      b.count++;
+    });
+    this.upload(farB); this.upload(nearB);
+    this.stats.particles = farB.count + nearB.count;
+    // fog: the back pass veils the skyline, a half pass sits over the
+    // towers but behind their windows
+    const fog = this.fog = this.ensure(this.fog, field.fogBands.length * 2);
+    fog.count = 0;
+    for (const pass of [1, 0.5]) {
+      for (const band of field.fogBands) {
+        const cy = band.y * H + (horizonScr - H * .78) * .65 + H * band.drift * Math.sin(timeMs * .00035);
+        const hh = band.h * H;
+        const o = fog.count * STRIDE, d = fog.data;
+        d.set([0, cy - hh / 2, W, hh], o);
+        d.set([cy, hh, band.alpha * pass, pass], o + 4);
+        d.set([0, 0, 0, 0], o + 8); d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
+        fog.count++;
+      }
+    }
+    this.upload(fog);
+  }
+
+  /** The painted near shore: its texture (once per scene) and quad. */
+  private updateForeground(fg: GlForeground | null, k: number, H: number): void {
+    const gl = this.gl;
+    if (!fg) { if (this.fgBatch) this.fgBatch.count = 0; if (this.fgLights) this.fgLights.count = 0; return; }
+    if (this.fgKey !== fg.key || !this.fgTex) {
+      this.fgTex ??= gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.fgTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fg.canvas as unknown as TexImageSource);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.fgKey = fg.key;
+    }
+    const b = this.fgBatch = this.ensure(this.fgBatch, 1);
+    b.data.fill(0, 0, STRIDE);
+    b.data.set([fg.x0 * k, fg.y0 * k, fg.canvas.width * k, fg.canvas.height * k], 0);
+    b.count = 1;
+    this.upload(b);
+    // the promenade lamps burn (their halo is painted; the bloom is ours)
+    const L = this.fgLights = this.ensure(this.fgLights, fg.lamps.length);
+    L.count = 0;
+    const c = tripletLinear(fg.lampRgb), e = 2.5 + 4 * fg.shoreLight;
+    const r = Math.max(0.8, H * 0.0028);
+    for (const l of fg.lamps) {
+      const o = L.count * STRIDE, d = L.data;
+      const x = l.x * k, y = l.y * k;
+      d.set([x - r * 2.2, y - r * 2.2, r * 4.4, r * 4.4], o);
+      d.set([x, y, r, r], o + 4);
+      d.set([c[0] * e, c[1] * e, c[2] * e, 0], o + 8);
+      d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
+      L.count++;
+    }
+    this.upload(L);
+  }
+
+  private common(set: Setter, W: number, H: number, timeMs: number, horizon: number, hazeK: number): void {
+    const th = this.theme;
+    set("uRes", W, H);
+    set("uHorizon", horizon);
+    set("uTime", timeMs / 1000);
+    const top = hexLinear(th.sky.top), up = hexLinear(th.sky.upper), hz = hexLinear(th.sky.horizon);
+    set("uSkyTop", ...top); set("uSkyUpper", ...up); set("uSkyHorizon", ...hz);
+    const haze = tripletLinear(th.haze.rgb);
+    const hk = th.haze.alpha * 0.4 * hazeK;
+    set("uHaze", haze[0] * hk, haze[1] * hk, haze[2] * hk);
+    const sc = kelvin(this.look.lampKelvin[0] ?? 2200);
+    const sk = 0.05 * (this.look.lampEnergy / 5);
+    set("uStreet", sc[0] * sk, sc[1] * sk, sc[2] * sk);
+  }
+
+  // ------------------------------------------------------------ frame
+  render(f: GlFrameInput): GlOutput | null {
+    if (this.destroyed || this.ctx.lost) return null;
+    const gl = this.gl;
+    if (gl.isContextLost()) { this.ctx.lost = true; disableGl("the GPU context was lost"); return null; }
+    this.pollGpu();
+    const { w: W, h: H, k } = glRenderSize(f.width, f.height, this.ctx.maxSide);
+    const { city, frame, theme, quality } = f;
+    const timeMs = f.timeMs;
+    const key = `${theme.id}|${W}x${H}`;
+    if (key !== this.key || city !== this.city) {
+      this.setScene(city, theme, W, H);
+      this.key = key;
+      this.city = city;
+    }
+    this.stats.scale = k;
+    const geom = this.geom!, look = this.look;
+    const horizon = geom.horizon;
+    const disp: LayerTransform = { s: f.display.s, tx: f.display.tx * k, ty: f.display.ty * k };
+    const horizonScr = horizon + disp.ty;
+    const life = ART_DIRECTION[theme.id].nightLife;
+    const bustle = Math.max(0, Math.min(1, f.bustle));
+    // the bustling prologue lights the far city and its sky more
+    const hazeK = 0.7 + 0.6 * Math.max(bustle, life.skyGlow);
+    const farK = 0.6 + 0.8 * Math.max(bustle, life.distant);
+    const fogW = f.weather.kind === "fog" ? f.weather.intensity : 0;
+    const waves = weatherWaveForce(f.weather);
+    const taps = quality === 0 ? 8 : quality === 1 ? 5 : 3;
+    const levels = quality === 0 ? 6 : quality === 1 ? 5 : 4;
+    const lightField = quality < 2;
+    const ident = (set: Setter) => { set("uLayer", 1, 0, 0); set("uAnchor", W / 2, horizon); };
+    const layer = (set: Setter) => { set("uLayer", disp.s, disp.tx, disp.ty); set("uAnchor", W / 2, horizon); };
+    const tint = tripletLinear(ART_DIRECTION[theme.id].weatherRgb);
+
+    this.updateWindows(frame, bustle);
+    this.updateLights(timeMs, W, H, horizon, disp);
+    this.updateFireworks(frame);
+    this.updateWeather(f.weather, timeMs, W, H, f.camera, disp, horizonScr);
+    this.updateForeground(f.foreground, k, H);
+    this.beginTimer();
+
+    // 1. light field: emitters, occluded by the towers in front of them
+    let set: Setter;
+    if (lightField) {
+      this.bind(this.t("E"));
+      gl.clearColor(0, 0, 0, 1); gl.clearDepth(1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      set = this.use("bld"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set); this.int("bld", "uMode", 1);
+      this.draw(this.buildings);
+      set = this.use("win"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set); this.int("win", "uMode", 1); set("uDetail", 0);
+      this.draw(this.windows);
+      gl.depthMask(false);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+      gl.disable(gl.DEPTH_TEST);
+      this.draw(this.lights);
+      if (this.fxBehind) gl.enable(gl.DEPTH_TEST);
+      this.draw(this.fx);
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      // …blurred into the light that falls on nearby walls
+      this.down(this.t("E"), this.t("e1"), -1); this.down(this.t("e1"), this.t("e2"), -1); this.down(this.t("e2"), this.t("e3"), -1);
+      this.up(this.t("e3"), this.t("e2"), this.t("u2"), 1); this.up(this.t("u2"), this.t("e1"), this.t("irr"), 1);
+    } else {
+      this.bind(this.t("irr"));
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+
+    // 2. scene
+    const S = this.t("S");
+    this.bind(S);
+    gl.clearColor(0, 0, 0, 1); gl.clearDepth(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+    set = this.use("sky"); this.common(set, W, H, timeMs, horizon, hazeK);
+    const m = theme.moon, mr = Math.max(2, H * 0.03) * m.radius;
+    const mc = hexLinear(m.color);
+    set("uMoon", W * m.x, H * m.y, mr, m.visible ? 1 : 0);
+    set("uMoonColor", mc[0] * look.moonEnergy, mc[1] * look.moonEnergy, mc[2] * look.moonEnergy);
+    set("uMoonPhase", m.phase); set("uMoonHalo", m.haloAlpha);
+    set("uStars", theme.stars.count, theme.stars.maxAlpha);
+    set("uCloud", theme.clouds.alpha, 1, 0, 0);
+    set("uCloudTint", ...hexLinear(theme.clouds.tint));
+    set("uSeed", (city.seed % 997) * 0.173);
+    this.fullscreen();
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    set = this.use("far"); this.common(set, W, H, timeMs, horizon, hazeK); ident(set); set("uFarK", farK);
+    this.draw(this.far);
+    this.tex(0, this.t("irr"));
+    if (this.fog?.count) {
+      set = this.use("fog"); this.common(set, W, H, timeMs, horizonScr, hazeK); ident(set); set("uTint", ...tint);
+      this.drawRange(this.fog, 0, this.fog.count / 2);
+    }
+    if (this.farParticles?.count) {
+      set = this.use("particle"); this.common(set, W, H, timeMs, horizonScr, hazeK); ident(set);
+      this.int("particle", "uIrr", 0); set("uTint", ...tint);
+      this.draw(this.farParticles);
+    }
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+    set = this.use("bld"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+    this.int("bld", "uMode", 0); this.int("bld", "uIrr", 0);
+    set("uAmbient", look.ambient); set("uSpill", look.spill); set("uFog", look.fog * (1 + 1.5 * fogW));
+    set("uCrown", ...look.crown); set("uCrownEnergy", look.crownEnergy);
+    set("uLightRight", theme.moon.x > 0.5 ? 1 : 0);
+    set("uBeacon", ...hexLinear(theme.aviationColor));
+    const acc = life.edge > 0 ? tripletLinear(life.edgeRgb) : look.crown;
+    set("uAccent", acc[0], acc[1], acc[2]);
+    set("uSnow", theme.id === "winter-letter" ? 1 : 0);
+    this.draw(this.buildings);
+    if (this.fog?.count) {
+      gl.disable(gl.DEPTH_TEST);
+      set = this.use("fog"); this.common(set, W, H, timeMs, horizonScr, hazeK); ident(set); set("uTint", ...tint);
+      this.drawRange(this.fog, this.fog.count / 2, this.fog.count / 2);
+      gl.enable(gl.DEPTH_TEST);
+    }
+    gl.disable(gl.BLEND);
+    set = this.use("win"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+    this.int("win", "uMode", 0); this.int("win", "uIrr", 0);
+    set("uSpill", look.spill); set("uFog", look.fog * (1 + 1.5 * fogW)); set("uDetail", quality === 2 ? 0.6 : 1);
+    this.draw(this.windows);
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+    this.draw(this.lights);
+    if (this.fxBehind) gl.enable(gl.DEPTH_TEST);
+    this.draw(this.fx);
+    gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
+    gl.disable(gl.BLEND);
+
+    // 3. water (below the screen horizon), the rest of the frame copied
+    const C = this.t("C");
+    this.bind(C);
+    this.tex(0, S);
+    set = this.use("water"); this.common(set, W, H, timeMs, horizonScr, hazeK); this.int("water", "uScene", 0);
+    set("uWaterTop", ...hexLinear(theme.water.top)); set("uWaterBottom", ...hexLinear(theme.water.bottom));
+    set("uSquash", Math.max(0.35, theme.water.squash));
+    set("uReflect", look.reflect * theme.water.reflectionAlpha / 0.45);
+    set("uRough", look.rough * (1 + 0.6 * waves));
+    this.int("water", "uTaps", taps);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.lampRow);
+    this.int("water", "uLampRow", 1);
+    set("uLampDot", Math.max(0.9, H * 0.0021) * disp.s);
+    this.fullscreen();
+
+    // 4. the near shore, then the near rain or snow
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (f.foreground && this.fgBatch?.count && this.fgTex) {
+      const fg = f.foreground;
+      set = this.use("fg"); this.common(set, W, H, timeMs, horizon, hazeK);
+      set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
+      this.tex(0, this.fgTex); this.int("fg", "uTex", 0);
+      this.draw(this.fgBatch);
+      if (this.fgLights?.count) {
+        gl.blendFunc(gl.ONE, gl.ONE);
+        set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK);
+        set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
+        this.draw(this.fgLights);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      }
+    }
+    if (this.nearParticles?.count) {
+      this.tex(0, this.t("irr"));
+      set = this.use("particle"); this.common(set, W, H, timeMs, horizonScr, hazeK); ident(set);
+      this.int("particle", "uIrr", 0); set("uTint", ...tint);
+      this.draw(this.nearParticles);
+    }
+    gl.disable(gl.BLEND);
+
+    // 5. bloom
+    const bloomK = 0.2 * Math.max(0, f.bloom);
+    if (bloomK > 0) {
+      this.down(C, this.t("b1"), 1.0);
+      for (let l = 2; l <= levels; l++) this.down(this.t(`b${l - 1}`), this.t(`b${l}`), -1);
+      this.up(this.t(`b${levels}`), this.t(`b${levels - 1}`), this.t(`ub${levels - 1}`), 1);
+      // tight levels are kept faint: light scatters wide, it does not fill
+      // the gaps between a letter's panes
+      const fine = [0, 0.25, 0.55, 0.85, 1, 1];
+      for (let l = levels - 2; l >= 1; l--) this.up(this.t(`ub${l + 1}`), this.t(`b${l}`), this.t(`ub${l}`), 1, fine[l]);
+    }
+
+    // 6. final, into the bottom-left W×H of the shared drawing buffer
+    this.ctx.fit(W, H);
+    this.bind(null, W, H);
+    this.tex(0, C); this.tex(1, this.t("ub1"));
+    set = this.use("final"); this.common(set, W, H, timeMs, horizon, hazeK);
+    this.int("final", "uScene", 0); this.int("final", "uBloom", 1);
+    set("uExposure", look.exposure); set("uBloomK", bloomK);
+    set("uVignette", look.vignette); set("uGrain", quality === 2 ? 0 : look.grain);
+    set("uShadowTint", ...look.shadowTint);
+    this.fullscreen();
+    this.endTimer();
+    this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    return { source: this.ctx.canvas, sx: 0, sy: this.ctx.drawingHeight - H, sw: W, sh: H };
+  }
+
+  private drawRange(b: Batch, first: number, count: number): void {
+    if (!count) return;
+    const gl = this.gl;
+    gl.bindVertexArray(b.vao);
+    // instanced attributes cannot start at an offset in WebGL2 without
+    // rebinding: re-point them at the first instance
+    if (first) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
+      for (let i = 0; i < 6; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRIDE * 4, first * STRIDE * 4 + i * 16);
+    }
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+    if (first) for (let i = 0; i < 6; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRIDE * 4, i * 16);
+    gl.bindVertexArray(null);
+  }
+
+  private down(src: Target, dst: Target, threshold: number): void {
+    this.bind(dst);
+    this.tex(0, src);
+    const set = this.use("down");
+    this.int("down", "uSrc", 0);
+    set("uTexel", 1 / src.w, 1 / src.h);
+    set("uThreshold", threshold);
+    this.fullscreen();
+  }
+  private up(small: Target, base: Target, dst: Target, mix: number, baseK = 1): void {
+    this.bind(dst);
+    this.tex(0, small); this.tex(1, base);
+    const set = this.use("up");
+    this.int("up", "uSrc", 0); this.int("up", "uBase", 1);
+    set("uTexel", 1 / small.w, 1 / small.h);
+    set("uMix", mix);
+    set("uBaseK", baseK);
+    this.fullscreen();
+  }
+
+  // ------------------------------------------------------------ GPU load
+  private timing = false;
+  private beginTimer(): void {
+    const t = this.ctx.timer;
+    this.timing = false;
+    if (!t || this.queries.length > 3) return;
+    const q = this.gl.createQuery();
+    if (!q) return;
+    this.gl.beginQuery(t.TIME_ELAPSED_EXT, q);
+    this.queries.push(q);
+    this.timing = true;
+  }
+  private endTimer(): void {
+    if (!this.timing) return;
+    this.gl.endQuery(this.ctx.timer.TIME_ELAPSED_EXT);
+    this.timing = false;
+  }
+  /** Read back what the GPU reported about earlier frames. */
+  private pollGpu(): void {
+    const gl = this.gl;
+    if (this.fence) {
+      this.gpuBusy = gl.clientWaitSync(this.fence, 0, 0) === gl.TIMEOUT_EXPIRED;
+      gl.deleteSync(this.fence);
+      this.fence = null;
+    }
+    const t = this.ctx.timer;
+    if (!t) return;
+    const disjoint = gl.getParameter(t.GPU_DISJOINT_EXT);
+    while (this.queries.length) {
+      const q = this.queries[0]!;
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+      const ns = gl.getQueryParameter(q, gl.QUERY_RESULT) as number;
+      if (!disjoint) this.gpuMs = ns / 1e6;
+      gl.deleteQuery(q);
+      this.queries.shift();
+    }
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.ctx.lost) return;
+    const gl = this.gl;
+    for (const t of this.targets.values()) this.freeTarget(t);
+    this.targets.clear();
+    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights]) this.freeBatch(b);
+    if (this.lampRow) gl.deleteTexture(this.lampRow);
+    if (this.fgTex) gl.deleteTexture(this.fgTex);
+    if (this.fence) gl.deleteSync(this.fence);
+    for (const q of this.queries) gl.deleteQuery(q);
+    this.queries = [];
+  }
+}

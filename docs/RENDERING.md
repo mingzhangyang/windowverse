@@ -383,7 +383,7 @@ Laplacian RMS (a sharpness proxy, Midnight Gold letter frame, 1600×900): 15.9 �
 - Before/after (real engine, 1600×900, prologue then letter at 4 s, quality 0, plus a 1:1 crop): [u19a-city-lights-before-after.jpg](assets/art-of-light/u19a-city-lights-before-after.jpg).
 - Pinned by `tests/unit/u19a-night-life.test.ts`; the letter's lead by `tests/unit/u8-letter-prominence.test.ts`.
 
-## Experiment: a light-first renderer from scratch (U19b, not shipped)
+## Experiment: a light-first renderer from scratch (U19b, now shipped as U19c)
 
 [`experiments/u19b-light-first/`](../experiments/u19b-light-first/README.md) asks how the art would be built from a clean start. One engine (same city, same `FrameResult`) drives both the production Canvas 2D renderer and a WebGL2 HDR prototype, so the comparison is frame for frame. The prototype makes these changes:
 
@@ -395,4 +395,56 @@ Laplacian RMS (a sharpness proxy, Midnight Gold letter frame, 1600×900): 15.9 �
 - Bloom is a 13-tap Karis pyramid down to 1/64, with the finest levels held back so the dot-matrix letter stays legible.
 - A single grade, vignette, grain and dither pass runs at native resolution.
 
-None of it is wired into the app. What is still missing: camera moves, weather, fireworks, poster export and foreground props. The prototype needs WebGL2 + `EXT_color_buffer_float`. Its timing has only been measured on SwiftShader (CPU), at ≈ 200–245 ms against ≈ 40–70 ms for Canvas 2D in the same headless browser; that is not a device number. Comparison: [u19b-light-first-comparison.jpg](assets/art-of-light/u19b-light-first-comparison.jpg).
+U19c (below) wires it into the app. At the U19b stage it still lacked camera moves, weather, fireworks, poster export and foreground props. The prototype needs WebGL2 + `EXT_color_buffer_float`. Its timing has only been measured on SwiftShader (CPU), at ≈ 200–245 ms against ≈ 40–70 ms for Canvas 2D in the same headless browser; that is not a device number. Comparison: [u19b-light-first-comparison.jpg](assets/art-of-light/u19b-light-first-comparison.jpg).
+
+## The light-first renderer in the app (U19c, renderer 0.5.0)
+
+The U19b pipeline now lives in `src/engine/renderer/gl/` and draws the city wherever the browser can run it. Canvas 2D stays as the fallback and the reference for tests and headless tools.
+
+**Architecture.** `CanvasRenderer` stays in charge: it clamps the camera, builds the weather field, works out the text bounds and paints the foreground cache. For each frame it asks `gl/glSupport.ts` which backend should draw. When that is WebGL2, `GlScene` renders into one shared WebGL2 context (an `OffscreenCanvas` where available), and the result is copied with one `drawImage` onto the existing 2D stage canvas. The stage stays a 2D canvas, so frame and poster export (`toBlob`, checked by the e2e spec), video recording (`captureStream`, not yet tested on the GPU path), the full-bleed sky extension and everything else that reads stage pixels keep working unchanged. The GPU code is its own chunk (`import("./gl/glBackend")`, ≈ 22.5 KB gzip), loaded and compiled (`KHR_parallel_shader_compile` where available) while the engine loads, so the first-load bundle grows by only ≈ 2 KB.
+
+**What moved over from U19b:**
+
+- **Camera.** Each instance is drawn through its layer transform (`uLayer`, `uAnchor` in `RECT_VS`). Sky and the far city use the identity layer, and the water mirrors at the horizon as it appears on screen.
+- **Fireworks.** Sparks and flashes are light instances: depth-tested behind the towers, or drawn in front for foreground bursts. They also go into the light field, so a burst lights the facades around it.
+- **Weather.** Rain, snow and fog come from the same `weatherParticlesAt` field. Far particles are drawn behind the buildings, near ones in front. Particles over the message towers are thinned by the shared `particleOverDisplay`. Fog bands get a back pass and a pass between buildings and windows. Fog raises the building haze, and rain roughens the water.
+- **Foreground.** The props are still painted in 2D (the foreground cache); the cache is uploaded once as a texture and composited in linear light. The promenade lamps become real emitters.
+- **Prologue.** Bustle drives the haze, the distant city's occupancy and the message towers' rooms.
+
+**Quality tiers** follow `QualityScaler`. The frame time it sees is the larger of the CPU time and the GPU time. GPU time comes from a timer query (`EXT_disjoint_timer_query_webgl2`) or, without one, from a fence that is still unsignalled at the next frame.
+
+| Quality | Water taps | Bloom levels | Other |
+| --- | --- | --- | --- |
+| 0 | 8 | 6 | full detail |
+| 1 | 5 | 5 | |
+| 2 | 3 | 4 | no light-field pass, less room detail, no grain |
+
+Frames larger than 4K (3840×2160) render at 4K and are scaled up with high-quality smoothing.
+
+**Canvas 2D draws when:**
+
+- `?renderer=2d` is set, or a tool calls `setRendererPreference("canvas2d")`;
+- the host has no WebGL2, or it injected a canvas factory (Node tests, napi tools);
+- the theme is Painted Night or Starry Night, whose brush painters are 2D;
+- the GPU path failed for this page:
+  - no float render targets (`EXT_color_buffer_float` / `_half_float`);
+  - only a software rasterizer (`failIfMajorPerformanceCaveat`, or a SwiftShader/llvmpipe renderer string);
+  - a shader did not compile;
+  - the context was lost;
+  - a frame threw an error;
+  - more than 240 frames stayed over 34 ms at quality 2.
+
+`disableGl(reason)` logs the reason once with `console.info` and keeps the page on Canvas 2D. `?renderer=webgl` insists on the GPU path, including on software rasterizers, and skips the slow-frame rule; headless testing uses it. The stage carries `data-renderer="webgl2" | "canvas2d"`.
+
+**Bundle budget.** The CI budget now counts what the first visit downloads: `index.html`, the scripts it references and the CSS, still ≤ 150 KiB gzip (≈ 149.7 KB). Lazy chunks are checked separately, ≤ 32 KiB each. The service worker precaches every asset, so the GPU chunk also works offline.
+
+**Simplified or missing on the GPU path:**
+
+- Neither painted theme has a GPU look; both keep Canvas 2D.
+- The foreground props are the 2D painting composited in linear light, not re-lit.
+- The lighthouse lantern's reflection is a bright block, not a streak.
+- Minimal Noir's towers have no masts.
+
+**Cost.** Timing has only been measured on SwiftShader (CPU), where the GPU path is ≈ 140–220 ms a frame against ≈ 26–50 ms for Canvas 2D. That is why `auto` refuses software rasterizers; these are not device numbers. Real GPUs, and phones in particular, still need measuring. The quality tiers and the slow-frame rule are the safety net.
+
+Pinned by `tests/unit/u19c-gl-backend.test.ts` (backend choice, sizes, shared thinning, Node stays 2D) and `tests/e2e/u19c-webgl.spec.ts` (the real app with `?renderer=webgl`, painted themes, `?renderer=2d`, frame export through the GPU path). `experiments/u19b-light-first/run.mjs` renders the same frame through both backends for visual review.

@@ -1,63 +1,82 @@
-// U19b · Light-first prototype — browser entry.
+// U19b/U19c · Light-first renderer — comparison harness (browser entry).
 //
-// ONE engine drives both renderers: the production Canvas 2D renderer draws
-// into its own canvas through renderAt(t), and the light-first renderer
-// draws the very same FrameResult (same city, same letters, same pixels)
-// into a WebGL2 canvas. Used headless by run.mjs and interactively by
+// Two engines load the same show; one draws with Canvas 2D, the other with
+// the light-first WebGL2 backend (src/engine/renderer/gl), switched by the
+// page-level renderer preference around each call. Same city, same
+// letters, same pixels. Used headless by run.mjs and interactively by
 // index.html (theme, time, play, wipe between the two).
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, type ShowConfig, type ThemeId } from "../../src/engine/config/showConfig";
 import { THEMES } from "../../src/engine/themes/themes";
-import { LightFirstRenderer } from "./lightFirstRenderer";
+import { setRendererPreference, glDisabledReason } from "../../src/engine/renderer/gl/glSupport";
 
-export function compareConfig(theme: ThemeId, text = "我想你了"): ShowConfig {
+export interface CompareOptions {
+  text?: string;
+  camera?: string;
+  weather?: { kind: string; intensity: number };
+  mode?: ShowConfig["playback"]["mode"];
+  /** "word": Latin words lit whole; past 8 letters they become fireworks */
+  latinUnits?: "word" | "letter";
+}
+
+export function compareConfig(theme: ThemeId, o: CompareOptions = {}): ShowConfig {
   const base = createDefaultShowConfig();
   return {
     ...base,
     theme,
-    scenes: [{ text }],
-    // A fixed camera: the prototype has no camera moves yet, and both sides
-    // must frame the same pixels.
-    camera: { mode: "fixed" },
-    playback: { ...base.playback, mode: "whole", loop: true, enter: "fade-in", hold: "static", exit: "fade" },
+    scenes: [{ text: o.text ?? "我想你了" }],
+    camera: { mode: o.camera ?? "fixed" },
+    weather: o.weather ?? base.weather,
+    playback: { ...base.playback, mode: o.mode ?? "whole", loop: true, enter: "fade-in", hold: "static", exit: "fade", ...(o.latinUnits ? { latinUnits: o.latinUnits } : {}) },
   };
 }
 
-interface Pair { engine: CityLightEngineImpl; current: HTMLCanvasElement; proto: HTMLCanvasElement; lf: LightFirstRenderer }
+interface Pair { a: CityLightEngineImpl; b: CityLightEngineImpl; current: HTMLCanvasElement; proto: HTMLCanvasElement }
 
-async function makePair(theme: ThemeId, W: number, H: number, text?: string): Promise<Pair> {
+async function makePair(theme: ThemeId, W: number, H: number, o: CompareOptions = {}): Promise<Pair> {
   const current = Object.assign(document.createElement("canvas"), { width: W, height: H });
   const proto = Object.assign(document.createElement("canvas"), { width: W, height: H });
-  const engine = new CityLightEngineImpl(current as never, true);
-  await engine.load(compareConfig(theme, text));
-  return { engine, current, proto, lf: new LightFirstRenderer(proto) };
+  const a = new CityLightEngineImpl(current as never, true);
+  const b = new CityLightEngineImpl(proto as never, true);
+  setRendererPreference("canvas2d");
+  await a.load(compareConfig(theme, o));
+  // "webgl" insists on the GPU path even on SwiftShader (headless).
+  setRendererPreference("webgl");
+  await b.load(compareConfig(theme, o));
+  return { a, b, current, proto };
 }
 
 function drawBoth(p: Pair, t: number): { currentMs: number; protoMs: number } {
+  const sync = (c: HTMLCanvasElement) => c.getContext("2d")!.getImageData(0, 0, 1, 1);
+  setRendererPreference("canvas2d");
   const t0 = performance.now();
-  p.engine.renderAt(t);
+  p.a.renderAt(t);
+  sync(p.current);
   const t1 = performance.now();
-  const { frame } = p.engine.frameAt(t);
-  p.lf.render(p.engine.city!, frame, p.engine.theme, t);
-  // read one pixel back: the only portable way to wait for the GPU
-  p.lf.gl.readPixels(0, 0, 1, 1, p.lf.gl.RGBA, p.lf.gl.UNSIGNED_BYTE, new Uint8Array(4));
+  setRendererPreference("webgl");
+  p.b.renderAt(t);
+  sync(p.proto);
   const t2 = performance.now();
   return { currentMs: t1 - t0, protoMs: t2 - t1 };
 }
 
 declare global {
   interface Window {
-    renderPair: (theme: ThemeId, t: number, W: number, H: number) => Promise<unknown>;
+    renderPair: (theme: ThemeId, t: number, W: number, H: number, o?: CompareOptions) => Promise<unknown>;
     composeSheet: (rows: { label: string; current: string; proto: string }[], crops: { label: string; current: string; proto: string; x: number; y: number; w: number; h: number }[], cell: { w: number; h: number }) => Promise<string>;
   }
 }
 
-window.renderPair = async (theme, t, W, H) => {
-  const p = await makePair(theme, W, H);
-  drawBoth(p, t); // warm caches and shader compilation
+window.renderPair = async (theme, t, W, H, o) => {
+  const p = await makePair(theme, W, H, o);
+  drawBoth(p, t); // warm caches
   const times = drawBoth(p, t);
-  const out = { current: p.current.toDataURL("image/png"), proto: p.proto.toDataURL("image/png"), ...times, stats: p.lf.stats };
-  p.engine.destroy();
+  const out = {
+    current: p.current.toDataURL("image/png"), proto: p.proto.toDataURL("image/png"), ...times,
+    backends: [p.a.rendererBackend, p.b.rendererBackend], disabled: glDisabledReason(),
+    glStats: (p.b as any).renderer?.glScene?.stats ?? null,
+  };
+  p.a.destroy(); p.b.destroy();
   return out;
 };
 
@@ -75,7 +94,7 @@ window.composeSheet = async (rows, crops, cell) => {
   g.fillStyle = "#0e0e12"; g.fillRect(0, 0, c.width, c.height);
   g.font = "18px sans-serif"; g.fillStyle = "#dcdcdc";
   g.fillText("现有渲染器 · current (Canvas 2D)", pad + 6, 24);
-  g.fillText("从头设计 · light-first prototype (WebGL2 HDR)", 2 * pad + cell.w + 6, 24);
+  g.fillText("光优先渲染器 · light-first (WebGL2 HDR)", 2 * pad + cell.w + 6, 24);
   let y = head;
   for (const r of rows) {
     g.drawImage(await img(r.current), pad, y, cell.w, cell.h);
@@ -123,7 +142,7 @@ async function viewer(root: HTMLElement): Promise<void> {
     pair.proto.style.clipPath = `inset(0 0 0 ${wipe.value}%)`;
   };
   const load = async () => {
-    pair?.engine.destroy();
+    pair?.a.destroy(); pair?.b.destroy();
     pair = await makePair(sel.value as ThemeId, W, H);
     stage.replaceChildren(pair.current, pair.proto);
     show();

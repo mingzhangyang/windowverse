@@ -4,7 +4,9 @@
 
 它和现有渲染器读的是**同一个引擎**：同一座城市、同一帧的点灯结果（`FrameResult.lit`）和同一套主题数据。
 只有“画”这一步换成了 WebGL2 HDR 管线，所以两边可以逐帧对比。
-原型不接入应用，也不改动 `src/` 里的任何代码。
+> **U19c 更新：** 这个原型已经接入应用，渲染器 0.5.0。管线移到了 `src/engine/renderer/gl/`，在支持 WebGL2 的浏览器里默认由它绘制城市，Canvas 2D 保留为回退。
+> 架构、回退规则和质量分级见 [RENDERING.md 的 U19c 一节](../../docs/RENDERING.md#the-light-first-renderer-in-the-app-u19c-renderer-050)。
+> 这个目录现在只剩对照工具：同一个引擎分别用两个后端各画一帧。下面的设计说明和结果仍是 U19b 时的记录。
 
 ![对照](../../docs/assets/art-of-light/u19b-light-first-comparison.jpg)
 
@@ -53,10 +55,11 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `look.ts` | 每个主题的物理量：发光能量、色温、雾、反射、泛光、调色 |
-| `shaders.ts` | GLSL ES 3.00：天空/月亮、远景、楼体+楼顶、窗（interior mapping）、光源、水面、泛光、最终调色 |
-| `lightFirstRenderer.ts` | WebGL2 管线：实例化矩形、RGBA16F 目标、光缓冲→辐照度→场景→水面→泛光→调色 |
-| `browser-entry.ts` | 让同一个引擎驱动两个渲染器；交互查看器；对照拼图 |
+| `src/engine/renderer/gl/glLook.ts` | 每个主题的物理量：发光能量、色温、雾、反射、泛光、调色（原 `look.ts`） |
+| `src/engine/renderer/gl/glShaders.ts` | GLSL ES 3.00：天空/月亮、远景、楼体+楼顶、窗（interior mapping）、光源与烟花、雨雪、雾、前景、水面、泛光、最终调色（原 `shaders.ts`） |
+| `src/engine/renderer/gl/glBackend.ts` | WebGL2 管线（原 `lightFirstRenderer.ts`），应用中按需加载 |
+| `src/engine/renderer/gl/glSupport.ts` | 选哪个后端、什么时候回退到 Canvas 2D |
+| `browser-entry.ts` | 让两个引擎分别走 Canvas 2D 和 WebGL2，渲染同一帧；交互查看器；对照拼图 |
 | `run.mjs` | 用 esbuild 打包，在本地起服务，在 Chromium 里渲染、计时并写出对照图 |
 
 ## 运行
@@ -68,6 +71,8 @@ node experiments/u19b-light-first/run.mjs --serve        # http://127.0.0.1:5199
 # 无头对照：写到 test-results/u19b-light-first/（已被 git 忽略）
 node experiments/u19b-light-first/run.mjs 1600 900 4000
 node experiments/u19b-light-first/run.mjs 1600 900 4000 midnight-gold,harbor-lights,neon-future,moonlit-city,winter-letter,minimal-noir
+# 第 6 个参数是传给 renderPair 的 JSON：文字、机位、天气、模式
+node experiments/u19b-light-first/run.mjs 1600 900 3000 harbor-lights '{"weather":{"kind":"rain","intensity":1},"camera":{"mode":"push-in"}}'
 ```
 
 ## 结果（1600×900，t = 4 s，固定机位）
@@ -81,19 +86,11 @@ node experiments/u19b-light-first/run.mjs 1600 900 4000 midnight-gold,harbor-lig
   在这种环境下，原型每帧约 195–245 ms，现有 Canvas 2D 约 38–69 ms。
   这个数字**不代表真实设备**：原型的成本几乎全在片元着色器里，真 GPU 上通常是几毫秒，但还没在手机上测过，必须实测。
 
-## 原型简化掉的东西（诚实清单）
+## U19b 时简化掉的东西，以及 U19c 之后的状态
 
-- 只有固定机位，没有推拉摇移；没有烟花、雪、雨、流星等天气和特效；没有海报导出。
-- 前景（树、路灯杆、系缆桩）只留了一条栏杆剪影。灯塔比现有版本简单。
-- 绘画风格主题（painted / starry）不在范围内，它们本来就不是写实路线。
-- minimal-noir 的楼几乎全黑。这符合主题本意，但字幕比现有版本亮得多，需要再调。
-- 灯塔灯笼在水里的倒影目前是一块偏方的亮斑，应当拉成竖直光柱。
-- 需要 WebGL2 和 `EXT_color_buffer_float`。不支持的设备必须回退到现有 Canvas 2D 渲染器。
-- 单元测试不能跑 WebGL。要对它做像素回归，需要 Chromium 无头渲染，像这里的 `run.mjs` 一样。
-
-## 如果要正式采用
-
-1. 保留 Canvas 2D 渲染器作为回退和测试基准，把这里的管线做成 `renderer.ts` 的一个可选后端。
-2. 先在中低端手机上实测，把光缓冲分辨率、泛光层数和水面采样数做成按设备分级。
-3. 把机位、天气、烟花、海报导出逐项迁过来。烟花和雪本身就是发光体或被照亮的粒子，放进同一个 HDR 场景里会比现在更自然。
-4. 用 `run.mjs` 这类无头对照做视觉回归，再配合真实设备截图验收。
+- 机位、烟花、雨雪雾、前景、开场的城市喧闹：U19c 已迁入。
+- 海报和帧导出：U19c 的 GPU 结果会复制到原来的 2D 舞台画布上，导出照常工作（e2e 已验证）。录屏读的也是这块画布，但还没在 GPU 路径下单独测过。
+- 绘画风格主题（painted / starry）：仍用 Canvas 2D，这是有意的。
+- 灯塔灯笼在水里的倒影仍是一块偏方的亮斑，应当拉成竖直光柱。
+- 性能只在 SwiftShader（CPU）上测过。`auto` 遇到软件光栅器会回退到 Canvas 2D。真机，尤其是手机，还需要实测。
+- 单元测试不能跑 WebGL。浏览器里的检查在 `tests/e2e/u19c-webgl.spec.ts`，视觉对照用这里的 `run.mjs`。

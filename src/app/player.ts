@@ -13,6 +13,8 @@ export interface PlayerStatus {
   timeMs: number;
   durationMs: number;
   phase: string;
+  /** U19c: which renderer drew the last frame */
+  renderer?: "webgl2" | "canvas2d";
 }
 
 /** Owns the animation callback; the engine owns the running clock.
@@ -162,8 +164,11 @@ export class Player {
 
   /** Push the current status to onStatus now (e.g. after a UI language switch). */
   emitStatus(): void {
-    if (!this.onStatus) return;
     const e = this.engine;
+    // U19c: the stage says which renderer draws it (for support and tests).
+    const ds = this.canvas.dataset as DOMStringMap | undefined;
+    if (ds && ds.renderer !== e.rendererBackend) ds.renderer = e.rendererBackend;
+    if (!this.onStatus) return;
     const t = e.elapsedMs;
     const at = e.transportAt(t);
     this.onStatus({
@@ -176,6 +181,7 @@ export class Player {
       timeMs: e.positionMs,
       durationMs: e.durationMs,
       phase: at?.phase ?? "",
+      renderer: e.rendererBackend,
     });
   }
 

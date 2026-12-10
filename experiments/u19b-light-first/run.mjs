@@ -27,6 +27,8 @@ await mkdir(site, { recursive: true });
 const serveOnly = process.argv[2] === "--serve";
 const [W = 1600, H = 900, T = 4000] = serveOnly ? [] : process.argv.slice(2, 5).map(Number);
 const themes = (process.argv[5] ?? "midnight-gold,harbor-lights,neon-future,moonlit-city").split(",");
+// optional JSON: {"camera":"push-in","weather":{"kind":"heavy-rain","intensity":0.8},"text":"…"}
+const options = process.argv[6] ? JSON.parse(process.argv[6]) : {};
 
 await build({
   entryPoints: [join(here, "browser-entry.ts")],
@@ -70,11 +72,11 @@ await page.waitForFunction(() => typeof window.renderPair === "function");
 const rows = [];
 let first = null;
 for (const theme of themes) {
-  const r = await page.evaluate(([th, t, w, h]) => window.renderPair(th, t, w, h), [theme, T, W, H]);
+  const r = await page.evaluate(([th, t, w, h, o]) => window.renderPair(th, t, w, h, o), [theme, T, W, H, options]);
   for (const [k, v] of [["current", r.current], ["light-first", r.proto]]) {
     await writeFile(join(out, `${theme}-${k}.png`), Buffer.from(v.split(",")[1], "base64"));
   }
-  console.log(`${theme}: current ${r.currentMs.toFixed(1)} ms · light-first ${r.protoMs.toFixed(1)} ms (SwiftShader, CPU) · ${r.stats.windows} windows, ${r.stats.buildings} towers, ${r.stats.lights} lights`);
+  console.log(`${theme}: current ${r.currentMs.toFixed(1)} ms · light-first ${r.protoMs.toFixed(1)} ms (SwiftShader, CPU) · drawn by ${r.backends.join(" / ")}${r.disabled ? ` · GPU off: ${r.disabled}` : ""} · ${JSON.stringify(r.glStats)}`);
   rows.push({ label: theme, current: r.current, proto: r.proto });
   first ??= { theme, current: r.current, proto: r.proto };
 }
@@ -84,7 +86,7 @@ if (first) crops.push({ ...first, label: `${first.theme}, ${W}×${H}, 1:1`, x: M
 // The same frame at twice the resolution (a 2× screen or a 4K export),
 // cropped 1:1: where an analytic, per-pixel renderer should pull ahead.
 if (first) {
-  const r2 = await page.evaluate(([th, t, w, h]) => window.renderPair(th, t, w, h), [first.theme, T, W * 2, H * 2]);
+  const r2 = await page.evaluate(([th, t, w, h, o]) => window.renderPair(th, t, w, h, o), [first.theme, T, W * 2, H * 2, options]);
   for (const [k, v] of [["current", r2.current], ["light-first", r2.proto]]) {
     await writeFile(join(out, `${first.theme}-2x-${k}.png`), Buffer.from(v.split(",")[1], "base64"));
   }

@@ -66,6 +66,7 @@ import { getTheme, type Theme } from "./themes/themes";
 import { cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
+import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
 
 /** U8: mean brightness of a unit's lit text windows (cached per unit). */
 const textMeanCache = new WeakMap<object, number>();
@@ -239,7 +240,12 @@ export class CityLightEngineImpl implements CityLightEngine {
     if (!v.ok) throw new Error(`invalid ShowConfig: ${v.errors.join("; ")}`);
     const cfg = v.config;
     const revision = ++this.loadRevision;
-    const fontStatus = await detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? ""));
+    // U19c: bring the GPU renderer up while the font loads, so the first
+    // frame is drawn by the renderer the show keeps.
+    const [fontStatus] = await Promise.all([
+      detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? "")),
+      this.renderer ? prepareGl(cfg.theme).catch(() => false) : Promise.resolve(false),
+    ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;
     this.autoFallbackNote = "";
@@ -658,7 +664,13 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   /** Feed a measured frame duration into the adaptive quality scaler. */
   noteFrameDuration(ms: number): 0 | 1 | 2 {
-    return this.quality.update(ms);
+    // U19c: a GPU frame costs what the GPU spent on it, not the CPU time
+    // it took to submit.
+    return this.quality.update(Math.max(ms, this.renderer?.gpuFrameMs ?? 0));
+  }
+  /** U19c: which renderer drew the last frame ("webgl2" or "canvas2d"). */
+  get rendererBackend(): RendererBackend {
+    return this.renderer?.backend ?? "canvas2d";
   }
   get rendererStats(): { staticBuilds: number; structureBuilds: number; framesDrawn: number } | null {
     return this.renderer ? { ...this.renderer.stats } : null;
