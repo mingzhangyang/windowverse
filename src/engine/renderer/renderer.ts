@@ -764,20 +764,7 @@ export class CanvasRenderer {
     // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
-    if (this.structureCache) {
-      const cache = this.structureCache;
-      if (cache.width === W && cache.height === H) ctx.drawImage(cache, 0, 0);
-      else {
-        // Bilinear from a 2× source is a near box filter at ~0.5 scale:
-        // sharper (and cheaper) than the mipmapped "high" path.
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "low";
-        ctx.scale(W / cache.width, H / cache.height);
-        ctx.drawImage(cache, 0, 0);
-        ctx.restore();
-      }
-    }
+    if (this.structureCache) this.blitStructure(ctx, this.structureCache, W, H);
     // U8: warm light spilled on the walls around lit text, under the windows.
     if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
     if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawBustleGlow(ctx, city, frame, geom, theme);
@@ -1009,6 +996,21 @@ export class CanvasRenderer {
     ctx.globalCompositeOperation = prev;
   }
 
+  /** Draw a structure bitmap (1× or supersampled) into the W×H stage space.
+   *  One stable call site for the city and its reflection: the U13b pilot
+   *  (experiments/u13b/bundle-plugin.mjs) hooks exactly these two lines. */
+  private blitStructure(ctx: any, cache: CanvasLike, W: number, H: number): void {
+    if (cache.width === W && cache.height === H) { ctx.drawImage(cache, 0, 0); return; }
+    // Bilinear from a 2× source is a near box filter at ~0.5 scale:
+    // sharper (and cheaper) than the mipmapped "high" path.
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "low";
+    ctx.scale(W / cache.width, H / cache.height);
+    ctx.drawImage(cache, 0, 0);
+    ctx.restore();
+  }
+
   private drawLitWindows(
     ctx: any,
     frame: FrameResult,
@@ -1056,7 +1058,9 @@ export class CanvasRenderer {
         const ih = g.h * 0.44;
         ctx.fillRect(g.x + (g.w - iw) / 2, g.y + (g.h - ih) / 2, iw, ih);
       } else {
-        ctx.globalAlpha = fw.brightness * 0.75 * g.fade;
+        // Bustle lights may exceed brightness 1 (cool office floors reach
+        // ~1.38); Canvas ignores alpha > 1 and would keep the previous pane's.
+        ctx.globalAlpha = Math.min(1, fw.brightness * 0.75 * g.fade);
         fill(fw.color);
         ctx.fillRect(g.x, g.y, g.w, g.h);
       }
@@ -1480,9 +1484,7 @@ export class CanvasRenderer {
         ctx.globalAlpha = alpha * strength;
         ctx.translate(dx, horizon * (1 + squash));
         ctx.scale(1, -squash);
-        const src = this.structureReflect ?? this.structureCache;
-        if (src.width !== W || src.height !== H) ctx.scale(W / src.width, H / src.height);
-        ctx.drawImage(src, 0, 0);
+        this.blitStructure(ctx, this.structureReflect ?? this.structureCache, W, H);
         ctx.restore();
       }
     }
@@ -1513,7 +1515,7 @@ export class CanvasRenderer {
       if (!fw.isText) {
         paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
           // Same air as the facade: keeps the ambient reflection-to-facade ratio.
-          ctx.globalAlpha = fw.brightness * 0.45 * strength * g.fade;
+          ctx.globalAlpha = Math.min(1, fw.brightness * 0.45 * strength * g.fade);
           ctx.fillStyle = fw.color;
           ctx.fillRect(baseX + dx, y, rw, rh);
         });

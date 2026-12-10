@@ -519,7 +519,7 @@ export class ArchitecturePainter {
     // Both painterly themes: repaint the whole city as brushwork, from its
     // own colours, so it belongs to the painting (lit windows come later).
     if (painted || starry) {
-      repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.6 : 0.5 });
+      repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.6 : 0.5, pixelScale: k });
       // then lay each window back in as one deliberate stroke of shadow, so
       // the grid reads as painted panes rather than a smudged pattern
       const [wr, wg, wb] = starry ? [8, 14, 44] : [8, 36, 46];

@@ -24,11 +24,13 @@ export function hybridPlugin() {
       let s = await readFile(path, "utf8");
       s = 'import {pilotAssets, pilotPerspective, drawPilotStructure} from ' + JSON.stringify(helper) + ';\n' + s;
       // Side faces go under the cached fronts, in display-layer coordinates.
-      s = once(s, '    if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);\n    // U8:',
-        '    if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(effective, PARALLAX.display, W, H));\n    else if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);\n    // U8:');
+      // The pilot composites a stage-size (1×) structure: the supersampled
+      // cache keeps a 1× copy (structureReflect) whenever it is larger.
+      s = once(s, '    if (this.structureCache) this.blitStructure(ctx, this.structureCache, W, H);\n    // U8:',
+        '    if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureReflect ?? this.structureCache, city, geom, theme, W, H, layerTransform(effective, PARALLAX.display, W, H));\n    else if (this.structureCache) this.blitStructure(ctx, this.structureCache, W, H);\n    // U8:');
       // Mirror the same faces in the water, under the mirrored fronts.
-      s = once(s, '        ctx.scale(1, -squash);\n        ctx.drawImage(this.structureCache, 0, 0);',
-        '        ctx.scale(1, -squash);\n        if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureCache, city, geom, theme, W, H, layerTransform(cam, PARALLAX.display, W, H));\n        else ctx.drawImage(this.structureCache, 0, 0);');
+      s = once(s, '        ctx.scale(1, -squash);\n        this.blitStructure(ctx, this.structureReflect ?? this.structureCache, W, H);',
+        '        ctx.scale(1, -squash);\n        if (pilotPerspective(theme) && !theme.silhouette) drawPilotStructure(this, ctx, this.structureReflect ?? this.structureCache, city, geom, theme, W, H, layerTransform(cam, PARALLAX.display, W, H));\n        else this.blitStructure(ctx, this.structureReflect ?? this.structureCache, W, H);');
       // U14b: replace the whole procedural sky base, including the cloud
       // bake, not an overlay that pays for both paths. Both modes retain
       // exactly the same celestial, distant skyline and water passes.
