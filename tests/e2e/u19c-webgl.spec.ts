@@ -1,13 +1,26 @@
 // U19c · The light-first WebGL2 renderer draws the stage where the browser
 // has WebGL2; Canvas 2D stays the fallback. Headless Chromium rasterises
 // WebGL in software, which `auto` declines (failIfMajorPerformanceCaveat),
-// so this spec forces the GPU path with ?renderer=webgl.
+// so this spec forces the GPU path with ?renderer=webgl. Software WebGL
+// is slow (≈ 0.7 s a frame on CI runners), so the GPU tests do not wait for
+// playback status (editorReady waits for the unit line, which playback
+// fills every 30 frames). They wait for the loaded stage instead, then
+// pause the show so later steps are not starved.
 import { readFileSync } from "node:fs";
 import { test, expect, type Page } from "@playwright/test";
 import { editorReady, openEditorPane } from "./helpers";
 
 async function hasWebGl2(page: Page): Promise<boolean> {
   return page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
+}
+
+/** The editor has loaded the show and the GPU draws it; playback paused. */
+async function gpuStageReady(page: Page): Promise<void> {
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/, { timeout: 30_000 });
+  await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "webgl2", { timeout: 30_000 });
+  const play = page.locator("#btnPlayPause");
+  if ((await play.getAttribute("data-playing")) === "true") await play.click();
+  await expect(play).toHaveAttribute("data-playing", "false", { timeout: 15_000 });
 }
 
 /** Mean sRGB brightness of the stage, read back from its 2D canvas. */
@@ -23,9 +36,8 @@ async function stageMean(page: Page): Promise<number> {
 test("?renderer=webgl draws the city with WebGL2, painted themes stay 2D", async ({ page }) => {
   await page.goto("/?renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
-  await editorReady(page);
+  await gpuStageReady(page);
   const stage = page.locator("#stage");
-  await expect(stage).toHaveAttribute("data-renderer", "webgl2", { timeout: 20_000 });
   // The GL frame is copied onto the 2D stage, so recording and export keep
   // reading one canvas: it holds a lit city, not a blank or black frame.
   const mean = await stageMean(page);
@@ -49,8 +61,7 @@ test("?renderer=2d keeps Canvas 2D", async ({ page }) => {
 test("frame export renders through the GPU path too", async ({ page }) => {
   await page.goto("/?renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
-  await editorReady(page);
-  await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "webgl2", { timeout: 20_000 });
+  await gpuStageReady(page);
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareSheet")).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.locator("#shareFrame").click()]);
@@ -99,8 +110,7 @@ test("a ×2 export on a GPU with a small texture limit keeps every upload within
   page.on("console", (m) => { if (m.text().includes("WebGL2 renderer off")) off.push(m.text()); });
   await page.goto("/?renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
-  await editorReady(page);
-  await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "webgl2", { timeout: 20_000 });
+  await gpuStageReady(page);
   const stageWidth = await page.locator("#stage").evaluate((c: HTMLCanvasElement) => c.width);
   expect(Math.ceil(stageWidth * 2 * 1.16)).toBeGreaterThan(LIMIT);
   await page.locator("#btnShare").click();
