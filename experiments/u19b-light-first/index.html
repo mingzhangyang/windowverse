@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>U19b · Light-first prototype</title>
+<style>
+  body { margin: 0; background: #08090d; color: #d8d8de; font: 14px/1.4 system-ui, sans-serif; }
+  .bar { display: flex; gap: 16px; align-items: center; padding: 10px 14px; flex-wrap: wrap; }
+  .stage { position: relative; width: min(100vw, 1600px); aspect-ratio: 16 / 9; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #info { opacity: 0.7; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<!-- index.html?headless: run.mjs drives window.renderPair; otherwise an
+     interactive viewer (left of the wipe: production, right: prototype). -->
+<div id="app"></div>
+<script>
+  if (!location.search.includes("headless")) document.getElementById("app").id = "viewer";
+</script>
+<script type="module" src="./lab.js"></script>
+</body>
+</html>

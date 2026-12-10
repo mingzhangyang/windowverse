@@ -382,3 +382,17 @@ Laplacian RMS (a sharpness proxy, Midnight Gold letter frame, 1600×900): 15.9 �
 - **Cost.** Worst-case bench (Harbor Lights, heavy rain, bloom, 1280×720, headless software rasterizer), three alternating runs each: ≈ 31 → 35 ms per frame, about +13%. Nearly all of it is small `fillRect` calls: the extra lit rooms and their reflections, ceiling bands, and the water streaks (the near-shore run of each streak is one rect; dashes too faint to change a pixel are skipped). The distant-lights cache, now drawn every frame, holds only its band (pixel-identical, a third of the blit). This is over the U13 plan's 10% guideline and is accepted under the art-first rule (U18c). `QualityScaler` sheds the extra work on slow devices: room interiors are drawn at quality 0 only, cars, streaks and sky glow at quality < 2; the lamp strip, accents and crowns live in caches.
 - Before/after (real engine, 1600×900, prologue then letter at 4 s, quality 0, plus a 1:1 crop): [u19a-city-lights-before-after.jpg](assets/art-of-light/u19a-city-lights-before-after.jpg).
 - Pinned by `tests/unit/u19a-night-life.test.ts`; the letter's lead by `tests/unit/u8-letter-prominence.test.ts`.
+
+## Experiment: a light-first renderer from scratch (U19b, not shipped)
+
+[`experiments/u19b-light-first/`](../experiments/u19b-light-first/README.md) asks how the art would be built from a clean start. One engine (same city, same `FrameResult`) drives both the production Canvas 2D renderer and a WebGL2 HDR prototype, so the comparison is frame for frame. The prototype makes these changes:
+
+- Everything is computed in linear light with physical energies per theme (`look.ts`): letter panes, rooms, sodium/LED lamps in kelvin, and the moon. There is one tone map at the end.
+- Emitters are drawn into a ¼-resolution light buffer and blurred into irradiance, so walls and mullions are lit by the windows beside them.
+- Facades, roofs, windows and the moon use per-pixel analytic coverage (SDF) and stay sharp at 2× and 4K.
+- Each lit room is an interior-mapped box (ceiling light, back wall, furniture, curtains, blinds).
+- The water mirrors the HDR scene through torn, tilted ripple bands, and lamps and cars leave broken glitter columns.
+- Bloom is a 13-tap Karis pyramid down to 1/64, with the finest levels held back so the dot-matrix letter stays legible.
+- A single grade, vignette, grain and dither pass runs at native resolution.
+
+None of it is wired into the app. What is still missing: camera moves, weather, fireworks, poster export and foreground props. The prototype needs WebGL2 + `EXT_color_buffer_float`. Its timing has only been measured on SwiftShader (CPU), at ≈ 200–245 ms against ≈ 40–70 ms for Canvas 2D in the same headless browser; that is not a device number. Comparison: [u19b-light-first-comparison.jpg](assets/art-of-light/u19b-light-first-comparison.jpg).

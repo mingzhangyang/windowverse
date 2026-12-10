@@ -1,0 +1,743 @@
+// U19b · Light-first prototype — GLSL ES 3.00 sources.
+//
+// Units: every pass works in scene-linear radiance. A lit room is ≈ 0.3–1,
+// a letter pane ≈ 5, a street lamp ≈ 5, the moon ≈ 7. Nothing is clamped
+// until the final pass, which tone-maps once, so bright things keep their
+// energy through reflection and bloom and dark things stay dark.
+//
+// Coordinates: `vPx` / `px()` are full-resolution frame pixels, y down,
+// whatever the size of the target being drawn — so the low-resolution
+// light passes and the full-resolution scene evaluate the same functions.
+
+export const COMMON = /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec2 uRes;        // full frame size, px
+uniform float uHorizon;   // px
+uniform float uTime;      // seconds
+uniform vec3 uSkyTop, uSkyUpper, uSkyHorizon;
+uniform vec3 uHaze;       // light-pollution radiance at the horizon
+uniform vec3 uStreet;     // average street-light colour × level
+
+float hash11(float p){ p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+float vnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+/** Texture coordinate of frame pixel p (render targets store row 0 at the
+ *  bottom, frame pixels count from the top). */
+vec2 uvOf(vec2 p){ return vec2(p.x / uRes.x, 1.0 - p.y / uRes.y); }
+
+/** Box coverage of the pixel centred at p by the interval [a, b] (1D). */
+float cover(float p, float a, float b){ return clamp(min(p - a, b - p) + 0.5, 0.0, 1.0); }
+
+/** The sky's radiance at frame height y (px), without stars or moon. */
+vec3 skyAt(float y){
+  float t = clamp(y / uHorizon, 0.0, 1.0);
+  vec3 c = mix(uSkyTop, uSkyUpper, smoothstep(0.0, 0.55, t));
+  c = mix(c, uSkyHorizon, smoothstep(0.45, 1.0, t) * smoothstep(0.45, 1.0, t));
+  // The city lights its own sky: a low dome of scattered street light.
+  float h = max(0.0, (uHorizon - y) / uRes.y);
+  c += uHaze * (exp(-h / 0.05) + 0.4 * exp(-h / 0.22));
+  return c;
+}
+`;
+
+export const FULLSCREEN_VS = /* glsl */ `#version 300 es
+in vec2 aCorner;
+out vec2 vUv;
+void main(){ vUv = aCorner; gl_Position = vec4(aCorner * 2.0 - 1.0, 0.0, 1.0); }
+`;
+
+/** Instanced axis-aligned quads in frame pixels. */
+export const RECT_VS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 aCorner;
+in vec4 aRect;    // x, y, w, h (px) of the quad to cover
+in vec4 aA;       // instance data, passed through
+in vec4 aB;
+in vec4 aC;
+in vec4 aD;
+in vec4 aE;
+uniform vec2 uRes;
+out vec2 vPx;
+flat out vec4 vRect, vA, vB, vC, vD, vE;
+void main(){
+  vec2 p = aRect.xy + aCorner * aRect.zw;
+  vPx = p; vRect = aRect; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE;
+  gl_Position = vec4(p.x / uRes.x * 2.0 - 1.0, 1.0 - p.y / uRes.y * 2.0, aD.w, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- sky
+export const SKY_FS = COMMON + /* glsl */ `
+in vec2 vUv;
+out vec4 oColor;
+uniform vec4 uMoon;        // x, y, r (px), visible
+uniform vec3 uMoonColor;   // linear × energy
+uniform float uMoonPhase;
+uniform float uMoonHalo;
+uniform vec2 uStars;       // count, max alpha
+uniform vec4 uCloud;       // alpha, drift, 0, 0
+uniform vec3 uCloudTint;
+uniform float uSeed;
+void main(){
+  vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
+  vec3 c = skyAt(p.y);
+  if (p.y > uHorizon + 1.0) { oColor = vec4(c, 1.0); return; }
+  float v = p.y / uHorizon;
+  // Clouds: thin layers lit by the moon above and by the city from below.
+  float cd = 0.0;
+  if (uCloud.x > 0.0) {
+    vec2 q = vec2(p.x / uRes.y * 1.4 + uTime * 0.004 * uCloud.y, p.y / uRes.y * 5.5);
+    float n = fbm(q * vec2(1.0, 1.0) + uSeed);
+    cd = smoothstep(0.52, 0.86, n) * smoothstep(0.05, 0.35, v) * (1.0 - smoothstep(0.7, 1.0, v) * 0.6);
+    vec3 lit = uCloudTint * 0.018 + uHaze * (0.6 + 1.6 * v);
+    c = mix(c, lit, clamp(cd * uCloud.x * 9.0, 0.0, 0.85));
+  }
+  // Stars: one candidate per cell, sub-pixel sharp, fading into the glow.
+  float cell = sqrt(uRes.x * uHorizon / max(1.0, uStars.x * 1.25));
+  vec2 ci = floor(p / cell);
+  vec2 jr = hash22(ci + uSeed * 0.37);
+  vec2 sp = (ci + 0.15 + 0.7 * jr) * cell;
+  float pw = hash21(ci + 7.13 + uSeed);
+  float sr = 0.55 + 0.9 * pw * pw * pw;
+  float star = exp(-dot(p - sp, p - sp) / (sr * sr * 0.5));
+  float tw = 0.75 + 0.25 * sin(uTime * (1.3 + 2.0 * jr.x) + jr.y * 40.0);
+  float fade = (1.0 - smoothstep(0.35, 0.92, v)) * (1.0 - cd * 0.9);
+  vec3 sc = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.86, 0.7), hash21(ci + 3.1));
+  c += sc * star * uStars.y * (0.06 + 0.5 * pw * pw * pw) * tw * fade;
+  // Moon: a lit sphere with maria and a soft terminator; halo from bloom
+  // plus a faint aureole from the air.
+  if (uMoon.w > 0.5) {
+    vec2 d = (p - uMoon.xy) / uMoon.z;
+    float r2 = dot(d, d);
+    float ang = 3.14159 * clamp(uMoonPhase, 0.0, 1.0);
+    vec3 L = vec3(-sin(ang), 0.0, cos(ang));
+    if (r2 < 1.0) {
+      float z = sqrt(1.0 - r2);
+      float lit = max(0.0, dot(vec3(d.x, d.y, z), L));
+      float maria = smoothstep(0.3, 0.75, vnoise(d * 3.0 + 8.0));
+      float alb = 0.82 - 0.2 * maria + 0.05 * vnoise(d * 18.0 + 24.0);
+      float I = (0.03 + 0.97 * pow(lit, 0.45)) * alb;
+      float edge = clamp((1.0 - sqrt(r2)) * uMoon.z, 0.0, 1.0);
+      c = mix(c, uMoonColor * I, edge);
+    }
+    float rr = sqrt(r2);
+    c += uMoonColor * uMoonHalo * 0.05 * exp(-max(0.0, rr - 1.0) / 1.6);
+  }
+  oColor = vec4(c, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- far skyline
+export const FAR_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+// vA: tier, seed, fog, occupancy ; vB: silhouette rgb (linear), alpha ; vC: warm rgb, 0 ; vD: cool rgb, z
+void main(){
+  vec2 p = vPx;
+  float top = vRect.y, x0 = vRect.x, x1 = vRect.x + vRect.z;
+  float cov = cover(p.x, x0, x1) * clamp(p.y - top + 0.5, 0.0, 1.0);
+  if (cov <= 0.0) discard;
+  vec3 sil = mix(skyAt(p.y), vB.rgb, vB.a);
+  // Rooms of the far city: a regular grid of tiny lights.
+  float pitchX = max(1.6, uRes.y * 0.0052), pitchY = max(1.8, uRes.y * 0.0062);
+  vec2 g = vec2((p.x - x0) / pitchX, (p.y - top) / pitchY);
+  vec2 gi = floor(g), gf = fract(g);
+  float floorBusy = hash21(vec2(gi.y, vA.y));
+  float on = step(hash21(gi + vA.y * 13.1), vA.w * (0.4 + 1.2 * floorBusy));
+  float dotS = max(0.6, uRes.y * 0.0016);
+  float inX = cover(gf.x * pitchX, 0.5 * pitchX - dotS * 0.5, 0.5 * pitchX + dotS * 0.5);
+  float inY = cover(gf.y * pitchY, 0.4 * pitchY - dotS * 0.55, 0.4 * pitchY + dotS * 0.55);
+  float edge = step(top + pitchY * 0.8, p.y) * step(p.y, uHorizon - pitchY * 0.4) * step(x0 + 1.0, p.x) * step(p.x, x1 - 1.0);
+  vec3 lc = hash21(gi + 5.7) < 0.3 ? vD.rgb : vC.rgb;
+  float e = on * inX * inY * edge * (0.25 + 0.45 * hash21(gi + 9.1)) * (vA.x < 0.5 ? 0.55 : 1.0);
+  vec3 col = sil + lc * e * (1.0 - vA.z * 0.6);
+  oColor = vec4(col * cov, cov);
+}
+`;
+
+// ---------------------------------------------------------------- buildings
+// vRect: the quad. vA: front face x, top, w, h. vE: sideW, haze, material.
+// vB: roof, antennaPx, seed, isDisplay. vC: wall top rgb, floors.
+// vD: wall bottom rgb, z (used by the vertex shader). The crown rise is
+// derived from the face size, as production does.
+export const BUILDING_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+uniform sampler2D uIrr;      // blurred emission: light falling on walls
+uniform int uMode;           // 0 shade, 1 depth/black only
+uniform float uAmbient, uSpill, uFog, uCrownEnergy;
+uniform vec3 uCrown;
+uniform float uLightRight;   // 1 when the key light comes from the right
+uniform vec3 uBeacon;
+
+vec3 irradiance(vec2 p){ return texture(uIrr, uvOf(p)).rgb; }
+
+uniform vec3 uAccent;        // neon edge light
+uniform float uSnow;         // snow on pitched roofs (winter)
+
+float boxC(float u, float r, float a, float b, float r0, float r1){ return cover(u, a, b) * cover(r, r0, r1); }
+/** Isosceles triangle standing on r0: exact distance to its slanted edges. */
+float triC(float u, float r, float cx, float hw, float r0, float ph){
+  float k = length(vec2(1.0 / hw, 1.0 / ph));
+  float sd = (abs(u - cx) / hw + (r - r0) / ph - 1.0) / k;
+  return clamp(0.5 - sd, 0.0, 1.0) * clamp(r - r0 + 0.5, 0.0, 1.0);
+}
+/** Below a sloped line r = a + b·u (b in px/px): exact distance to it. */
+float underC(float u, float r, float a, float b){
+  return clamp(0.5 - (r - a - b * u) / length(vec2(1.0, b)), 0.0, 1.0);
+}
+
+// A roof, evaluated analytically per pixel (sharp at any resolution).
+// cov: coverage. f: height within a floodlit tier (0 foot … 1 top; 2 = not
+// floodlit). e: emissive mask (lit slits, a lantern). acc: edge light.
+struct Roof { float cov; float f; float e; float acc; };
+
+Roof roofOf(float u, float r, float w, float h, float kind, float R, float face, float seed){
+  Roof o = Roof(0.0, 2.0, 0.0, 0.0);
+  if (r < -0.5) return o;
+  if (kind < 4.5) {
+    float rise = min(h * 0.17, w * 0.2);
+    if (kind > 2.5) {                           // stepped (3) / crown (4)
+      float th = rise / 3.0, k = floor(r / th);
+      if (k < 3.0) {
+        float ins = w * (0.07 + 0.11 * k);
+        o.cov = boxC(u, r, ins, w - ins, k * th, (k + 1.0) * th + 0.5); o.f = fract(r / th);
+        return o;
+      }
+      if (kind > 3.5) { o.cov = triC(u, r, w * 0.5, w * 0.21, 3.0 * th, th * 1.8); }
+      return o;
+    }
+    if (kind > 0.5 && kind < 1.5) {             // spire: two tiers and a dark needle
+      float th = rise * 0.3;
+      if (r < 2.0 * th) {
+        float k = floor(r / th), ins = w * (0.12 + 0.14 * k);
+        o.cov = boxC(u, r, ins, w - ins, k * th, (k + 1.0) * th + 0.5); o.f = fract(r / th);
+        return o;
+      }
+      o.cov = triC(u, r, w * 0.5, max(0.8, w * 0.05), 2.0 * th, min(w * 0.9, h * 0.22));
+      return o;
+    }
+    float par = max(1.0, w * 0.02);             // flat / antenna: parapet and plant
+    float c = boxC(u, r, 0.0, w, 0.0, par);
+    float a = w * (0.12 + 0.2 * hash11(seed));
+    c = max(c, boxC(u, r, a, a + w * 0.22, 0.0, w * 0.07));
+    float b = w * (0.58 + 0.18 * hash11(seed + 3.0));
+    c = max(c, step(0.4, hash11(seed + 7.0)) * boxC(u, r, b, b + w * 0.12, 0.0, w * 0.11));
+    o.cov = c;
+    return o;
+  }
+  if (kind < 7.5) {                             // Art Deco: setback / lantern / finial
+    float nt = kind < 5.5 ? 4.0 : 3.0;
+    float body = kind < 5.5 ? R : R * 0.6;
+    float th = body / nt, k = floor(r / th);
+    if (k < nt) {
+      float ins = w * (0.05 + 0.115 * k);
+      o.cov = boxC(u, r, ins, w - ins, k * th, (k + 1.0) * th + 0.5); o.f = fract(r / th);
+      if (k >= 1.0) {                           // lancet slits, lit from inside
+        float pitch = max(3.0, w * 0.075);
+        float sl = fract((u - w * 0.5) / pitch + 0.5) * pitch;
+        float half_ = max(0.55, pitch * 0.15);
+        o.e = cover(sl, pitch * 0.5 - half_, pitch * 0.5 + half_) * step(0.2, o.f) * step(o.f, 0.8)
+            * cover(u, ins + pitch * 0.5, w - ins - pitch * 0.5);
+      }
+      return o;
+    }
+    if (kind < 6.5) {                           // lantern with lit windows, pyramid cap
+      float lt = R * 0.86;
+      if (r < lt) {
+        o.cov = boxC(u, r, w * 0.36, w * 0.64, body, lt + 0.5);
+        float pitch = max(2.5, w * 0.06);
+        float sl = fract((u - w * 0.5) / pitch + 0.5) * pitch;
+        o.e = cover(sl, pitch * 0.3, pitch * 0.7) * cover(r, body + (lt - body) * 0.2, lt - (lt - body) * 0.2);
+        return o;
+      }
+      o.cov = triC(u, r, w * 0.5, w * 0.16, lt, R - lt + w * 0.05);
+      return o;
+    }
+    o.cov = triC(u, r, w * 0.5, max(0.8, w * 0.045), body, R - body + w * 0.2);   // finial
+    return o;
+  }
+  if (kind < 10.5) {                            // Moonlit: needle / chamfer / terrace
+    if (kind < 8.5) {
+      float sh = R * 0.22;
+      float c1 = cover(u, 0.0, w) * clamp(min(sh, min(u, w - u) * 0.9) - r + 0.5, 0.0, 1.0);
+      float c2 = triC(u, r, w * 0.5, max(0.8, w * 0.055), sh * 0.6, R - sh * 0.6);
+      o.cov = max(c1, c2); o.f = c1 >= c2 ? r / sh : 2.0;
+      return o;
+    }
+    if (kind < 9.5) {
+      o.cov = cover(u, 0.0, w) * clamp(min(R, min(u, w - u) * R / (w * 0.32)) - r + 0.5, 0.0, 1.0);
+      o.f = r / R;
+      return o;
+    }
+    float th = R * 0.5, k = floor(r / th);
+    if (k < 2.0) { o.cov = boxC(u, r, k > 0.5 ? w * 0.22 : 0.0, k > 0.5 ? w * 0.78 : w, k * th, (k + 1.0) * th + 0.5); o.f = fract(r / th); }
+    return o;
+  }
+  if (kind < 13.5) {                            // Neon: cantilever / blade / split
+    if (kind < 11.5) {
+      float neck = boxC(u, r, w * 0.38, w * 0.62, 0.0, R * 0.4 + 0.5);
+      float a = face > 0.0 ? w * 0.25 : -w * 0.18, b = face > 0.0 ? w * 1.18 : w * 0.75;
+      float bx = boxC(u, r, a, b, R * 0.4, R);
+      o.cov = max(neck, bx);
+      o.acc = bx * max(1.0 - smoothstep(0.0, 1.6, r - R * 0.4), 1.0 - smoothstep(0.0, 1.6, R - r));
+      return o;
+    }
+    if (kind < 12.5) {
+      float slope = R * 0.85 / w * face;
+      float a = face > 0.0 ? R * 0.15 : R;
+      o.cov = cover(u, 0.0, w) * underC(u, r, a, slope);
+      float sd = (r - a - slope * u) / length(vec2(1.0, slope));
+      o.acc = o.cov * (1.0 - smoothstep(0.0, 1.6, -sd));
+      return o;
+    }
+    float hi = face > 0.0 ? step(w * 0.5, u) : step(u, w * 0.5);
+    float tp = mix(R * 0.55, R, hi);
+    o.cov = cover(u, 0.0, w) * clamp(tp - r + 0.5, 0.0, 1.0);
+    o.acc = o.cov * (1.0 - smoothstep(0.0, 1.6, tp - r));
+    return o;
+  }
+  if (kind < 15.5) {                            // Winter: gable / hip
+    if (kind < 14.5) o.cov = triC(u, r, w * 0.5, w * 0.5 + 1.5, 0.0, R);
+    else o.cov = cover(u, -1.0, w + 1.0) * clamp(min(R, min(u + 1.0, w + 1.0 - u) * R / (w * 0.25)) - r + 0.5, 0.0, 1.0);
+    return o;
+  }
+  if (kind < 17.5) {                            // Harbour warehouse: sawtooth with north lights
+    float bays = kind < 16.5 ? 2.0 : 3.0, bw = w / bays, lx = fract(u / bw);
+    o.cov = cover(u, 0.0, w) * underC(lx * bw, r, 0.0, R / bw);
+    o.e = o.cov * (1.0 - smoothstep(0.0, 2.0, (1.0 - lx) * bw)) * 0.35;
+    return o;
+  }
+  // Harbour lighthouse: a tapering tower, a glazed lantern, a cap.
+  float t = clamp(r / (R * 0.8), 0.0, 1.0);
+  float hw = mix(w * 0.17, w * 0.11, t);
+  float bodyC = cover(u, w * 0.5 - hw, w * 0.5 + hw) * cover(r, 0.0, R * 0.8);
+  float lantern = boxC(u, r, w * 0.5 - w * 0.115, w * 0.5 + w * 0.115, R * 0.8, R * 0.93);
+  float cap = triC(u, r, w * 0.5, w * 0.14, R * 0.93, R * 0.14);
+  o.cov = max(bodyC, max(lantern, cap));
+  o.e = lantern * 3.0;
+  o.acc = bodyC * step(0.5, fract(t * 3.0)) * -1.0;   // painted bands (negative: darker)
+  return o;
+}
+
+void main(){
+  vec2 p = vPx;
+  float x0 = vA.x, top = vA.y, w = vA.z, h = vA.w, x1 = x0 + w;
+  float sideW = vE.x, haze = vE.y, mat = vE.z, kind = vB.x, seed = vB.z, display = vB.w;
+  vec3 wallTop = vC.rgb, wallBot = vD.rgb;
+  float floors = max(1.0, vC.a);
+  if (uMode == 1) {
+    // depth pre-pass for the light buffer: the silhouette only
+    float inF = step(x0, p.x) * step(p.x, x1 + sideW) * step(top, p.y);
+    if (inF < 0.5) discard;
+    oColor = vec4(0.0, 0.0, 0.0, 1.0); return;
+  }
+  vec3 col = vec3(0.0); float cov = 0.0;
+  float fy = clamp((p.y - top) / max(1.0, h), 0.0, 1.0);
+  vec3 irr = irradiance(p);
+  // street light rising from the promenade at the tower's foot
+  float street = exp(-(uHorizon - p.y) / (uRes.y * 0.03));
+  if (p.x >= x0 && p.x < x1 && p.y >= top) {
+    // ---------------- front face
+    vec3 alb = mix(wallTop, wallBot, fy);
+    float n = vnoise(p * 0.45 + seed) - 0.5;
+    if (mat < 0.5) {
+      // Night glass: a dark mirror of the sky; each floor tilts a little.
+      float fl = floor((p.y - top) / (h / floors));
+      float tilt = (hash11(fl + seed) - 0.5) * uRes.y * 0.08;
+      vec3 refl = skyAt(uHorizon - (p.y - top) * 0.35 - uRes.y * 0.05 + tilt);
+      alb *= display > 0.5 ? 0.55 : 0.8;
+      col = alb * uAmbient + refl * (display > 0.5 ? 0.05 : 0.09);
+    } else {
+      alb *= 1.0 + 0.08 * n;
+      col = alb * uAmbient;
+      // floor slabs read as faint shadow lines on stone and metal
+      float fh = h / floors;
+      float fl = fract((p.y - top) / fh);
+      col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 1.5 / fh, fl));
+    }
+    col += alb * irr * uSpill * 2.2;
+    col += alb * uStreet * street * 1.6;
+    // moonlit rim on the edge that faces the key light
+    float rimX = uLightRight > 0.5 ? (x1 - p.x) : (p.x - x0);
+    col += uSkyHorizon * 0.35 * (1.0 - smoothstep(0.0, max(1.2, w * 0.012), rimX)) * (1.0 - fy * 0.6);
+    // the foot of the tower sits in its own shadow (ambient occlusion)
+    col *= 0.75 + 0.25 * smoothstep(0.0, uRes.y * 0.02, uHorizon - p.y);
+    cov = 1.0;
+  } else if (p.x >= x1 && p.x < x1 + sideW + 1.0) {
+    // ---------------- side face (pseudo-depth), its top edge receding
+    float sx = (p.x - x1) / max(1.0, sideW);
+    float st = top + sideW * 0.5 * (1.0 - sx);
+    float c = clamp(p.y - st + 0.5, 0.0, 1.0) * cover(p.x, x1, x1 + sideW);
+    if (c > 0.0) {
+      vec3 alb = mix(wallTop, wallBot, fy) * (mat < 0.5 ? 0.6 : 0.5);
+      col = alb * uAmbient * 0.6 + alb * irr * uSpill * 0.8 + alb * uStreet * street;
+      cov = c;
+    }
+  }
+  if (p.y < top + 1.0 && p.x >= x0 - w * 0.25 && p.x < x1 + w * 0.25) {
+    // ---------------- crown / roof
+    float u = p.x - x0, r = top - p.y;
+    float face = kind >= 100.0 ? -1.0 : 1.0;
+    float rk = mod(kind, 100.0);
+    if (display > 0.5 && rk > 3.5 && rk < 4.5) rk = 3.0;   // message towers: a calm setback
+    Roof rf = roofOf(u, r, w, h, rk, vE.w, face, seed);
+    if (rf.cov > 0.0 && r > -0.5) {
+      vec3 alb = wallTop * (rk > 17.5 ? 1.8 : 1.05);
+      vec3 rc = alb * (uAmbient * 1.1 + irr * uSpill * 1.5) + uSkyUpper * 0.25;
+      if (uSnow > 0.5 && rk > 13.5 && rk < 15.5) rc = mix(rc, vec3(0.06, 0.07, 0.1) + irr * 0.3, 0.85);
+      // floodlit from below: each tier's foot burns, its top fades
+      if (rf.f <= 1.0) rc += uCrown * uCrownEnergy * pow(1.0 - clamp(rf.f, 0.0, 1.0), 2.2) * (display > 0.5 ? 0.8 : 1.0);
+      rc += uCrown * uCrownEnergy * 1.6 * rf.e + vec3(1.0, 0.85, 0.6) * 4.0 * max(0.0, rf.e - 1.0);
+      if (rf.acc > 0.0) rc += uAccent * 2.2 * rf.acc;
+      else rc *= 1.0 + 0.35 * rf.acc;
+      col = mix(col, rc, rf.cov * (1.0 - cov * step(top, p.y)));
+      cov = max(cov, rf.cov);
+    }
+    // antenna mast and its blinking beacon
+    if (vB.y > 0.0) {
+      float mw = max(1.0, w * 0.018);
+      float mc = cover(p.x, x0 + w * 0.5 - mw * 0.5, x0 + w * 0.5 + mw * 0.5) * cover(r, 0.0, vB.y);
+      if (mc > 0.0) { col = mix(col, wallTop * 0.8 + uSkyUpper * 0.2, mc); cov = max(cov, mc); }
+      vec2 bp = vec2(x0 + w * 0.5, top - vB.y);
+      float blink = step(0.55, fract(uTime * 0.5 + hash11(seed) ));
+      float bd = length(p - bp);
+      float be = exp(-bd * bd / max(0.6, mw * mw * 0.6)) * blink;
+      col += uBeacon * be * 6.0; cov = max(cov, min(1.0, be * 2.0));
+    }
+  }
+  if (cov <= 0.0) discard;
+  // air between us and the tower
+  col = mix(col, skyAt(p.y), haze * uFog);
+  oColor = vec4(col * cov, cov);
+}
+`;
+
+// ---------------------------------------------------------------- windows
+// One instance per window cell. vRect: pane x, y, w, h (px).
+// vA: rgb (linear light colour), energy. vB: kind (0 off, 1 room, 2 text),
+// seed, isDisplay, material. vC: frame px, building haze, room style, 0.
+// vD: 0,0,0, z.
+export const WINDOW_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+uniform sampler2D uIrr;
+uniform int uMode;       // 0 shade, 1 emission only
+uniform float uSpill, uFog, uDetail;
+
+// Interior mapping: a virtual room box behind the pane, seen along the
+// view ray from a camera in front of the frame. Returns radiance factor.
+vec3 room(vec2 uv, vec2 p, float seed, vec3 light, float paneH){
+  vec3 eye = vec3(uRes.x * 0.5, uHorizon * 0.8, -uRes.y * 1.6);
+  vec3 dir = normalize(vec3(p.x - eye.x, p.y - eye.y, -eye.z));
+  float aspect = vRect.z / max(1.0, vRect.w);
+  // room box in pane units (x across, y down, z into the room)
+  vec3 lo = vec3(-0.45, -0.18, 0.0), hi = vec3(1.45, 1.55, 1.3 + 0.6 * hash11(seed + 1.0));
+  vec3 o = vec3(uv, 0.0);
+  vec3 d = vec3(dir.x / aspect, dir.y, dir.z * 1.0);
+  vec3 tA = (lo - o) / d, tB = (hi - o) / d;
+  vec3 tf = max(tA, tB);
+  float t = min(min(tf.x, tf.y), tf.z);
+  vec3 hp = o + d * t;
+  vec3 wallC = mix(vec3(0.95, 0.86, 0.72), vec3(0.75, 0.8, 0.85), hash11(seed + 2.0));
+  wallC = mix(wallC, vec3(0.9, 0.75, 0.6), step(0.75, hash11(seed + 5.0)));
+  vec3 lamp = vec3(0.5, -0.1, hi.z * 0.45);
+  float shade;
+  vec3 alb;
+  if (t == tf.z) {           // back wall
+    alb = wallC;
+    shade = 0.7 + 0.4 * (1.0 - clamp((hp.y + 0.18) / 1.73, 0.0, 1.0));
+    // furniture against the back wall: a dark band (sofa / desk / shelf)
+    float fx = hash11(seed + 3.0) * 1.2 - 0.2;
+    float furn = step(fx, hp.x) * step(hp.x, fx + 0.5 + 0.4 * hash11(seed + 4.0)) * step(1.0 + 0.2 * hash11(seed + 6.0), hp.y);
+    alb = mix(alb, vec3(0.18, 0.14, 0.12), furn * uDetail);
+    // a picture or a second lamp
+    float art = step(0.55, hash11(seed + 8.0)) * step(abs(hp.x - 0.7), 0.15) * step(abs(hp.y - 0.45), 0.12);
+    alb = mix(alb, vec3(0.5, 0.35, 0.3), art * uDetail * 0.8);
+  } else if (t == tf.y) {
+    if (d.y < 0.0) {         // ceiling: the light itself
+      alb = vec3(1.0);
+      float ld = length((hp - lamp).xz);
+      shade = 0.6 + 1.6 * exp(-ld * ld * 2.5);
+    } else {                 // floor
+      alb = mix(vec3(0.45, 0.3, 0.2), vec3(0.4, 0.4, 0.42), hash11(seed + 9.0));
+      shade = 0.35;
+    }
+  } else {                   // side walls
+    alb = wallC * 0.9;
+    shade = 0.45 + 0.25 * (1.0 - clamp(hp.z / hi.z, 0.0, 1.0));
+  }
+  vec3 c = light * alb * shade;
+  // curtains and blinds (drawn on the glass plane, lit from behind)
+  float r = hash11(seed + 11.0);
+  if (r < 0.22) {
+    float cw = 0.25 + 0.35 * hash11(seed + 12.0);
+    float side = r < 0.11 ? uv.x : 1.0 - uv.x;
+    float folds = 0.85 + 0.15 * sin(uv.x * 14.0 + seed) * uDetail;
+    vec3 fabric = mix(vec3(0.95, 0.75, 0.55), vec3(0.85, 0.85, 0.9), hash11(seed + 13.0));
+    c = mix(c, light * fabric * 0.5 * folds, cover(side * vRect.z, -1.0, cw * vRect.z));
+  } else if (r > 0.86) {
+    float bh = 0.3 + 0.5 * hash11(seed + 14.0);
+    float slat = mix(0.55, 0.5 + 0.12 * step(0.5, fract(uv.y * paneH / 2.2)), uDetail);
+    c = mix(c, light * slat * 0.55, cover(uv.y * vRect.w, -1.0, bh * vRect.w));
+  }
+  return c;
+}
+
+void main(){
+  vec2 p = vPx;
+  float fr = vC.x;                         // frame width around the pane
+  vec4 pane = vec4(vRect.xy + fr, vRect.zw - 2.0 * fr);
+  float inPane = cover(p.x, pane.x, pane.x + pane.z) * cover(p.y, pane.y, pane.y + pane.w);
+  vec2 uv = (p - pane.xy) / pane.zw;
+  float kind = vB.x, seed = vB.y, display = vB.z, mat = vB.w;
+  vec3 light = vA.rgb * vA.a;
+  vec3 emit = vec3(0.0);
+  if (kind > 1.5) {
+    // A letter pane: an even, hot field with a slightly hotter core.
+    vec2 q = abs(uv - 0.5) * 2.0;
+    float core = 1.0 - 0.12 * max(q.x, q.y) * max(q.x, q.y);
+    emit = light * core;
+  } else if (kind > 0.5) {
+    float detail = uDetail * smoothstep(3.0, 12.0, pane.w);
+    emit = room(clamp(uv, 0.0, 1.0), p, seed, light, pane.w) ;
+    // small panes cannot show a room: keep its ceiling light and depth cue
+    vec3 flat_ = light * (0.62 + 0.38 * (1.0 - uv.y));
+    emit = mix(flat_, emit, detail);
+  }
+  if (uMode == 1) {
+    oColor = vec4(emit * inPane, 1.0);
+    return;
+  }
+  vec3 irr = texture(uIrr, uvOf(p)).rgb;
+  vec3 col;
+  if (kind > 0.5) {
+    col = emit;
+  } else {
+    // Dark glass: a faint, floor-varying reflection of the sky; a few rooms
+    // glow dimly from deep inside (a hallway, a screen).
+    float v = hash11(seed + 21.0);
+    vec3 refl = skyAt(uHorizon - (p.y - vRect.y) * 0.2 - uRes.y * (0.04 + 0.08 * v));
+    col = refl * (display > 0.5 ? 0.04 : 0.08) + irr * (display > 0.5 ? 0.012 : 0.04);
+    if (display < 0.5 && v > 0.93) col += vec3(0.25, 0.35, 0.6) * 0.035 * (0.7 + 0.3 * sin(uTime * 3.0 + seed));
+  }
+  // The frame: mullions on glass, a recessed reveal in stone. It catches
+  // the light of its own pane and of the letters around it.
+  vec3 frameAlb = mat < 0.5 ? vec3(0.06, 0.065, 0.075) : vec3(0.035, 0.03, 0.03);
+  float lit = kind > 0.5 ? 1.0 : 0.0;
+  // On the message towers the mullions stay dark: each letter is a field
+  // of separate panes, and the gaps are what keeps it legible.
+  float spillK = display > 0.5 ? 0.9 : 3.0;
+  vec3 frameC = frameAlb * (irr * uSpill * spillK + uSkyHorizon * 0.3) + light * lit * (kind > 1.5 ? 0.012 : 0.05);
+  // lintel shadow above a stone window, a lit sill below
+  if (mat > 0.5) {
+    float above = cover(p.y, vRect.y, pane.y);
+    float sill = cover(p.y, pane.y + pane.w, vRect.y + vRect.w);
+    frameC *= 1.0 - 0.6 * above;
+    frameC += light * lit * 0.12 * sill;
+  }
+  col = mix(frameC, col, inPane);
+  col = mix(col, skyAt(p.y), vC.y * uFog);
+  oColor = vec4(col, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- point lights
+// vRect: quad; vA: centre x, y, radius x, radius y; vB: rgb × energy, shape.
+export const LIGHT_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vRect, vA, vB, vC, vD, vE;
+out vec4 oColor;
+void main(){
+  if (vB.w > 0.5) {
+    // a beam in the air: from vA.xy, signed length vA.z, end half-width vA.w
+    vec2 d = vPx - vA.xy;
+    float L = abs(vA.z), along = d.x * sign(vA.z);
+    float hw = 1.0 + vA.w * clamp(along / L, 0.0, 1.0);
+    float across = d.y + along * 0.012;
+    float e = step(0.0, along) * exp(-across * across / (hw * hw)) * exp(-along / (L * 0.7)) * (1.0 - smoothstep(0.75 * L, L, along));
+    oColor = vec4(vB.rgb * e, 0.0);
+    return;
+  }
+  vec2 d = (vPx - vA.xy) / vA.zw;
+  float e = exp(-dot(d, d) * 2.0);
+  oColor = vec4(vB.rgb * e, 0.0);
+}
+`;
+
+// ---------------------------------------------------------------- water
+export const WATER_FS = COMMON + /* glsl */ `
+in vec2 vUv;
+out vec4 oColor;
+uniform sampler2D uScene;
+uniform vec3 uWaterTop, uWaterBottom;
+uniform float uSquash, uReflect, uRough;
+uniform vec4 uQuay;   // top y, rail y, post pitch, 0
+uniform sampler2D uLampRow;  // street lamps and traffic, emission along x
+uniform float uLampDot;
+
+vec3 scene(vec2 p){ return texture(uScene, uvOf(p)).rgb; }
+
+// Water as a stack of thin ripple bands (thinner toward the horizon, by
+// perspective). Each band shifts the mirror image sideways a little and
+// each band's facets are tilted at random, so they reflect the scene from
+// different heights. A small light is therefore caught only by some bands:
+// it becomes a long, broken column of dashes, as in night photographs of
+// harbours. Near the shore the tilts are small and the mirror stays sharp.
+float bandIndex(float d, float z){
+  float bh = uRes.y * (0.0014 + 0.009 * z * z + 0.003 * z);
+  return floor((d + uTime * uRes.y * 0.003 * (0.4 + z)) / bh);
+}
+
+void main(){
+  vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
+  if (p.y < uHorizon) { oColor = vec4(scene(p), 1.0); return; }
+  float d = p.y - uHorizon;
+  float z = clamp(d / (uRes.y - uHorizon), 0.0, 1.0);
+  vec3 base = mix(uWaterTop, uWaterBottom, smoothstep(0.0, 1.0, z));
+  float bi = bandIndex(d, z);
+  // sideways tear of this band, varying slowly along it
+  float wob = p.x / (uRes.y * (0.05 + 0.3 * z));
+  float jag = hash21(vec2(bi * 0.37, 7.7)) - 0.5;      // each band its own small jolt
+  float tear = ((vnoise(vec2(wob, bi * 0.23 + 3.1)) - 0.5) * 0.7 + jag * 0.5) * uRes.y * (0.002 + 0.016 * z) * uRough;
+  // how far the facets of this band look up or down (in reflected px)
+  float spread = uRes.y * (0.004 + 0.1 * z * (0.6 + 0.4 * z)) * uRough;
+  vec3 acc = vec3(0.0);
+  const int K = 8;
+  for (int i = 0; i < K; i++) {
+    float tilt = hash21(vec2(bi * 1.37 + float(i) * 11.3, floor(wob * 3.0 + float(i) * 0.41))) * 2.0 - 1.0;
+    tilt *= abs(tilt);                                  // most facets are nearly flat
+    float ry = uHorizon - d / uSquash + tilt * spread;
+    acc += scene(vec2(p.x + tear, min(ry, uHorizon - 1.0)));
+  }
+  vec3 refl = acc / float(K);
+  float fres = mix(0.6, 0.14, pow(z, 0.55)) * uReflect;
+  vec3 col = base * 0.55 + refl * fres;
+  // Glitter: a street lamp is thousands of times brighter than a wall, so
+  // the few facets tilted toward it are enough to draw a long column under
+  // it. Each band either catches it or not (dashes); columns widen and
+  // fade with distance from the shore.
+  float gx = p.x + jag * uLampDot * (1.0 + 5.0 * z);   // columns stay vertical, jagged
+  float xr = gx / uRes.x;
+  float wcol = uLampDot * (0.4 + 3.0 * z) / uRes.x;
+  vec3 row = texture(uLampRow, vec2(xr, 0.5)).rgb * 0.4
+           + (texture(uLampRow, vec2(xr - wcol, 0.5)).rgb + texture(uLampRow, vec2(xr + wcol, 0.5)).rgb) * 0.3;
+  float cell = floor(gx / (uRes.y * 0.006 * (1.0 + 2.0 * z)));
+  float dash = mix(1.0, smoothstep(0.45, 0.85, hash21(vec2(bi * 0.91, cell))), smoothstep(0.0, uRes.y * 0.008, d));
+  float fall = exp(-d / (uRes.y * 0.05 * uRough));
+  col += row * dash * fall * 0.3 * uReflect;
+  // the near quay: a dark edge with a railing against the lit water
+  if (uQuay.x > 0.0) {
+    float q = step(uQuay.x, p.y);
+    float rail = cover(p.y, uQuay.y - 0.7, uQuay.y + 0.7);
+    float post = cover(fract(p.x / uQuay.z) * uQuay.z, 0.0, max(1.0, uRes.y * 0.002)) * step(uQuay.y, p.y);
+    float sil = max(q, max(rail, post) * step(p.y, uQuay.x + 1.0));
+    col = mix(col, vec3(0.002, 0.003, 0.006) + uStreet * 0.004, sil);
+  }
+  oColor = vec4(col, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- bloom
+export const DOWN_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 oColor;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;       // source texel size
+uniform float uThreshold;  // < 0: no threshold
+float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+void main(){
+  vec2 t = uTexel;
+  vec3 a = texture(uSrc, vUv + t * vec2(-2, -2)).rgb, b = texture(uSrc, vUv + t * vec2(0, -2)).rgb, c = texture(uSrc, vUv + t * vec2(2, -2)).rgb;
+  vec3 d = texture(uSrc, vUv + t * vec2(-2, 0)).rgb, e = texture(uSrc, vUv).rgb, f = texture(uSrc, vUv + t * vec2(2, 0)).rgb;
+  vec3 g = texture(uSrc, vUv + t * vec2(-2, 2)).rgb, h = texture(uSrc, vUv + t * vec2(0, 2)).rgb, i = texture(uSrc, vUv + t * vec2(2, 2)).rgb;
+  vec3 j = texture(uSrc, vUv + t * vec2(-1, -1)).rgb, k = texture(uSrc, vUv + t * vec2(1, -1)).rgb;
+  vec3 l = texture(uSrc, vUv + t * vec2(-1, 1)).rgb, m = texture(uSrc, vUv + t * vec2(1, 1)).rgb;
+  vec3 s;
+  if (uThreshold >= 0.0) {
+    // Karis average of the five 13-tap groups: one blazing texel cannot
+    // flicker the whole bloom.
+    vec3 g0 = (j + k + l + m) * 0.25, g1 = (a + b + d + e) * 0.25, g2 = (b + c + e + f) * 0.25;
+    vec3 g3 = (d + e + g + h) * 0.25, g4 = (e + f + h + i) * 0.25;
+    float w0 = 0.5 / (1.0 + luma(g0)), w1 = 0.125 / (1.0 + luma(g1)), w2 = 0.125 / (1.0 + luma(g2));
+    float w3 = 0.125 / (1.0 + luma(g3)), w4 = 0.125 / (1.0 + luma(g4));
+    s = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);
+    float br = max(s.r, max(s.g, s.b));
+    float knee = uThreshold * 0.6;
+    float soft = clamp(br - uThreshold + knee, 0.0, 2.0 * knee);
+    soft = soft * soft / (4.0 * knee + 1e-4);
+    s *= max(soft, br - uThreshold) / max(br, 1e-4);
+  } else {
+    s = (j + k + l + m) * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + e * 0.125;
+  }
+  oColor = vec4(s, 1.0);
+}
+`;
+
+export const UP_FS = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 oColor;
+uniform sampler2D uSrc;    // the smaller level
+uniform sampler2D uBase;   // this level's downsample
+uniform vec2 uTexel;
+uniform float uMix;
+uniform float uBaseK;
+void main(){
+  vec2 t = uTexel;
+  vec3 s = texture(uSrc, vUv + t * vec2(-1, -1)).rgb + texture(uSrc, vUv + t * vec2(1, -1)).rgb
+         + texture(uSrc, vUv + t * vec2(-1, 1)).rgb + texture(uSrc, vUv + t * vec2(1, 1)).rgb
+         + 2.0 * (texture(uSrc, vUv + t * vec2(0, -1)).rgb + texture(uSrc, vUv + t * vec2(0, 1)).rgb
+                + texture(uSrc, vUv + t * vec2(-1, 0)).rgb + texture(uSrc, vUv + t * vec2(1, 0)).rgb)
+         + 4.0 * texture(uSrc, vUv).rgb;
+  oColor = vec4(texture(uBase, vUv).rgb * uBaseK + s / 16.0 * uMix, 1.0);
+}
+`;
+
+// ---------------------------------------------------------------- final
+export const FINAL_FS = COMMON + /* glsl */ `
+in vec2 vUv;
+out vec4 oColor;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uExposure, uBloomK, uVignette, uGrain;
+uniform vec3 uShadowTint;
+float shoulder(float x){ const float k = 0.6; return x <= k ? x : k + (1.0 - k) * (1.0 - exp(-(x - k) / (1.0 - k))); }
+vec3 toSrgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main(){
+  vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
+  vec3 c = texture(uScene, vUv).rgb;
+  vec3 b = texture(uBloom, vUv).rgb;
+  c = (c + b * uBloomK) * uExposure;
+  // Tone map: a linear toe (dark values are designed, not crushed) and a
+  // soft shoulder. Half hue-preserving (on luminance), half per channel
+  // (which burns very bright light toward white, like film).
+  float L = luma(c);
+  vec3 hp = c * (shoulder(L) / max(L, 1e-5));
+  vec3 pc = vec3(shoulder(c.r), shoulder(c.g), shoulder(c.b));
+  c = mix(hp, pc, 0.55);
+  c = min(c, vec3(1.0));
+  // Grade: deep shadows lean toward the sky's hue.
+  float s = 1.0 - smoothstep(0.0, 0.06, luma(c));
+  c = mix(c, luma(c) * uShadowTint, s * 0.35);
+  // Vignette (in linear light, gentle).
+  vec2 q = vUv - 0.5; q.x *= uRes.x / uRes.y;
+  c *= 1.0 - uVignette * 0.55 * smoothstep(0.25, 1.1, dot(q, q) * 2.2);
+  vec3 o = toSrgb(clamp(c, 0.0, 1.0));
+  // Grain at native resolution (never stretched) + triangular dither.
+  float g = hash21(p + fract(uTime * 7.31) * 113.0) + hash21(p * 1.37 + 7.7) - 1.0;
+  o += g * (uGrain * 0.05 + 1.0 / 255.0);
+  oColor = vec4(o, 1.0);
+}
+`;
