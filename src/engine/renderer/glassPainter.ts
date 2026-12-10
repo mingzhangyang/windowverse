@@ -18,7 +18,7 @@ export interface GlassTones { top: string; bottom: string; side: string }
 
 /** The tower's reflected-sky ramp. Exported so roofs and the side face can
  *  match the shaft they crown. */
-export function glassTones(theme: Theme, profile: GlassProfile, idx: number): { stops: [number, RGB][]; tones: GlassTones } {
+export function glassTones(theme: Theme, profile: GlassProfile, idx: number, display = false): { stops: [number, RGB][]; tones: GlassTones } {
   const skyTop = hexToRgb(theme.sky.top) as RGB, skyUp = hexToRgb(theme.sky.upper) as RGB;
   const skyHz = hexToRgb(theme.sky.horizon) as RGB, haze = triplet(theme.haze.rgb);
   const coat = triplet(profile.coats[Math.floor(hash01(idx * 31 + 7) * profile.coats.length) % profile.coats.length]!);
@@ -32,7 +32,8 @@ export function glassTones(theme: Theme, profile: GlassProfile, idx: number): { 
     [1, mix(mix(mix(skyHz, skyUp, 0.55), coat, m * 0.6), haze, 0.12)],
   ];
   const shade = (c: RGB, k: number): RGB => [Math.round(c[0] * k), Math.round(c[1] * k), Math.round(c[2] * k)];
-  if (profile.value !== 1) for (const st of stops) st[1] = shade(st[1], profile.value);
+  const value = profile.value * (display ? profile.displayValue : 1);
+  if (value !== 1) for (const st of stops) st[1] = shade(st[1], value);
   return { stops, tones: { top: css(stops[0]![1]), bottom: css(stops[3]![1]), side: css(shade(stops[1]![1], 0.55)) } };
 }
 
@@ -52,7 +53,7 @@ export function paintGlassBody(s: CanvasRenderingContext2D, theme: Theme, profil
   const { x, top, w, horizon, pitchY, idx, display } = a;
   const h = horizon - top;
   if (w <= 0 || h <= 0) return;
-  const { stops } = glassTones(theme, profile, idx);
+  const { stops } = glassTones(theme, profile, idx, display);
   const g = s.createLinearGradient(0, top, 0, horizon);
   for (const [o, c] of stops) g.addColorStop(o, css(c));
   s.fillStyle = g;
@@ -151,8 +152,9 @@ export function paintGlassPane(s: CanvasRenderingContext2D, profile: GlassProfil
  *  at each floor, and a cool rim on the lit corner. `cols`/`rows` are the
  *  snapped pane spans of the tower. */
 export function paintGlassFrame(s: CanvasRenderingContext2D, profile: GlassProfile, x: number, top: number, w: number, h: number,
-  cols: [number, number][], rows: [number, number][], line: number, lightRight: boolean): void {
-  s.fillStyle = `rgba(${profile.frameRgb},${profile.frameAlpha})`;
+  cols: [number, number][], rows: [number, number][], line: number, lightRight: boolean, display = false): void {
+  const frame = profile.frameAlpha * (display ? profile.displayFrame : 1);
+  s.fillStyle = `rgba(${profile.frameRgb},${frame})`;
   for (let i = 1; i < cols.length; i++) {
     const [px, pw] = cols[i - 1]!, [nx] = cols[i]!;
     const gap = nx - (px + pw);

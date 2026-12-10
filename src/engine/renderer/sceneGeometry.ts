@@ -22,6 +22,8 @@ export interface ScreenWin {
   /** U12 aerial perspective: ambient light on far towers is seen through
    *  air (1 = display towers, untouched). */
   fade: number;
+  /** U19a: a room on a mid-ground tower (not a message tower). */
+  room?: boolean;
 }
 export interface SceneGeom {
   scaleX: number;
@@ -76,6 +78,7 @@ export function computeSceneGeometry(city: City, W: number, H: number, theme: Th
           w: Math.max(1, snapX ? Math.round(w) : w),
           h: Math.max(1, snapY ? Math.round(h) : h),
           fade,
+          room: !b.isDisplay,
         });
       }
     }

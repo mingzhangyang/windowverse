@@ -19,7 +19,8 @@ export function paintDecoRoof(ctx: CanvasRenderingContext2D, x: number, top: num
   const g = ctx.createLinearGradient(x, y, x, top);
   g.addColorStop(0, wallTop);
   g.addColorStop(1, wallBottom);
-  for (const [half, a, b] of tiers) {
+  for (let t = 0; t < tiers.length; t++) {
+    const [half, a, b] = tiers[t]!;
     const tw = half * w * 2, left = cx - half * w, yy = y + a * rise, h = (b - a) * rise;
     ctx.fillStyle = g;
     ctx.fillRect(left, yy, tw, h);
@@ -28,6 +29,21 @@ export function paintDecoRoof(ctx: CanvasRenderingContext2D, x: number, top: num
     ctx.fillStyle = "rgba(0,0,0,0.17)";
     ctx.fillRect(left, yy, tw * 0.11, h);
     ctx.fillRect(left + tw * 0.89, yy, tw * 0.11, h);
+    // U19a: lit lancet slits, so each tier glows from within like a
+    // floodlit Deco lantern. Inside the tier, clear of its shaded flanks.
+    const slitW = Math.max(0.8, tw * 0.035), slitH = h * 0.56;
+    const n = Math.min(9, Math.floor((tw * 0.72) / Math.max(slitW * 3.2, sy * 4.5)));
+    // The broad base tier carries the sunburst instead.
+    if (t > 0 && n >= 1 && slitH >= 1.2) {
+      const span = tw * 0.66, step = n > 1 ? span / (n - 1) : 0;
+      for (let i = 0; i < n; i++) {
+        const sx0 = n > 1 ? cx - span / 2 + i * step : cx;
+        ctx.fillStyle = "rgba(255,206,128,0.5)";
+        ctx.fillRect(sx0 - slitW / 2, yy + h * 0.24, slitW, slitH);
+        ctx.fillStyle = "rgba(255,236,190,0.35)";
+        ctx.fillRect(sx0 - slitW / 2, yy + h * 0.24, slitW, Math.max(0.6, slitH * 0.3));
+      }
+    }
   }
   // A restrained, angular sunburst panel sits inside the broad base tier.
   const [half, a, b] = tiers[0]!;

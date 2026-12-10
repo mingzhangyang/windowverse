@@ -34,6 +34,7 @@ import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
 export { airRgb } from "./architecturePainter";
 import { planForeground, type ForegroundPlan } from "./foreground";
+import { planNightLife, nightLifeKey, drawStreetLife, drawStreetStreaks, paintLampStrip, type NightLifePlan, type LampStrip } from "./nightLife";
 import { repaintBand } from "./painterly";
 import { STARRY_THEME, planStarrySky, paintStarrySky, paintStarryHills, paintStarryWater, drawStarPulse, planCypress, paintCypress, type StarrySky } from "./starryNight";
 import { PAINTED_THEME, paintBrushSky, paintCobbles, planPaintedTrees, paintPaintedTrees, paintedTreeBounds, paintCafe, drawFallingLeaves } from "./paintedNight";
@@ -78,6 +79,10 @@ export interface BustleOpts {
   /** U18d: window columns per office suite (3 classic panes; more on finer panes) */
   suiteCols?: number;
 }
+/** U19a: mean level of an after-hours room, × the ambient scale. Lit
+ *  ambient windows average ~0.48 × scale (base 0.3–0.75 × breathing), so the
+ *  extra rooms keep the ambient mean — and the letter's ≥3× lead — intact. */
+export const AFTER_HOURS_MEAN = 0.48;
 /** Soft switch width: a lamp takes ~1/14 of the hush to go dark, not one frame. */
 const BUSTLE_SOFT = 0.07;
 /** Share of office floors (× occupancy) lit end to end, like a working floor. */
@@ -150,10 +155,18 @@ export function computeFrame(
   mapped: MapResult,
   intensity: number,
   timeMs = 0,
-  opts: { ambientScale?: number; textColor?: string; ambientPalette?: readonly string[]; bustle?: BustleOpts } = {},
+  opts: {
+    ambientScale?: number; textColor?: string; ambientPalette?: readonly string[]; bustle?: BustleOpts;
+    /** U19a "the city keeps living": after-hours suites that stay lit on the
+     *  mid-ground towers (never on the message towers) through the letter.
+     *  Same seeded suites as the bustle, at a lower `level`, so the prologue
+     *  dims into them instead of switching the skyline off. */
+    cityLights?: BustleOpts;
+  } = {},
 ): FrameResult {
   const ambientScale = opts.ambientScale ?? 0.55;
   const textColor = opts.textColor ?? "#ffe9b0";
+  const cityLights = opts.cityLights && opts.cityLights.level > 0 && opts.cityLights.brightness > 0 ? opts.cityLights : null;
   const lit = new Map<string, FrameWindow>();
   let maxText = 0;
   for (const p of mapped.placements) {
@@ -188,6 +201,19 @@ export function computeFrame(
           v = Math.max(v, v + (level - v) * w);
         }
       }
+      if (cityLights && !b.isDisplay) {
+        // The after-hours suites are a subset of the bustle's (same seeded
+        // thresholds, lower level): a lit room dims, it never changes hue.
+        const w = bustleWeight(bi, win.row, win.col, win.baseBrightness > 0, cityLights, office);
+        if (w > 0) {
+          const cool = win.baseBrightness <= 0 ? bustleCool(bi, win.row, office, cityLights) : null;
+          const level = bustleBrightness(bi, win.row, win.col, cityLights) * w;
+          if (level > v) {
+            v = level;
+            if (cool) bustleColor = cool;
+          }
+        }
+      }
       if (v > 0.01) {
         // Theme ambient palette (§9): remap the city's seeded ambient color
         // through the theme palette by its index in AMBIENT_COLORS.
@@ -212,6 +238,33 @@ export function computeFrame(
     maxAmbientBrightness: maxAmbient,
     ...(bustle ? { bustle: bustle.level } : {}),
   };
+}
+
+/** U19a · lit rooms read as light. A hushed city drew its ambient panes at
+ *  alpha ≈ 0.07 — below what the eye picks out — so the skyline went dead
+ *  behind the letter. Rooms on mid-ground towers below `ROOM_KNEE` follow a
+ *  perceptual tone curve (a dim room is still a visible room); at and above
+ *  the knee, and everywhere on the message towers, the pane draws exactly
+ *  as before. The FrameResult brightness (and the letter's ≥3× lead) is
+ *  untouched: this only maps a level to screen alpha. */
+export const ROOM_KNEE = 0.7;
+const ROOM_GAMMA = 0.42;
+export function ambientPaneAlpha(brightness: number, fade: number, room: boolean | undefined): number {
+  const b = Math.max(0, brightness);
+  const v = room && b < ROOM_KNEE ? ROOM_KNEE * Math.pow(b / ROOM_KNEE, ROOM_GAMMA) : b;
+  return Math.min(1, v * 0.75 * fade);
+}
+/** A room's ceiling light: the pane colour lifted toward warm white. */
+const ceilingColors = new Map<string, string>();
+function ceilingColor(color: string): string {
+  let c = ceilingColors.get(color);
+  if (!c) {
+    if (ceilingColors.size > 64) ceilingColors.clear();
+    const [r, g, b] = hexToRgb(color.startsWith("#") ? color : "#ffd9a0");
+    c = `rgb(${Math.round(r + (255 - r) * 0.55)},${Math.round(g + (250 - g) * 0.55)},${Math.round(b + (238 - b) * 0.55)})`;
+    ceilingColors.set(color, c);
+  }
+  return c;
 }
 
 // U8 glow levels. The reflection keeps the calibrated 0.55 : 0.85 ratio of
@@ -362,6 +415,11 @@ function sameCityStructure(a: City, b: City): boolean {
         win.width === other.width && win.height === other.height;
     });
   });
+}
+
+/** "r,g,b" → "#rrggbb" (the glow-sprite cache is keyed by hex colour). */
+function rgbHex(rgb: string): string {
+  return "#" + rgb.split(",").map((v) => Math.max(0, Math.min(255, Number(v) | 0)).toString(16).padStart(2, "0")).join("");
 }
 
 /** Give very light neutral text a little compositing headroom. The same
@@ -752,9 +810,15 @@ export class CanvasRenderer {
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
     // U18a: a busy city lights its own sky — a warm dome behind the skyline.
-    if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, frame.bustle);
+    // U19a: and it never goes fully dark. The far city keeps a share of its
+    // rooms and its sky glow through the letter (ART_DIRECTION.nightLife).
+    const life = ART_DIRECTION[theme.id].nightLife;
+    const bustleLevel = frame.bustle && frame.bustle > 0.005 ? frame.bustle : 0;
+    const skyGlow = Math.max(bustleLevel, life.skyGlow);
+    if (skyGlow > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, skyGlow);
     // ...and the far city twinkles with thousands of rooms (static-cache space).
-    if (frame.bustle && frame.bustle > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, frame.bustle);
+    const distant = Math.max(bustleLevel, life.distant);
+    if (distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
@@ -781,6 +845,9 @@ export class CanvasRenderer {
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
+    // U19a: the far shore's lamps and traffic at the towers' feet.
+    const street = this.nightLifeFor(city, geom, theme, W, H);
+    drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);
     // Noir omits the legacy mast geometry and its corresponding beacon.
     // Neither Minimal Noir nor the two oil paintings carry modern masts.
     if (theme.id !== "minimal-noir" && theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) this.drawAviationLights(ctx, city, geom, timeMs, theme);
@@ -791,6 +858,14 @@ export class CanvasRenderer {
     // U14d water reflection: shared depth waves, actual cached structure,
     // and live lit map. Water and display retain the same camera transform.
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
+    // U19a: every far-shore lamp throws its own broken streak on the water.
+    if (quality < 2 && street.lamps.length && theme.water.reflectionAlpha > 0) {
+      const motion = waterMotion(theme, (city.seed % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
+      ctx.save();
+      this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
+      drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel));
+      ctx.restore();
+    }
     // Light pillars and sparkle ride over the reflection, but behind land.
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective);
@@ -856,6 +931,30 @@ export class CanvasRenderer {
     this.stats.framesDrawn++;
   }
 
+  /** U19a: the far-shore night-life plan, rebuilt only with the scene. */
+  private nightLifeCache: NightLifePlan | null = null;
+  private lampStrip: LampStrip | null = null;
+  nightLifeFor(city: City, geom: SceneGeom, theme: Theme, W: number, H: number): NightLifePlan {
+    let keep: { min: number; max: number } | null = null;
+    for (const b of city.buildings) {
+      if (!b.isDisplay) continue;
+      const r = geom.buildingRects.get(b.id);
+      if (!r) continue;
+      keep = keep ? { min: Math.min(keep.min, r.x), max: Math.max(keep.max, r.x + r.w) } : { min: r.x, max: r.x + r.w };
+    }
+    const key = nightLifeKey(city.seed, W, H, geom.horizon, theme, keep);
+    if (!this.nightLifeCache || this.nightLifeCache.key !== key) {
+      this.nightLifeCache = planNightLife(city.seed, W, H, geom.horizon, theme, keep);
+      const sprites = new Map<string, CanvasLike>();
+      this.lampStrip = paintLampStrip(this.nightLifeCache, (rgb) => {
+        let sprite = sprites.get(rgb);
+        if (!sprite) { sprite = makeGlowSprite(48, rgbHex(rgb)); sprites.set(rgb, sprite); }
+        return sprite;
+      });
+    }
+    return this.nightLifeCache;
+  }
+
   /** U18a: each busy tower glows as a whole — one soft sprite per building,
    *  weighted by how much of its facade is lit, added under the windows. */
   private drawBustleGlow(ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme): void {
@@ -906,20 +1005,27 @@ export class CanvasRenderer {
   }
 
   /** U18a: the far city's carpet of lights, baked once per scene. */
-  private distantLightsCache: { key: string; canvas: CanvasLike } | null = null;
+  private distantLightsCache: { key: string; canvas: CanvasLike; y0: number } | null = null;
   private drawDistantLights(ctx: any, city: City, theme: Theme, W: number, H: number, horizon: number, level: number): void {
     const key = `${city.seed}|${theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
     if (!this.distantLightsCache || this.distantLightsCache.key !== key) {
-      const canvas = createCanvas(W, H);
+      // U19a: the lights are drawn every frame now, not only in the
+      // prologue, so the cache holds just their band: distant towers rise at
+      // most 0.44 × horizon (paintDistantLights). An integer offset keeps the
+      // pixels identical to a full-frame cache at a third of the blit.
+      const y0 = Math.max(0, Math.floor(horizon * 0.56) - 2);
+      const y1 = Math.min(H, Math.ceil(horizon) + 2);
+      const canvas = createCanvas(W, Math.max(1, y1 - y0));
       const c: any = canvas.getContext("2d");
       if (!c) return;
+      c.translate(0, -y0);
       const art = ART_DIRECTION[theme.id];
       paintDistantLights(c, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art, city.seed);
-      this.distantLightsCache = { key, canvas };
+      this.distantLightsCache = { key, canvas, y0 };
     }
     ctx.save();
     ctx.globalAlpha = Math.min(1, level);
-    ctx.drawImage(this.distantLightsCache.canvas, 0, 0);
+    ctx.drawImage(this.distantLightsCache.canvas, 0, this.distantLightsCache.y0);
     ctx.restore();
   }
 
@@ -1060,9 +1166,29 @@ export class CanvasRenderer {
       } else {
         // Bustle lights may exceed brightness 1 (cool office floors reach
         // ~1.38); Canvas ignores alpha > 1 and would keep the previous pane's.
-        ctx.globalAlpha = Math.min(1, fw.brightness * 0.75 * g.fade);
+        const alpha = ambientPaneAlpha(fw.brightness, g.fade, g.room);
+        ctx.globalAlpha = alpha;
         fill(fw.color);
         ctx.fillRect(g.x, g.y, g.w, g.h);
+        // U19a: a lit room is not flat paint. Its ceiling light makes the
+        // head of the pane brighter, and some rooms show a drawn curtain or
+        // a blind half down. Only where a pane is big enough to show it.
+        if (quality === 0 && g.room && g.h >= 4 && g.w >= 3) {
+          const r = hash01(Math.round(g.x * 7.3) ^ Math.imul(Math.round(g.y * 3.1) + 1, 0x9e3779b1));
+          ctx.globalAlpha = alpha * 0.5;
+          fill(ceilingColor(fw.color));
+          ctx.fillRect(g.x, g.y, g.w, Math.max(1, Math.round(g.h * 0.36)));
+          if (r < 0.22) {
+            ctx.globalAlpha = Math.min(1, alpha * 0.55);
+            fill("#000000");
+            const cw = Math.max(1, Math.round(g.w * (0.3 + r)));
+            ctx.fillRect(r < 0.11 ? g.x : g.x + g.w - cw, g.y, cw, g.h);
+          } else if (r > 0.86) {
+            ctx.globalAlpha = Math.min(1, alpha * 0.5);
+            fill("#000000");
+            ctx.fillRect(g.x, g.y, g.w, Math.max(1, Math.round(g.h * (r - 0.62) * 1.6)));
+          }
+        }
       }
     }
     ctx.globalAlpha = 1;
@@ -1514,8 +1640,9 @@ export class CanvasRenderer {
       const extent = Math.max(rh, gs);
       if (!fw.isText) {
         paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
-          // Same air as the facade: keeps the ambient reflection-to-facade ratio.
-          ctx.globalAlpha = Math.min(1, fw.brightness * 0.45 * strength * g.fade);
+          // Same air (and tone) as the facade: keeps the ambient
+          // reflection-to-facade ratio at 0.6 × strength.
+          ctx.globalAlpha = Math.min(1, ambientPaneAlpha(fw.brightness, g.fade, g.room) * 0.6 * strength);
           ctx.fillStyle = fw.color;
           ctx.fillRect(baseX + dx, y, rw, rh);
         });

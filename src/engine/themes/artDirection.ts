@@ -29,6 +29,17 @@ export interface ArtDirection {
    *  occupancy ≈ extra share of facade windows lit (clustered by floor and
    *  suite); brightness = their level (0..1). Restrained themes keep less. */
   bustle: { occupancy: number; brightness: number; cool: string; coolShare: number };
+  /** U19a "the city keeps living": share (0..1) of the prologue's lit
+   *  suites that stay on, after hours, on the mid-ground towers through the
+   *  letter. Their mean brightness follows the hushed ambient windows, so
+   *  the letter keeps its ≥3× lead; only the number of lit rooms grows. */
+  afterHours: number;
+  /** U19a night life around the message, all decorative (never windows):
+   *  `distant` = the far city's carpet of lights and `skyGlow` = the light
+   *  dome it throws on the sky (fractions of the prologue level);
+   *  `street` = waterfront lamps, traffic and their water streaks (alpha);
+   *  `edge` = share of mid-ground towers with a lit LED corner or crown. */
+  nightLife: { distant: number; skyGlow: number; street: number; traffic: number; edge: number; edgeRgb: string; accentRgb: string };
   /** U8: warm light spilled on the wall around lit text (alpha at full). */
   wallSpill: number;
   /** U12 aerial perspective: peak haze over the farthest mid-ground tower
@@ -48,6 +59,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "177,177,172", waterDetail: 0.64, weatherRgb: "164,184,211", shoreLight: 0.48,
     hush: 0.5, wallSpill: 0.17,
     bustle: { occupancy: 0.46, brightness: 0.9, cool: "#eef3ff", coolShare: 0.45 },
+    afterHours: 0.5, nightLife: { distant: 0.62, skyGlow: 0.45, street: 0.9, traffic: 0.8, edge: 0.34, edgeRgb: "255,214,150", accentRgb: "255,190,110" },
     atmosphere: 0.15, grain: 1,
   },
   "neon-future": {
@@ -57,6 +69,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "132,163,193", waterDetail: 0.82, weatherRgb: "163,185,216", shoreLight: 0.38,
     hush: 0.58, wallSpill: 0.16,
     bustle: { occupancy: 0.5, brightness: 0.92, cool: "#c9f4ff", coolShare: 0.6 },
+    afterHours: 0.55, nightLife: { distant: 0.7, skyGlow: 0.55, street: 0.85, traffic: 0.9, edge: 0.5, edgeRgb: "120,230,255", accentRgb: "236,120,220" },
     atmosphere: 0.16, grain: 0.85,
   },
   "moonlit-city": {
@@ -66,6 +79,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "165,186,208", waterDetail: 0.43, weatherRgb: "190,207,225", shoreLight: 0.23,
     hush: 0.5, wallSpill: 0.13,
     bustle: { occupancy: 0.34, brightness: 0.8, cool: "#e4edff", coolShare: 0.55 },
+    afterHours: 0.38, nightLife: { distant: 0.5, skyGlow: 0.32, street: 0.7, traffic: 0.5, edge: 0.24, edgeRgb: "214,228,255", accentRgb: "190,210,240" },
     atmosphere: 0.17, grain: 1,
   },
   "winter-letter": {
@@ -75,6 +89,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "177,190,204", waterDetail: 0.38, weatherRgb: "216,222,231", shoreLight: 0.43,
     hush: 0.55, wallSpill: 0.18,
     bustle: { occupancy: 0.48, brightness: 0.88, cool: "#fff0da", coolShare: 0.15 },
+    afterHours: 0.5, nightLife: { distant: 0.58, skyGlow: 0.4, street: 0.85, traffic: 0.55, edge: 0.12, edgeRgb: "255,214,160", accentRgb: "255,196,130" },
     atmosphere: 0.19, grain: 0.9,
   },
   "harbor-lights": {
@@ -84,6 +99,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "142,190,183", waterDetail: 1, weatherRgb: "163,194,197", shoreLight: 0.58,
     hush: 0.6, wallSpill: 0.16,
     bustle: { occupancy: 0.42, brightness: 0.88, cool: "#e8f4ff", coolShare: 0.4 },
+    afterHours: 0.48, nightLife: { distant: 0.62, skyGlow: 0.45, street: 1, traffic: 0.7, edge: 0.26, edgeRgb: "170,240,225", accentRgb: "255,206,140" },
     atmosphere: 0.16, grain: 1,
   },
   "minimal-noir": {
@@ -93,6 +109,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "146,146,146", waterDetail: 0.13, weatherRgb: "177,177,177", shoreLight: 0.12,
     hush: 0.45, wallSpill: 0.14,
     bustle: { occupancy: 0.12, brightness: 0.72, cool: "#f0f0f0", coolShare: 0.5 },
+    afterHours: 0.2, nightLife: { distant: 0.18, skyGlow: 0, street: 0.35, traffic: 0, edge: 0, edgeRgb: "200,200,200", accentRgb: "200,200,200" },
     atmosphere: 0.06, grain: 0,
   },
   "painted-night": {
@@ -102,6 +119,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "160,206,204", waterDetail: 0.86, weatherRgb: "184,220,222", shoreLight: 0.66,
     hush: 0.55, wallSpill: 0.15,
     bustle: { occupancy: 0.42, brightness: 0.84, cool: "#ffd98a", coolShare: 0 },
+    afterHours: 0.45, nightLife: { distant: 0.45, skyGlow: 0.3, street: 0.8, traffic: 0, edge: 0, edgeRgb: "255,200,120", accentRgb: "255,190,100" },
     atmosphere: 0.14, grain: 1.15,
   },
   "starry-night": {
@@ -111,6 +129,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     waterRgb: "150,180,226", waterDetail: 0.9, weatherRgb: "170,196,230", shoreLight: 0.6,
     hush: 0.55, wallSpill: 0.16,
     bustle: { occupancy: 0.42, brightness: 0.84, cool: "#ffd98a", coolShare: 0 },
+    afterHours: 0.42, nightLife: { distant: 0.42, skyGlow: 0.25, street: 0.75, traffic: 0, edge: 0, edgeRgb: "255,220,120", accentRgb: "255,210,100" },
     atmosphere: 0.12, grain: 1.1,
   },
 };

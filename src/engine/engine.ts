@@ -55,6 +55,7 @@ import { computeAnimatedFrame } from "./animation/animator";
 import { MAX_PLAYBACK_SPEED, safeHoldEffect, sanitizeForReducedMotion, type AnimationTriple } from "./animation/effects";
 import { getPreset } from "./animation/presets";
 import {
+  AFTER_HOURS_MEAN,
   CanvasRenderer,
   QualityScaler,
   type FrameResult,
@@ -520,11 +521,23 @@ export class CityLightEngineImpl implements CityLightEngine {
       coolShare: art.coolShare,
       suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
     } : undefined;
+    // U19a: the mid-ground keeps some rooms lit through the letter — the
+    // prologue's own suites (same occupancy and thresholds), at the mean
+    // level of the (hushed) ambient windows, so the letter's lead holds.
+    const afterHours = ART_DIRECTION[this.theme.id].afterHours;
+    const cityLights = afterHours > 0 ? {
+      level: afterHours * Math.min(1, 0.5 + 1.4 * cfg.lighting.ambient),
+      occupancy: art.occupancy * (0.75 + 0.7 * cfg.lighting.ambient),
+      brightness: ambientScale * AFTER_HOURS_MEAN,
+      cool: art.cool,
+      coolShare: art.coolShare,
+      suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
+    } : undefined;
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {
         map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,
         triple: unit?.triple ?? resolveTriple(cfg), seed: cfg.seed, reducedMotion: reduced,
-        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette, bustle,
+        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette, bustle, cityLights,
       });
 
     if (!unit || at.phase === "done") {
@@ -580,6 +593,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       ambientScale,
       textColor: this.textColor,
       ambientPalette: this.theme.ambientPalette,
+      cityLights,
     });
     // lighting.brightness scales text output on top of the animated frame
     if (cfg.lighting.brightness !== 1) {
