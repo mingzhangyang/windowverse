@@ -41,7 +41,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
-import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
+import { ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate } from "./app/recorder";
 import { setWebmDuration } from "./app/webmDuration";
 import {
   type PlaybackMode,
@@ -940,9 +940,12 @@ async function startRecording(): Promise<void> {
   let startedAt = 0;
   let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
   const session = new ShowRecorder({
-    getStream: () => (canvas as any).captureStream(30),
+    getStream: () => (canvas as any).captureStream(RECORD_FPS),
     createRecorder: (stream, mimeType) =>
-      new (globalThis as any).MediaRecorder(stream, mimeType ? { mimeType } : undefined),
+      new (globalThis as any).MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: recordingBitrate(canvas.width, canvas.height),
+      }),
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
     onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;

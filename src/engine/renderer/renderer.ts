@@ -239,13 +239,21 @@ export function reflectionShimmer(x: number, y: number, timeMs: number, seedPhas
  *  sheds per-frame effects (glow, reflection, particles, post) but does
  *  not shrink this backing store, so the larger store's fill cost stays
  *  on slow devices; confirm frame rates on real high-DPR hardware. */
-export const MAX_CANVAS_PIXELS = 4_147_200;
+export const MAX_CANVAS_PIXELS = 14_745_600;
+/** Art first (U18c): the stage renders at the device's own density up to
+ *  3× (phones) and up to a 5K-class backing store (5120×2880) for
+ *  fullscreen on large high-DPR displays. It was 2× and 4.1 MP. Every
+ *  canvas, the supersampled caches included, stays under iOS Safari's
+ *  per-canvas area limit (`CANVAS_AREA_LIMIT`). */
+export const STAGE_DPR_CAP = 3;
+/** iOS Safari refuses canvases larger than 4096×4096 (16,777,216 px). */
+export const CANVAS_AREA_LIMIT = 16_000_000;
 
 export function fitCanvasSize(
   cssWidth: number,
   cssHeight: number,
   devicePixelRatio = 1,
-  dprCap = 2,
+  dprCap = STAGE_DPR_CAP,
   maxPixels = MAX_CANVAS_PIXELS,
 ): { width: number; height: number; scale: number } {
   let scale = Math.min(Math.max(1, devicePixelRatio), dprCap);
@@ -276,20 +284,22 @@ export class QualityScaler {
   private fastStreak = 0;
   update(frameMs: number): 0 | 1 | 2 {
     this.ema = this.ema * 0.9 + frameMs * 0.1;
-    if (this.ema > 22) {
+    // Art first: shed effects only when frames are really slow (< ~30 fps,
+    // sustained); climb back as soon as there is comfortable headroom.
+    if (this.ema > 34) {
       this.slowStreak++;
       this.fastStreak = 0;
-    } else if (this.ema < 10) {
+    } else if (this.ema < 18) {
       this.fastStreak++;
       this.slowStreak = 0;
     } else {
       this.slowStreak = 0;
       this.fastStreak = 0;
     }
-    if (this.slowStreak >= 20 && this.level < 2) {
+    if (this.slowStreak >= 45 && this.level < 2) {
       this.level = (this.level + 1) as 0 | 1 | 2;
       this.slowStreak = 0;
-    } else if (this.fastStreak >= 120 && this.level > 0) {
+    } else if (this.fastStreak >= 60 && this.level > 0) {
       this.level = (this.level - 1) as 0 | 1 | 2;
       this.fastStreak = 0;
     }
@@ -322,10 +332,10 @@ export function staticCacheKey(seed: number, w: number, h: number, theme: string
 /** Facade sharpness: the cached architecture is painted at up to 2× and
  *  scaled down by the camera each frame. A 1× cache under a 1.00–1.07
  *  camera zoom was resampled every frame and lost ~30% of its fine detail
- *  (pane edges, trim, hairlines). The budget bounds the cache: stages up to
- *  ~2.9 MP get 2×; larger ones scale down toward 1× (no supersample below
- *  1.25×). */
-export const STRUCTURE_SUPERSAMPLE_BUDGET = 11_600_000;
+ *  (pane edges, trim, hairlines). The budget (the per-canvas area limit)
+ *  bounds the cache: stages up to 4 MP get 2×; larger ones scale down
+ *  toward 1× (no supersample below 1.25×). */
+export const STRUCTURE_SUPERSAMPLE_BUDGET = CANVAS_AREA_LIMIT;
 export function structureSupersample(W: number, H: number): number {
   const k = Math.min(2, Math.sqrt(STRUCTURE_SUPERSAMPLE_BUDGET / Math.max(1, W * H)));
   return k >= 1.25 ? k : 1;

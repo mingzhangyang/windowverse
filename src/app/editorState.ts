@@ -319,7 +319,9 @@ export interface QualityEnv {
 export function initialQualityLevel(choice: QualityChoice, env: QualityEnv): 0 | 1 | 2 | null {
   const pinned = qualityLevel(choice);
   if (pinned !== null) return pinned;
-  return env.coarsePointer || env.smallScreen || env.saveData ? 1 : null;
+  // Art first (U18c): phones and small screens start at full quality; only
+  // an explicit save-data request starts one tier lower.
+  return env.saveData ? 1 : null;
 }
 
 /** Read the live environment for the heuristic (browser-only signals). */
