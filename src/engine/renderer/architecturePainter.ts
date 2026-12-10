@@ -111,9 +111,14 @@ export function airRgb(theme: Theme): [number, number, number] {
  * The caller owns the structure-layer cache and invalidation. */
 export class ArchitecturePainter {
   // -- Layers 3+4 structure: bodies, materials, roofs, unlit glass (§8.2) --
-  buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number, theme: Theme): CanvasLike {
-    const sc = createCanvas(W, H);
+  /** `supersample` k > 1 paints the same 1× scene into a k× canvas (every
+   *  coordinate, rounding and hairline stays in stage pixels), so the
+   *  camera can scale it down by drawing instead of blowing a 1× bitmap up. */
+  buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number, theme: Theme, supersample = 1): CanvasLike {
+    const k = supersample > 1 ? supersample : 1;
+    const sc = createCanvas(Math.round(W * k), Math.round(H * k));
     const s = sc.getContext("2d");
+    if (k !== 1 && typeof s?.scale === "function") s.scale(k, k);
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";

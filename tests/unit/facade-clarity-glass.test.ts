@@ -38,9 +38,11 @@ describe("facade clarity · night glass", () => {
       const r = new CanvasRenderer(createCanvas(W, H) as never);
       r.setScene(city, id);
       const s = r as unknown as { structureCache: ReturnType<typeof createCanvas>; geom: { horizon: number } };
-      const d = s.structureCache.getContext("2d").getImageData(0, 0, W, H).data;
+      // The cache may be supersampled: read it in its own pixels.
+      const cw = s.structureCache.width, ch = s.structureCache.height, k = cw / W;
+      const d = s.structureCache.getContext("2d").getImageData(0, 0, cw, ch).data;
       // the ground shadow line reaches one hairline below the horizon
-      expect(alphaBelow(d, W, H, Math.ceil(s.geom.horizon) + 2)).toBe(0);
+      expect(alphaBelow(d, cw, ch, Math.ceil((s.geom.horizon + 2) * k))).toBe(0);
       r.destroy?.();
     }
   });

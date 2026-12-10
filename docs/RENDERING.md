@@ -309,3 +309,29 @@ A pass over every theme's crowns, all inside the cached structure layer (no per-
 3. **Side faces.** Every crown casts a receding side in the body's side-face tone: its silhouette (from its own paint routine, via a small scratch canvas) is swept one copy per pixel of depth, so pointed roofs keep a single apex.
 4. **Simpler Neon Future crowns.** A single-pitch blade, two flat stepped tiers instead of the notched split crown, and a thin flat sky deck instead of a hammerhead; decorative crowns rise at most 24 units, finished with a thin cyan lip.
 5. **Firework clearance.** `roofEnvelope` counts stepped and crowned roofs, so sky lettering is placed above them, not across them.
+
+## Facade sharpness under camera motion (renderer 0.4.22)
+
+Every theme except Minimal Noir moves the camera slowly (zoom 1.00–1.07,
+plus pan). The cached architecture used to be a 1× bitmap that the camera
+blew up and resampled every frame, which cost about 30% of the facade's
+fine detail (pane edges, mullions, trim): horizontal-Laplacian RMS 27.7
+moving vs 39.4 fixed at 1600×900, midnight-gold.
+
+- `buildStructureLayer(…, supersample)` paints the same 1× scene into a
+  k× canvas under `scale(k, k)`. Every coordinate, rounding rule and
+  hairline stays in stage pixels, so with a fixed camera the result is
+  unchanged.
+- `structureSupersample(W, H)` picks k ≤ 2 within
+  `STRUCTURE_SUPERSAMPLE_BUDGET` (11.6 MP): stages up to ~2.9 MP get 2×,
+  larger ones less, and none below 1.25×.
+- The frame draws the cache scaled down with bilinear smoothing. From a 2×
+  source at about 0.5 scale this is close to a box filter. It is sharper and
+  cheaper than the mipmapped `"high"` path (moving-camera detail 31.3 with
+  "high", 35.4 with bilinear).
+- The water reflection is blurred by design. It blits a 1× copy, made once
+  per structure build, so its 5–7 strip blits cost the same as before.
+- Moving-camera detail is now ≥85% of fixed (≈70% before). This is pinned by
+  `tests/unit/u18b-facade-sharpness.test.ts`. Headless cost is about +5 ms per frame
+  at 1600×900 on the CPU rasterizer. A GPU canvas samples the larger
+  texture at little extra cost.

@@ -319,6 +319,18 @@ export function staticCacheKey(seed: number, w: number, h: number, theme: string
   return `static|${seed}|${w}x${h}|${theme}`;
 }
 /** Coarse cache key; a new City with this same key must also match its structure. */
+/** Facade sharpness: the cached architecture is painted at up to 2× and
+ *  scaled down by the camera each frame. A 1× cache under a 1.00–1.07
+ *  camera zoom was resampled every frame and lost ~30% of its fine detail
+ *  (pane edges, trim, hairlines). The budget bounds the cache: stages up to
+ *  ~2.9 MP get 2×; larger ones scale down toward 1× (no supersample below
+ *  1.25×). */
+export const STRUCTURE_SUPERSAMPLE_BUDGET = 11_600_000;
+export function structureSupersample(W: number, H: number): number {
+  const k = Math.min(2, Math.sqrt(STRUCTURE_SUPERSAMPLE_BUDGET / Math.max(1, W * H)));
+  return k >= 1.25 ? k : 1;
+}
+
 export function structureCacheKey(city: City, w: number, h: number, theme: string): string {
   return `struct|${city.seed}|${city.layout}|${city.worldWidth}x${city.worldHeight}|${city.buildings.length}|${w}x${h}|${theme}`;
 }
@@ -423,6 +435,8 @@ export class CanvasRenderer {
   private staticCache: CanvasLike | null = null;
   private staticKey = "";
   private structureCache: CanvasLike | null = null;
+  /** 1× copy of a supersampled structure cache, for the (blurred) reflection. */
+  private structureReflect: CanvasLike | null = null;
   private structureKey = "";
   private geom: SceneGeom | null = null;
   private cityRef: City | null = null;
@@ -458,6 +472,7 @@ export class CanvasRenderer {
     this.canvas.height = h;
     this.staticCache = null;
     this.structureCache = null;
+    this.structureReflect = null;
     this.staticKey = "";
     this.structureKey = "";
     this.geom = null;
@@ -484,7 +499,19 @@ export class CanvasRenderer {
     if (this.structureKey !== gKey ||
         (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)))) {
       this.geom = computeSceneGeometry(city, W, H, th);
-      this.structureCache = this.architecture.buildStructureLayer(city, this.geom, W, H, th);
+      const k = structureSupersample(W, H);
+      this.structureCache = this.architecture.buildStructureLayer(city, this.geom, W, H, th, k);
+      this.structureReflect = null;
+      if (k !== 1) {
+        const r = createCanvas(W, H);
+        const rc: any = r.getContext("2d");
+        if (rc && typeof rc.drawImage === "function") {
+          rc.imageSmoothingEnabled = true;
+          rc.imageSmoothingQuality = "high";
+          rc.drawImage(this.structureCache, 0, 0, W, H);
+          this.structureReflect = r;
+        }
+      }
       // The quay plan also depends on display bounds; the coarse key can collide.
       this.foregroundCache = null;
       this.structureKey = gKey;
@@ -725,7 +752,20 @@ export class CanvasRenderer {
     // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
-    if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
+    if (this.structureCache) {
+      const cache = this.structureCache;
+      if (cache.width === W && cache.height === H) ctx.drawImage(cache, 0, 0);
+      else {
+        // Bilinear from a 2× source is a near box filter at ~0.5 scale:
+        // sharper (and cheaper) than the mipmapped "high" path.
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "low";
+        ctx.scale(W / cache.width, H / cache.height);
+        ctx.drawImage(cache, 0, 0);
+        ctx.restore();
+      }
+    }
     // U8: warm light spilled on the walls around lit text, under the windows.
     if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
     if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawBustleGlow(ctx, city, frame, geom, theme);
@@ -1428,7 +1468,9 @@ export class CanvasRenderer {
         ctx.globalAlpha = alpha * strength;
         ctx.translate(dx, horizon * (1 + squash));
         ctx.scale(1, -squash);
-        ctx.drawImage(this.structureCache, 0, 0);
+        const src = this.structureReflect ?? this.structureCache;
+        if (src.width !== W || src.height !== H) ctx.scale(W / src.width, H / src.height);
+        ctx.drawImage(src, 0, 0);
         ctx.restore();
       }
     }
@@ -1829,6 +1871,7 @@ export class CanvasRenderer {
     this.architecture.destroy();
     this.staticCache = null;
     this.structureCache = null;
+    this.structureReflect = null;
     this.staticKey = "";
     this.structureKey = "";
     this.geom = null;
