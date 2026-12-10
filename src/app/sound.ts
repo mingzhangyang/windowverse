@@ -18,8 +18,9 @@ export interface SoundClock {
   readonly isPlaying: boolean;
   readonly elapsedMs: number;
   readonly durationMs: number;
+  readonly cycleIndex?: number;
   readonly schedule: { loop: boolean } | null;
-  transportAt(t: number): { phase: string; segment: { index: number }; unit?: { kind: string } | undefined } | null;
+  transportAt(t: number): { phase: string; segment: { index: number }; unit?: { kind: string } | undefined; presentationPhase?: string } | null;
 }
 
 /** Root pitch (Hz) of each theme's pentatonic scale and the bed's character. */
@@ -54,7 +55,7 @@ export function litKey(clock: SoundClock): string | null {
   const t = clock.elapsedMs;
   const at = clock.transportAt(t);
   if (!at || !at.unit || (at.phase !== "enter" && at.phase !== "hold")) return null;
-  const pass = clock.schedule?.loop && clock.durationMs > 0 ? Math.floor(t / clock.durationMs) : 0;
+  const pass = clock.cycleIndex ?? (clock.schedule?.loop && clock.durationMs > 0 ? Math.floor(t / clock.durationMs) : 0);
   return `${pass}:${at.segment.index}`;
 }
 
@@ -179,11 +180,13 @@ export class LetterSound {
     const c = this.clock();
     if (c && this.ctx && this.bed) {
       const playing = c.isPlaying;
-      // The bed breathes with the show: present while it plays, gone when paused.
-      if (playing !== this.bedPlaying) {
-        this.bedPlaying = playing;
+      // Let the city fall quiet before the first lit note; no audio is required.
+      const phase = c.transportAt(c.elapsedMs)?.presentationPhase;
+      const bedPlaying = playing && phase !== "hush" && phase !== "silence" && phase !== "done";
+      if (bedPlaying !== this.bedPlaying) {
+        this.bedPlaying = bedPlaying;
         this.bed.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.bed.gain.setTargetAtTime(playing ? THEME_TONES[this.themeId].bed : 0, this.ctx.currentTime, playing ? 0.8 : 0.3);
+        this.bed.gain.setTargetAtTime(bedPlaying ? THEME_TONES[this.themeId].bed : 0, this.ctx.currentTime, bedPlaying ? 0.8 : 0.12);
       }
       const key = litKey(c);
       if (cueFor(this.lastKey, key, playing)) {

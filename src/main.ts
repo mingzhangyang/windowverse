@@ -435,7 +435,7 @@ async function loadAppliedConfig(next: ShowConfig, intent?: "play" | "replay", p
   loaded = false;
   beginLoadingVisual(revision);
   try {
-    const pending = player.load(next);
+    const pending = player.load(next, hasLoadedOnce && !intent);
     // Queue intent before awaiting: a later pause or reload wins (M2 flow).
     if (intent) player.play();
     await pending;
@@ -779,6 +779,7 @@ function closeShareSheet(): void {
     recorder.cancel();
     stopRecordTimer();
     recorder = null;
+    restoreRecordingPlayback();
   }
   clearShareData();
   $("shareSheet").hidden = true;
@@ -879,7 +880,8 @@ async function saveFrameImage(): Promise<void> {
       canvas.width,
       canvas.height,
       scale === 2 ? 2 : 1,
-      { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion },
+      { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion,
+        presentation: player.engine.presentation, singlePass: player.engine.singlePass },
     );
     const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
     if (!isCurrentShare(revision)) return;
@@ -913,10 +915,19 @@ function isCurrentRecording(session: ShowRecorder, revision: number): boolean {
   return recorder === session && isCurrentShare(revision);
 }
 
+function restoreRecordingPlayback(): void {
+  if (!player.engine.singlePass) return;
+  player.pause();
+  player.engine.singlePass = false;
+  player.engine.seek(0);
+  player.emitStatus();
+}
+
 function finishRecordingUi(session: ShowRecorder, revision: number, msg: string): void {
   if (!isCurrentRecording(session, revision)) return;
   stopRecordTimer();
   recorder = null;
+  restoreRecordingPlayback();
   setRecordUi();
   $("shareStatus").textContent = msg;
 }
@@ -956,15 +967,19 @@ async function startRecording(): Promise<void> {
   recorder = session;
   setRecordUi();
   $("recordProgress").textContent = t("recordPreparing");
-  // Restart the show from zero, then record it live (§14 flow).
+  // Record exactly one full presentation even if the authored show loops.
+  player.engine.singlePass = true;
   await applyConfig("replay");
   if (!isCurrentRecording(session, revision)) return;
+  player.pause();
+  if (loaded) player.engine.seek(0);
   if (!loaded || !session.start()) {
     finishRecordingUi(session, revision, t("recordStartFailed"));
     return;
   }
   startedAt = performance.now();
   if (!isCurrentRecording(session, revision)) return;
+  player.play();
   $("shareStatus").textContent = "";
   const duration = player.engine.durationMs;
   recordTimer = window.setInterval(() => {

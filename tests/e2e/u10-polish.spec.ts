@@ -162,11 +162,22 @@ test.describe("recipient on a phone", () => {
 
   test("sound and fullscreen are icon buttons, every target ≥44 px, the reply on one line", async ({ page }) => {
     await spyAudio(page);
-    await openLetter(page, createDefaultShowConfig());
+    const cfg = createDefaultShowConfig();
+    await openLetter(page, { ...cfg, playback: { ...cfg.playback, speed: 0.25 } });
     const sound = page.locator("#playSound");
     await expect(sound).toHaveAttribute("aria-pressed", "false");
     await expect(sound).toHaveAttribute("aria-label", "Sound");
     await expect(page.locator("#playFs")).toHaveAttribute("aria-label", "Fullscreen");
+    const skip = page.locator("#playSkip");
+    await expect(skip).toBeVisible();
+    await expect(page.locator("#playCta")).toBeHidden();
+    const skipBox = (await skip.boundingBox())!;
+    expect(skipBox.width).toBeGreaterThanOrEqual(44);
+    expect(skipBox.height).toBeGreaterThanOrEqual(44);
+    await page.locator("#playToggle").click();
+    await expect(page.locator("#playToggle")).toHaveAttribute("data-playing", "false");
+    await expect(skip).toBeHidden();
+    await expect(page.locator("#playCta")).toBeVisible();
     for (const id of ["playToggle", "playReplay", "playSound", "playFs", "playCta"]) {
       const box = (await page.locator(`#${id}`).boundingBox())!;
       expect(box.width, id).toBeGreaterThanOrEqual(44);
@@ -183,5 +194,28 @@ test.describe("recipient on a phone", () => {
     await sound.tap();
     await expect(sound).toHaveAttribute("aria-pressed", "true");
     expect((await audio(page)).contexts).toBe(1);
+  });
+
+  for (const source of ["system", "config"] as const) test(`manual opening (${source}) keeps reply reachable and Skip intro keyboard-accessible`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: source === "system" ? "reduce" : "no-preference" });
+    const cfg = createDefaultShowConfig();
+    await openLetter(page, { ...cfg, playback: { ...cfg.playback, lowMotion: source === "config", speed: 0.25 } });
+    const toggle = page.locator("#playToggle");
+    const cta = page.locator("#playCta");
+    const skip = page.locator("#playSkip");
+    await expect(toggle).toHaveAttribute("data-playing", "false");
+    await expect(cta).toBeVisible();
+    await expect(skip).toBeHidden();
+    await cta.focus();
+    await expect(cta).toBeFocused();
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(skip).toBeVisible();
+    await expect(cta).toBeHidden();
+    await skip.focus();
+    await page.keyboard.press("Enter");
+    await expect(skip).toBeHidden();
+    await expect(cta).toBeVisible();
+    await expect(toggle).toBeFocused();
   });
 });
