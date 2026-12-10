@@ -80,6 +80,10 @@ export const HTML_EN: Record<string, string> = {
   // city group
   "城市": "City",
   "城市布局": "City layout",
+  "字形精细度": "Letter detail",
+  "经典（16×16）": "Classic (16×16)",
+  "细腻（24×24）": "Fine (24×24)",
+  "极细（32×32）": "Ultra fine (32×32)",
   "自动推荐": "Auto",
   "单栋": "Single tower",
   "双子塔": "Twin towers",

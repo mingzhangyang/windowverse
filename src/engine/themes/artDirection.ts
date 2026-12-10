@@ -25,6 +25,10 @@ export interface ArtDirection {
   /** U8 "the city holds its breath": ambient window level (fraction of
    *  normal) while a unit is lit. 0.45–0.60; busier cities keep more. */
   hush: number;
+  /** U18a "灯火通明": the bustling city of the prologue, before it hushes.
+   *  occupancy ≈ extra share of facade windows lit (clustered by floor and
+   *  suite); brightness = their level (0..1). Restrained themes keep less. */
+  bustle: { occupancy: number; brightness: number; cool: string; coolShare: number };
   /** U8: warm light spilled on the wall around lit text (alpha at full). */
   wallSpill: number;
   /** U12 aerial perspective: peak haze over the farthest mid-ground tower
@@ -43,6 +47,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "225,181,111", distantLightAlpha: 0.16,
     waterRgb: "177,177,172", waterDetail: 0.64, weatherRgb: "164,184,211", shoreLight: 0.48,
     hush: 0.5, wallSpill: 0.17,
+    bustle: { occupancy: 0.46, brightness: 0.9, cool: "#eef3ff", coolShare: 0.45 },
     atmosphere: 0.15, grain: 1,
   },
   "neon-future": {
@@ -51,6 +56,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "133,193,208", distantLightAlpha: 0.20,
     waterRgb: "132,163,193", waterDetail: 0.82, weatherRgb: "163,185,216", shoreLight: 0.38,
     hush: 0.58, wallSpill: 0.16,
+    bustle: { occupancy: 0.5, brightness: 0.92, cool: "#c9f4ff", coolShare: 0.6 },
     atmosphere: 0.16, grain: 0.85,
   },
   "moonlit-city": {
@@ -59,6 +65,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "174,190,208", distantLightAlpha: 0.10,
     waterRgb: "165,186,208", waterDetail: 0.43, weatherRgb: "190,207,225", shoreLight: 0.23,
     hush: 0.5, wallSpill: 0.13,
+    bustle: { occupancy: 0.34, brightness: 0.8, cool: "#e4edff", coolShare: 0.55 },
     atmosphere: 0.17, grain: 1,
   },
   "winter-letter": {
@@ -67,6 +74,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "236,184,126", distantLightAlpha: 0.17,
     waterRgb: "177,190,204", waterDetail: 0.38, weatherRgb: "216,222,231", shoreLight: 0.43,
     hush: 0.55, wallSpill: 0.18,
+    bustle: { occupancy: 0.48, brightness: 0.88, cool: "#fff0da", coolShare: 0.15 },
     atmosphere: 0.19, grain: 0.9,
   },
   "harbor-lights": {
@@ -75,6 +83,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "227,189,128", distantLightAlpha: 0.16,
     waterRgb: "142,190,183", waterDetail: 1, weatherRgb: "163,194,197", shoreLight: 0.58,
     hush: 0.6, wallSpill: 0.16,
+    bustle: { occupancy: 0.42, brightness: 0.88, cool: "#e8f4ff", coolShare: 0.4 },
     atmosphere: 0.16, grain: 1,
   },
   "minimal-noir": {
@@ -83,6 +92,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "160,160,160", distantLightAlpha: 0,
     waterRgb: "146,146,146", waterDetail: 0.13, weatherRgb: "177,177,177", shoreLight: 0.12,
     hush: 0.45, wallSpill: 0.14,
+    bustle: { occupancy: 0.12, brightness: 0.72, cool: "#f0f0f0", coolShare: 0.5 },
     atmosphere: 0.06, grain: 0,
   },
   "painted-night": {
@@ -91,6 +101,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "246,178,92", distantLightAlpha: 0.20,
     waterRgb: "160,206,204", waterDetail: 0.86, weatherRgb: "184,220,222", shoreLight: 0.66,
     hush: 0.55, wallSpill: 0.15,
+    bustle: { occupancy: 0.42, brightness: 0.84, cool: "#ffd98a", coolShare: 0 },
     atmosphere: 0.14, grain: 1.15,
   },
   "starry-night": {
@@ -99,6 +110,7 @@ export const ART_DIRECTION: Record<ThemeId, ArtDirection> = {
     distantLightRgb: "250,210,90", distantLightAlpha: 0.24,
     waterRgb: "150,180,226", waterDetail: 0.9, weatherRgb: "170,196,230", shoreLight: 0.6,
     hush: 0.55, wallSpill: 0.16,
+    bustle: { occupancy: 0.42, brightness: 0.84, cool: "#ffd98a", coolShare: 0 },
     atmosphere: 0.12, grain: 1.1,
   },
 };

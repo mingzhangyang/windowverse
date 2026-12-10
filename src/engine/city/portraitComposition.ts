@@ -1,5 +1,5 @@
 import type { BuildingSpec, DecorativeBuildingSpec } from "./layoutPlan";
-import { planWindowGrid, GAP_Y, MARGIN_Y, PITCH_Y } from "./windowGrid";
+import { planWindowGrid, displayHeightForRows, CLASSIC_WINDOWS, type WindowMetrics } from "./windowGrid";
 import { wholeGlyphsFit } from "../mapping/staticCapacity";
 
 /** Stages narrower than this are composed as compact shots (9:16, 4:5, 1:1);
@@ -29,11 +29,12 @@ type Rnd = () => number;
  */
 export function focusDisplayRun(
   specs: BuildingSpec[], demand: readonly number[], glyphCols: number, spacing: number, rnd: Rnd,
+  m: WindowMetrics = CLASSIC_WINDOWS,
 ): BuildingSpec[] {
   const display = specs.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
   const n = display.length;
   if (n <= 1 || !demand.length) return specs;
-  const cols = display.map(i => planWindowGrid(specs[i]!.width, specs[i]!.height, true).cols);
+  const cols = display.map(i => planWindowGrid(specs[i]!.width, specs[i]!.height, true, m).cols);
   const need = Math.max(1, ...demand.map(c => wholeGlyphsFit(cols, glyphCols, spacing, c) ? c : 1));
   const mid = Math.floor(n / 2);
   let run: [number, number] | null = null;
@@ -74,14 +75,17 @@ export function focusDisplayRun(
  * sky words skips the rhythm entirely, CityGenerator). Columns never change, so
  * mapping capacity is identical; heights are capped below the world height.
  */
-export function displayRhythm(specs: BuildingSpec[], rnd: Rnd): BuildingSpec[] {
+export function displayRhythm(specs: BuildingSpec[], rnd: Rnd, m: WindowMetrics = CLASSIC_WINDOWS): BuildingSpec[] {
   const display = specs.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
   const n = display.length;
   if (n < 2) return specs;
   // Work in whole window rows: display heights snap to row pitches anyway
   // (planWindowGrid), so a step decided in rows survives the snap.
-  const rowsOf = (h: number) => planWindowGrid(1, h, true).rows;
-  const heightOf = (rows: number) => MARGIN_Y * 2 + rows * PITCH_Y - GAP_Y;
+  const rowsOf = (h: number) => planWindowGrid(1, h, true, m).rows;
+  const heightOf = (rows: number) => displayHeightForRows(rows, m);
+  // The two-row neighbour step is a classic-pane height; finer windows
+  // keep the same step in world units.
+  const step = Math.round(2 / m.scale);
   const baseRows = Math.min(...display.map(i => rowsOf(specs[i]!.height)));
   const maxRows = rowsOf(MAX_RHYTHM_HEIGHT);
   const peak = n >= 3 ? 1 + Math.floor(rnd() * (n - 2)) : Math.floor(rnd() * 2);
@@ -99,13 +103,13 @@ export function displayRhythm(specs: BuildingSpec[], rnd: Rnd): BuildingSpec[] {
   for (const j of order) {
     if (j === peak) continue;
     const inner = j < peak ? j + 1 : j - 1;
-    if (rows[inner]! - rows[j]! < 2) rows[j] = Math.max(baseRows, rows[inner]! - 2);
+    if (rows[inner]! - rows[j]! < step) rows[j] = Math.max(baseRows, rows[inner]! - step);
   }
   // The anchor must stay the unique minimum row count for text alignment;
   // if stepping down reached it early, lift the peak side instead.
   for (const j of order.slice().reverse()) {
     const inner = j < peak ? j + 1 : j - 1;
-    if (j !== peak && rows[inner]! - rows[j]! < 2) rows[inner] = Math.min(maxRows, rows[j]! + 2);
+    if (j !== peak && rows[inner]! - rows[j]! < step) rows[inner] = Math.min(maxRows, rows[j]! + step);
   }
   const out = [...specs];
   display.forEach((i, j) => { out[i] = { ...specs[i]!, height: heightOf(Math.max(baseRows, rows[j]!)) }; });

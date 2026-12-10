@@ -11,6 +11,7 @@
 // All randomness is seeded (mulberry32), and the per-frame leaves are a
 // closed-form function of time, so seeking stays exact.
 
+import { WIN_W, bayCells } from "../city/windowGrid";
 import { mulberry32 } from "../city/city";
 import type { Bounds } from "./camera";
 import { brushStroke, rgbOf } from "./brush";
@@ -279,7 +280,7 @@ export function drawFallingLeaves(ctx: any, seed: number, W: number, H: number, 
 export function paintPaintedFacades(
   s: any,
   seed: number,
-  buildings: readonly { id: string; isDisplay: boolean; windows: readonly { row: number; col: number }[] }[],
+  buildings: readonly { id: string; isDisplay: boolean; windowWidth?: number; windows: readonly { row: number; col: number }[] }[],
   rects: Map<string, { x: number; top: number; w: number; h: number }>,
   win: Map<string, { x: number; y: number; w: number; h: number }>,
   H: number,
@@ -298,7 +299,9 @@ export function paintPaintedFacades(
       if (g && !rows.has(w.row)) rows.set(w.row, { y: g.y, h: g.h });
     }
     const ordered = [...rows.values()].sort((a, c) => a.y - c.y);
-    const every = 3 + Math.floor(rand() * 2);
+    const every = bayCells(3 + Math.floor(rand() * 2), b.windowWidth ?? WIN_W);
+    // U18d: balconies keep their density per wall area on finer panes.
+    const railShare = 0.07 * ((b.windowWidth ?? WIN_W) / WIN_W) ** 2;
     for (let i = 0; i + 1 < ordered.length; i++) {
       const bottom = ordered[i]!.y + ordered[i]!.h, next = ordered[i + 1]!.y;
       const gap = next - bottom;
@@ -313,7 +316,7 @@ export function paintPaintedFacades(
     }
     // balcony rails under a few panes
     for (const w of b.windows) {
-      if (rand() > 0.07) continue;
+      if (rand() > railShare) continue;
       const g = win.get(`${b.id}:${w.row}:${w.col}`);
       if (!g) continue;
       const rail = Math.max(0.6, g.h * 0.12);

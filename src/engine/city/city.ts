@@ -1,6 +1,6 @@
 import { buildBuilding } from "./building";
 import { planLayout, type BuildingSpec } from "./layoutPlan";
-import { fitDisplayBounds } from "./windowGrid";
+import { CLASSIC_WINDOWS, fitDisplayBounds, planWindowGrid, windowMetrics, windowScale, type WindowMetrics } from "./windowGrid";
 import { COMPACT_ASPECT, focusDisplayRun, displayRhythm } from "./portraitComposition";
 import { planWinterHouse, type WinterRoof } from "./winterArchitecture";
 import { planHarborPlot, selectLighthousePlot, type HarborRoof } from "./harborArchitecture";
@@ -126,6 +126,8 @@ export interface City {
   worldHeight: number;
   buildings: Building[];
   foreground: ForegroundShape[];
+  /** U18d: pane size relative to the classic 16-matrix pane (default 1). */
+  windowScale?: number;
 }
 
 /** Rise of the crown drawn on a stepped roof, in world units: setbacks of
@@ -167,59 +169,76 @@ export class CityGenerator {
     opts: { minDisplayCols?: number; theme?: ThemeId; displayDemand?: readonly number[]; letterSpacing?: number; skyWords?: boolean } = {},
   ): City {
     const rnd = mulberry32(seed);
-    // A display facade must fit a complete configured glyph, not half of
-    // one — and, in a show with English words (U7), at least
-    // minDisplayCols columns so two ordinary letters share a facade.
-    const displayCols = Math.max(matrixSize, opts.minDisplayCols ?? 0);
-    let specs = planLayout(rnd, count, layout).map(spec => spec.isDisplay ? {
-      ...spec,
-      ...fitDisplayBounds(spec.width, spec.height, displayCols, matrixSize),
-    } : spec);
-    if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0) {
-      const gapOf = (s: BuildingSpec) => (s.stratum === "foreground" ? 26 : 13);
-      const totalOf = (list: BuildingSpec[]) =>
-        list.reduce((sum, s, i) => sum + s.width + (i > 0 ? gapOf(s) : 0), 0);
-      const trim = (source: BuildingSpec[], limit: number) => {
-        const list = [...source];
-        while (list.length > 1 && totalOf(list) > limit) {
-          const dispIdx = list.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
-          if (!dispIdx.length) break;
-          const lo = Math.min(...dispIdx);
-          const hi = Math.max(...dispIdx);
-          let left = -1;
-          let right = -1;
-          for (let i = 0; i < lo; i++) if (!list[i]!.isDisplay) { left = i; break; }
-          for (let i = list.length - 1; i > hi; i--) if (!list[i]!.isDisplay) { right = i; break; }
-          if (left < 0 && right < 0) break;
-          const dropLeft = left >= 0 && (right < 0 || lo - left >= right - hi);
-          list.splice(dropLeft ? left : right, 1);
+    // U18d: finer glyph matrices get proportionally smaller windows.
+    const metrics = windowMetrics(windowScale(matrixSize));
+    const planSpecs = (planRnd: () => number, m: WindowMetrics, glyph: number, minCols: number, spacing: number): BuildingSpec[] => {
+      // A display facade must fit a complete configured glyph, not half of
+      // one — and, in a show with English words (U7), at least
+      // minDisplayCols columns so two ordinary letters share a facade.
+      const displayCols = Math.max(glyph, minCols);
+      let specs = planLayout(planRnd, count, layout).map(spec => spec.isDisplay ? {
+        ...spec,
+        ...fitDisplayBounds(spec.width, spec.height, displayCols, glyph, m),
+      } : spec);
+      if (aspect !== undefined && Number.isFinite(aspect) && aspect > 0) {
+        const gapOf = (s: BuildingSpec) => (s.stratum === "foreground" ? 26 : 13);
+        const totalOf = (list: BuildingSpec[]) =>
+          list.reduce((sum, s, i) => sum + s.width + (i > 0 ? gapOf(s) : 0), 0);
+        const trim = (source: BuildingSpec[], limit: number) => {
+          const list = [...source];
+          while (list.length > 1 && totalOf(list) > limit) {
+            const dispIdx = list.map((s, i) => (s.isDisplay ? i : -1)).filter(i => i >= 0);
+            if (!dispIdx.length) break;
+            const lo = Math.min(...dispIdx);
+            const hi = Math.max(...dispIdx);
+            let left = -1;
+            let right = -1;
+            for (let i = 0; i < lo; i++) if (!list[i]!.isDisplay) { left = i; break; }
+            for (let i = list.length - 1; i > hi; i--) if (!list[i]!.isDisplay) { right = i; break; }
+            if (left < 0 && right < 0) break;
+            const dropLeft = left >= 0 && (right < 0 || lo - left >= right - hi);
+            list.splice(dropLeft ? left : right, 1);
+          }
+          return list;
+        };
+        const target = (1.45 * aspect * Math.max(WORLD_HEIGHT, ...specs.map(s => s.height))) / 0.74;
+        let limit = target * 1.15;
+        if (aspect < COMPACT_ASPECT) {
+          // U14g: compact shots keep only the display towers the show's text
+          // needs (static units only; scroll and Latin-word shows pass no
+          // demand), then give the remaining towers a silhouette rhythm. Both
+          // use separate seeded streams and run before the city stream builds
+          // any building; landscape stages are untouched. The restored
+          // skyline may not make the shot wider than the full display wall
+          // did, so glyphs never shrink to make room for decoration.
+          if (opts.displayDemand) {
+            const focused = focusDisplayRun(specs, opts.displayDemand, glyph, spacing, mulberry32(`${seed}|u14g-focus`), m);
+            if (focused !== specs) { limit = Math.min(limit, totalOf(trim(specs, limit))); specs = focused; }
+          }
+          if (layout !== "twin-towers" && !opts.skyWords) specs = displayRhythm(specs, mulberry32(`${seed}|u14g-rhythm`), m);
         }
-        return list;
-      };
-      const target = (1.45 * aspect * Math.max(WORLD_HEIGHT, ...specs.map(s => s.height))) / 0.74;
-      let limit = target * 1.15;
-      if (aspect < COMPACT_ASPECT) {
-        // U14g: compact shots keep only the display towers the show's text
-        // needs (static units only; scroll and Latin-word shows pass no
-        // demand), then give the remaining towers a silhouette rhythm. Both
-        // use separate seeded streams and run before the city stream builds
-        // any building; landscape stages are untouched. The restored
-        // skyline may not make the shot wider than the full display wall
-        // did, so glyphs never shrink to make room for decoration.
-        if (opts.displayDemand) {
-          const focused = focusDisplayRun(specs, opts.displayDemand, matrixSize, opts.letterSpacing ?? 2, mulberry32(`${seed}|u14g-focus`));
-          if (focused !== specs) { limit = Math.min(limit, totalOf(trim(specs, limit))); specs = focused; }
-        }
-        if (layout !== "twin-towers" && !opts.skyWords) specs = displayRhythm(specs, mulberry32(`${seed}|u14g-rhythm`));
+        specs = trim(specs, limit);
       }
-      specs = trim(specs, limit);
+      return specs;
+    };
+    let specs = planSpecs(rnd, metrics, matrixSize, opts.minDisplayCols ?? 0, opts.letterSpacing ?? 2);
+    // U18d: plan the classic (16-matrix) city alongside, from its own copy of
+    // the seed stream, so finer panes advance the city stream exactly as the
+    // classic grid does: the same seed gives the same skyline at every size.
+    let streamCells: number[] | undefined;
+    if (metrics.scale !== 1) {
+      const k = metrics.scale;
+      const classic = planSpecs(mulberry32(seed), CLASSIC_WINDOWS, 16, Math.round((opts.minDisplayCols ?? 0) * k), Math.round((opts.letterSpacing ?? 2) * k));
+      if (classic.length === specs.length && classic.every((c, i) => c.isDisplay === specs[i]!.isDisplay && c.type === specs[i]!.type)) {
+        streamCells = classic.map(c => { const g = planWindowGrid(c.width, c.height, c.isDisplay); return g.rows * g.cols; });
+      }
     }
     const buildings: Building[] = [];
     let x = 0;
     specs.forEach((spec, i) => {
       const gap = spec.stratum === "foreground" ? 26 : 6 + Math.floor(rnd() * 14);
       if (i > 0) x += gap;
-      buildings.push(buildBuilding(rnd, `b${i}`, x, spec));
+      buildings.push(buildBuilding(rnd, `b${i}`, x, spec, metrics, streamCells?.[i]));
       x += spec.width;
     });
     const worldWidth = Math.max(1, x);
@@ -247,7 +266,7 @@ export class CityGenerator {
         const houseRnd = mulberry32(`${seed}|${tag}|${b.id}`);
         const plan = planWinterHouse(b, houseRnd);
         if (!plan) continue;
-        const house = buildBuilding(houseRnd, b.id, b.x, plan.spec);
+        const house = buildBuilding(houseRnd, b.id, b.x, plan.spec, metrics);
         buildings[i] = { ...house, depth: b.depth, winterRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
       }
     }
@@ -259,7 +278,7 @@ export class CityGenerator {
         const harborRnd = mulberry32(`${seed}|u13c-harbor|${b.id}`);
         const plan = planHarborPlot(b, b.id === lightId, harborRnd);
         if (!plan) continue;
-        const warehouse = buildBuilding(harborRnd, b.id, b.x, plan.spec);
+        const warehouse = buildBuilding(harborRnd, b.id, b.x, plan.spec, metrics);
         buildings[i] = { ...warehouse, depth: b.depth, harborRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
       }
     }
@@ -268,7 +287,7 @@ export class CityGenerator {
         const towerRnd = mulberry32(`${seed}|u13c-moonlit|${b.id}`);
         const plan = planMoonlitTower(b, towerRnd);
         if (!plan) continue;
-        const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec);
+        const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec, metrics);
         // Suppress legacy random antennae: the custom crown is the actual roof.
         buildings[i] = { ...tower, roof: "flat", antennaHeight: 0, depth: b.depth,
           moonlitRoof: plan.roof, fireworkRoofEnvelope: plan.envelope, fireworkRoofSpan: plan.span };
@@ -281,7 +300,7 @@ export class CityGenerator {
         const towerRnd = mulberry32(`${seed}|u13c-neon|${b.id}`);
         const plan = planNeonTower(b, towerRnd);
         if (!plan) continue;
-        const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec);
+        const tower = buildBuilding(towerRnd, b.id, plan.x, plan.spec, metrics);
         buildings[i] = { ...tower, roof: "flat", antennaHeight: 0, depth: b.depth,
           neonRoof: plan.roof, fireworkRoofEnvelope: plan.envelope, fireworkRoofSpan: plan.span };
       }
@@ -302,12 +321,12 @@ export class CityGenerator {
         const decoRnd = mulberry32(`${seed}|u13c-deco|${b.id}`);
         const plan = planDecoTower(b, decoRnd);
         if (!plan) continue;
-        const tower = buildBuilding(decoRnd, b.id, b.x, plan.spec);
+        const tower = buildBuilding(decoRnd, b.id, b.x, plan.spec, metrics);
         buildings[i] = { ...tower, material: "concrete", roof: "flat", antennaHeight: 0, depth: b.depth,
           decoRoof: plan.roof, fireworkRoofEnvelope: plan.envelope };
       }
     }
-    return { seed, layout, worldWidth, worldHeight, buildings, foreground };
+    return { seed, layout, worldWidth, worldHeight, buildings, foreground, windowScale: metrics.scale };
   }
 
 

@@ -1,6 +1,6 @@
 import type { ShowConfig } from "../engine/config/showConfig";
 import { CityLightEngineImpl } from "../engine/engine";
-import { fitCanvasSize } from "../engine/renderer/renderer";
+import { fitCanvasSize, STAGE_DPR_CAP } from "../engine/renderer/renderer";
 
 export interface PlayerStatus {
   quality: 0 | 1 | 2;
@@ -75,7 +75,7 @@ export class Player {
   fit(): void {
     const cssW = this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 960;
     const cssH = this.canvas.clientHeight || Math.round(cssW / this.aspectRatio);
-    const fit = fitCanvasSize(cssW, cssH, window.devicePixelRatio || 1, 2, this.maxPixels);
+    const fit = fitCanvasSize(cssW, cssH, window.devicePixelRatio || 1, STAGE_DPR_CAP, this.maxPixels);
     if (this.canvas.width !== fit.width || this.canvas.height !== fit.height) {
       this.engine.resize(fit.width, fit.height);
     }

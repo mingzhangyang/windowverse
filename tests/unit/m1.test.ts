@@ -233,18 +233,24 @@ describe("ambient life vs text (§8.1)", () => {
 });
 
 describe("performance guards (§14)", () => {
-  it("fitCanvasSize caps DPR at 2 and total pixels", () => {
-    expect(fitCanvasSize(800, 450, 3).scale).toBe(2);
+  it("fitCanvasSize caps DPR at STAGE_DPR_CAP (3) and total pixels", () => {
+    expect(fitCanvasSize(800, 450, 4).scale).toBe(3);
+    expect(fitCanvasSize(800, 450, 3).scale).toBe(3);
+    expect(fitCanvasSize(800, 450, 3, 2).scale).toBe(2);
     expect(fitCanvasSize(800, 450, 1).scale).toBe(1);
-    const big = fitCanvasSize(3000, 2000, 2);
+    const big = fitCanvasSize(6000, 3500, 2);
     expect(big.width * big.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS + 3000);
     expect(big.scale).toBeLessThan(1);
   });
   it("quality scaler degrades under sustained slow frames and recovers", () => {
     const q = new QualityScaler();
-    for (let i = 0; i < 40; i++) q.update(30);
+    // Art first: 30 fps-ish frames keep full quality...
+    for (let i = 0; i < 200; i++) q.update(30);
+    expect(q.level).toBe(0);
+    // ...only sustained frames well below 30 fps shed effects.
+    for (let i = 0; i < 80; i++) q.update(50);
     expect(q.level).toBeGreaterThanOrEqual(1);
-    for (let i = 0; i < 40; i++) q.update(30);
+    for (let i = 0; i < 80; i++) q.update(50);
     expect(q.level).toBe(2);
     for (let i = 0; i < 300; i++) q.update(4);
     expect(q.level).toBe(0);

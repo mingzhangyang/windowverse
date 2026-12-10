@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
-import { fitCanvasSize, MAX_CANVAS_PIXELS } from "../../src/engine/renderer/renderer";
+import { fitCanvasSize, MAX_CANVAS_PIXELS, STAGE_DPR_CAP } from "../../src/engine/renderer/renderer";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { enlargedPixelBudget, fullBleedLayout, TEXT_BAND_MARGIN, MAX_BLEED_ZOOM, BLEED_SIDE_PAD, BLEED_SIDE_MIN, type StageRect, type TextBand } from "../../src/app/fullBleed";
@@ -113,7 +113,7 @@ describe("fullBleedLayout", () => {
 
   it("bounds an enlarged stage's backing store by its baseline and the global ceiling", () => {
     const pixels = (w: number, h: number, dpr: number, max?: number) => {
-      const f = fitCanvasSize(w, h, dpr, 2, max);
+      const f = fitCanvasSize(w, h, dpr, STAGE_DPR_CAP, max);
       return f.width * f.height;
     };
     // phone: 1.5× the unenlarged stage
@@ -130,14 +130,14 @@ describe("fullBleedLayout", () => {
     const tabletBudget = enlargedPixelBudget(1024, 16 / 9, 2);
     expect(tabletBudget).toBe(Math.min(MAX_CANVAS_PIXELS, Math.round(tabletBase * 1.5)));
     expect(pixels(r.width, r.height, 2, tabletBudget)).toBeLessThanOrEqual(tabletBudget * 1.005);
-    // A wider DPR-2 portrait screen whose unenlarged stage already hits the
+    // A wide DPR-3 portrait screen whose unenlarged stage already hits the
     // ceiling: a 2× stage keeps the same pixel count, never more.
-    const wideBase = pixels(1600, 1600 / (16 / 9), 2);
+    const wideBase = pixels(1800, 1800 / (16 / 9), 3);
     expect(wideBase).toBeGreaterThan(MAX_CANVAS_PIXELS * 0.99);
-    const budget = enlargedPixelBudget(1600, 16 / 9, 2);
+    const budget = enlargedPixelBudget(1800, 16 / 9, 3);
     expect(budget).toBe(MAX_CANVAS_PIXELS);
-    const w = fullBleedLayout(1600, 2560, 16 / 9, 120, 90, band);
-    expect(pixels(w.width, w.height, 2, budget)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.005);
+    const w = fullBleedLayout(1800, 2880, 16 / 9, 120, 90, band);
+    expect(pixels(w.width, w.height, 3, budget)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.005);
     // never above the ceiling, at any width or DPR
     for (const vw of [320, 390, 430, 600, 820, 1024, 1366]) for (const dpr of [1, 1.5, 2, 3]) {
       expect(enlargedPixelBudget(vw, 16 / 9, dpr)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS);

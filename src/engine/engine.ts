@@ -1,3 +1,4 @@
+import { windowScale } from "./city/windowGrid";
 import { canPulseHush, hushedAmbientScale, hushScaleAt, meanLit } from "./animation/hush";
 import { ART_DIRECTION } from "./themes/artDirection";
 import { OPENING_MS, presentationAt, presentationDuration, presentationSeek, type PresentationMoment } from "./animation/presentation";
@@ -44,6 +45,7 @@ import {
   resolveTriple,
   scheduleAt,
   scrollDurationMs,
+  scrollColsPerSec,
   segmentSceneUnits,
   segmentTiming,
   type Schedule,
@@ -370,7 +372,7 @@ export class CityLightEngineImpl implements CityLightEngine {
           for (const g of segmentGraphemes(scene.text)) pushStatic(g, sceneIndex, scene);
           return;
         }
-        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen);
+        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen, scrollColsPerSec(cfg.typography.matrixSize));
         units.push({
           text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
           triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,
@@ -507,11 +509,22 @@ export class CityLightEngineImpl implements CityLightEngine {
       : hushScaleAt(at, normalScale, target(unit ? unitTextMean(unit) : 1),
         previousUnit && target(unitTextMean(previousUnit)),
         nextUnit && target(unitTextMean(nextUnit)));
+    // U18a: the prologue opens on a brightly lit city ("灯火通明").
+    const art = ART_DIRECTION[this.theme.id].bustle;
+    const bustle = this.presentation && moment.bustle > 0 ? {
+      level: moment.bustle,
+      occupancy: art.occupancy * (0.75 + 0.7 * cfg.lighting.ambient),
+      brightness: Math.min(1, art.brightness * (0.85 + 0.45 * cfg.lighting.ambient)),
+      fade: reduced,
+      cool: art.cool,
+      coolShare: art.coolShare,
+      suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
+    } : undefined;
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {
         map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,
         triple: unit?.triple ?? resolveTriple(cfg), seed: cfg.seed, reducedMotion: reduced,
-        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette,
+        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette, bustle,
       });
 
     if (!unit || at.phase === "done") {

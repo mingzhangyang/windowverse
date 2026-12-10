@@ -102,3 +102,57 @@ export function paintCinematicDepth(s: CanvasRenderingContext2D, buildings: read
   s.fillStyle = mist;
   s.fillRect(0, horizon - mistHeight, W, mistHeight);
 }
+
+/**
+ * U18a "灯火通明": the far city's carpet of lights for the bustling
+ * prologue, baked once into its own layer (drawn at the bustle level). Same
+ * geometry as `paintCinematicDepth`: tiny rooms on the distant towers, the
+ * far tier dimmer, and a dense band of street and shore lights low on the
+ * horizon. Offices glow cool, homes and streets warm, as in a night
+ * skyline photograph. Painterly themes keep to warm gold.
+ */
+export function paintDistantLights(s: CanvasRenderingContext2D, buildings: readonly DistantBuilding[], W: number, H: number, horizon: number, theme: Theme, art: ArtDirection, seed: number): void {
+  const profile = DEPTH_PROFILES[theme.id];
+  const warm = art.distantLightRgb;
+  const cool = art.bustle.coolShare > 0 ? hexToRgb(art.bustle.cool).join(",") : warm;
+  const restrained = theme.id === "minimal-noir" ? 0.4 : 1;
+  let h = (seed ^ 0x5bd1e995) >>> 0;
+  const rnd = () => {
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+    h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+    return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+  };
+  const dot = Math.max(0.6, H * 0.0016);
+  const pitchX = Math.max(1.6, H * 0.0052);
+  const pitchY = Math.max(1.8, H * 0.0062);
+  for (const b of buildings) {
+    const x = b.x * W;
+    const bw = b.width * W;
+    const bh = Math.min(horizon * 0.44, distantHeight(b, profile, W / H) * H);
+    const top = horizon - bh;
+    const far = b.tier === 0;
+    const occupancy = (far ? 0.22 : 0.34) * restrained;
+    const officeTower = rnd() < 0.55;
+    for (let y = top + pitchY * 0.8; y < horizon - pitchY * 0.4; y += pitchY) {
+      const floorBusy = rnd();
+      for (let px = x + pitchX * 0.5; px < x + bw - dot; px += pitchX) {
+        if (rnd() > occupancy * (0.4 + 1.2 * floorBusy)) continue;
+        const rgb = officeTower && rnd() < 0.7 ? cool : warm;
+        const a = (far ? 0.28 : 0.5) * (0.55 + 0.45 * rnd());
+        s.fillStyle = `rgba(${rgb},${a.toFixed(3)})`;
+        s.fillRect(px, y, dot, dot * 1.1);
+      }
+    }
+  }
+  // Street and shore lights: a dense, warm band hugging the horizon.
+  const band = H * 0.018;
+  const count = Math.round(W / Math.max(1.2, H * 0.0028) * restrained);
+  for (let i = 0; i < count; i++) {
+    const px = rnd() * W;
+    const depth = rnd();
+    const y = horizon - band * depth * depth - dot;
+    const a = (0.22 + 0.5 * rnd()) * (1 - 0.5 * depth);
+    s.fillStyle = `rgba(${rnd() < 0.8 ? warm : cool},${a.toFixed(3)})`;
+    s.fillRect(px, y, dot * (1 + rnd()), dot);
+  }
+}

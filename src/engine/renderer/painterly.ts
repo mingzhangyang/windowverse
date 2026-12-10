@@ -31,6 +31,9 @@ interface Options {
   edges?: boolean;
   /** Minimum alpha treated as "body" (default 200). */
   solid?: number;
+  /** Backing pixels per layer unit (default 1): a supersampled layer is
+   *  drawn under scale(k, k), but pixel reads ignore the transform. */
+  pixelScale?: number;
 }
 
 /** Repaint the opaque parts of `ctx` (a W×H layer) as brushwork. */
@@ -42,9 +45,15 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
   const rand = mulberry32(`${seed}|painterly|${style}|${top}|${bottom}`);
   const unit = Math.max(1, H / 720);
   const solid = opts.solid ?? 200;
-  const data: Uint8ClampedArray = ctx.getImageData(0, top, W, bottom - top).data;
+  // Pixel reads address backing pixels whatever the transform: sample a
+  // k× layer at k× coordinates while strokes stay in layer units.
+  const ps = opts.pixelScale && opts.pixelScale > 0 ? opts.pixelScale : 1;
+  const Wp = Math.max(1, Math.round(W * ps));
+  const topP = Math.floor(top * ps);
+  const rowsP = Math.max(1, Math.min(Math.round(H * ps), Math.ceil(bottom * ps)) - topP);
+  const data: Uint8ClampedArray = ctx.getImageData(0, topP, Wp, rowsP).data;
   const rows = bottom - top;
-  const at = (x: number, y: number) => ((Math.min(rows - 1, Math.max(0, Math.floor(y - top))) * W) + Math.min(W - 1, Math.max(0, Math.floor(x)))) * 4;
+  const at = (x: number, y: number) => ((Math.min(rowsP - 1, Math.max(0, Math.floor(y * ps) - topP)) * Wp) + Math.min(Wp - 1, Math.max(0, Math.floor(x * ps)))) * 4;
   // Colours come from a softened copy (the mean over about one stroke), so
   // a stroke carries the local colour of the wall rather than whichever
   // pane or mullion pixel it happened to land on: clean paint, not mud.
@@ -55,7 +64,7 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
   try { sc = createCanvas(sw, sh).getContext("2d"); } catch { sc = null; } // no canvas factory: sample unsoftened
   if (sc && typeof sc.getImageData === "function" && typeof (ctx as any).canvas !== "undefined") {
     sc.imageSmoothingEnabled = true;
-    sc.drawImage(ctx.canvas, 0, top, W, rows, 0, 0, sw, sh);
+    sc.drawImage(ctx.canvas, 0, topP, Wp, rowsP, 0, 0, sw, sh);
     soft = sc.getImageData(0, 0, sw, sh).data;
     softAt = (x: number, y: number) => ((Math.min(sh - 1, Math.max(0, Math.floor((y - top) / k))) * sw) + Math.min(sw - 1, Math.max(0, Math.floor(x / k)))) * 4;
   }
@@ -71,7 +80,7 @@ export function repaintAsBrushwork(ctx: any, W: number, H: number, seed: number,
   // opaque area, for a resolution-independent dab count
   let opaque = 0;
   for (let i = 3; i < data.length; i += 16) if (data[i]! >= solid) opaque++;
-  opaque *= 4;
+  opaque = opaque * 4 / (ps * ps);
   if (!opaque) return;
 
   ctx.save();

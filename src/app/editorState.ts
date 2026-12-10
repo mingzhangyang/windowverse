@@ -56,6 +56,17 @@ export interface EditorState {
   quality: QualityChoice;
   /** explicit text color (#rrggbb); null = follow the theme */
   textColor: string | null;
+  /** U18d: glyph matrix (字形精细度); windows shrink as it grows */
+  matrixSize: number;
+}
+
+/** Glyph detail choices offered by the editor (U18d). */
+export const MATRIX_CHOICES: readonly number[] = [16, 24, 32];
+
+/** Letter/line spacing scaled from one matrix to another, so the gap
+ *  between glyphs keeps its on-screen width (16 → 24: 2 → 3 cells). */
+export function scaleSpacing(spacing: number, from: number, to: number): number {
+  return Math.round(spacing * Math.max(16, to) / Math.max(16, from));
 }
 
 export const ASPECT_PRESETS: readonly { id: string; label: string; ratio: number }[] = [
@@ -119,6 +130,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
     city: { layout: state.layout || base.city.layout, buildingCount: clampInt(state.buildingCount, 1, LIMITS.buildingCount, base.city.buildingCount) },
     weather: { kind: state.weatherKind, intensity: clampNum(state.weatherIntensity, 0, 1, 0) },
     camera: { mode: state.cameraMode },
+    typography: typographyFor(state.matrixSize, base),
     aspectRatio: isAspectId(state.aspectRatio) ? state.aspectRatio : "16:9",
     playback: {
       ...base.playback,
@@ -150,6 +162,8 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
   // changes they no longer describe the show, so edits drop them (the
   // recipient-side determinism guarantee applies to unmodified shares).
   if (!sameText) delete candidate.glyphSnapshots;
+  // Snapshots are rasterized at one matrix size; another size ignores them.
+  if (candidate.typography.matrixSize !== base.typography.matrixSize) delete candidate.glyphSnapshots;
 
   const result = validateShowConfig(candidate);
   if (!result.ok) {
@@ -188,6 +202,19 @@ export function stateFromConfig(cfg: ShowConfig): EditorState {
     aspectRatio: isAspectId(cfg.aspectRatio) ? cfg.aspectRatio : "16:9",
     quality: "auto",
     textColor: cfg.textColor ?? null,
+    matrixSize: cfg.typography.matrixSize,
+  };
+}
+
+/** Typography for a chosen matrix: unchanged when the size is, otherwise
+ *  the spacings scale with it. Unknown sizes keep the base. */
+function typographyFor(matrixSize: number, base: ShowConfig): ShowConfig["typography"] {
+  const from = base.typography.matrixSize;
+  if (matrixSize === from || !MATRIX_CHOICES.includes(matrixSize)) return base.typography;
+  return {
+    matrixSize,
+    letterSpacing: scaleSpacing(base.typography.letterSpacing, from, matrixSize),
+    lineSpacing: scaleSpacing(base.typography.lineSpacing, from, matrixSize),
   };
 }
 
@@ -319,7 +346,9 @@ export interface QualityEnv {
 export function initialQualityLevel(choice: QualityChoice, env: QualityEnv): 0 | 1 | 2 | null {
   const pinned = qualityLevel(choice);
   if (pinned !== null) return pinned;
-  return env.coarsePointer || env.smallScreen || env.saveData ? 1 : null;
+  // Art first (U18c): phones and small screens start at full quality; only
+  // an explicit save-data request starts one tier lower.
+  return env.saveData ? 1 : null;
 }
 
 /** Read the live environment for the heuristic (browser-only signals). */

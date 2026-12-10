@@ -105,6 +105,8 @@ test.describe("dense recipient QR at DPR 1", () => {
     let seed = 0x31415926;
     const cfg = {
       ...base, title: chars.join(""), scenes: chars.map(text => ({ text })),
+      // 16-size snapshots belong to a 16-matrix show (the default is 24).
+      typography: { matrixSize: 16, letterSpacing: 2, lineSpacing: 2 },
       glyphSnapshots: chars.map(char => ({
         char, size: 16, width: 16, height: 16, fontId: DEFAULT_FONT_ID, glyphVersion: base.glyphVersion,
         data: Array.from({ length: 256 }, () => {

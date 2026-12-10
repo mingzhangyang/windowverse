@@ -65,7 +65,7 @@ describe("U16a whole-glyph capacity", () => {
     }
   }, 30000);
   it("keeps the full compact city for differently sized supplied snapshots and schedules static fallback exactly", async () => {
-    const base = createDefaultShowConfig();
+    const base = { ...createDefaultShowConfig(), typography: { matrixSize: 16, letterSpacing: 2, lineSpacing: 2 } }; // 16-size snapshot fixtures
     const cfg: ShowConfig = { ...base, title: "AB", scenes: [{ text: "AB" }], aspectRatio: "9:16",
       city: { layout: "twin-towers", buildingCount: 18 }, playback: { ...base.playback, mode: "whole", loop: false },
       glyphSnapshots: [
@@ -83,7 +83,7 @@ describe("U16a whole-glyph capacity", () => {
     } finally { e.destroy(); }
   });
   it("ignores unused, shadowed and wrong-size snapshots in compact composition", async () => {
-    const base = createDefaultShowConfig();
+    const base = { ...createDefaultShowConfig(), typography: { matrixSize: 16, letterSpacing: 2, lineSpacing: 2 } }; // 16-size snapshot fixtures
     const square = { char: "A", size: 16, width: 16, height: 16, fontId: "fixture", glyphVersion: base.glyphVersion, data: matrix().flat() };
     const rectangular = { ...square, width: 8, height: 12, data: matrix(8, 12).flat() };
     const unused = { ...rectangular, char: "Z" };
@@ -118,7 +118,7 @@ describe("U16a whole-glyph capacity", () => {
     } finally { reference.destroy(); candidate.destroy(); }
   });
   it("does not treat a consumed static segment separator as a drawn glyph", () => {
-    const base = createDefaultShowConfig();
+    const base = { ...createDefaultShowConfig(), typography: { matrixSize: 16, letterSpacing: 2, lineSpacing: 2 } }; // 16-size snapshot fixtures
     const cfg: ShowConfig = { ...base, scenes: [{ text: "A|A" }],
       playback: { ...base.playback, mode: "per-line", segmentSeparator: "|" },
       glyphSnapshots: [{ char: "|", size: 16, width: 8, height: 12, fontId: "fixture", glyphVersion: base.glyphVersion, data: matrix(8, 12).flat() }] };

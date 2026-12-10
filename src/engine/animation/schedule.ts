@@ -6,6 +6,7 @@ import { segmentGraphemes } from "../glyph/glyph";
 import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
 import { CityGenerator, resolveLayout } from "../city/city";
+import { windowScale } from "../city/windowGrid";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
 import { staticGlyphsFit } from "../mapping/staticCapacity";
 import type { AnimationTriple } from "./effects";
@@ -218,12 +219,21 @@ export function latinWordTiming(timing: SegmentTiming, text: string): SegmentTim
 
 /** Scroll speed: facade columns per second at playback speed 1 (§6.5). */
 export const SCROLL_COLS_PER_SEC = 9;
+/** U18d: a finer matrix has proportionally smaller windows, so the column
+ *  rate rises with it and the text travels at the same on-screen speed. */
+export function scrollColsPerSec(matrixSize: number): number {
+  return SCROLL_COLS_PER_SEC / windowScale(matrixSize);
+}
 export function scrollDurationMs(stripLen: number, facadeLen: number, colsPerSec = SCROLL_COLS_PER_SEC): number {
   return Math.max(1, Math.round(((stripLen + facadeLen) / colsPerSec) * 1000));
 }
 
 /** Minimum facade columns of a display tower in a show with facade words. */
 export const WORD_DISPLAY_COLS = 19;
+/** WORD_DISPLAY_COLS for a glyph matrix: letters widen with the matrix. */
+export function wordDisplayCols(matrixSize: number): number {
+  return Math.round(WORD_DISPLAY_COLS / windowScale(matrixSize));
+}
 
 /** What the `auto` city layout is chosen from (engine and timeline use
  *  the same context, so both build the same city). */
@@ -237,7 +247,7 @@ export function layoutContext(cfg: ShowConfig): { totalGraphemes: number; mode: 
     skyWords: words && cfg.scenes.some((s) => longestLatinWord(s.text) > MAX_FACADE_WORD_LETTERS),
     // Facade words (U7) want two ordinary letters (2 × 8 + 1 columns) on a
     // building: display towers get at least WORD_DISPLAY_COLS columns.
-    minDisplayCols: words && cfg.scenes.some((s) => longestFacadeWord(s.text) > 0) ? WORD_DISPLAY_COLS : 0,
+    minDisplayCols: words && cfg.scenes.some((s) => longestFacadeWord(s.text) > 0) ? wordDisplayCols(cfg.typography.matrixSize) : 0,
   };
 }
 
@@ -306,7 +316,7 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
         : count * size + Math.max(0, count - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
       const extent = horizontal ? facade!.minRows : (wide?.windowCols ?? 0);
       const length = horizontal ? facade!.totalCols : (wide?.windowRows ?? 0);
-      total += size > extent ? count * unitMs : scrollDurationMs(stripLen, length);
+      total += size > extent ? count * unitMs : scrollDurationMs(stripLen, length, scrollColsPerSec(size));
       continue;
     }
     for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {

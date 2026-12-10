@@ -5,9 +5,9 @@ import { PITCH_X, PITCH_Y } from "../city/windowGrid";
  * halo as the base and gently pull excess reach toward that pitch, only
  * for well-lit panes. The diffuse wall/sky/water bloom is separate. */
 export const LOCAL_HALO_TARGET_PITCHES = 2.1;
-export function localHaloLimits(scaleX: number, scaleY: number) {
-  return { x: LOCAL_HALO_TARGET_PITCHES * PITCH_X * scaleX,
-    y: LOCAL_HALO_TARGET_PITCHES * PITCH_Y * scaleY };
+export function localHaloLimits(scaleX: number, scaleY: number, windowScale = 1) {
+  return { x: LOCAL_HALO_TARGET_PITCHES * PITCH_X * windowScale * scaleX,
+    y: LOCAL_HALO_TARGET_PITCHES * PITCH_Y * windowScale * scaleY };
 }
 
 /** Dim/antialiased strokes retain the original halo; compression is smooth

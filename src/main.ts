@@ -41,7 +41,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
-import { ShowRecorder, fileExtensionForMime } from "./app/recorder";
+import { ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate } from "./app/recorder";
 import { setWebmDuration } from "./app/webmDuration";
 import {
   type PlaybackMode,
@@ -281,6 +281,7 @@ function readDomIntoState(): void {
     segmentSeparator: input("separator").value,
     scrollDirection: select("scrollDir").value,
     layout: select("layout").value,
+    matrixSize: Number(select("glyphDetail").value) || state.matrixSize,
     seed: Number(input("seed").value),
     buildingCount: readRange("buildingCount", state.buildingCount),
     weatherKind: select("weatherKind").value,
@@ -347,6 +348,7 @@ function syncDomFromState(): void {
   input("separator").value = state.segmentSeparator;
   select("scrollDir").value = state.scrollDirection;
   select("layout").value = state.layout;
+  select("glyphDetail").value = String(state.matrixSize);
   input("seed").value = String(state.seed);
   syncRange("buildingCount", state.buildingCount);
   select("weatherKind").value = state.weatherKind;
@@ -940,9 +942,12 @@ async function startRecording(): Promise<void> {
   let startedAt = 0;
   let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
   const session = new ShowRecorder({
-    getStream: () => (canvas as any).captureStream(30),
+    getStream: () => (canvas as any).captureStream(RECORD_FPS),
     createRecorder: (stream, mimeType) =>
-      new (globalThis as any).MediaRecorder(stream, mimeType ? { mimeType } : undefined),
+      new (globalThis as any).MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: recordingBitrate(canvas.width, canvas.height),
+      }),
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
     onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;
@@ -1022,7 +1027,7 @@ function wireControls(): void {
     readDomIntoState();
     scheduleApply(180);
   };
-  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir", "weatherKind", "camera"]) {
+  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "glyphDetail", "scrollDir", "weatherKind", "camera"]) {
     select(id).addEventListener("change", structural);
   }
   for (const id of ["enterMs", "holdMs", "exitMs", "buildingCount", "weatherIntensity"]) {

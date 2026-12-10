@@ -6,7 +6,7 @@
 // show-time): same inputs, same lit map, after any seek path.
 import type { City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
-import { computeFrame, type FrameResult } from "../renderer/renderer";
+import { computeFrame, type BustleOpts, type FrameResult } from "../renderer/renderer";
 import {
   ENTER_EFFECTS,
   EXIT_EFFECTS,
@@ -138,6 +138,8 @@ export interface AnimatedFrameArgs {
   textColor?: string;
   /** theme ambient palette (§9): remaps seeded ambient window colors */
   ambientPalette?: readonly string[];
+  /** U18a prologue: the bustling city's extra lights */
+  bustle?: BustleOpts;
 }
 
 /**
@@ -163,6 +165,8 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
       : EXIT_EFFECTS[triple.exit];
     placements = [];
     colorByKey = new Map();
+    // U18d: motion in cells covers the same world distance on finer panes.
+    const cells = 1 / (city.windowScale ?? 1);
     for (const p of map.placements) {
       const key = `${p.buildingId}:${p.row}:${p.col}`;
       const ctx = ctxs.get(key)!;
@@ -176,7 +180,7 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
         if (triple.exit === "gravity-fall") {
           // Brightness migrates downward: the lit pattern sinks by whole
           // rows (quadratic in progress) and fades as it falls (§7.3).
-          const drop = Math.floor(progress * progress * 6);
+          const drop = Math.floor(progress * progress * 6 * cells);
           row += drop;
           const b = city.buildings.find((x) => x.id === p.buildingId);
           if (b && row >= b.windowRows) continue;
@@ -184,8 +188,8 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
           // Seeded scatter: each window drifts by a deterministic offset
           // that grows with progress while it fades.
           const r2 = windowRand(seed ^ 0x9e3779b9, key);
-          row += Math.round((ctx.rand - 0.5) * progress * 4);
-          col += Math.round((r2 - 0.5) * progress * 4);
+          row += Math.round((ctx.rand - 0.5) * progress * 4 * cells);
+          col += Math.round((r2 - 0.5) * progress * 4 * cells);
           const b = city.buildings.find((x) => x.id === p.buildingId);
           if (!b || row < 0 || row >= b.windowRows || col < 0 || col >= b.windowCols) continue;
         }
@@ -202,7 +206,7 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
     { placements, fallback: map.fallback, reason: map.reason, usedCols: map.usedCols, usedRows: map.usedRows },
     1,
     timeMs,
-    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette },
+    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette, bustle: args.bustle },
   );
   if (colorByKey && colorByKey.size) {
     for (const [key, fw] of frame.lit) {

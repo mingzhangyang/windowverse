@@ -1,4 +1,4 @@
-import { fitCanvasSize, MAX_CANVAS_PIXELS } from "../engine/renderer/renderer";
+import { fitCanvasSize, MAX_CANVAS_PIXELS, STAGE_DPR_CAP } from "../engine/renderer/renderer";
 // U9: the recipient letter fills a phone screen without touching the
 // sender's composition. The stage canvas keeps the show's aspect and is
 // rendered exactly as before; a second canvas behind it continues the
@@ -50,7 +50,7 @@ export const ENLARGED_PIXEL_BUDGET = 1.5;
  * enlarged stage keeps the same pixel count (lower density, same cost).
  */
 export function enlargedPixelBudget(viewW: number, ratio: number, devicePixelRatio: number): number {
-  const base = fitCanvasSize(viewW, viewW / ratio, devicePixelRatio, 2);
+  const base = fitCanvasSize(viewW, viewW / ratio, devicePixelRatio, STAGE_DPR_CAP);
   return Math.min(MAX_CANVAS_PIXELS, Math.round(base.width * base.height * ENLARGED_PIXEL_BUDGET));
 }
 /**

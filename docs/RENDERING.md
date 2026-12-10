@@ -44,13 +44,13 @@ A pixel test renders a lit frame and an empty frame through the same scene and a
 
 ## Adaptive quality (QualityScaler)
 EMA of frame render time with streak hysteresis:
-- sustained EMA > 22 ms (20 frames) → degrade one level; sustained EMA < 10 ms (120 frames) → restore one level.
+- sustained EMA > 34 ms (45 frames) → degrade one level; sustained EMA < 18 ms (60 frames) → restore one level. Since U18c (art first) the scaler only steps in when a device really cannot keep up: a 30 fps-class device keeps full quality, and only `saveData` starts a session at level 1 (phones and low-core devices start at level 0).
 - Level 0 (high): glow sprite 3.1×, structure + lit reflection, weather full counts, motes, post glow, vignette + grain.
 - Level 1 (medium): glow sprite 2.3×, reflection on, weather counts × 0.6, vignette on, no motes/post glow/grain.
 - Level 2 (low): no glow sprite, no reflection pass, no vignette/grain, weather counts × 0.3 (water base only).
 
 ## Canvas sizing
-`fitCanvasSize()`: DPR capped at 2 and total pixels capped at `MAX_CANVAS_PIXELS` = 4,147,200 (2 × 1920×1080) so high-DPR devices cannot blow up memory. The ceiling was 2,073,600 until the facade-clarity pass: at that value a typical 2× desktop editor stage drew at ~1.73× and was stretched by the browser, a non-integer resample that softened every hairline; `QualityScaler` sheds per-frame effects but never resizes the backing store, so the larger store's fill cost remains on slow devices — high-DPR frame rates need a real-device check.
+`fitCanvasSize()`: DPR capped at `STAGE_DPR_CAP` = 3 and total pixels capped at `MAX_CANVAS_PIXELS` = 14,745,600 (a 5K panel, 5120×2880). A 3× phone draws at its native density and a 2× desktop or 4K stage is not resampled by the browser. History: DPR 2 and 2,073,600 px at M1, 4,147,200 px after the facade-clarity pass, then U18c raised both because the art takes priority over frame cost. `CANVAS_AREA_LIMIT` = 16,000,000 is a hard limit on any single canvas (iOS Safari refuses canvases above ~16.7 MP): the stage, the supersampled structure cache and a ×2 frame export all stay below it. `QualityScaler` sheds per-frame effects but never resizes the backing store, so on slow hardware the fill cost of a large store remains.
 
 ## Perf budgets
 Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in [milestones/M3-PR-NOTES.md](milestones/M3-PR-NOTES.md), including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
@@ -165,6 +165,13 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
 - Visual QA: `node scripts/render-u8.mjs [dir]` renders every theme at
   rest, at the hold of 我 and of "Miss", plus a contact sheet.
 
+
+- **U18a note.** Interactive players (editor stage, recipient view, video)
+  now run the prologue envelope (`animation/presentation.ts`): the city is
+  hushed once, after its bustling opening, and stays at the faintest unit's
+  hushed scale for the whole letter. The per-unit breathing described above
+  only applies to raw engines (poster, samples). See
+  [milestones/U18A-CITY-HOLDS-ITS-BREATH.md](milestones/U18A-CITY-HOLDS-ITS-BREATH.md).
 
 ## U11 · Light that emits
 
@@ -302,3 +309,51 @@ A pass over every theme's crowns, all inside the cached structure layer (no per-
 3. **Side faces.** Every crown casts a receding side in the body's side-face tone: its silhouette (from its own paint routine, via a small scratch canvas) is swept one copy per pixel of depth, so pointed roofs keep a single apex.
 4. **Simpler Neon Future crowns.** A single-pitch blade, two flat stepped tiers instead of the notched split crown, and a thin flat sky deck instead of a hammerhead; decorative crowns rise at most 24 units, finished with a thin cyan lip.
 5. **Firework clearance.** `roofEnvelope` counts stepped and crowned roofs, so sky lettering is placed above them, not across them.
+
+## Facade sharpness under camera motion (renderer 0.4.22)
+
+Every theme except Minimal Noir moves the camera slowly (zoom 1.00–1.07,
+plus pan). The cached architecture used to be a 1× bitmap that the camera
+blew up and resampled every frame, which cost about 30% of the facade's
+fine detail (pane edges, mullions, trim): horizontal-Laplacian RMS 27.7
+moving vs 39.4 fixed at 1600×900, midnight-gold.
+
+- `buildStructureLayer(…, supersample)` paints the same 1× scene into a
+  k× canvas under `scale(k, k)`. Every coordinate, rounding rule and
+  hairline stays in stage pixels, so with a fixed camera the result is
+  unchanged.
+- `structureSupersample(W, H)` picks k ≤ 2 within
+  `STRUCTURE_SUPERSAMPLE_BUDGET` (16 MP since U18c; it was 11.6 MP): stages up to 4 MP get 2×,
+  larger ones less, and none below 1.25×.
+- The frame draws the cache scaled down with bilinear smoothing. From a 2×
+  source at about 0.5 scale this is close to a box filter. It is sharper and
+  cheaper than the mipmapped `"high"` path (moving-camera detail 31.3 with
+  "high", 35.4 with bilinear).
+- The water reflection is blurred by design. It blits a 1× copy, made once
+  per structure build, so its 5–7 strip blits cost the same as before.
+- Moving-camera detail is now ≥85% of fixed (≈70% before). This is pinned by
+  `tests/unit/u18b-facade-sharpness.test.ts`. Headless cost is about +5 ms per frame
+  at 1600×900 on the CPU rasterizer. A GPU canvas samples the larger
+  texture at little extra cost.
+
+## Art first: density, ceiling, recording (U18c, renderer 0.4.22)
+
+The product rule is now that the image comes before frame cost.
+
+- **Native density.** DPR cap is 3 (`STAGE_DPR_CAP`), shared by the player, the editor stage and the full-bleed enlarged layout (`enlargedPixelBudget`). An iPhone-class 3× screen gets a 1122×1992 backing store for a 374×664 CSS stage, with no browser upscale.
+- **5K ceiling.** `MAX_CANVAS_PIXELS` is 14.7 MP. `CANVAS_AREA_LIMIT` (16 MP) bounds every canvas: the stage, the supersampled structure cache (`STRUCTURE_SUPERSAMPLE_BUDGET`) and frame export, which shrinks a ×2 export that would cross it (a 3840×2160 stage exports at 5333×3000, not 7680×4320).
+- **Full quality by default.** Only `saveData` starts at quality level 1. The scaler's thresholds moved to 34 ms / 18 ms (see *Adaptive quality*).
+- **Recording.** `captureStream(RECORD_FPS = 60)` and an explicit `videoBitsPerSecond` from `recordingBitrate(w, h)` = clamp(w·h·fps·0.12, 12, 60) Mbit/s. A 1080p stage records at about 15 Mbit/s and a 4K one at about the 60 Mbit/s cap, so camera drift and window light stay crisp instead of falling to the browser's default bitrate.
+- Pinned by `tests/unit/u18c-art-first.test.ts`.
+
+## Finer letters: windows follow the glyph matrix (U18d, renderer 0.4.23)
+
+A 16×16 glyph renders strokes in coarse steps. A larger matrix on the same window pitch would need towers 1.5–2× taller, so instead the window pitch shrinks with the matrix: `windowScale(m) = 16 / max(16, m)`, applied by `windowMetrics` to pane, gap and pitch (facade margins stay in world units). A 24- or 32-cell glyph then covers the facade a 16-cell glyph did, at 2.25× or 4× the windows. The default is 24.
+
+- **Same skyline.** `CityGenerator` plans the classic 16-matrix city alongside, from a second copy of the seed stream, and `buildBuilding` advances the city stream by the classic grid's draws (finer panes draw from a per-building stream). Roofs, depths, gaps, antennas and theme plots are identical at 16, 24 and 32; only display heights snap to their own row pitch (within a few world units).
+- **Classic unchanged.** At 16 (and 8) nothing changes: same geometry, same RNG path, same frames.
+- **World-scale rhythms.** Facade rhythms written in panes keep their world spacing through `bayCells`: curtain mullions every 3 classic panes, bands every 4, deco and neon courses every 6, moonlit piers every 4, painted-night cornices every 3–4. Painted-night balconies keep their density per wall area. The portrait display rhythm steps by two classic rows.
+- **Light in world units.** Pane glow sprites already scale with the pane. The U16b halo limit follows the pitch (`localHaloLimits(…, windowScale)`). Bustle office suites span 3 classic panes (`suiteCols`). Ambient lights keep their share of panes, so wall luminance per area is unchanged.
+- **Motion.** Scroll moves `9 / windowScale` columns per second, gravity-fall and disintegrate exits move by cells × 1/windowScale, so text travels the same on-screen distance.
+- **Cost.** 2.25× the windows at 24 (4× at 32): about +15% frame time headless at 1920×1080 for 32. Accepted under the art-first rule (U18c).
+- Pinned by `tests/unit/u18d-fine-glyphs.test.ts`.

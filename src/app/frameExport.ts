@@ -9,6 +9,7 @@
 import { CityLightEngineImpl } from "../engine/engine";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { createCanvas, type CanvasLike } from "../engine/renderer/canvasFactory";
+import { CANVAS_AREA_LIMIT } from "../engine/renderer/renderer";
 import { segmentGraphemes } from "../engine/glyph/glyph";
 
 export type FrameExportFormat = "png" | "jpeg";
@@ -49,8 +50,11 @@ export async function renderFrameExportCanvas(
   scale: FrameExportScale,
   settings?: FrameRenderSettings,
 ): Promise<CanvasLike> {
-  const width = Math.max(1, Math.round(baseWidth * scale));
-  const height = Math.max(1, Math.round(baseHeight * scale));
+  // ×2 of a large stage can exceed iOS Safari's per-canvas area limit:
+  // keep the export within it (the largest image the browser will make).
+  const limit = Math.min(1, Math.sqrt(CANVAS_AREA_LIMIT / Math.max(1, baseWidth * scale * baseHeight * scale)));
+  const width = Math.max(1, Math.round(baseWidth * scale * limit));
+  const height = Math.max(1, Math.round(baseHeight * scale * limit));
   const canvas = createCanvas(width, height);
   const engine = new CityLightEngineImpl(canvas, settings?.presentation ?? false);
   engine.singlePass = settings?.singlePass ?? false;

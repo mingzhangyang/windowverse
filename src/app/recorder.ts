@@ -25,6 +25,14 @@ export interface RecorderDeps {
   onError?: (error: unknown) => void;
 }
 
+/** U18c art first: record at 60 fps. A night city of tiny lit panes is the
+ *  worst case for a codec, so the bitrate follows the stage's pixels
+ *  (≈0.12 bit per pixel per frame), between 12 and 60 Mbit/s. */
+export const RECORD_FPS = 60;
+export function recordingBitrate(width: number, height: number, fps = RECORD_FPS): number {
+  return Math.round(Math.min(60_000_000, Math.max(12_000_000, width * height * fps * 0.12)));
+}
+
 export const MIME_CANDIDATES: readonly string[] = [
   "video/webm;codecs=vp9",
   "video/webm;codecs=vp8",

@@ -706,6 +706,12 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
         <div class="rangeRow"><input id="weatherIntensity" type="range" min="0" max="1" step="0.05"/></div>
         <details class="group advanced" id="sceneAdvanced">
           <summary>更多设置</summary>
+          <label class="flabel" for="glyphDetail">字形精细度</label>
+        <select id="glyphDetail">
+          <option value="16">经典（16×16）</option>
+          <option value="24">细腻（24×24）</option>
+          <option value="32">极细（32×32）</option>
+        </select>
           <label class="flabel" for="layout">城市布局</label>
         <select id="layout">
           <option value="auto">自动推荐</option>

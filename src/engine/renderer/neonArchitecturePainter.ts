@@ -1,3 +1,4 @@
+import { bayCells } from "../city/windowGrid";
 import type { NeonRoof } from "../city/neonArchitecture";
 
 type Point = readonly [number, number];
@@ -90,7 +91,7 @@ export function paintNeonFacade(ctx: CanvasRenderingContext2D, x: number, top: n
   const split = Math.max(1, Math.min(grid.cols - 1, Math.round(grid.cols * (facing === 1 ? 0.72 : 0.28))));
   if (split < grid.cols) spine(firstX + (split - 1) * pitchX + paneW, firstX + split * pitchX);
   // Lobby strips and asymmetric colored end caps, solely in row gaps.
-  for (let r = 5; r < grid.rows; r += 6) {
+  for (let step = bayCells(6, grid.winW), r = step - 1; r < grid.rows; r += step) {
     const lo = Math.max(0, firstY + (r - 1) * pitchY + paneH);
     const hi = Math.min(h, firstY + r * pitchY);
     if (hi - lo < 1.25) continue;

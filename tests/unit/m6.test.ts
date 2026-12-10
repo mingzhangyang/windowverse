@@ -191,9 +191,9 @@ describe("M6 initial quality heuristic", () => {
     expect(initialQualityLevel("low", plain)).toBe(2);
     expect(initialQualityLevel("medium", plain)).toBe(1);
   });
-  it("auto starts one tier lower on constrained environments", () => {
-    expect(initialQualityLevel("auto", { ...plain, coarsePointer: true })).toBe(1);
-    expect(initialQualityLevel("auto", { ...plain, smallScreen: true })).toBe(1);
+  it("auto starts at full quality everywhere except on save-data (art first)", () => {
+    expect(initialQualityLevel("auto", { ...plain, coarsePointer: true })).toBeNull();
+    expect(initialQualityLevel("auto", { ...plain, smallScreen: true })).toBeNull();
     expect(initialQualityLevel("auto", { ...plain, saveData: true })).toBe(1);
     expect(initialQualityLevel("auto", plain)).toBeNull();
   });

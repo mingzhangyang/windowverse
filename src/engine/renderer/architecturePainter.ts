@@ -1,3 +1,4 @@
+import { bayCells } from "../city/windowGrid";
 import { steppedCrownRise, type City } from "../city/city";
 import { ART_DIRECTION } from "../themes/artDirection";
 import type { Theme } from "../themes/themes";
@@ -111,9 +112,14 @@ export function airRgb(theme: Theme): [number, number, number] {
  * The caller owns the structure-layer cache and invalidation. */
 export class ArchitecturePainter {
   // -- Layers 3+4 structure: bodies, materials, roofs, unlit glass (§8.2) --
-  buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number, theme: Theme): CanvasLike {
-    const sc = createCanvas(W, H);
+  /** `supersample` k > 1 paints the same 1× scene into a k× canvas (every
+   *  coordinate, rounding and hairline stays in stage pixels), so the
+   *  camera can scale it down by drawing instead of blowing a 1× bitmap up. */
+  buildStructureLayer(city: City, geom: SceneGeom, W: number, H: number, theme: Theme, supersample = 1): CanvasLike {
+    const k = supersample > 1 ? supersample : 1;
+    const sc = createCanvas(Math.round(W * k), Math.round(H * k));
     const s = sc.getContext("2d");
+    if (k !== 1 && typeof s?.scale === "function") s.scale(k, k);
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";
@@ -429,14 +435,14 @@ export class ArchitecturePainter {
       }
       if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
-        for (let c = 0; c <= b.windowCols; c += 3) {
+        for (let c = 0, step = bayCells(3, b.windowWidth); c <= b.windowCols; c += step) {
           const gx = px(bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX);
           s.fillRect(gx, top, hairline, bh);
         }
       }
       if (!moonlit && !neon && !deco && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
-        for (let r = 0; r <= b.windowRows; r += 4) {
+        for (let r = 0, step = bayCells(4, b.windowWidth); r <= b.windowRows; r += step) {
           const gy = px(top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY);
           s.fillRect(bx, gy, bw, hairline);
         }
@@ -513,7 +519,7 @@ export class ArchitecturePainter {
     // Both painterly themes: repaint the whole city as brushwork, from its
     // own colours, so it belongs to the painting (lit windows come later).
     if (painted || starry) {
-      repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.6 : 0.5 });
+      repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.6 : 0.5, pixelScale: k });
       // then lay each window back in as one deliberate stroke of shadow, so
       // the grid reads as painted panes rather than a smudged pattern
       const [wr, wg, wb] = starry ? [8, 14, 44] : [8, 36, 46];

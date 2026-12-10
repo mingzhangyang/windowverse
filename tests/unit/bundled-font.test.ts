@@ -77,7 +77,7 @@ describe("share links leave out snapshots the bundled font makes unnecessary", (
     const links = await buildShareLinks(createDefaultShowConfig(), "https://skyletter.orangely.xyz", "/", embedded, drawn);
     const payload = /#p=(b\.[A-Za-z0-9_-]+)$/.exec(links.playUrl)?.[1];
     expect(payload).toBeDefined();
-    expect(payload!.length).toBeLessThan(40);
+    expect(payload!.length).toBeLessThan(44); // U18d: the 24 default typography costs one or two characters
     expect(links.snapshotOmitted).toBe(false);
     const decoded = await decodeShowConfig(payload!);
     expect(decoded.glyphSnapshots).toBeUndefined();
