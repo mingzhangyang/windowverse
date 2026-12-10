@@ -21,6 +21,8 @@
 | [u16-acceptance-fireworks.jpg](u16-acceptance-fireworks.jpg) | U16 验收：烟花文字全过程（真实引擎渲染） |
 | [u17-poster-studies.svg](u17-poster-studies.svg) | 纯艺术、收藏、分享三种海报 |
 | [u18-emotional-arc.svg](u18-emotional-arc.svg) | 情绪曲线 |
+| [u19a-city-lights-before-after.jpg](u19a-city-lights-before-after.jpg) | U19a 城市灯火：渲染器 0.4.23 / 0.4.24 前后对照，四个主题 + 1:1 局部（真实引擎渲染；参考的真实城市夜景照片只用于观察，未放入仓库，来源见 [RENDERING.md](../../RENDERING.md)） |
+| [u19b-light-first-comparison.jpg](u19b-light-first-comparison.jpg) | U19b 实验：现有 Canvas 2D 渲染器 / 从头设计的光优先 WebGL2 HDR 原型，同一引擎同一帧，六个主题 + 1:1 与 2× 局部（说明见 [experiments/u19b-light-first](../../../experiments/u19b-light-first/README.md)） |
 
 ## 原路线图的图片搜索描述（供进一步研究）
 

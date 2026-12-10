@@ -21,6 +21,7 @@ import {
   weatherParticlesAt,
   DISPLAY_WEATHER_ALPHA,
   WEATHER_DEPTHS, WEATHER_STYLES, weatherWaveForce,
+  particleOverDisplay, rainStrokeWidth,
   type ParticleScreen,
   type WeatherField,
   type WeatherKind,
@@ -34,9 +35,12 @@ import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
 export { airRgb } from "./architecturePainter";
 import { planForeground, type ForegroundPlan } from "./foreground";
+import { planNightLife, nightLifeKey, drawStreetLife, drawStreetStreaks, paintLampStrip, type NightLifePlan, type LampStrip } from "./nightLife";
 import { repaintBand } from "./painterly";
 import { STARRY_THEME, planStarrySky, paintStarrySky, paintStarryHills, paintStarryWater, drawStarPulse, planCypress, paintCypress, type StarrySky } from "./starryNight";
 import { PAINTED_THEME, paintBrushSky, paintCobbles, planPaintedTrees, paintPaintedTrees, paintedTreeBounds, paintCafe, drawFallingLeaves } from "./paintedNight";
+import { disableGl, glBackendModule, GlSlowFrameGuard, loadGlBackend, rendererPreference, wantsGl, type RendererBackend } from "./gl/glSupport";
+import type { GlScene } from "./gl/glBackend";
 
 // ---------------------------------------------------------------------------
 // Frame computation — pure, testable/benchable without any canvas (§14).
@@ -78,6 +82,10 @@ export interface BustleOpts {
   /** U18d: window columns per office suite (3 classic panes; more on finer panes) */
   suiteCols?: number;
 }
+/** U19a: mean level of an after-hours room, × the ambient scale. Lit
+ *  ambient windows average ~0.48 × scale (base 0.3–0.75 × breathing), so the
+ *  extra rooms keep the ambient mean — and the letter's ≥3× lead — intact. */
+export const AFTER_HOURS_MEAN = 0.48;
 /** Soft switch width: a lamp takes ~1/14 of the hush to go dark, not one frame. */
 const BUSTLE_SOFT = 0.07;
 /** Share of office floors (× occupancy) lit end to end, like a working floor. */
@@ -150,10 +158,18 @@ export function computeFrame(
   mapped: MapResult,
   intensity: number,
   timeMs = 0,
-  opts: { ambientScale?: number; textColor?: string; ambientPalette?: readonly string[]; bustle?: BustleOpts } = {},
+  opts: {
+    ambientScale?: number; textColor?: string; ambientPalette?: readonly string[]; bustle?: BustleOpts;
+    /** U19a "the city keeps living": after-hours suites that stay lit on the
+     *  mid-ground towers (never on the message towers) through the letter.
+     *  Same seeded suites as the bustle, at a lower `level`, so the prologue
+     *  dims into them instead of switching the skyline off. */
+    cityLights?: BustleOpts;
+  } = {},
 ): FrameResult {
   const ambientScale = opts.ambientScale ?? 0.55;
   const textColor = opts.textColor ?? "#ffe9b0";
+  const cityLights = opts.cityLights && opts.cityLights.level > 0 && opts.cityLights.brightness > 0 ? opts.cityLights : null;
   const lit = new Map<string, FrameWindow>();
   let maxText = 0;
   for (const p of mapped.placements) {
@@ -188,6 +204,19 @@ export function computeFrame(
           v = Math.max(v, v + (level - v) * w);
         }
       }
+      if (cityLights && !b.isDisplay) {
+        // The after-hours suites are a subset of the bustle's (same seeded
+        // thresholds, lower level): a lit room dims, it never changes hue.
+        const w = bustleWeight(bi, win.row, win.col, win.baseBrightness > 0, cityLights, office);
+        if (w > 0) {
+          const cool = win.baseBrightness <= 0 ? bustleCool(bi, win.row, office, cityLights) : null;
+          const level = bustleBrightness(bi, win.row, win.col, cityLights) * w;
+          if (level > v) {
+            v = level;
+            if (cool) bustleColor = cool;
+          }
+        }
+      }
       if (v > 0.01) {
         // Theme ambient palette (§9): remap the city's seeded ambient color
         // through the theme palette by its index in AMBIENT_COLORS.
@@ -212,6 +241,33 @@ export function computeFrame(
     maxAmbientBrightness: maxAmbient,
     ...(bustle ? { bustle: bustle.level } : {}),
   };
+}
+
+/** U19a · lit rooms read as light. A hushed city drew its ambient panes at
+ *  alpha ≈ 0.07 — below what the eye picks out — so the skyline went dead
+ *  behind the letter. Rooms on mid-ground towers below `ROOM_KNEE` follow a
+ *  perceptual tone curve (a dim room is still a visible room); at and above
+ *  the knee, and everywhere on the message towers, the pane draws exactly
+ *  as before. The FrameResult brightness (and the letter's ≥3× lead) is
+ *  untouched: this only maps a level to screen alpha. */
+export const ROOM_KNEE = 0.7;
+const ROOM_GAMMA = 0.42;
+export function ambientPaneAlpha(brightness: number, fade: number, room: boolean | undefined): number {
+  const b = Math.max(0, brightness);
+  const v = room && b < ROOM_KNEE ? ROOM_KNEE * Math.pow(b / ROOM_KNEE, ROOM_GAMMA) : b;
+  return Math.min(1, v * 0.75 * fade);
+}
+/** A room's ceiling light: the pane colour lifted toward warm white. */
+const ceilingColors = new Map<string, string>();
+function ceilingColor(color: string): string {
+  let c = ceilingColors.get(color);
+  if (!c) {
+    if (ceilingColors.size > 64) ceilingColors.clear();
+    const [r, g, b] = hexToRgb(color.startsWith("#") ? color : "#ffd9a0");
+    c = `rgb(${Math.round(r + (255 - r) * 0.55)},${Math.round(g + (250 - g) * 0.55)},${Math.round(b + (238 - b) * 0.55)})`;
+    ceilingColors.set(color, c);
+  }
+  return c;
 }
 
 // U8 glow levels. The reflection keeps the calibrated 0.55 : 0.85 ratio of
@@ -364,6 +420,11 @@ function sameCityStructure(a: City, b: City): boolean {
   });
 }
 
+/** "r,g,b" → "#rrggbb" (the glow-sprite cache is keyed by hex colour). */
+function rgbHex(rgb: string): string {
+  return "#" + rgb.split(",").map((v) => Math.max(0, Math.min(255, Number(v) | 0)).toString(16).padStart(2, "0")).join("");
+}
+
 /** Give very light neutral text a little compositing headroom. The same
  * display color feeds its body and halo, so overlapping glows cannot push
  * a white glyph to flat white. Keep chromatic colors and frame data intact. */
@@ -472,8 +533,99 @@ export class CanvasRenderer {
   /** result of the last camera clamp (§8.6): what was asked vs what was used */
   lastCameraClamp: { clamped: boolean; requested: CameraTransform; effective: CameraTransform } | null = null;
   stats = { staticBuilds: 0, structureBuilds: 0, framesDrawn: 0, cameraClamps: 0 };
+  /** U19c: which renderer drew the last frame. */
+  backend: RendererBackend = "canvas2d";
+  /** U19c: the light-first WebGL2 backend, when it draws this theme. */
+  private glScene: GlScene | null = null;
+  /** GPU frames that stayed slow at the lowest quality */
+  private readonly glSlow = new GlSlowFrameGuard();
 
   constructor(private canvas: CanvasLike) {}
+
+  /** U19c: the GPU scene for this theme, or null when Canvas 2D draws it
+   *  (no WebGL2, a painted theme, the user asked for 2D, the GPU path
+   *  failed). Starts loading the backend if it is wanted and not loaded. */
+  private gpuScene(themeId: string): GlScene | null {
+    if (!wantsGl(themeId)) return null;
+    if (this.glScene && (this.glScene.lost || this.glScene.destroyed)) this.glScene = null;
+    if (this.glScene) return this.glScene;
+    const mod = glBackendModule();
+    if (!mod) {
+      void loadGlBackend().then((m) => m?.prepareContext(rendererPreference() === "webgl"));
+      return null;
+    }
+    this.glScene = mod.createGlScene();
+    if (!this.glScene) void mod.prepareContext(rendererPreference() === "webgl");
+    return this.glScene;
+  }
+
+  /** U19c: GPU milliseconds of a recent frame (0 when Canvas 2D draws or
+   *  the GPU does not say). Fed to the quality scaler with the CPU time. */
+  get gpuFrameMs(): number {
+    const g = this.backend === "webgl2" ? this.glScene : null;
+    if (!g) return 0;
+    return Math.max(g.gpuMs ?? 0, g.gpuBusyMs);
+  }
+
+  /** U19c: draw the frame with the light-first backend and copy it onto
+   *  this canvas. False when the GPU could not draw it (then Canvas 2D does). */
+  private drawWithGl(
+    gpu: GlScene, ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme,
+    quality: 0 | 1 | 2, cam: CameraTransform, field: WeatherField, bloom: number, timeMs: number,
+  ): boolean {
+    const W = this.canvas.width, H = this.canvas.height;
+    if (typeof ctx.drawImage !== "function") return false;
+    const fg = this.foregroundFor(city, geom, theme);
+    const art = ART_DIRECTION[theme.id];
+    const fgLayer = geom.compact ? compactShoreTransform(cam, W) : layerTransform(cam, PARALLAX.foreground, W, H);
+    let out;
+    try {
+      out = gpu.render({
+        city, frame, theme, timeMs, quality, width: W, height: H,
+        camera: cam, display: layerTransform(cam, PARALLAX.display, W, H),
+        weather: field, bloom, bustle: frame.bustle ?? 0,
+        foreground: {
+          key: fg.key, canvas: fg.canvas, x0: fg.x0, y0: fg.y0,
+          layer: fgLayer, ax: W / 2, ay: geom.compact ? H : geom.horizon,
+          lamps: fg.plan.lamps.map((l) => ({ x: l.x + l.arm * H * 0.012, y: l.top + H * 0.006 })),
+          lampRgb: art.distantLightRgb, shoreLight: art.shoreLight,
+        },
+      });
+    } catch (e) {
+      disableGl(`a frame failed (${e instanceof Error ? e.message : String(e)})`);
+      out = null;
+    }
+    if (!out) {
+      this.glScene?.destroy();
+      this.glScene = null;
+      return false;
+    }
+    ctx.save();
+    ctx.setTransform?.(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    if (out.sw !== W || out.sh !== H) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+    }
+    ctx.drawImage(out.source, out.sx, out.sy, out.sw, out.sh, 0, 0, W, H);
+    ctx.restore();
+    return true;
+  }
+
+  /** U19c: the measured cost of the frame just drawn (the larger of its
+   *  CPU time and the GPU's) at the quality it was drawn with. WebGL2
+   *  frames that stay too slow at the lowest quality hand the show to
+   *  Canvas 2D; an explicit ?renderer=webgl keeps the GPU path whatever
+   *  it costs. */
+  noteFrameCost(frameMs: number, quality: 0 | 1 | 2): void {
+    if (this.backend !== "webgl2") { this.glSlow.reset(); return; }
+    if (!this.glSlow.note(frameMs, quality) || rendererPreference() === "webgl") return;
+    disableGl("frames stayed slow at the lowest quality");
+    this.glSlow.reset();
+    this.glScene?.destroy();
+    this.glScene = null;
+  }
 
   get theme(): Theme {
     return getTheme(this.themeId);
@@ -501,18 +653,29 @@ export class CanvasRenderer {
     const H = this.canvas.height;
     if (!W || !H) return;
     const th = this.theme;
+    // U19c: the GPU draws this theme itself; the 2D layers are only built
+    // if it ever hands the show back to Canvas 2D.
+    const gpu = this.gpuScene(theme) !== null;
     const sKey = staticCacheKey(city.seed, W, H, theme);
-    if (this.staticKey !== sKey) {
+    if (!gpu && this.staticKey !== sKey) {
       this.staticCache = this.buildStaticLayer(city, W, H, th);
       this.staticKey = sKey;
       this.stats.staticBuilds++;
     }
     const gKey = structureCacheKey(city, W, H, theme);
-    if (this.structureKey !== gKey ||
-        (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)))) {
+    const changed = this.structureKey !== gKey ||
+        (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)));
+    if (changed) {
       this.geom = computeSceneGeometry(city, W, H, th);
+      this.structureCache = null;
+      this.structureReflect = null;
+      // The quay plan also depends on display bounds; the coarse key can collide.
+      this.foregroundCache = null;
+      this.structureKey = gKey;
+    }
+    if (!gpu && !this.structureCache) {
       const k = structureSupersample(W, H);
-      this.structureCache = this.architecture.buildStructureLayer(city, this.geom, W, H, th, k);
+      this.structureCache = this.architecture.buildStructureLayer(city, this.geom!, W, H, th, k);
       this.structureReflect = null;
       if (k !== 1) {
         const r = createCanvas(W, H);
@@ -524,9 +687,6 @@ export class CanvasRenderer {
           this.structureReflect = r;
         }
       }
-      // The quay plan also depends on display bounds; the coarse key can collide.
-      this.foregroundCache = null;
-      this.structureKey = gKey;
       this.stats.structureBuilds++;
     }
     this.cityRef = city;
@@ -744,6 +904,18 @@ export class CanvasRenderer {
     }
     const field = this.weatherField!;
 
+    // U19c: the light-first GPU renderer draws the whole frame when it can.
+    const gpu = this.gpuScene(theme.id);
+    if (gpu && this.drawWithGl(gpu, ctx, city, frame, geom, theme, quality, effective, field, bloom, timeMs)) {
+      this.backend = "webgl2";
+      this.stats.framesDrawn++;
+      return;
+    }
+    this.backend = "canvas2d";
+    // A GPU frame that failed hands the show to Canvas 2D: build its layers
+    // (by key: a cache left from an earlier theme may still be set).
+    if (gpu) this.setScene(city, theme.id);
+
     // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
     // Starry Night: stars breathe in the sky, behind the city.
@@ -752,9 +924,15 @@ export class CanvasRenderer {
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
     // U18a: a busy city lights its own sky — a warm dome behind the skyline.
-    if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, frame.bustle);
+    // U19a: and it never goes fully dark. The far city keeps a share of its
+    // rooms and its sky glow through the letter (ART_DIRECTION.nightLife).
+    const life = ART_DIRECTION[theme.id].nightLife;
+    const bustleLevel = frame.bustle && frame.bustle > 0.005 ? frame.bustle : 0;
+    const skyGlow = Math.max(bustleLevel, life.skyGlow);
+    if (skyGlow > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, skyGlow);
     // ...and the far city twinkles with thousands of rooms (static-cache space).
-    if (frame.bustle && frame.bustle > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, frame.bustle);
+    const distant = Math.max(bustleLevel, life.distant);
+    if (distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
@@ -781,6 +959,9 @@ export class CanvasRenderer {
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
+    // U19a: the far shore's lamps and traffic at the towers' feet.
+    const street = this.nightLifeFor(city, geom, theme, W, H);
+    drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);
     // Noir omits the legacy mast geometry and its corresponding beacon.
     // Neither Minimal Noir nor the two oil paintings carry modern masts.
     if (theme.id !== "minimal-noir" && theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) this.drawAviationLights(ctx, city, geom, timeMs, theme);
@@ -791,6 +972,14 @@ export class CanvasRenderer {
     // U14d water reflection: shared depth waves, actual cached structure,
     // and live lit map. Water and display retain the same camera transform.
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
+    // U19a: every far-shore lamp throws its own broken streak on the water.
+    if (quality < 2 && street.lamps.length && theme.water.reflectionAlpha > 0) {
+      const motion = waterMotion(theme, (city.seed % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
+      ctx.save();
+      this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
+      drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel));
+      ctx.restore();
+    }
     // Light pillars and sparkle ride over the reflection, but behind land.
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective);
@@ -856,6 +1045,30 @@ export class CanvasRenderer {
     this.stats.framesDrawn++;
   }
 
+  /** U19a: the far-shore night-life plan, rebuilt only with the scene. */
+  private nightLifeCache: NightLifePlan | null = null;
+  private lampStrip: LampStrip | null = null;
+  nightLifeFor(city: City, geom: SceneGeom, theme: Theme, W: number, H: number): NightLifePlan {
+    let keep: { min: number; max: number } | null = null;
+    for (const b of city.buildings) {
+      if (!b.isDisplay) continue;
+      const r = geom.buildingRects.get(b.id);
+      if (!r) continue;
+      keep = keep ? { min: Math.min(keep.min, r.x), max: Math.max(keep.max, r.x + r.w) } : { min: r.x, max: r.x + r.w };
+    }
+    const key = nightLifeKey(city.seed, W, H, geom.horizon, theme, keep);
+    if (!this.nightLifeCache || this.nightLifeCache.key !== key) {
+      this.nightLifeCache = planNightLife(city.seed, W, H, geom.horizon, theme, keep);
+      const sprites = new Map<string, CanvasLike>();
+      this.lampStrip = paintLampStrip(this.nightLifeCache, (rgb) => {
+        let sprite = sprites.get(rgb);
+        if (!sprite) { sprite = makeGlowSprite(48, rgbHex(rgb)); sprites.set(rgb, sprite); }
+        return sprite;
+      });
+    }
+    return this.nightLifeCache;
+  }
+
   /** U18a: each busy tower glows as a whole — one soft sprite per building,
    *  weighted by how much of its facade is lit, added under the windows. */
   private drawBustleGlow(ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme): void {
@@ -906,20 +1119,27 @@ export class CanvasRenderer {
   }
 
   /** U18a: the far city's carpet of lights, baked once per scene. */
-  private distantLightsCache: { key: string; canvas: CanvasLike } | null = null;
+  private distantLightsCache: { key: string; canvas: CanvasLike; y0: number } | null = null;
   private drawDistantLights(ctx: any, city: City, theme: Theme, W: number, H: number, horizon: number, level: number): void {
     const key = `${city.seed}|${theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
     if (!this.distantLightsCache || this.distantLightsCache.key !== key) {
-      const canvas = createCanvas(W, H);
+      // U19a: the lights are drawn every frame now, not only in the
+      // prologue, so the cache holds just their band: distant towers rise at
+      // most 0.44 × horizon (paintDistantLights). An integer offset keeps the
+      // pixels identical to a full-frame cache at a third of the blit.
+      const y0 = Math.max(0, Math.floor(horizon * 0.56) - 2);
+      const y1 = Math.min(H, Math.ceil(horizon) + 2);
+      const canvas = createCanvas(W, Math.max(1, y1 - y0));
       const c: any = canvas.getContext("2d");
       if (!c) return;
+      c.translate(0, -y0);
       const art = ART_DIRECTION[theme.id];
       paintDistantLights(c, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art, city.seed);
-      this.distantLightsCache = { key, canvas };
+      this.distantLightsCache = { key, canvas, y0 };
     }
     ctx.save();
     ctx.globalAlpha = Math.min(1, level);
-    ctx.drawImage(this.distantLightsCache.canvas, 0, 0);
+    ctx.drawImage(this.distantLightsCache.canvas, 0, this.distantLightsCache.y0);
     ctx.restore();
   }
 
@@ -1060,9 +1280,29 @@ export class CanvasRenderer {
       } else {
         // Bustle lights may exceed brightness 1 (cool office floors reach
         // ~1.38); Canvas ignores alpha > 1 and would keep the previous pane's.
-        ctx.globalAlpha = Math.min(1, fw.brightness * 0.75 * g.fade);
+        const alpha = ambientPaneAlpha(fw.brightness, g.fade, g.room);
+        ctx.globalAlpha = alpha;
         fill(fw.color);
         ctx.fillRect(g.x, g.y, g.w, g.h);
+        // U19a: a lit room is not flat paint. Its ceiling light makes the
+        // head of the pane brighter, and some rooms show a drawn curtain or
+        // a blind half down. Only where a pane is big enough to show it.
+        if (quality === 0 && g.room && g.h >= 4 && g.w >= 3) {
+          const r = hash01(Math.round(g.x * 7.3) ^ Math.imul(Math.round(g.y * 3.1) + 1, 0x9e3779b1));
+          ctx.globalAlpha = alpha * 0.5;
+          fill(ceilingColor(fw.color));
+          ctx.fillRect(g.x, g.y, g.w, Math.max(1, Math.round(g.h * 0.36)));
+          if (r < 0.22) {
+            ctx.globalAlpha = Math.min(1, alpha * 0.55);
+            fill("#000000");
+            const cw = Math.max(1, Math.round(g.w * (0.3 + r)));
+            ctx.fillRect(r < 0.11 ? g.x : g.x + g.w - cw, g.y, cw, g.h);
+          } else if (r > 0.86) {
+            ctx.globalAlpha = Math.min(1, alpha * 0.5);
+            fill("#000000");
+            ctx.fillRect(g.x, g.y, g.w, Math.max(1, Math.round(g.h * (r - 0.62) * 1.6)));
+          }
+        }
       }
     }
     ctx.globalAlpha = 1;
@@ -1514,8 +1754,9 @@ export class CanvasRenderer {
       const extent = Math.max(rh, gs);
       if (!fw.isText) {
         paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
-          // Same air as the facade: keeps the ambient reflection-to-facade ratio.
-          ctx.globalAlpha = Math.min(1, fw.brightness * 0.45 * strength * g.fade);
+          // Same air (and tone) as the facade: keeps the ambient
+          // reflection-to-facade ratio at 0.6 × strength.
+          ctx.globalAlpha = Math.min(1, ambientPaneAlpha(fw.brightness, g.fade, g.room) * 0.6 * strength);
           ctx.fillStyle = fw.color;
           ctx.fillRect(baseX + dx, y, rw, rh);
         });
@@ -1808,16 +2049,9 @@ export class CanvasRenderer {
       return transformBounds({ minX: r.x, minY: r.top, maxX: r.x + r.w, maxY: r.top + r.h }, t, W / 2, geom.horizon);
     });
     const isRain = field.kind === "light-rain" || field.kind === "heavy-rain";
-    const rainStrokeWidth = (p: ParticleScreen) => p.depth === undefined
-      ? 1 : Math.max(.55, H / 540 * WEATHER_DEPTHS[p.depth].stroke);
     // Include the actual drawn half-width/radius and an antialias fringe.
     // Use the effective display transform, including on scaled exports.
-    const overDisplay = (p: ParticleScreen): boolean => {
-      const pad = (isRain ? rainStrokeWidth(p) / 2 : p.radius) + 1;
-      const minX = p.x - p.len * .1 - pad, maxX = p.x + pad;
-      const minY = p.y - pad, maxY = p.y + p.len + pad;
-      return displayRects.some(r => minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
-    };
+    const overDisplay = (p: ParticleScreen): boolean => particleOverDisplay(p, displayRects, isRain, H);
     const accept = (p: ParticleScreen) => pass === "all" || (pass === "far" ? p.depth === 0 : p.depth !== 0);
     const rgb = ART_DIRECTION[this.theme.id].weatherRgb;
     if (isRain && typeof ctx.stroke === "function") {
@@ -1835,7 +2069,7 @@ export class CanvasRenderer {
         if (!bucket.length) continue;
         const first = bucket[0]!, legacy = first.depth === undefined;
         const d = WEATHER_DEPTHS[first.depth ?? 2];
-        ctx.lineWidth = rainStrokeWidth(first);
+        ctx.lineWidth = rainStrokeWidth(first, H);
         const alpha = (i % 2 ? .22 * DISPLAY_WEATHER_ALPHA : field.kind === "heavy-rain" ? .30 : .22)
           * density * (legacy ? 1 : d.opacity * WEATHER_STYLES[this.theme.id].opacity);
         ctx.strokeStyle = `rgba(${rgb},${alpha})`;
@@ -1897,6 +2131,8 @@ export class CanvasRenderer {
     this.vignetteCache = null;
     this.weatherField = null;
     this.weatherKey = "";
+    this.glScene?.destroy();
+    this.glScene = null;
   }
 }
 

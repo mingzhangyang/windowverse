@@ -98,6 +98,48 @@ function shadeHex(color: string, k: number): string {
   return "#" + m.map((v) => Math.round(v * k).toString(16).padStart(2, "0")).join("");
 }
 
+/** U19a: a tower's night accents — LED corner lines and/or a lit crown
+ *  band — chosen per tower from the seed (`edge` share of the towers). */
+export function paintNightAccents(s: any, life: { edge: number; edgeRgb: string; accentRgb: string }, idx: number, seed: number,
+  rect: { x: number; top: number; w: number; h: number }, sideW: number, lightRight: boolean, H: number): void {
+  if (life.edge <= 0 || rect.w < 4 || rect.h < 12) return;
+  const pick = hash01((idx + 1) * 92821 + (seed % 9973) * 31);
+  if (pick >= life.edge) return;
+  const kind = hash01((idx + 1) * 7841 + (seed % 7919));
+  const line = Math.max(1, Math.round(H * 0.0011));
+  const { x, top, w, h } = rect;
+  const bottom = top + h;
+  if (kind < 0.62) {
+    // LED strip up one or both corners; a faint glow either side.
+    const both = kind < 0.24;
+    const corners = both ? [x, x + w - line] : [lightRight ? x : x + w - line];
+    const grad = s.createLinearGradient(0, top, 0, bottom);
+    grad.addColorStop(0, `rgba(${life.edgeRgb},0.85)`);
+    grad.addColorStop(0.7, `rgba(${life.edgeRgb},0.55)`);
+    grad.addColorStop(1, `rgba(${life.edgeRgb},0.2)`);
+    for (const cx of corners) {
+      s.fillStyle = `rgba(${life.edgeRgb},0.12)`;
+      s.fillRect(cx - line * 2, top, line * 5, h);
+      s.fillStyle = grad;
+      s.fillRect(cx, top, line, h);
+    }
+  }
+  if (kind >= 0.38) {
+    // A lit band under the roofline, washing the top floors with its light.
+    const band = Math.max(1, Math.round(H * 0.0017));
+    const wash = Math.min(h * 0.12, H * 0.03);
+    const g = s.createLinearGradient(0, top, 0, top + wash);
+    g.addColorStop(0, `rgba(${life.accentRgb},0.2)`);
+    g.addColorStop(1, `rgba(${life.accentRgb},0)`);
+    s.fillStyle = g;
+    s.fillRect(x, top, w + sideW, wash);
+    s.fillStyle = `rgba(${life.accentRgb},0.82)`;
+    s.fillRect(x, top + line, w, band);
+    s.fillStyle = `rgba(${life.accentRgb},0.4)`;
+    s.fillRect(x + w, top + line - sideW * 0.25, sideW, band);
+  }
+}
+
 /** U12: the colour of the air near the horizon — the sky's horizon tone
  *  lifted toward the theme's haze light. */
 export function airRgb(theme: Theme): [number, number, number] {
@@ -159,7 +201,7 @@ export class ArchitecturePainter {
       // Glass towers: roofs and side faces follow the reflected-sky shaft.
       // Glass crowns are a shade darker than the shaft's reflected sky so
       // they read as solid silhouettes, never as a pale cap or a hole.
-      const tones = glassy ? glassTones(theme, facadeDir.glass, bIndex).tones : null;
+      const tones = glassy ? glassTones(theme, facadeDir.glass, bIndex, b.isDisplay).tones : null;
       const light = tones ? { ...baseLight, side: tones.side, top: shadeHex(tones.top, 0.9), roof: shadeHex(tones.top, 0.78) }
         : gradeStone(baseLight, theme, facadeDir.stone);
       // Facade clarity: crowns are floodlit from below — the foot of every
@@ -431,7 +473,7 @@ export class ArchitecturePainter {
         }
         cols.sort((p, q) => p[0] - q[0]);
         rows.sort((p, q) => p[0] - q[0]);
-        paintGlassFrame(s, facadeDir.glass, bx, top, bw, horizon - top, cols, rows, hairline, light.right);
+        paintGlassFrame(s, facadeDir.glass, bx, top, bw, horizon - top, cols, rows, hairline, light.right, b.isDisplay);
       }
       if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
@@ -471,6 +513,11 @@ export class ArchitecturePainter {
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
       });
+      // U19a: architectural night lighting on the mid-ground, as on real
+      // skylines: LED lines up a corner and a lit band under the crown.
+      // Static (structure cache), hazed and reflected with the tower; never
+      // on the message towers, whose light belongs to the letter.
+      if (!b.isDisplay && !painted && !starry && H >= 240) paintNightAccents(s, art.nightLife, bIndex, city.seed, rect, sideW, light.right, H);
       // U12 aerial perspective: mid-ground towers sit back in the air —
       // lighter, flatter, nearer the sky — the farther back they stand.
       // source-atop keeps the haze on the tower (roof included), never on

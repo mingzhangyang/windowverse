@@ -140,6 +140,8 @@ export interface AnimatedFrameArgs {
   ambientPalette?: readonly string[];
   /** U18a prologue: the bustling city's extra lights */
   bustle?: BustleOpts;
+  /** U19a: after-hours suites kept lit on the mid-ground towers */
+  cityLights?: BustleOpts;
 }
 
 /**
@@ -206,7 +208,7 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
     { placements, fallback: map.fallback, reason: map.reason, usedCols: map.usedCols, usedRows: map.usedRows },
     1,
     timeMs,
-    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette, bustle: args.bustle },
+    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette, bustle: args.bustle, cityLights: args.cityLights },
   );
   if (colorByKey && colorByKey.size) {
     for (const [key, fw] of frame.lit) {

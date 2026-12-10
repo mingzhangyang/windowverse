@@ -16,7 +16,7 @@
 
 import { mulberry32 } from "../city/city";
 import type { ThemeId } from "../config/showConfig";
-import type { CameraTransform } from "./camera";
+import type { Bounds, CameraTransform } from "./camera";
 
 export type WeatherKind = "clear" | "light-rain" | "heavy-rain" | "snow" | "fog";
 export const WEATHER_KINDS: readonly WeatherKind[] = [
@@ -185,6 +185,21 @@ export function weatherParticlesAt(
     }
   }
   return out;
+}
+
+/** Stroke width of a rain streak in px (both renderers). */
+export function rainStrokeWidth(p: ParticleScreen, H: number): number {
+  return p.depth === undefined ? 1 : Math.max(.55, H / 540 * WEATHER_DEPTHS[p.depth].stroke);
+}
+
+/** Does a particle's drawn footprint (half-width or radius plus an
+ *  antialias fringe) touch one of the transformed message facades? Such
+ *  particles are thinned (§8.4 rule 1). Shared by both renderers. */
+export function particleOverDisplay(p: ParticleScreen, displayRects: readonly Bounds[], rain: boolean, H: number): boolean {
+  const pad = (rain ? rainStrokeWidth(p, H) / 2 : p.radius) + 1;
+  const minX = p.x - p.len * .1 - pad, maxX = p.x + pad;
+  const minY = p.y - pad, maxY = p.y + p.len + pad;
+  return displayRects.some(r => minX <= r.maxX && maxX >= r.minX && minY <= r.maxY && maxY >= r.minY);
 }
 
 /**

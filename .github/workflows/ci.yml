@@ -59,17 +59,26 @@ jobs:
           test "$og" -le 204800 || { echo "::error::dist/og-image.jpg is $og bytes (limit 200 KiB)"; exit 1; }
           grep -q 'property="og:image" content="[^"]*/og-image.jpg"' dist/index.html \
             || { echo "::error::og:image does not point at og-image.jpg"; exit 1; }
-      - name: Check bundle budget (≤150 KiB gzip, JS + CSS + HTML)
+      - name: Check bundle budget (first load ≤150 KiB gzip; each lazy chunk ≤32 KiB)
         run: |
-          total=$(cat dist/index.html dist/assets/*.js $(ls dist/assets/*.css 2>/dev/null) | gzip -9 | wc -c)
-          echo "gzip total: $total bytes"
-          echo "### Bundle size: $total bytes gzip (limit 153600)" >> "$GITHUB_STEP_SUMMARY"
+          # First load = index.html, the JS it references and the CSS. Chunks
+          # loaded later (the U19c WebGL2 renderer) have their own budget.
+          entry=$(grep -o 'assets/[^"]*\.js' dist/index.html | sort -u | sed 's#^#dist/#' | tr '\n' ' ')
+          test -n "$entry" || { echo "::error::no entry script referenced by dist/index.html"; exit 1; }
+          total=$(cat dist/index.html $entry $(ls dist/assets/*.css 2>/dev/null) | gzip -9 | wc -c)
+          echo "first-load gzip total: $total bytes"
+          echo "### Bundle size: $total bytes gzip first load (limit 153600)" >> "$GITHUB_STEP_SUMMARY"
           for file in dist/index.html dist/assets/*.js dist/assets/*.css; do
             test -f "$file" || continue
             bytes=$(gzip -9c "$file" | wc -c)
             echo "- $(basename "$file"): $bytes bytes gzip" >> "$GITHUB_STEP_SUMMARY"
           done
-          test "$total" -le 153600 || { echo "::error::bundle is $total bytes gzip (budget 150 KiB)"; exit 1; }
+          test "$total" -le 153600 || { echo "::error::first load is $total bytes gzip (budget 150 KiB)"; exit 1; }
+          for file in dist/assets/*.js; do
+            case " $entry " in *" $file "*) continue ;; esac
+            bytes=$(gzip -9c "$file" | wc -c)
+            test "$bytes" -le 32768 || { echo "::error::lazy chunk $(basename "$file") is $bytes bytes gzip (budget 32 KiB)"; exit 1; }
+          done
 
   e2e:
     name: Playwright e2e

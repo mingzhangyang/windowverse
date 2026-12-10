@@ -357,3 +357,94 @@ A 16×16 glyph renders strokes in coarse steps. A larger matrix on the same wind
 - **Motion.** Scroll moves `9 / windowScale` columns per second, gravity-fall and disintegrate exits move by cells × 1/windowScale, so text travels the same on-screen distance.
 - **Cost.** 2.25× the windows at 24 (4× at 32): about +15% frame time headless at 1920×1080 for 32. Accepted under the art-first rule (U18c).
 - Pinned by `tests/unit/u18d-fine-glyphs.test.ts`.
+
+## The city keeps living (U19a, renderer 0.4.24)
+
+Night photographs of real waterfront cities were the reference: [Baltimore Inner Harbor](https://commons.wikimedia.org/wiki/File:Baltimore_Inner_Harbor_Skyline_Night_Panorama.jpg) (CC BY-SA 3.0), [Hong Kong harbour](https://commons.wikimedia.org/wiki/File:Hong_Kong_Harbour_Night_2019-06-11.jpg) (CC BY-SA 4.0), [Hong Kong skyline](https://commons.wikimedia.org/wiki/File:Hong_Kong_Night_Skyline.jpg) (CC BY-SA 3.0) and [Pittsburgh](https://commons.wikimedia.org/wiki/File:Pittsburgh_skyline_panorama_at_night.jpg) (CC BY-SA 4.0), all on Wikimedia Commons. They were studied, not copied, and are not in the repository. What they share and the scene lacked:
+
+- Hundreds of lit rooms on every tower, in clusters (whole office floors, single flats), each a small bright rectangle with a lit ceiling, and some behind curtains or blinds. Our mid-ground towers went almost dark during the letter (660 lit panes at alpha ≈ 0.07 in Midnight Gold).
+- Dark glass. A curtain wall at night is near black, and its mullions barely show. Ours read as pale grid paper (wall luminance 43 against a sky of 16).
+- A bright, continuous string of street lamps and traffic along the waterline at the towers' feet, each light throwing a long, broken streak down the water.
+- Lit edges and crowns: LED corner strips and floodlit tops that draw the skyline's silhouette.
+- A warm glow over the city, and distant lights after the prologue as well as during it.
+
+Changes, all data-driven per theme (`ART_DIRECTION[id].afterHours` and `.nightLife`, `FACADE_DIRECTION` glass and crown values):
+
+1. **After-hours rooms** (`computeFrame` `cityLights`). The prologue's own office suites (`bustleWeight`, same seeds) stay partly lit through the letter on non-display towers only, at the mean level of the hushed ambient windows (`AFTER_HOURS_MEAN` × ambient scale). The hush still governs the letter: the U8 test (glyph windows ≥ 3× other lit windows, every theme) holds. Midnight Gold: 660 → 1,202 lit panes during the letter, mean brightness unchanged (≈ 0.10).
+2. **Room tone curve** (`ambientPaneAlpha`). Below `ROOM_KNEE` a lit room is lifted on a 0.42 gamma (a dim room is still a lit room, not grey paint); above it, and on message towers, the curve is the old linear one. At quality 0, panes ≥ 3×4 px get a ceiling-light band, and a seeded fifth of them a curtain or half-drawn blind. The water reflection keeps its 0.6 ratio to the pane.
+3. **Darker message glass.** `GlassProfile.displayValue` (0.66) darkens the display towers' glass and `displayFrame` (0.55) quiets their mullions, so the letter sits on dark glass. Empty display wall 43 → 33; with the letter lit 50 → 40.
+4. **Street life** (`renderer/nightLife.ts`). Seeded lamps along the far shore (sodium, warm white and LED mixes per theme, gas-gold in the old towns, grey in Noir) are baked into a thin strip canvas once per layout and blitted additively; cars are closed-form in show time (headlights one lane, tail lights the other) and wrap around the frame. Each lamp casts an irregular broken streak down the water, driven by the shared wave field (`waterMotion`, `waterShift`, `waterDepth`). Lamps and streaks under the message towers are kept quiet so the mirrored letter stays clean. None of this enters the `FrameResult`. Painted Night and Starry Night have no cars; Noir keeps a sparse, grey row.
+5. **Lit edges and crowns** (`paintNightAccents`, structure cache). A seeded share of non-display towers (`nightLife.edge`) gets an LED corner strip, a floodlit band under the roofline, or both, in the theme's accent colours. Midnight Gold's Deco crowns get lit lancet slits on their upper tiers and a warmer floodlight; its stone is a little darker with a stronger street bounce.
+6. **Persistent city glow.** Sky glow and distant lights no longer go dark when the prologue ends: they hold at the theme's `nightLife.skyGlow` / `.distant` level and rise to the bustle level during the prologue.
+
+Laplacian RMS (a sharpness proxy, Midnight Gold letter frame, 1600×900): 15.9 → 16.6. Tried and reverted: a tighter pane-halo sprite and reweighted bloom tiers. Neither made a visible difference, and both broke the U16b halo compression test. The post-grain tile is stretched from 128 px, but at an effective alpha ≤ 0.0045 it does not soften the frame, so it was left as it is.
+
+- **Cost.** Worst-case bench (Harbor Lights, heavy rain, bloom, 1280×720, headless software rasterizer), three alternating runs each: ≈ 31 → 35 ms per frame, about +13%. Nearly all of it is small `fillRect` calls: the extra lit rooms and their reflections, ceiling bands, and the water streaks (the near-shore run of each streak is one rect; dashes too faint to change a pixel are skipped). The distant-lights cache, now drawn every frame, holds only its band (pixel-identical, a third of the blit). This is over the U13 plan's 10% guideline and is accepted under the art-first rule (U18c). `QualityScaler` sheds the extra work on slow devices: room interiors are drawn at quality 0 only, cars, streaks and sky glow at quality < 2; the lamp strip, accents and crowns live in caches.
+- Before/after (real engine, 1600×900, prologue then letter at 4 s, quality 0, plus a 1:1 crop): [u19a-city-lights-before-after.jpg](assets/art-of-light/u19a-city-lights-before-after.jpg).
+- Pinned by `tests/unit/u19a-night-life.test.ts`; the letter's lead by `tests/unit/u8-letter-prominence.test.ts`.
+
+## Experiment: a light-first renderer from scratch (U19b, now shipped as U19c)
+
+[`experiments/u19b-light-first/`](../experiments/u19b-light-first/README.md) asks how the art would be built from a clean start. One engine (same city, same `FrameResult`) drives both the production Canvas 2D renderer and a WebGL2 HDR prototype, so the comparison is frame for frame. The prototype makes these changes:
+
+- Everything is computed in linear light with physical energies per theme (`look.ts`): letter panes, rooms, sodium/LED lamps in kelvin, and the moon. There is one tone map at the end.
+- Emitters are drawn into a ¼-resolution light buffer and blurred into irradiance, so walls and mullions are lit by the windows beside them.
+- Facades, roofs, windows and the moon use per-pixel analytic coverage (SDF) and stay sharp at 2× and 4K.
+- Each lit room is an interior-mapped box (ceiling light, back wall, furniture, curtains, blinds).
+- The water mirrors the HDR scene through torn, tilted ripple bands, and lamps and cars leave broken glitter columns.
+- Bloom is a 13-tap Karis pyramid down to 1/64, with the finest levels held back so the dot-matrix letter stays legible.
+- A single grade, vignette, grain and dither pass runs at native resolution.
+
+U19c (below) wires it into the app. At the U19b stage it still lacked camera moves, weather, fireworks, poster export and foreground props. The prototype needs WebGL2 + `EXT_color_buffer_float`. Its timing has only been measured on SwiftShader (CPU), at ≈ 200–245 ms against ≈ 40–70 ms for Canvas 2D in the same headless browser; that is not a device number. Comparison: [u19b-light-first-comparison.jpg](assets/art-of-light/u19b-light-first-comparison.jpg).
+
+## The light-first renderer in the app (U19c, renderer 0.5.0)
+
+The U19b pipeline now lives in `src/engine/renderer/gl/` and draws the city wherever the browser can run it. Canvas 2D stays as the fallback and the reference for tests and headless tools.
+
+**Architecture.** `CanvasRenderer` stays in charge: it clamps the camera, builds the weather field, works out the text bounds and paints the foreground cache. For each frame it asks `gl/glSupport.ts` which backend should draw. When that is WebGL2, `GlScene` renders into one shared WebGL2 context (an `OffscreenCanvas` where available), and the result is copied with one `drawImage` onto the existing 2D stage canvas. The stage stays a 2D canvas, so frame and poster export (`toBlob`, checked by the e2e spec), video recording (`captureStream`, not yet tested on the GPU path), the full-bleed sky extension and everything else that reads stage pixels keep working unchanged. The GPU code is its own chunk (`import("./gl/glBackend")`, ≈ 22.5 KB gzip), loaded and compiled (`KHR_parallel_shader_compile` where available) while the engine loads, so the first-load bundle grows by only ≈ 2 KB. The engine waits at most 2.5 s for it (`GL_PREPARE_WAIT_MS`, alongside the font check). If the compile is slower, Canvas 2D draws until the GPU is ready and then hands over.
+
+**What moved over from U19b:**
+
+- **Camera.** Each instance is drawn through its layer transform (`uLayer`, `uAnchor` in `RECT_VS`). Sky and the far city use the identity layer, and the water mirrors at the horizon as it appears on screen.
+- **Fireworks.** Sparks and flashes are light instances: depth-tested behind the towers, or drawn in front for foreground bursts. They also go into the light field, so a burst lights the facades around it.
+- **Weather.** Rain, snow and fog come from the same `weatherParticlesAt` field. Far particles are drawn behind the buildings, near ones in front. Particles over the message towers are thinned by the shared `particleOverDisplay`. Fog bands get a back pass and a pass between buildings and windows. Fog raises the building haze, and rain roughens the water.
+- **Foreground.** The props are still painted in 2D (the foreground cache); the cache is uploaded once as a texture and composited in linear light. The promenade lamps become real emitters.
+- **Prologue.** Bustle drives the haze, the distant city's occupancy and the message towers' rooms.
+
+**Quality tiers** follow `QualityScaler`. The frame time it sees is the larger of the CPU time and the GPU time. GPU time comes from a timer query (`EXT_disjoint_timer_query_webgl2`). Without one it comes from a fence: when the previous frame's fence is still unsignalled at the next frame, the time since that frame was submitted counts as a lower bound. That bound is about 17 ms at 60 Hz and grows when a slow GPU holds back the browser's frame callbacks; samples older than 250 ms are ignored.
+
+| Quality | Water taps | Bloom levels | Other |
+| --- | --- | --- | --- |
+| 0 | 8 | 6 | full detail |
+| 1 | 5 | 5 | |
+| 2 | 3 | 4 | no light-field pass, less room detail, no grain |
+
+Frames larger than 4K (3840×2160), or than the GPU's largest texture, render at that size and are scaled up with high-quality smoothing. The painted foreground is uploaded at the same scale and within the texture limit (`foregroundTextureSize`; its padded shore is 16% wider than the frame). A failed upload is an error, so Canvas 2D takes over instead of drawing a missing shore.
+
+**Canvas 2D draws when:**
+
+- `?renderer=2d` is set, or a tool calls `setRendererPreference("canvas2d")`;
+- the host has no WebGL2, or it injected a canvas factory (Node tests, napi tools);
+- the theme is Painted Night or Starry Night, whose brush painters are 2D;
+- the GPU path failed for this page:
+  - no float render targets (`EXT_color_buffer_float` / `_half_float`);
+  - only a software rasterizer (`failIfMajorPerformanceCaveat`, or a SwiftShader/llvmpipe renderer string);
+  - a shader did not compile;
+  - the context was lost;
+  - a frame threw an error;
+  - more than 240 frames stayed over 34 ms at quality 2, counting each frame's whole cost (CPU, submission and copy, or GPU time when that is larger; `GlSlowFrameGuard`).
+
+`disableGl(reason)` logs the reason once with `console.info` and keeps the page on Canvas 2D. `?renderer=webgl` insists on the GPU path, including on software rasterizers, and skips the slow-frame rule; headless testing uses it. The stage carries `data-renderer="webgl2" | "canvas2d"`.
+
+**Bundle budget.** The CI budget now counts what the first visit downloads: `index.html`, the scripts it references and the CSS, still ≤ 150 KiB gzip (≈ 149.7 KB). Lazy chunks are checked separately, ≤ 32 KiB each. The service worker precaches every asset, so the GPU chunk also works offline.
+
+**Simplified or missing on the GPU path:**
+
+- Neither painted theme has a GPU look; both keep Canvas 2D.
+- The foreground props are the 2D painting composited in linear light, not re-lit.
+- The lighthouse lantern's reflection is a bright block, not a streak.
+- Minimal Noir's towers have no masts.
+
+**Cost.** Timing has only been measured on SwiftShader (CPU), where the GPU path is ≈ 140–220 ms a frame against ≈ 26–50 ms for Canvas 2D. That is why `auto` refuses software rasterizers; these are not device numbers. Real GPUs, and phones in particular, still need measuring. The quality tiers and the slow-frame rule are the safety net.
+
+Pinned by `tests/unit/u19c-gl-backend.test.ts` (backend choice, sizes, shared thinning, Node stays 2D) and `tests/e2e/u19c-webgl.spec.ts` (the real app with `?renderer=webgl`, painted themes, `?renderer=2d`, frame export through the GPU path). `experiments/u19b-light-first/run.mjs` renders the same frame through both backends for visual review.

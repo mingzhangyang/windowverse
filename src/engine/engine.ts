@@ -55,6 +55,7 @@ import { computeAnimatedFrame } from "./animation/animator";
 import { MAX_PLAYBACK_SPEED, safeHoldEffect, sanitizeForReducedMotion, type AnimationTriple } from "./animation/effects";
 import { getPreset } from "./animation/presets";
 import {
+  AFTER_HOURS_MEAN,
   CanvasRenderer,
   QualityScaler,
   type FrameResult,
@@ -65,6 +66,16 @@ import { getTheme, type Theme } from "./themes/themes";
 import { cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
+import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
+
+/** U19c: longest the engine waits for the GPU renderer before a show starts. */
+export const GL_PREPARE_WAIT_MS = 2500;
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | false> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(false); });
+  });
+}
 
 /** U8: mean brightness of a unit's lit text windows (cached per unit). */
 const textMeanCache = new WeakMap<object, number>();
@@ -238,7 +249,14 @@ export class CityLightEngineImpl implements CityLightEngine {
     if (!v.ok) throw new Error(`invalid ShowConfig: ${v.errors.join("; ")}`);
     const cfg = v.config;
     const revision = ++this.loadRevision;
-    const fontStatus = await detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? ""));
+    // U19c: bring the GPU renderer up while the font loads, so the first
+    // frame is drawn by the renderer the show keeps. Wait a bounded time: a
+    // slow shader compile must not hold the show back (Canvas 2D draws until
+    // the GPU is ready, then the GPU takes over).
+    const [fontStatus] = await Promise.all([
+      detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? "")),
+      this.renderer ? withTimeout(prepareGl(cfg.theme).catch(() => false), GL_PREPARE_WAIT_MS) : Promise.resolve(false),
+    ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;
     this.autoFallbackNote = "";
@@ -520,11 +538,23 @@ export class CityLightEngineImpl implements CityLightEngine {
       coolShare: art.coolShare,
       suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
     } : undefined;
+    // U19a: the mid-ground keeps some rooms lit through the letter — the
+    // prologue's own suites (same occupancy and thresholds), at the mean
+    // level of the (hushed) ambient windows, so the letter's lead holds.
+    const afterHours = ART_DIRECTION[this.theme.id].afterHours;
+    const cityLights = afterHours > 0 ? {
+      level: afterHours * Math.min(1, 0.5 + 1.4 * cfg.lighting.ambient),
+      occupancy: art.occupancy * (0.75 + 0.7 * cfg.lighting.ambient),
+      brightness: ambientScale * AFTER_HOURS_MEAN,
+      cool: art.cool,
+      coolShare: art.coolShare,
+      suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
+    } : undefined;
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {
         map: EMPTY_MAP, phase: at.phase, progress: at.progress, timeMs,
         triple: unit?.triple ?? resolveTriple(cfg), seed: cfg.seed, reducedMotion: reduced,
-        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette, bustle,
+        ambientScale, textColor: this.textColor, ambientPalette: this.theme.ambientPalette, bustle, cityLights,
       });
 
     if (!unit || at.phase === "done") {
@@ -580,6 +610,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       ambientScale,
       textColor: this.textColor,
       ambientPalette: this.theme.ambientPalette,
+      cityLights,
     });
     // lighting.brightness scales text output on top of the animated frame
     if (cfg.lighting.brightness !== 1) {
@@ -644,7 +675,16 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   /** Feed a measured frame duration into the adaptive quality scaler. */
   noteFrameDuration(ms: number): 0 | 1 | 2 {
-    return this.quality.update(ms);
+    // U19c: a GPU frame costs what the GPU spent on it, not the CPU time
+    // it took to submit.
+    const cost = Math.max(ms, this.renderer?.gpuFrameMs ?? 0);
+    // the quality the frame was drawn with, before the scaler moves it
+    this.renderer?.noteFrameCost(cost, this.quality.level);
+    return this.quality.update(cost);
+  }
+  /** U19c: which renderer drew the last frame ("webgl2" or "canvas2d"). */
+  get rendererBackend(): RendererBackend {
+    return this.renderer?.backend ?? "canvas2d";
   }
   get rendererStats(): { staticBuilds: number; structureBuilds: number; framesDrawn: number } | null {
     return this.renderer ? { ...this.renderer.stats } : null;

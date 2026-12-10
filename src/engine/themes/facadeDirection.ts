@@ -17,6 +17,13 @@ export interface GlassProfile {
   interior: number;
   /** Overall value of the reflected sky (1 = as reflected). */
   value: number;
+  /** U19a: extra value on the message towers. Night curtain walls read
+   *  near-black in photographs; a pale shaft read as grey graph paper and
+   *  took contrast from the letter. */
+  displayValue: number;
+  /** U19a: mullion strength on the message towers (× frameAlpha). At the
+   *  finer glyph pitch a light line in every pane gap became a texture. */
+  displayFrame: number;
   /** Mullion colour ("r,g,b") and alpha. */
   frameRgb: string;
   frameAlpha: number;
@@ -55,6 +62,8 @@ const NIGHT_GLASS: GlassProfile = {
   streak: 0.16,
   interior: 0.065,
   value: 1,
+  displayValue: 0.66,
+  displayFrame: 0.55,
   frameRgb: "170,195,220",
   frameAlpha: 0.15,
 };
@@ -66,8 +75,10 @@ export const FACADE_DIRECTION: Record<ThemeId, FacadeDirection> = {
   "midnight-gold": {
     displayMaterial: "glass", cityMaterial: "concrete",
     glass: { ...NIGHT_GLASS, coats: ["20,44,72", "24,38,84", "30,36,52"], frameRgb: "206,182,138", frameAlpha: 0.13 },
-    stone: { cool: 0.2, darken: 0.3, bounce: 0.1 },
-    crown: { rgb: "214,168,98", amount: 0.42, city: 0.55 },
+    // U19a: darker night stone so lit rooms read, and Art Deco crowns
+    // floodlit gold across the whole skyline, as on Manhattan's.
+    stone: { cool: 0.2, darken: 0.4, bounce: 0.12 },
+    crown: { rgb: "222,172,96", amount: 0.5, city: 0.9 },
   },
   "neon-future": {
     displayMaterial: "glass", cityMaterial: null,

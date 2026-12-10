@@ -62,6 +62,15 @@ import { encodeQr, drawQr } from "./sharing/qr/qr";
 import { POSTER_SIZES, drawPoster, posterHeadline, type PosterSizeId } from "./sharing/poster";
 import { t, localName, applyLanguage, getLang, setLang } from "./app/i18n";
 import { MESSAGES, type MessageKey } from "./app/strings";
+import { parseRendererPreference, setRendererPreference } from "./engine/renderer/gl/glSupport";
+
+// U19c: the light-first WebGL2 renderer draws the city where the GPU can;
+// `?renderer=2d` keeps Canvas 2D for this page, `?renderer=webgl` insists on
+// the GPU path even on a software rasterizer (for testing).
+{
+  const pref = parseRendererPreference(new URLSearchParams(location.search).get("renderer"));
+  if (pref) setRendererPreference(pref);
+}
 
 const $ = (id: string) => document.getElementById(id)!;
 const input = (id: string) => $(id) as HTMLInputElement;
