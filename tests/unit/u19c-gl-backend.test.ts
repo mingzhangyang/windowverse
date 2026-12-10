@@ -6,10 +6,10 @@ import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import {
-  CANVAS_ONLY_THEMES, chooseBackend, disableGl, glDisabledReason, glEnvironment, parseRendererPreference,
+  CANVAS_ONLY_THEMES, chooseBackend, disableGl, GL_SLOW_FRAME_MS, GL_SLOW_FRAMES, GlSlowFrameGuard, glDisabledReason, glEnvironment, parseRendererPreference,
   rendererPreference, resetGlSupport, setRendererPreference, wantsGl, type BackendChoiceInput,
 } from "../../src/engine/renderer/gl/glSupport";
-import { GL_MAX_PIXELS, glRenderSize, roofCode } from "../../src/engine/renderer/gl/glBackend";
+import { foregroundTextureSize, GL_MAX_PIXELS, glRenderSize, roofCode } from "../../src/engine/renderer/gl/glBackend";
 import * as SH from "../../src/engine/renderer/gl/glShaders";
 import { particleOverDisplay, rainStrokeWidth, type ParticleScreen } from "../../src/engine/renderer/weather";
 import { CityLightEngineImpl } from "../../src/engine/engine";
@@ -139,5 +139,54 @@ describe("engine under Node", () => {
     expect(e.rendererBackend).toBe("canvas2d");
     expect(e.rendererStats!.framesDrawn).toBeGreaterThan(0);
     e.destroy();
+  });
+});
+
+describe("slow GPU frames hand the show to Canvas 2D (PR review)", () => {
+  it("counts the whole frame cost, so a slow CPU side counts with no GPU sample", () => {
+    const g = new GlSlowFrameGuard();
+    let off = false;
+    for (let i = 0; i <= GL_SLOW_FRAMES && !off; i++) off = g.note(50, 2);
+    expect(off).toBe(true);
+  });
+
+  it("only at the lowest quality, and fast frames pay the streak back", () => {
+    const g = new GlSlowFrameGuard();
+    for (let i = 0; i < 1000; i++) expect(g.note(80, 1)).toBe(false);
+    for (let i = 0; i < 200; i++) g.note(GL_SLOW_FRAME_MS + 1, 2);
+    expect(g.slowFrames).toBe(200);
+    for (let i = 0; i < 50; i++) g.note(12, 2);
+    expect(g.slowFrames).toBe(100);
+    for (let i = 0; i < 100; i++) expect(g.note(GL_SLOW_FRAME_MS, 2)).toBe(false);
+    expect(g.slowFrames).toBe(0);
+  });
+
+  it("the engine reports each frame's cost and quality to the renderer", async () => {
+    const e = new CityLightEngineImpl(createCanvas(320, 180) as never);
+    await e.load({ ...createDefaultShowConfig(), camera: { mode: "fixed" } });
+    const renderer = (e as unknown as { renderer: { noteFrameCost(ms: number, q: number): void; gpuFrameMs: number } }).renderer;
+    const seen: [number, number][] = [];
+    renderer.noteFrameCost = (ms, q) => { seen.push([ms, q]); };
+    e.quality.level = 2;
+    e.noteFrameDuration(50);
+    expect(seen).toEqual([[50, 2]]);
+    e.destroy();
+  });
+});
+
+describe("foreground texture fits the GPU (PR review)", () => {
+  it("a 4K frame's padded shore fits a 4096 px texture limit", () => {
+    const cw = Math.ceil(3840 * 1.16), ch = 600;
+    expect(cw).toBeGreaterThan(4096);
+    const t = foregroundTextureSize(cw, ch, 1, 4096);
+    expect(t.w).toBeLessThanOrEqual(4096);
+    expect(t.h).toBe(Math.round(ch * 4096 / cw));
+  });
+
+  it("follows the render scale of a scaled-down export, and keeps small ones as they are", () => {
+    expect(foregroundTextureSize(5939, 900, 0.75, 16384)).toEqual({ w: 4454, h: 675 });
+    expect(foregroundTextureSize(1856, 300, 1, 16384)).toEqual({ w: 1856, h: 300 });
+    const tight = foregroundTextureSize(5939, 9000, 0.75, 4096);
+    expect(Math.max(tight.w, tight.h)).toBeLessThanOrEqual(4096);
   });
 });

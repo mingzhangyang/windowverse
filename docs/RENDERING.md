@@ -419,7 +419,7 @@ The U19b pipeline now lives in `src/engine/renderer/gl/` and draws the city wher
 | 1 | 5 | 5 | |
 | 2 | 3 | 4 | no light-field pass, less room detail, no grain |
 
-Frames larger than 4K (3840×2160) render at 4K and are scaled up with high-quality smoothing.
+Frames larger than 4K (3840×2160), or than the GPU's largest texture, render at that size and are scaled up with high-quality smoothing. The painted foreground is uploaded at the same scale and within the texture limit (`foregroundTextureSize`; its padded shore is 16% wider than the frame). A failed upload is an error, so Canvas 2D takes over instead of drawing a missing shore.
 
 **Canvas 2D draws when:**
 
@@ -432,7 +432,7 @@ Frames larger than 4K (3840×2160) render at 4K and are scaled up with high-qual
   - a shader did not compile;
   - the context was lost;
   - a frame threw an error;
-  - more than 240 frames stayed over 34 ms at quality 2.
+  - more than 240 frames stayed over 34 ms at quality 2, counting each frame's whole cost (CPU, submission and copy, or GPU time when that is larger; `GlSlowFrameGuard`).
 
 `disableGl(reason)` logs the reason once with `console.info` and keeps the page on Canvas 2D. `?renderer=webgl` insists on the GPU path, including on software rasterizers, and skips the slow-frame rule; headless testing uses it. The stage carries `data-renderer="webgl2" | "canvas2d"`.
 

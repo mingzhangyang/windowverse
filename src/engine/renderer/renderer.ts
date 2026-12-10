@@ -39,7 +39,7 @@ import { planNightLife, nightLifeKey, drawStreetLife, drawStreetStreaks, paintLa
 import { repaintBand } from "./painterly";
 import { STARRY_THEME, planStarrySky, paintStarrySky, paintStarryHills, paintStarryWater, drawStarPulse, planCypress, paintCypress, type StarrySky } from "./starryNight";
 import { PAINTED_THEME, paintBrushSky, paintCobbles, planPaintedTrees, paintPaintedTrees, paintedTreeBounds, paintCafe, drawFallingLeaves } from "./paintedNight";
-import { disableGl, glBackendModule, loadGlBackend, rendererPreference, wantsGl, type RendererBackend } from "./gl/glSupport";
+import { disableGl, glBackendModule, GlSlowFrameGuard, loadGlBackend, rendererPreference, wantsGl, type RendererBackend } from "./gl/glSupport";
 import type { GlScene } from "./gl/glBackend";
 
 // ---------------------------------------------------------------------------
@@ -537,8 +537,8 @@ export class CanvasRenderer {
   backend: RendererBackend = "canvas2d";
   /** U19c: the light-first WebGL2 backend, when it draws this theme. */
   private glScene: GlScene | null = null;
-  /** consecutive GPU frames that stayed slow at the lowest quality */
-  private glSlowFrames = 0;
+  /** GPU frames that stayed slow at the lowest quality */
+  private readonly glSlow = new GlSlowFrameGuard();
 
   constructor(private canvas: CanvasLike) {}
 
@@ -610,16 +610,21 @@ export class CanvasRenderer {
     }
     ctx.drawImage(out.source, out.sx, out.sy, out.sw, out.sh, 0, 0, W, H);
     ctx.restore();
-    // Still too slow at the lowest quality: Canvas 2D is lighter. (An
-    // explicit ?renderer=webgl keeps the GPU path whatever it costs.)
-    if (quality === 2 && this.gpuFrameMs > 34) this.glSlowFrames++;
-    else this.glSlowFrames = Math.max(0, this.glSlowFrames - 2);
-    if (this.glSlowFrames > 240 && rendererPreference() !== "webgl") {
-      disableGl("frames stayed slow at the lowest quality");
-      this.glScene?.destroy();
-      this.glScene = null;
-    }
     return true;
+  }
+
+  /** U19c: the measured cost of the frame just drawn (the larger of its
+   *  CPU time and the GPU's) at the quality it was drawn with. WebGL2
+   *  frames that stay too slow at the lowest quality hand the show to
+   *  Canvas 2D; an explicit ?renderer=webgl keeps the GPU path whatever
+   *  it costs. */
+  noteFrameCost(frameMs: number, quality: 0 | 1 | 2): void {
+    if (this.backend !== "webgl2") { this.glSlow.reset(); return; }
+    if (!this.glSlow.note(frameMs, quality) || rendererPreference() === "webgl") return;
+    disableGl("frames stayed slow at the lowest quality");
+    this.glSlow.reset();
+    this.glScene?.destroy();
+    this.glScene = null;
   }
 
   get theme(): Theme {

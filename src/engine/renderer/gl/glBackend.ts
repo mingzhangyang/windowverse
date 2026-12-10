@@ -73,6 +73,27 @@ export function glRenderSize(W: number, H: number, maxSide = 16384, maxPixels = 
   return { w: Math.max(1, Math.round(W * k)), h: Math.max(1, Math.round(H * k)), k };
 }
 
+/** Size of the foreground texture: the painted near shore (wider than the
+ *  frame by its side padding) at the GPU's render scale k, and within the
+ *  largest texture the GPU takes. Its quad keeps the canvas's own bounds. */
+export function foregroundTextureSize(cw: number, ch: number, k: number, maxSide: number): { w: number; h: number } {
+  const s = Math.min(k, maxSide / Math.max(1, cw), maxSide / Math.max(1, ch));
+  return {
+    w: Math.max(1, Math.min(maxSide, Math.round(cw * s))),
+    h: Math.max(1, Math.min(maxSide, Math.round(ch * s))),
+  };
+}
+
+/** A scratch 2D canvas (browser only). */
+function scratchCanvas(w: number, h: number): AnyCanvas | null {
+  const g = globalThis as any;
+  if (typeof g.OffscreenCanvas !== "undefined") return new g.OffscreenCanvas(w, h);
+  const c = g.document?.createElement?.("canvas") as HTMLCanvasElement | undefined;
+  if (!c) return null;
+  c.width = w; c.height = h;
+  return c;
+}
+
 // ======================================================================
 // Shared context
 // ======================================================================
@@ -839,7 +860,26 @@ export class GlScene {
       gl.bindTexture(gl.TEXTURE_2D, this.fgTex);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, fg.canvas as unknown as TexImageSource);
+      // Upload at the render scale and within the texture limit: the padded
+      // shore of a 4K frame is wider than many GPUs' 4096 px textures.
+      const cw = fg.canvas.width, ch = fg.canvas.height;
+      const ts = foregroundTextureSize(cw, ch, k, this.ctx.maxSide);
+      let src: unknown = fg.canvas;
+      if (ts.w !== cw || ts.h !== ch) {
+        const c = scratchCanvas(ts.w, ts.h);
+        const cx = c?.getContext("2d") as CanvasRenderingContext2D | null | undefined;
+        if (!c || !cx) throw new Error("no canvas to scale the foreground texture");
+        cx.imageSmoothingEnabled = true;
+        cx.imageSmoothingQuality = "high";
+        cx.drawImage(fg.canvas as CanvasImageSource, 0, 0, ts.w, ts.h);
+        src = c;
+      }
+      for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* clear earlier errors */ }
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource);
+      const err = gl.getError();
+      // texImage2D reports failure as a GL error, not an exception: make it
+      // one, so CanvasRenderer hands the show to Canvas 2D.
+      if (err !== gl.NO_ERROR) throw new Error(`foreground texture upload failed (GL error 0x${err.toString(16)}, ${ts.w}x${ts.h})`);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);

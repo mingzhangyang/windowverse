@@ -50,6 +50,26 @@ export function chooseBackend(i: BackendChoiceInput): RendererBackend {
   return "webgl2";
 }
 
+/** A GPU frame slower than this at quality 2 counts towards leaving the GPU path. */
+export const GL_SLOW_FRAME_MS = 34;
+/** Net slow frames (each fast one pays back two) before Canvas 2D takes over. */
+export const GL_SLOW_FRAMES = 240;
+
+/** Pure: has the GPU path stayed too slow at the lowest quality? Fed the
+ *  whole cost of each WebGL2 frame (CPU, submission and copy, or the GPU
+ *  time when that is larger), so a frame is slow whichever side is. */
+export class GlSlowFrameGuard {
+  private streak = 0;
+  /** True once the show should leave the GPU path. */
+  note(frameMs: number, quality: 0 | 1 | 2): boolean {
+    if (quality === 2 && frameMs > GL_SLOW_FRAME_MS) this.streak++;
+    else this.streak = Math.max(0, this.streak - 2);
+    return this.streak > GL_SLOW_FRAMES;
+  }
+  reset(): void { this.streak = 0; }
+  get slowFrames(): number { return this.streak; }
+}
+
 let preference: RendererPreference = "auto";
 let disabled: string | null = null;
 let backend: typeof Backend | null = null;

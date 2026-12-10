@@ -677,7 +677,10 @@ export class CityLightEngineImpl implements CityLightEngine {
   noteFrameDuration(ms: number): 0 | 1 | 2 {
     // U19c: a GPU frame costs what the GPU spent on it, not the CPU time
     // it took to submit.
-    return this.quality.update(Math.max(ms, this.renderer?.gpuFrameMs ?? 0));
+    const cost = Math.max(ms, this.renderer?.gpuFrameMs ?? 0);
+    // the quality the frame was drawn with, before the scaler moves it
+    this.renderer?.noteFrameCost(cost, this.quality.level);
+    return this.quality.update(cost);
   }
   /** U19c: which renderer drew the last frame ("webgl2" or "canvas2d"). */
   get rendererBackend(): RendererBackend {

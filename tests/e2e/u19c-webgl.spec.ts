@@ -75,3 +75,45 @@ test("frame export renders through the GPU path too", async ({ page }) => {
   expect(stats.mean).toBeGreaterThan(4);
   expect(stats.max).toBeGreaterThan(150);
 });
+
+test("a ×2 export on a GPU with a small texture limit keeps every upload within it (PR review)", async ({ page }) => {
+  const LIMIT = 1536;
+  // Report a small MAX_TEXTURE_SIZE and record the size of every image
+  // upload. The padded near shore of a ×2 export is wider than the limit.
+  await page.addInitScript((limit: number) => {
+    const proto = (window as any).WebGL2RenderingContext?.prototype;
+    if (!proto) return;
+    const getParameter = proto.getParameter, texImage2D = proto.texImage2D;
+    (window as any).__uploads = [] as [number, number][];
+    proto.getParameter = function (this: WebGL2RenderingContext, p: number) {
+      const v = getParameter.call(this, p);
+      return p === this.MAX_TEXTURE_SIZE ? Math.min(v, limit) : v;
+    };
+    proto.texImage2D = function (this: WebGL2RenderingContext, ...a: any[]) {
+      const src = a.length === 6 ? a[5] : null;
+      if (src && typeof src.width === "number") (window as any).__uploads.push([src.width, src.height]);
+      return texImage2D.apply(this, a);
+    };
+  }, LIMIT);
+  const off: string[] = [];
+  page.on("console", (m) => { if (m.text().includes("WebGL2 renderer off")) off.push(m.text()); });
+  await page.goto("/?renderer=webgl");
+  test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
+  await editorReady(page);
+  await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "webgl2", { timeout: 20_000 });
+  const stageWidth = await page.locator("#stage").evaluate((c: HTMLCanvasElement) => c.width);
+  expect(Math.ceil(stageWidth * 2 * 1.16)).toBeGreaterThan(LIMIT);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareSheet")).toBeVisible();
+  await page.locator("#exportScale").selectOption("2");
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout: 90_000 }), page.locator("#shareFrame").click()]);
+  expect(await download.path()).toBeTruthy();
+  const uploads = await page.evaluate(() => (window as any).__uploads as [number, number][]);
+  expect(uploads.length).toBeGreaterThan(0);
+  for (const [w, h] of uploads) {
+    expect(w).toBeLessThanOrEqual(LIMIT);
+    expect(h).toBeLessThanOrEqual(LIMIT);
+  }
+  expect(off).toEqual([]);
+  await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "webgl2");
+});
