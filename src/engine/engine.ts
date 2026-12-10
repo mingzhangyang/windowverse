@@ -514,6 +514,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       occupancy: art.occupancy * (0.75 + 0.7 * cfg.lighting.ambient),
       brightness: Math.min(1, art.brightness * (0.85 + 0.45 * cfg.lighting.ambient)),
       fade: reduced,
+      cool: art.cool,
+      coolShare: art.coolShare,
     } : undefined;
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {

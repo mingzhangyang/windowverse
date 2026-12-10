@@ -3,7 +3,7 @@ import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
 import { getTheme, type Theme } from "../themes/themes";
 import { ART_DIRECTION, planDistantSkyline } from "../themes/artDirection";
-import { paintCinematicDepth } from "./cinematography";
+import { paintCinematicDepth, paintDistantLights } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import { spillExposure } from "./lighting";
 import { localHaloCompression, localHaloLimits } from "./textOptics";
@@ -64,40 +64,65 @@ export interface FrameResult {
 /** U18a "灯火通明": the bustling prologue city. `level` 1 = fully lit;
  *  while it falls, each extra light goes out as `level` passes its own
  *  threshold (suites of a floor go dark together, a few stragglers late).
- *  `fade` (reduced motion) dims all of them together instead. */
+ *  `fade` (reduced motion) dims all of them together instead.
+ *  As in night photographs of real skylines, office towers light whole
+ *  floors in cool fluorescent white (`cool`, on `coolShare` of their
+ *  floors) while homes and hotels glow warm in scattered rooms. */
 export interface BustleOpts {
   level: number;
   occupancy: number;
   brightness: number;
   fade?: boolean;
+  cool?: string;
+  coolShare?: number;
 }
 /** Soft switch width: a lamp takes ~1/14 of the hush to go dark, not one frame. */
 const BUSTLE_SOFT = 0.07;
+/** Share of office floors (× occupancy) lit end to end, like a working floor. */
+const FULL_FLOOR_SHARE = 0.36;
 function mixHash(a: number, b: number): number {
   let x = Math.imul(a ^ Math.imul(b, 0x9e3779b1), 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
+const floorKeyOf = (bi: number, row: number) => Math.imul(bi + 1, 0x27d4eb2f) ^ Math.imul(row + 1, 0x165667b1);
+/** Building types that read as offices (curtain walls, grids, bands). */
+export const OFFICE_TYPES: ReadonlySet<string> = new Set(["modern-glass", "office", "twin", "stepped", "tower", "futuristic"]);
 /** Extra-light level of one window (0..1) at a bustle level. Pure. */
-export function bustleWeight(bi: number, row: number, col: number, lit: boolean, opts: BustleOpts): number {
+export function bustleWeight(bi: number, row: number, col: number, lit: boolean, opts: BustleOpts, office = false): number {
   if (opts.level <= 0) return 0;
-  const floorKey = Math.imul(bi + 1, 0x27d4eb2f) ^ Math.imul(row + 1, 0x165667b1);
+  const floorKey = floorKeyOf(bi, row);
   const suiteKey = floorKey ^ Math.imul(Math.floor(col / 3) + 1, 0x1b873593);
   const winKey = suiteKey ^ Math.imul(col + 1, 0x61c88647);
-  if (!lit) {
+  const fullFloor = office && mixHash(floorKey, 31) < FULL_FLOOR_SHARE * opts.occupancy;
+  if (fullFloor) {
+    if (!lit && mixHash(winKey, 17) < 0.04) return 0;
+  } else if (!lit) {
     // Busy floors hold more lit suites; a few panes in a lit suite stay dark.
     const busy = 0.4 + 1.2 * mixHash(floorKey, 11);
     if (mixHash(suiteKey, 13) >= opts.occupancy * busy || mixHash(winKey, 17) < 0.12) return 0;
   }
   if (opts.fade) return opts.level;
   // Thresholds span [0, 1 − SOFT): fully on at level 1, fully off at 0.
-  const threshold = (1 - BUSTLE_SOFT) * (0.62 * mixHash(suiteKey, 19) + 0.38 * mixHash(winKey, 23));
+  // A working floor is switched off as one; rooms and suites one by one.
+  const order = fullFloor
+    ? 0.9 * mixHash(floorKey, 37) + 0.1 * mixHash(winKey, 23)
+    : 0.62 * mixHash(suiteKey, 19) + 0.38 * mixHash(winKey, 23);
+  const threshold = (1 - BUSTLE_SOFT) * order;
   return Math.max(0, Math.min(1, (opts.level - threshold) / BUSTLE_SOFT));
 }
 /** Level of an extra light at full bustle (seeded per window). */
 function bustleBrightness(bi: number, row: number, col: number, opts: BustleOpts): number {
-  const key = Math.imul(bi + 1, 0x27d4eb2f) ^ Math.imul(row + 1, 0x165667b1) ^ Math.imul(col + 1, 0x61c88647);
-  return opts.brightness * (0.62 + 0.38 * mixHash(key, 29));
+  const key = floorKeyOf(bi, row) ^ Math.imul(col + 1, 0x61c88647);
+  // Up to 1.2: ambient panes draw at 0.75 × brightness, so a busy room
+  // reaches ~0.9 alpha — lit glass should read as light, not as paint.
+  return opts.brightness * (0.8 + 0.4 * mixHash(key, 29));
+}
+/** Cool office light for this floor, or null for the window's warm colour. */
+function bustleCool(bi: number, row: number, office: boolean, opts: BustleOpts): string | null {
+  if (!opts.cool || !opts.coolShare) return null;
+  const share = office ? opts.coolShare : opts.coolShare * 0.25;
+  return mixHash(floorKeyOf(bi, row), 41) < share ? opts.cool : null;
 }
 /** Deterministic ambient state of one window at a moment in time:
  *  slow breathing flicker + occasional on/off toggling per period cycle. */
@@ -141,6 +166,7 @@ export function computeFrame(
   const bustle = opts.bustle && opts.bustle.level > 0 ? opts.bustle : null;
   for (let bi = 0; bi < city.buildings.length; bi++) {
     const b = city.buildings[bi]!;
+    const office = OFFICE_TYPES.has(b.type);
     for (const win of b.windows) {
       total++;
       const key = `${b.id}:${win.row}:${win.col}`;
@@ -148,15 +174,24 @@ export function computeFrame(
       let v =
         ambientBrightnessAt(win.baseBrightness, win.ambientSeed, win.ambientPeriodSec, win.ambientPhase, timeMs) *
         ambientScale;
+      let bustleColor: string | null = null;
       if (bustle) {
-        const w = bustleWeight(bi, win.row, win.col, win.baseBrightness > 0, bustle);
-        if (w > 0) v = Math.max(v, v + (bustleBrightness(bi, win.row, win.col, bustle) - v) * w);
+        const w = bustleWeight(bi, win.row, win.col, win.baseBrightness > 0, bustle, office);
+        if (w > 0) {
+          // Only extra lights take the office colour: they fade out fully,
+          // so a window never changes hue while it stays lit. Fluorescent
+          // office floors are the brightest light in the skyline.
+          if (win.baseBrightness <= 0) bustleColor = bustleCool(bi, win.row, office, bustle);
+          const level = bustleBrightness(bi, win.row, win.col, bustle) * (bustleColor ? 1.15 : 1);
+          v = Math.max(v, v + (level - v) * w);
+        }
       }
       if (v > 0.01) {
         // Theme ambient palette (§9): remap the city's seeded ambient color
         // through the theme palette by its index in AMBIENT_COLORS.
         let color = win.color;
-        if (opts.ambientPalette && opts.ambientPalette.length) {
+        if (bustleColor) color = bustleColor;
+        else if (opts.ambientPalette && opts.ambientPalette.length) {
           const idx = AMBIENT_COLORS.indexOf(win.color);
           if (idx >= 0) color = opts.ambientPalette[idx % opts.ambientPalette.length]!;
         }
@@ -679,6 +714,8 @@ export class CanvasRenderer {
     const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
     // U18a: a busy city lights its own sky — a warm dome behind the skyline.
     if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, frame.bustle);
+    // ...and the far city twinkles with thousands of rooms (static-cache space).
+    if (frame.bustle && frame.bustle > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, frame.bustle);
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
@@ -784,28 +821,67 @@ export class CanvasRenderer {
    *  weighted by how much of its facade is lit, added under the windows. */
   private drawBustleGlow(ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme): void {
     const sums = new Map<string, number>();
+    // Working floors: lit window count and vertical extent per building row.
+    const floors = new Map<string, { n: number; y: number; h: number; sum: number; color: string }>();
     for (const [key, fw] of frame.lit) {
       if (fw.isText) continue;
-      const id = key.slice(0, key.indexOf(":"));
+      const c1 = key.indexOf(":");
+      const id = key.slice(0, c1);
       sums.set(id, (sums.get(id) ?? 0) + fw.brightness);
+      if (fw.brightness < 0.35) continue;
+      const g = geom.winGeom.get(key);
+      if (!g) continue;
+      const fk = key.slice(0, key.indexOf(":", c1 + 1));
+      const f = floors.get(fk);
+      if (f) { f.n++; f.sum += fw.brightness; }
+      else floors.set(fk, { n: 1, y: g.y, h: g.h, sum: fw.brightness, color: fw.color });
     }
     const prev = ctx.globalCompositeOperation ?? "source-over";
     ctx.globalCompositeOperation = "lighter";
     const sprite = this.glowFor(windowLightColor(theme.glowColor));
     const strength = theme.id === "minimal-noir" ? 0.1 : 0.2;
+    const level = Math.min(1, frame.bustle!);
     for (const b of city.buildings) {
       const rect = geom.buildingRects.get(b.id);
       const sum = sums.get(b.id);
       if (!rect || !sum || !b.windows.length) continue;
-      const a = strength * Math.min(1, frame.bustle!) * Math.min(1, (sum / b.windows.length) * 2.2);
+      const a = strength * level * Math.min(1, (sum / b.windows.length) * 2.2);
       if (a <= 0.004) continue;
       const rw = rect.w * 2.1;
       const rh = rect.h * 1.25;
       ctx.globalAlpha = a;
       ctx.drawImage(sprite, rect.x + rect.w / 2 - rw / 2, rect.top + rect.h * 0.45 - rh / 2, rw, rh);
     }
+    // A floor lit end to end spills a soft horizontal band of light.
+    const byId = new Map(city.buildings.map((b) => [b.id, b]));
+    for (const [fk, f] of floors) {
+      const b = byId.get(fk.slice(0, fk.indexOf(":")));
+      const rect = b && geom.buildingRects.get(b.id);
+      if (!b || !rect || f.n < Math.max(4, b.windowCols * 0.8)) continue;
+      ctx.globalAlpha = 0.16 * level * Math.min(1, f.sum / f.n);
+      const bh = f.h * 3.2;
+      ctx.drawImage(this.glowFor(windowLightColor(f.color)), rect.x - rect.w * 0.08, f.y + f.h / 2 - bh / 2, rect.w * 1.16, bh);
+    }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = prev;
+  }
+
+  /** U18a: the far city's carpet of lights, baked once per scene. */
+  private distantLightsCache: { key: string; canvas: CanvasLike } | null = null;
+  private drawDistantLights(ctx: any, city: City, theme: Theme, W: number, H: number, horizon: number, level: number): void {
+    const key = `${city.seed}|${theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
+    if (!this.distantLightsCache || this.distantLightsCache.key !== key) {
+      const canvas = createCanvas(W, H);
+      const c: any = canvas.getContext("2d");
+      if (!c) return;
+      const art = ART_DIRECTION[theme.id];
+      paintDistantLights(c, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art, city.seed);
+      this.distantLightsCache = { key, canvas };
+    }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, level);
+    ctx.drawImage(this.distantLightsCache.canvas, 0, 0);
+    ctx.restore();
   }
 
   /** U18a city sky glow: a soft vertical gradient in the theme glow colour,

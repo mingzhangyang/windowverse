@@ -33,9 +33,26 @@ lights off:
 - **City glow**: while busy, a warm sky dome rises behind the skyline,
   each tower gets one soft glow sprite weighted by its lit share, and the
   quality-0 facade bloom doubles. Water reflections follow the windows.
+- **Photo reference pass.** Night photographs of Victoria Harbour, Lujiazui
+  and Manhattan (Wikimedia Commons, used only as reference) showed what
+  was missing. Office towers light whole floors in cool fluorescent white,
+  and those floors are the brightest light in the skyline. Homes and hotels
+  glow warm in scattered rooms. The far city is a carpet of tiny lights
+  down to a dense band of street and shore lights. So:
+  - Office building types light `FULL_FLOOR_SHARE` × occupancy of their
+    floors end to end. During the hush such a floor goes out as one; rooms
+    and suites go out one by one.
+  - Extra lights on `coolShare` of office floors (a quarter of that
+    elsewhere) take the theme's `bustle.cool` colour. Painterly themes stay
+    warm gold. Only extra lights change hue, and they fade out fully, so a
+    window never changes colour while it stays lit.
+  - Busy panes reach brightness 1.2 (≈0.9 alpha), and full-floor panes
+    1.15× more. A floor lit end to end adds a soft horizontal light band.
+  - `paintDistantLights` (cinematography) bakes the far towers' rooms and
+    the horizon light band into one cached layer, drawn at the bustle level.
 - Raw engines (posters, samples, tests) never see the bustle. A bustling
-  frame costs about the same as a lit-letter frame (headless: ~26 ms at
-  1280×720 for both).
+  frame costs about the same as a lit-letter frame (headless at 1280×720:
+  27–31 ms vs 27–28 ms).
 
 ## Acceptance
 - Deterministic time boundaries, seek/replay and loop wrapping; no text or

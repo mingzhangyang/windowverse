@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { OPENING_MS, CITY_MS, HUSH_END_MS, CLOSING_MS, presentationAt, presentationDuration, presentationSeek } from "../../src/engine/animation/presentation";
-import { bustleWeight } from "../../src/engine/renderer/renderer";
+import { bustleWeight, OFFICE_TYPES } from "../../src/engine/renderer/renderer";
+import { ART_DIRECTION } from "../../src/engine/themes/artDirection";
 import type { ThemeId } from "../../src/engine/config/showConfig";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
@@ -123,5 +124,31 @@ describe("U18a city holds its breath", () => {
       expect(half).toBeLessThanOrEqual(bustleWeight(0, 3, c, true, { ...opts, level: 0.6 }));
     }
     expect(switched).toBeGreaterThan(150); // most lamps are simply on or off
+  });
+  it("lights whole office floors in cool white, homes in warm rooms, like a night skyline", async () => {
+    const e = new CityLightEngineImpl(undefined, true);
+    const cfg = createDefaultShowConfig();
+    await e.load({ ...cfg, theme: "midnight-gold", scenes: [{ text: "A" }], playback: { ...cfg.playback, mode: "per-char", loop: false } });
+    const frame = e.frameAt(0).frame;
+    const cool = ART_DIRECTION["midnight-gold"].bustle.cool;
+    let fullFloors = 0, coolLit = 0, warmLit = 0;
+    for (const b of e.city!.buildings) {
+      for (let r = 0; r < b.windowRows; r++) {
+        let lit = 0;
+        for (let c = 0; c < b.windowCols; c++) {
+          const w = frame.lit.get(`${b.id}:${r}:${c}`);
+          if (!w || w.isText) continue;
+          lit++;
+          if (w.color === cool) coolLit++; else warmLit++;
+        }
+        if (OFFICE_TYPES.has(b.type) && b.windowCols >= 6 && lit >= b.windowCols * 0.9) fullFloors++;
+      }
+    }
+    expect(fullFloors).toBeGreaterThan(10);
+    expect(coolLit).toBeGreaterThan(100);
+    expect(warmLit).toBeGreaterThan(coolLit * 0.5);
+    // Painterly themes keep to warm gold.
+    expect(ART_DIRECTION["starry-night"].bustle.coolShare).toBe(0);
+    e.destroy();
   });
 });
