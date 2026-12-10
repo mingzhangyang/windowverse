@@ -35,6 +35,8 @@ export interface SceneGeom {
   buildingRects: Map<string, { x: number; top: number; w: number; h: number }>;
   /** U12: haze alpha per building (0 for display towers) */
   haze: Map<string, number>;
+  /** U18d: pane size relative to the classic 16-matrix pane. */
+  windowScale?: number;
 }
 
 export function computeSceneGeometry(city: City, W: number, H: number, theme: Theme): SceneGeom {
@@ -77,5 +79,5 @@ export function computeSceneGeometry(city: City, W: number, H: number, theme: Th
         });
       }
     }
-    return { ...projection, winGeom, buildingRects, haze };
+    return { ...projection, winGeom, buildingRects, haze, windowScale: city.windowScale ?? 1 };
 }

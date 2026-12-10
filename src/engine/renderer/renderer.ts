@@ -75,6 +75,8 @@ export interface BustleOpts {
   fade?: boolean;
   cool?: string;
   coolShare?: number;
+  /** U18d: window columns per office suite (3 classic panes; more on finer panes) */
+  suiteCols?: number;
 }
 /** Soft switch width: a lamp takes ~1/14 of the hush to go dark, not one frame. */
 const BUSTLE_SOFT = 0.07;
@@ -92,7 +94,7 @@ export const OFFICE_TYPES: ReadonlySet<string> = new Set(["modern-glass", "offic
 export function bustleWeight(bi: number, row: number, col: number, lit: boolean, opts: BustleOpts, office = false): number {
   if (opts.level <= 0) return 0;
   const floorKey = floorKeyOf(bi, row);
-  const suiteKey = floorKey ^ Math.imul(Math.floor(col / 3) + 1, 0x1b873593);
+  const suiteKey = floorKey ^ Math.imul(Math.floor(col / (opts.suiteCols ?? 3)) + 1, 0x1b873593);
   const winKey = suiteKey ^ Math.imul(col + 1, 0x61c88647);
   const fullFloor = office && mixHash(floorKey, 31) < FULL_FLOOR_SHARE * opts.occupancy;
   if (fullFloor) {
@@ -1015,7 +1017,7 @@ export class CanvasRenderer {
     bloom: number,
   ): void {
     // Compute the projected pitch once per pass, not once per window.
-    const haloLimits = localHaloLimits(geom.scaleX, geom.scaleY);
+    const haloLimits = localHaloLimits(geom.scaleX, geom.scaleY, geom.windowScale ?? 1);
     // fillStyle parsing is the hot-loop cost: only set it when it changes.
     let style = "";
     let rawTextColor: string | undefined;

@@ -281,6 +281,7 @@ function readDomIntoState(): void {
     segmentSeparator: input("separator").value,
     scrollDirection: select("scrollDir").value,
     layout: select("layout").value,
+    matrixSize: Number(select("glyphDetail").value) || state.matrixSize,
     seed: Number(input("seed").value),
     buildingCount: readRange("buildingCount", state.buildingCount),
     weatherKind: select("weatherKind").value,
@@ -347,6 +348,7 @@ function syncDomFromState(): void {
   input("separator").value = state.segmentSeparator;
   select("scrollDir").value = state.scrollDirection;
   select("layout").value = state.layout;
+  select("glyphDetail").value = String(state.matrixSize);
   input("seed").value = String(state.seed);
   syncRange("buildingCount", state.buildingCount);
   select("weatherKind").value = state.weatherKind;
@@ -1025,7 +1027,7 @@ function wireControls(): void {
     readDomIntoState();
     scheduleApply(180);
   };
-  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "scrollDir", "weatherKind", "camera"]) {
+  for (const id of ["pbMode", "enterFx", "holdFx", "exitFx", "layout", "glyphDetail", "scrollDir", "weatherKind", "camera"]) {
     select(id).addEventListener("change", structural);
   }
   for (const id of ["enterMs", "holdMs", "exitMs", "buildingCount", "weatherIntensity"]) {

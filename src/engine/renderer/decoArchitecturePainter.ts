@@ -1,3 +1,4 @@
+import { bayCells } from "../city/windowGrid";
 import type { DecoRoof } from "../city/decoArchitecture";
 
 type Tier = readonly [halfWidth: number, top: number, bottom: number];
@@ -78,7 +79,7 @@ export function paintDecoFacade(ctx: CanvasRenderingContext2D, x: number, top: n
   ctx.fillStyle = "rgba(184,146,93,0.20)";
   const cap = gap(0, fy, h, 1.7 * sy);
   if (cap) ctx.fillRect(x, top + cap.offset, w, cap.size);
-  for (let r = 5; r < grid.rows; r += 6) {
+  for (let step = bayCells(6, grid.winW), r = step - 1; r < grid.rows; r += step) {
     const band = gap(fy + (r - 1) * py + wh, fy + r * py, h, 1.2 * sy);
     if (band) ctx.fillRect(x, top + band.offset, w, band.size);
   }

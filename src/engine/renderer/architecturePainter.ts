@@ -1,3 +1,4 @@
+import { bayCells } from "../city/windowGrid";
 import { steppedCrownRise, type City } from "../city/city";
 import { ART_DIRECTION } from "../themes/artDirection";
 import type { Theme } from "../themes/themes";
@@ -434,14 +435,14 @@ export class ArchitecturePainter {
       }
       if (!glassy && !moonlit && !neon && !deco && b.facade === "curtain-glass") {
         s.fillStyle = mat.overlay;
-        for (let c = 0; c <= b.windowCols; c += 3) {
+        for (let c = 0, step = bayCells(3, b.windowWidth); c <= b.windowCols; c += step) {
           const gx = px(bx + (4 + c * (b.windowWidth + b.windowGapX)) * geom.scaleX);
           s.fillRect(gx, top, hairline, bh);
         }
       }
       if (!moonlit && !neon && !deco && (b.facade === "banded" || b.material === "concrete")) {
         s.fillStyle = mat.overlay;
-        for (let r = 0; r <= b.windowRows; r += 4) {
+        for (let r = 0, step = bayCells(4, b.windowWidth); r <= b.windowRows; r += step) {
           const gy = px(top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY);
           s.fillRect(bx, gy, bw, hairline);
         }

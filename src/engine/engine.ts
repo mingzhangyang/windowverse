@@ -1,3 +1,4 @@
+import { windowScale } from "./city/windowGrid";
 import { canPulseHush, hushedAmbientScale, hushScaleAt, meanLit } from "./animation/hush";
 import { ART_DIRECTION } from "./themes/artDirection";
 import { OPENING_MS, presentationAt, presentationDuration, presentationSeek, type PresentationMoment } from "./animation/presentation";
@@ -44,6 +45,7 @@ import {
   resolveTriple,
   scheduleAt,
   scrollDurationMs,
+  scrollColsPerSec,
   segmentSceneUnits,
   segmentTiming,
   type Schedule,
@@ -370,7 +372,7 @@ export class CityLightEngineImpl implements CityLightEngine {
           for (const g of segmentGraphemes(scene.text)) pushStatic(g, sceneIndex, scene);
           return;
         }
-        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen);
+        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen, scrollColsPerSec(cfg.typography.matrixSize));
         units.push({
           text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
           triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,
@@ -516,6 +518,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       fade: reduced,
       cool: art.cool,
       coolShare: art.coolShare,
+      suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
     } : undefined;
     const emptyFrame = () =>
       computeAnimatedFrame(this.city!, {

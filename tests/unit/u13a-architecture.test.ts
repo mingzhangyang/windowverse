@@ -36,7 +36,7 @@ describe("U13a architecture boundary", () => {
       }
       for(const b of city.buildings.filter(b=>!b.isDisplay))expect(b.windows.every(w=>!w.isDisplayCandidate)).toBe(true);
       const starts=alignedRowStarts(displays,24);
-      const worldRows=displays.map(b=>b.height-b.windows[starts.get(b.id)!*b.windowCols]!.y);
+      const worldRows=displays.map(b=>Math.round((b.height-b.windows[starts.get(b.id)!*b.windowCols]!.y)*1e6)/1e6);
       expect(new Set(worldRows).size).toBe(1);
     }
   });

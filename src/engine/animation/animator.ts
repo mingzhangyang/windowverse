@@ -165,6 +165,8 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
       : EXIT_EFFECTS[triple.exit];
     placements = [];
     colorByKey = new Map();
+    // U18d: motion in cells covers the same world distance on finer panes.
+    const cells = 1 / (city.windowScale ?? 1);
     for (const p of map.placements) {
       const key = `${p.buildingId}:${p.row}:${p.col}`;
       const ctx = ctxs.get(key)!;
@@ -178,7 +180,7 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
         if (triple.exit === "gravity-fall") {
           // Brightness migrates downward: the lit pattern sinks by whole
           // rows (quadratic in progress) and fades as it falls (§7.3).
-          const drop = Math.floor(progress * progress * 6);
+          const drop = Math.floor(progress * progress * 6 * cells);
           row += drop;
           const b = city.buildings.find((x) => x.id === p.buildingId);
           if (b && row >= b.windowRows) continue;
@@ -186,8 +188,8 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
           // Seeded scatter: each window drifts by a deterministic offset
           // that grows with progress while it fades.
           const r2 = windowRand(seed ^ 0x9e3779b9, key);
-          row += Math.round((ctx.rand - 0.5) * progress * 4);
-          col += Math.round((r2 - 0.5) * progress * 4);
+          row += Math.round((ctx.rand - 0.5) * progress * 4 * cells);
+          col += Math.round((r2 - 0.5) * progress * 4 * cells);
           const b = city.buildings.find((x) => x.id === p.buildingId);
           if (!b || row < 0 || row >= b.windowRows || col < 0 || col >= b.windowCols) continue;
         }

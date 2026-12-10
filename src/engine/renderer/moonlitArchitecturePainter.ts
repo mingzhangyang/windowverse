@@ -1,3 +1,4 @@
+import { bayCells } from "../city/windowGrid";
 import type { MoonlitRoof } from "../city/moonlitArchitecture";
 
 /** Static tapered crowns: contained above the facade and inside its width.
@@ -55,7 +56,7 @@ export function paintMoonlitPiers(ctx: CanvasRenderingContext2D, x: number, top:
   pier(0, first, 2.2);
   pier(last, w, 2.2);
   ctx.fillStyle = "rgba(183,200,222,0.16)";
-  for (let c = 4; c < cols; c += 4) pier(first + (c - 1) * pitch + pane, first + c * pitch, 1.25);
+  for (let step = bayCells(4, winW), c = step; c < cols; c += step) pier(first + (c - 1) * pitch + pane, first + c * pitch, 1.25);
   // The original five-unit top margin keeps the slim cornice clear of row 0.
   ctx.fillStyle = "rgba(183,200,222,0.26)";
   ctx.fillRect(x, top, w, Math.min(h, 1.8 * scaleY));

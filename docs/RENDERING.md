@@ -345,3 +345,15 @@ The product rule is now that the image comes before frame cost.
 - **Full quality by default.** Only `saveData` starts at quality level 1. The scaler's thresholds moved to 34 ms / 18 ms (see *Adaptive quality*).
 - **Recording.** `captureStream(RECORD_FPS = 60)` and an explicit `videoBitsPerSecond` from `recordingBitrate(w, h)` = clamp(w·h·fps·0.12, 12, 60) Mbit/s. A 1080p stage records at about 15 Mbit/s and a 4K one at about the 60 Mbit/s cap, so camera drift and window light stay crisp instead of falling to the browser's default bitrate.
 - Pinned by `tests/unit/u18c-art-first.test.ts`.
+
+## Finer letters: windows follow the glyph matrix (U18d, renderer 0.4.23)
+
+A 16×16 glyph renders strokes in coarse steps. A larger matrix on the same window pitch would need towers 1.5–2× taller, so instead the window pitch shrinks with the matrix: `windowScale(m) = 16 / max(16, m)`, applied by `windowMetrics` to pane, gap and pitch (facade margins stay in world units). A 24- or 32-cell glyph then covers the facade a 16-cell glyph did, at 2.25× or 4× the windows. The default is 24.
+
+- **Same skyline.** `CityGenerator` plans the classic 16-matrix city alongside, from a second copy of the seed stream, and `buildBuilding` advances the city stream by the classic grid's draws (finer panes draw from a per-building stream). Roofs, depths, gaps, antennas and theme plots are identical at 16, 24 and 32; only display heights snap to their own row pitch (within a few world units).
+- **Classic unchanged.** At 16 (and 8) nothing changes: same geometry, same RNG path, same frames.
+- **World-scale rhythms.** Facade rhythms written in panes keep their world spacing through `bayCells`: curtain mullions every 3 classic panes, bands every 4, deco and neon courses every 6, moonlit piers every 4, painted-night cornices every 3–4. Painted-night balconies keep their density per wall area. The portrait display rhythm steps by two classic rows.
+- **Light in world units.** Pane glow sprites already scale with the pane. The U16b halo limit follows the pitch (`localHaloLimits(…, windowScale)`). Bustle office suites span 3 classic panes (`suiteCols`). Ambient lights keep their share of panes, so wall luminance per area is unchanged.
+- **Motion.** Scroll moves `9 / windowScale` columns per second, gravity-fall and disintegrate exits move by cells × 1/windowScale, so text travels the same on-screen distance.
+- **Cost.** 2.25× the windows at 24 (4× at 32): about +15% frame time headless at 1920×1080 for 32. Accepted under the art-first rule (U18c).
+- Pinned by `tests/unit/u18d-fine-glyphs.test.ts`.

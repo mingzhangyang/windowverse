@@ -64,7 +64,7 @@ describe("share link v3 numeric format", () => {
     expect(await decodeShowConfig(classic)).toEqual(currentClassic);
     const def = await encodeShowConfig(createDefaultShowConfig());
     expect(def).toMatch(/^[bd]\./);
-    expect(def.length).toBeLessThan(40);
+    expect(def.length).toBeLessThan(44); // U18d: the 24 default typography costs one or two characters
     expect(await decodeShowConfig(def)).toEqual(createDefaultShowConfig());
     const custom = await encodeShowConfig(customized());
     expect(custom).toMatch(/^[bd]\./);
