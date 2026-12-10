@@ -57,6 +57,47 @@ export interface FrameResult {
   maxAmbientBrightness: number;
   /** U7: a firework word in the sky this frame (world coordinates) */
   firework?: FireworkFrame & { color: string };
+  /** U18a: prologue bustle level (0..1) — lifts the city's glow. */
+  bustle?: number;
+}
+
+/** U18a "灯火通明": the bustling prologue city. `level` 1 = fully lit;
+ *  while it falls, each extra light goes out as `level` passes its own
+ *  threshold (suites of a floor go dark together, a few stragglers late).
+ *  `fade` (reduced motion) dims all of them together instead. */
+export interface BustleOpts {
+  level: number;
+  occupancy: number;
+  brightness: number;
+  fade?: boolean;
+}
+/** Soft switch width: a lamp takes ~1/14 of the hush to go dark, not one frame. */
+const BUSTLE_SOFT = 0.07;
+function mixHash(a: number, b: number): number {
+  let x = Math.imul(a ^ Math.imul(b, 0x9e3779b1), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
+/** Extra-light level of one window (0..1) at a bustle level. Pure. */
+export function bustleWeight(bi: number, row: number, col: number, lit: boolean, opts: BustleOpts): number {
+  if (opts.level <= 0) return 0;
+  const floorKey = Math.imul(bi + 1, 0x27d4eb2f) ^ Math.imul(row + 1, 0x165667b1);
+  const suiteKey = floorKey ^ Math.imul(Math.floor(col / 3) + 1, 0x1b873593);
+  const winKey = suiteKey ^ Math.imul(col + 1, 0x61c88647);
+  if (!lit) {
+    // Busy floors hold more lit suites; a few panes in a lit suite stay dark.
+    const busy = 0.4 + 1.2 * mixHash(floorKey, 11);
+    if (mixHash(suiteKey, 13) >= opts.occupancy * busy || mixHash(winKey, 17) < 0.12) return 0;
+  }
+  if (opts.fade) return opts.level;
+  // Thresholds span [0, 1 − SOFT): fully on at level 1, fully off at 0.
+  const threshold = (1 - BUSTLE_SOFT) * (0.62 * mixHash(suiteKey, 19) + 0.38 * mixHash(winKey, 23));
+  return Math.max(0, Math.min(1, (opts.level - threshold) / BUSTLE_SOFT));
+}
+/** Level of an extra light at full bustle (seeded per window). */
+function bustleBrightness(bi: number, row: number, col: number, opts: BustleOpts): number {
+  const key = Math.imul(bi + 1, 0x27d4eb2f) ^ Math.imul(row + 1, 0x165667b1) ^ Math.imul(col + 1, 0x61c88647);
+  return opts.brightness * (0.62 + 0.38 * mixHash(key, 29));
 }
 /** Deterministic ambient state of one window at a moment in time:
  *  slow breathing flicker + occasional on/off toggling per period cycle. */
@@ -82,7 +123,7 @@ export function computeFrame(
   mapped: MapResult,
   intensity: number,
   timeMs = 0,
-  opts: { ambientScale?: number; textColor?: string; ambientPalette?: readonly string[] } = {},
+  opts: { ambientScale?: number; textColor?: string; ambientPalette?: readonly string[]; bustle?: BustleOpts } = {},
 ): FrameResult {
   const ambientScale = opts.ambientScale ?? 0.55;
   const textColor = opts.textColor ?? "#ffe9b0";
@@ -97,14 +138,20 @@ export function computeFrame(
   let ambientCount = 0;
   let maxAmbient = 0;
   let total = 0;
-  for (const b of city.buildings) {
+  const bustle = opts.bustle && opts.bustle.level > 0 ? opts.bustle : null;
+  for (let bi = 0; bi < city.buildings.length; bi++) {
+    const b = city.buildings[bi]!;
     for (const win of b.windows) {
       total++;
       const key = `${b.id}:${win.row}:${win.col}`;
       if (lit.has(key)) continue; // text wins over ambient on the same window
-      const v =
+      let v =
         ambientBrightnessAt(win.baseBrightness, win.ambientSeed, win.ambientPeriodSec, win.ambientPhase, timeMs) *
         ambientScale;
+      if (bustle) {
+        const w = bustleWeight(bi, win.row, win.col, win.baseBrightness > 0, bustle);
+        if (w > 0) v = Math.max(v, v + (bustleBrightness(bi, win.row, win.col, bustle) - v) * w);
+      }
       if (v > 0.01) {
         // Theme ambient palette (§9): remap the city's seeded ambient color
         // through the theme palette by its index in AMBIENT_COLORS.
@@ -126,6 +173,7 @@ export function computeFrame(
     totalWindows: total,
     maxTextBrightness: maxText,
     maxAmbientBrightness: maxAmbient,
+    ...(bustle ? { bustle: bustle.level } : {}),
   };
 }
 
@@ -629,6 +677,8 @@ export class CanvasRenderer {
     // Clouds are already baked behind the distant skyline; no per-frame cloud blits.
     // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
+    // U18a: a busy city lights its own sky — a warm dome behind the skyline.
+    if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, frame.bustle);
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
@@ -641,6 +691,7 @@ export class CanvasRenderer {
     if (this.structureCache) ctx.drawImage(this.structureCache, 0, 0);
     // U8: warm light spilled on the walls around lit text, under the windows.
     if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
+    if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawBustleGlow(ctx, city, frame, geom, theme);
     ctx.restore();
     // light bloom: the halo goes UNDER the opaque window bodies
     // (same display transform is re-applied right after).
@@ -690,6 +741,12 @@ export class CanvasRenderer {
         }
         ctx.fillStyle = this.bloomGradientCache.grad;
         ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+        // U18a: the bustling city glows about twice as warm.
+        if (frame.bustle && frame.bustle > 0.005) {
+          ctx.globalAlpha = Math.min(1, frame.bustle);
+          ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+          ctx.globalAlpha = 1;
+        }
       }
       // Leave negative space quiet; explicit weather remains supported.
       if (theme.id === PAINTED_THEME) {
@@ -721,6 +778,56 @@ export class CanvasRenderer {
       ctx.globalAlpha = 1;
     }
     this.stats.framesDrawn++;
+  }
+
+  /** U18a: each busy tower glows as a whole — one soft sprite per building,
+   *  weighted by how much of its facade is lit, added under the windows. */
+  private drawBustleGlow(ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme): void {
+    const sums = new Map<string, number>();
+    for (const [key, fw] of frame.lit) {
+      if (fw.isText) continue;
+      const id = key.slice(0, key.indexOf(":"));
+      sums.set(id, (sums.get(id) ?? 0) + fw.brightness);
+    }
+    const prev = ctx.globalCompositeOperation ?? "source-over";
+    ctx.globalCompositeOperation = "lighter";
+    const sprite = this.glowFor(windowLightColor(theme.glowColor));
+    const strength = theme.id === "minimal-noir" ? 0.1 : 0.2;
+    for (const b of city.buildings) {
+      const rect = geom.buildingRects.get(b.id);
+      const sum = sums.get(b.id);
+      if (!rect || !sum || !b.windows.length) continue;
+      const a = strength * Math.min(1, frame.bustle!) * Math.min(1, (sum / b.windows.length) * 2.2);
+      if (a <= 0.004) continue;
+      const rw = rect.w * 2.1;
+      const rh = rect.h * 1.25;
+      ctx.globalAlpha = a;
+      ctx.drawImage(sprite, rect.x + rect.w / 2 - rw / 2, rect.top + rect.h * 0.45 - rh / 2, rw, rh);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = prev;
+  }
+
+  /** U18a city sky glow: a soft vertical gradient in the theme glow colour,
+   *  densest at the skyline, cached per (theme, size, horizon). */
+  private citySkyGlowCache: { key: string; grad: any } | null = null;
+  private drawCitySkyGlow(ctx: any, theme: Theme, W: number, H: number, horizon: number, level: number): void {
+    const top = Math.max(0, horizon - H * 0.5);
+    const key = `${theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
+    if (!this.citySkyGlowCache || this.citySkyGlowCache.key !== key) {
+      const [r, g, b] = hexToRgb(theme.glowColor);
+      const a = theme.id === "minimal-noir" ? 0.07 : 0.16;
+      const grad = ctx.createLinearGradient(0, horizon, 0, top);
+      grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
+      grad.addColorStop(0.35, `rgba(${r},${g},${b},${(a * 0.45).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      this.citySkyGlowCache = { key, grad };
+    }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, level);
+    ctx.fillStyle = this.citySkyGlowCache.grad;
+    ctx.fillRect(0, top, W, horizon - top);
+    ctx.restore();
   }
 
   /** U8 wall spill: one soft glow sprite per tower, sized to the lit text

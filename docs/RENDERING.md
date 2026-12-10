@@ -166,6 +166,13 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   rest, at the hold of 我 and of "Miss", plus a contact sheet.
 
 
+- **U18a note.** Interactive players (editor stage, recipient view, video)
+  now run the prologue envelope (`animation/presentation.ts`): the city is
+  hushed once, after its bustling opening, and stays at the faintest unit's
+  hushed scale for the whole letter. The per-unit breathing described above
+  only applies to raw engines (poster, samples). See
+  [milestones/U18A-CITY-HOLDS-ITS-BREATH.md](milestones/U18A-CITY-HOLDS-ITS-BREATH.md).
+
 ## U11 · Light that emits
 
 The U11 acceptance review found the scene correct but matte: lit windows

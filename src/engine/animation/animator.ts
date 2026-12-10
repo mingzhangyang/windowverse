@@ -6,7 +6,7 @@
 // show-time): same inputs, same lit map, after any seek path.
 import type { City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
-import { computeFrame, type FrameResult } from "../renderer/renderer";
+import { computeFrame, type BustleOpts, type FrameResult } from "../renderer/renderer";
 import {
   ENTER_EFFECTS,
   EXIT_EFFECTS,
@@ -138,6 +138,8 @@ export interface AnimatedFrameArgs {
   textColor?: string;
   /** theme ambient palette (§9): remaps seeded ambient window colors */
   ambientPalette?: readonly string[];
+  /** U18a prologue: the bustling city's extra lights */
+  bustle?: BustleOpts;
 }
 
 /**
@@ -202,7 +204,7 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
     { placements, fallback: map.fallback, reason: map.reason, usedCols: map.usedCols, usedRows: map.usedRows },
     1,
     timeMs,
-    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette },
+    { ambientScale: args.ambientScale, textColor: args.textColor, ambientPalette: args.ambientPalette, bustle: args.bustle },
   );
   if (colorByKey && colorByKey.size) {
     for (const [key, fw] of frame.lit) {
