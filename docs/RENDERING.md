@@ -401,7 +401,7 @@ U19c (below) wires it into the app. At the U19b stage it still lacked camera mov
 
 The U19b pipeline now lives in `src/engine/renderer/gl/` and draws the city wherever the browser can run it. Canvas 2D stays as the fallback and the reference for tests and headless tools.
 
-**Architecture.** `CanvasRenderer` stays in charge: it clamps the camera, builds the weather field, works out the text bounds and paints the foreground cache. For each frame it asks `gl/glSupport.ts` which backend should draw. When that is WebGL2, `GlScene` renders into one shared WebGL2 context (an `OffscreenCanvas` where available), and the result is copied with one `drawImage` onto the existing 2D stage canvas. The stage stays a 2D canvas, so frame and poster export (`toBlob`, checked by the e2e spec), video recording (`captureStream`, not yet tested on the GPU path), the full-bleed sky extension and everything else that reads stage pixels keep working unchanged. The GPU code is its own chunk (`import("./gl/glBackend")`, ≈ 22.5 KB gzip), loaded and compiled (`KHR_parallel_shader_compile` where available) while the engine loads, so the first-load bundle grows by only ≈ 2 KB.
+**Architecture.** `CanvasRenderer` stays in charge: it clamps the camera, builds the weather field, works out the text bounds and paints the foreground cache. For each frame it asks `gl/glSupport.ts` which backend should draw. When that is WebGL2, `GlScene` renders into one shared WebGL2 context (an `OffscreenCanvas` where available), and the result is copied with one `drawImage` onto the existing 2D stage canvas. The stage stays a 2D canvas, so frame and poster export (`toBlob`, checked by the e2e spec), video recording (`captureStream`, not yet tested on the GPU path), the full-bleed sky extension and everything else that reads stage pixels keep working unchanged. The GPU code is its own chunk (`import("./gl/glBackend")`, ≈ 22.5 KB gzip), loaded and compiled (`KHR_parallel_shader_compile` where available) while the engine loads, so the first-load bundle grows by only ≈ 2 KB. The engine waits at most 2.5 s for it (`GL_PREPARE_WAIT_MS`, alongside the font check). If the compile is slower, Canvas 2D draws until the GPU is ready and then hands over.
 
 **What moved over from U19b:**
 
@@ -411,7 +411,7 @@ The U19b pipeline now lives in `src/engine/renderer/gl/` and draws the city wher
 - **Foreground.** The props are still painted in 2D (the foreground cache); the cache is uploaded once as a texture and composited in linear light. The promenade lamps become real emitters.
 - **Prologue.** Bustle drives the haze, the distant city's occupancy and the message towers' rooms.
 
-**Quality tiers** follow `QualityScaler`. The frame time it sees is the larger of the CPU time and the GPU time. GPU time comes from a timer query (`EXT_disjoint_timer_query_webgl2`) or, without one, from a fence that is still unsignalled at the next frame.
+**Quality tiers** follow `QualityScaler`. The frame time it sees is the larger of the CPU time and the GPU time. GPU time comes from a timer query (`EXT_disjoint_timer_query_webgl2`). Without one it comes from a fence: when the previous frame's fence is still unsignalled at the next frame, the time since that frame was submitted counts as a lower bound. That bound is about 17 ms at 60 Hz and grows when a slow GPU holds back the browser's frame callbacks; samples older than 250 ms are ignored.
 
 | Quality | Water taps | Bloom levels | Other |
 | --- | --- | --- | --- |

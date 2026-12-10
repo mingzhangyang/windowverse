@@ -63,7 +63,7 @@ jobs:
         run: |
           # First load = index.html, the JS it references and the CSS. Chunks
           # loaded later (the U19c WebGL2 renderer) have their own budget.
-          entry=$(grep -o 'assets/[^"]*\.js' dist/index.html | sort -u | sed 's#^#dist/#')
+          entry=$(grep -o 'assets/[^"]*\.js' dist/index.html | sort -u | sed 's#^#dist/#' | tr '\n' ' ')
           test -n "$entry" || { echo "::error::no entry script referenced by dist/index.html"; exit 1; }
           total=$(cat dist/index.html $entry $(ls dist/assets/*.css 2>/dev/null) | gzip -9 | wc -c)
           echo "first-load gzip total: $total bytes"

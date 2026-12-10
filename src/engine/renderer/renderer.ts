@@ -564,7 +564,7 @@ export class CanvasRenderer {
   get gpuFrameMs(): number {
     const g = this.backend === "webgl2" ? this.glScene : null;
     if (!g) return 0;
-    return Math.max(g.gpuMs ?? 0, g.gpuBusy ? 40 : 0);
+    return Math.max(g.gpuMs ?? 0, g.gpuBusyMs);
   }
 
   /** U19c: draw the frame with the light-first backend and copy it onto
@@ -907,8 +907,9 @@ export class CanvasRenderer {
       return;
     }
     this.backend = "canvas2d";
-    // A GPU frame that failed hands the show to Canvas 2D: build its layers.
-    if (gpu && (!this.staticCache || !this.structureCache)) this.setScene(city, theme.id);
+    // A GPU frame that failed hands the show to Canvas 2D: build its layers
+    // (by key: a cache left from an earlier theme may still be set).
+    if (gpu) this.setScene(city, theme.id);
 
     // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
     if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);

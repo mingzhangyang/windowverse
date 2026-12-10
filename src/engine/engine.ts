@@ -68,6 +68,15 @@ import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
 
+/** U19c: longest the engine waits for the GPU renderer before a show starts. */
+export const GL_PREPARE_WAIT_MS = 2500;
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | false> {
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), ms);
+    p.then((v) => { clearTimeout(t); resolve(v); }, () => { clearTimeout(t); resolve(false); });
+  });
+}
+
 /** U8: mean brightness of a unit's lit text windows (cached per unit). */
 const textMeanCache = new WeakMap<object, number>();
 function unitTextMean(unit: PlaybackUnit): number {
@@ -241,10 +250,12 @@ export class CityLightEngineImpl implements CityLightEngine {
     const cfg = v.config;
     const revision = ++this.loadRevision;
     // U19c: bring the GPU renderer up while the font loads, so the first
-    // frame is drawn by the renderer the show keeps.
+    // frame is drawn by the renderer the show keeps. Wait a bounded time: a
+    // slow shader compile must not hold the show back (Canvas 2D draws until
+    // the GPU is ready, then the GPU takes over).
     const [fontStatus] = await Promise.all([
       detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? "")),
-      this.renderer ? prepareGl(cfg.theme).catch(() => false) : Promise.resolve(false),
+      this.renderer ? withTimeout(prepareGl(cfg.theme).catch(() => false), GL_PREPARE_WAIT_MS) : Promise.resolve(false),
     ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;

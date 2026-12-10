@@ -78,6 +78,9 @@ export function glRenderSize(W: number, H: number, maxSide = 16384, maxPixels = 
 // ======================================================================
 type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null>; vs: WebGLShader; fs: WebGLShader; name: string };
 type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+const BUSY_STALE_MS = 250;
+const BUSY_MAX_MS = 100;
+const now = (): number => (globalThis as any).performance?.now?.() ?? Date.now();
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render driver/i;
 
 class GlContext {
@@ -304,12 +307,18 @@ export class GlScene {
   private fgTex: WebGLTexture | null = null;
   private fgKey = "";
   private fence: WebGLSync | null = null;
+  private fenceAt = 0;
   private queries: WebGLQuery[] = [];
   private fxBehind = true;
   /** GPU milliseconds of a recent frame (timer query), when the GPU says */
   gpuMs: number | null = null;
   /** the GPU had not finished the previous frame when this one began */
   gpuBusy = false;
+  /** When it had not: the time from submitting that frame to this check, a
+   *  lower bound on its GPU cost (0 otherwise). At 60 Hz a merely late
+   *  fence reads ~17 ms; a GPU that really is slow also slows the browser's
+   *  frame callbacks, and this grows with it. */
+  gpuBusyMs = 0;
   destroyed = false;
   stats: GlSceneStats = { windows: 0, buildings: 0, lights: 0, sparks: 0, particles: 0, w: 0, h: 0, scale: 1 };
 
@@ -1070,6 +1079,7 @@ export class GlScene {
     this.fullscreen();
     this.endTimer();
     this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    this.fenceAt = now();
     gl.flush();
     return { source: this.ctx.canvas, sx: 0, sy: this.ctx.drawingHeight - H, sw: W, sh: H };
   }
@@ -1130,7 +1140,12 @@ export class GlScene {
   private pollGpu(): void {
     const gl = this.gl;
     if (this.fence) {
-      this.gpuBusy = gl.clientWaitSync(this.fence, 0, 0) === gl.TIMEOUT_EXPIRED;
+      const busy = gl.clientWaitSync(this.fence, 0, 0) === gl.TIMEOUT_EXPIRED;
+      const waited = now() - this.fenceAt;
+      // A frame drawn long ago (a paused show, a hidden tab) says nothing
+      // about the GPU's speed now.
+      this.gpuBusy = busy && waited <= BUSY_STALE_MS;
+      this.gpuBusyMs = this.gpuBusy ? Math.min(waited, BUSY_MAX_MS) : 0;
       gl.deleteSync(this.fence);
       this.fence = null;
     }
