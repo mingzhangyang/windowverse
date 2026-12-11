@@ -509,6 +509,13 @@ float tvLevel(float seed){
   return mix(b, a, smoothstep(0.0, 0.15 * rate, fract(c)));
 }
 
+// Tint has its own slower cut clock, but uses the same 150 ms envelope.
+float tvTint(float seed){
+  float c = uTime * 0.2, k = floor(c);
+  float a = hash11(seed + k + 71.0), b = hash11(seed + (k - 1.0) + 71.0);
+  return mix(b, a, smoothstep(0.0, 0.15 * 0.2, fract(c)));
+}
+
 // Interior mapping: a virtual room box behind the pane, seen along the
 // view ray from a camera in front of the frame. Returns radiance factor.
 vec3 room(vec2 uv, vec2 p, float seed, vec3 light, float paneH){
@@ -579,11 +586,11 @@ void main(){
   vec2 uv = (p - pane.xy) / pane.zw;
   float kind = vA.a < 0.0 ? 2.0 : vA.a > 0.0 ? 1.0 : 0.0;
   float seed = vB.y, display = vB.z, mat = vB.w;
-  vec3 light = vA.rgb * abs(vA.a);
-  if (kind < 0.5 && display < 0.5) {
-    float late = lateRoom(seed);
-    if (late > 0.0) { kind = 1.0; light = uLateRoom * late; }
-  }
+  // Keep a late room's original dark kind and blend its full lit radiance
+  // into the glass. In particular, a TV must not disappear at fade start.
+  float late = kind < 0.5 && display < 0.5 ? lateRoom(seed) : 0.0;
+  float lit = kind > 0.5 ? 1.0 : late;
+  vec3 light = late > 0.0 ? uLateRoom : vA.rgb * abs(vA.a);
   vec3 emit = vec3(0.0);
   if (kind > 1.5) {
     // A letter pane: a white-hot core burning out of the letter's own
@@ -593,7 +600,7 @@ void main(){
     float m = max(q.x, q.y);
     float core = 1.0 - smoothstep(0.15, 1.0, m);
     emit = light * (0.78 + 0.35 * core) + vec3(luma(light)) * 0.3 * core * core;
-  } else if (kind > 0.5) {
+  } else if (lit > 0.0) {
     float detail = uDetail * smoothstep(3.0, 12.0, pane.w);
     emit = room(clamp(uv, 0.0, 1.0), p, seed, light, pane.w) ;
     // small panes cannot show a room: keep its ceiling light and depth cue
@@ -601,12 +608,12 @@ void main(){
     emit = mix(flat_, emit, detail);
   }
   if (uMode == 1) {
-    oColor = vec4(emit * inPane, 1.0);
+    oColor = vec4(emit * lit * inPane, 1.0);
     return;
   }
   vec3 irr = texture(uIrr, uvOf(vScr)).rgb;
   vec3 col;
-  if (kind > 0.5) {
+  if (lit >= 1.0) {
     col = emit;
   } else {
     // Dark glass: a faint, floor-varying reflection of the sky; a few rooms
@@ -617,14 +624,14 @@ void main(){
     if (display < 0.5 && v > 0.93) col += vec3(0.25, 0.35, 0.6) * 0.035 * (0.7 + 0.3 * sin(uTime * 3.0 + seed));
     // U19i: a television: cool light thrown on the ceiling of a dark flat
     if (display < 0.5 && hash11(seed + 59.0) > 0.975) {
-      vec3 tv = mix(vec3(0.45, 0.6, 1.0), vec3(0.8, 0.85, 1.0), hash11(seed + floor(uTime * 0.2) + 71.0));
+      vec3 tv = mix(vec3(0.45, 0.6, 1.0), vec3(0.8, 0.85, 1.0), tvTint(seed));
       col += tv * 0.11 * tvLevel(seed) * (0.6 + 0.4 * (1.0 - uv.y));
     }
+    col = mix(col, emit, late);
   }
   // The frame: mullions on glass, a recessed reveal in stone. It catches
   // the light of its own pane and of the letters around it.
   vec3 frameAlb = mat < 0.5 ? vec3(0.06, 0.065, 0.075) : vec3(0.035, 0.03, 0.03);
-  float lit = kind > 0.5 ? 1.0 : 0.0;
   // On the message towers the mullions stay dark: each letter is a field
   // of separate panes, and the gaps are what keeps it legible.
   float spillK = display > 0.5 ? 0.9 : 3.0;
