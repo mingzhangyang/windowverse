@@ -492,3 +492,9 @@ The city plan gives themed roofs (Deco, Neon, Moonlit, Winter, Harbour) to city 
 - **Other themes:** a spire becomes a flat roof with its mast, as in 2D, which never draws a needle on a message tower.
 
 The mast now stands on the crown (from the finial's tip, or from the blade's height at its middle) instead of rising from the facade top through it. City towers and the shader's roof shapes are unchanged. Before/after: [u19f-gl-display-crowns.jpg](assets/art-of-light/u19f-gl-display-crowns.jpg). Pinned by `tests/unit/u19c-gl-backend.test.ts` (roofCode).
+
+## Edges at any zoom, and a softer reflected pane grid (U19g)
+
+- **Zoom-aware anti-aliasing.** Every analytic edge used to be anti-aliased over one *scene* pixel. Through the camera that is 1/s screen pixels: a little soft when the camera pushes in, and aliased when it pulls back to keep a long text in frame (the clamp goes down to 0.5×). `COMMON` now has `gPx`, the scene pixels per screen pixel, which the building, window and far-city shaders set from `fwidth(vPx.x)`. All coverage (`cover`, `edge`, the roof SDFs, the side face) goes through `edge(d)`, which ramps over one screen pixel. The ¼-resolution light pass keeps its 1 px edges, so its energy is unchanged. So are the light and spark shader (it also draws into that buffer) and the screen-space weather. At the usual camera moves (≤ 1.07×) the difference is too small to see. It matters when the frame is pulled back.
+- **Reflection.** Each water tap is also offset sideways by up to `0.006·H·z` (stratified, with the per-pixel offset). That is nothing at the horizon and about a pane gap near the shore, so a lit facade's grid of panes melts into strokes in the lower reflection, while the ripples and the near mirror stay crisp. Before/after: [u19g-gl-reflection-smear.jpg](assets/art-of-light/u19g-gl-reflection-smear.jpg).
+- The U19e gates are unchanged (water edge coherence 0.58–0.60, sharpness 10.5–11.8).

@@ -35,8 +35,16 @@ float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
  *  bottom, frame pixels count from the top). */
 vec2 uvOf(vec2 p){ return vec2(p.x / uRes.x, 1.0 - p.y / uRes.y); }
 
+/** Scene px per screen px: 1 / the layer's zoom (U19g). Programs that draw
+ *  through the camera set it from fwidth(vPx) at the top of main, so every
+ *  analytic edge below is anti-aliased over one *screen* pixel whether the
+ *  camera has pushed in or pulled back. 1 elsewhere. */
+float gPx = 1.0;
+/** Coverage of a pixel by a region whose signed distance (scene px,
+ *  positive inside) is d. */
+float edge(float d){ return clamp(d / gPx + 0.5, 0.0, 1.0); }
 /** Box coverage of the pixel centred at p by the interval [a, b] (1D). */
-float cover(float p, float a, float b){ return clamp(min(p - a, b - p) + 0.5, 0.0, 1.0); }
+float cover(float p, float a, float b){ return edge(min(p - a, b - p)); }
 
 /** The sky's radiance at frame height y (px), without stars or moon. */
 vec3 skyAt(float y){
@@ -58,7 +66,7 @@ void main(){ vUv = aCorner; gl_Position = vec4(aCorner * 2.0 - 1.0, 0.0, 1.0); }
 
 /** Instanced axis-aligned quads in scene pixels, placed on screen by the
  *  layer's camera transform: screen = anchor + (scene − anchor)·s + t. */
-export const RECT_VS = /* glsl */ `#version 300 es
+const rectVertex = (padded: boolean) => /* glsl */ `#version 300 es
 precision highp float;
 in vec2 aCorner;
 in vec4 aRect;    // x, y, w, h (px) of the quad to cover
@@ -74,12 +82,17 @@ out vec2 vPx;
 out vec2 vScr;
 flat out vec4 vRect, vA, vB, vC, vD, vE;
 void main(){
-  vec2 p = aRect.xy + aCorner * aRect.zw;
+  // Far silhouettes need fragments on both sides of their logical bounds.
+  // Keep vRect unchanged for coverage and room layout; pad in screen pixels.
+  vec2 pad = ${padded ? "vec2(1.0 / max(uLayer.x, 1e-3))" : "vec2(0.0)"};
+  vec2 p = aRect.xy - pad + aCorner * (aRect.zw + 2.0 * pad);
   vec2 q = uAnchor + (p - uAnchor) * uLayer.x + uLayer.yz;
   vPx = p; vScr = q; vRect = aRect; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE;
   gl_Position = vec4(q.x / uRes.x * 2.0 - 1.0, 1.0 - q.y / uRes.y * 2.0, aD.w, 1.0);
 }
 `;
+export const RECT_VS = rectVertex(false);
+export const FAR_VS = rectVertex(true);
 
 // ---------------------------------------------------------------- sky
 export const SKY_FS = COMMON + /* glsl */ `
@@ -167,8 +180,9 @@ uniform float uFarK;   // how many far rooms are lit (the bustling prologue ligh
 // vA: tier, seed, fog, occupancy ; vB: silhouette rgb (linear), alpha ; vC: warm rgb, 0 ; vD: cool rgb, z
 void main(){
   vec2 p = vPx;
+  gPx = max(fwidth(vPx.x), 1e-3);
   float top = vRect.y, x0 = vRect.x, x1 = vRect.x + vRect.z;
-  float cov = cover(p.x, x0, x1) * clamp(p.y - top + 0.5, 0.0, 1.0);
+  float cov = cover(p.x, x0, x1) * cover(p.y, top, top + vRect.w);
   if (cov <= 0.0) discard;
   vec3 sil = mix(skyAt(p.y), vB.rgb, vB.a);
   // Rooms of the far city: a regular grid of tiny lights.
@@ -215,11 +229,11 @@ float boxC(float u, float r, float a, float b, float r0, float r1){ return cover
 float triC(float u, float r, float cx, float hw, float r0, float ph){
   float k = length(vec2(1.0 / hw, 1.0 / ph));
   float sd = (abs(u - cx) / hw + (r - r0) / ph - 1.0) / k;
-  return clamp(0.5 - sd, 0.0, 1.0) * clamp(r - r0 + 0.5, 0.0, 1.0);
+  return edge(-sd) * edge(r - r0);
 }
 /** Below a sloped line r = a + b·u (b in px/px): exact distance to it. */
 float underC(float u, float r, float a, float b){
-  return clamp(0.5 - (r - a - b * u) / length(vec2(1.0, b)), 0.0, 1.0);
+  return edge(-(r - a - b * u) / length(vec2(1.0, b)));
 }
 
 // A roof, evaluated analytically per pixel (sharp at any resolution).
@@ -298,13 +312,13 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
   if (kind < 10.5) {                            // Moonlit: needle / chamfer / terrace
     if (kind < 8.5) {
       float sh = R * 0.22;
-      float c1 = cover(u, 0.0, w) * clamp(min(sh, min(u, w - u) * 0.9) - r + 0.5, 0.0, 1.0);
+      float c1 = cover(u, 0.0, w) * edge(min(sh, min(u, w - u) * 0.9) - r);
       float c2 = triC(u, r, w * 0.5, max(0.8, w * 0.055), sh * 0.6, R - sh * 0.6);
       o.cov = max(c1, c2); o.f = c1 >= c2 ? r / sh : 2.0;
       return o;
     }
     if (kind < 9.5) {
-      o.cov = cover(u, 0.0, w) * clamp(min(R, min(u, w - u) * R / (w * 0.32)) - r + 0.5, 0.0, 1.0);
+      o.cov = cover(u, 0.0, w) * edge(min(R, min(u, w - u) * R / (w * 0.32)) - r);
       o.f = r / R;
       return o;
     }
@@ -331,13 +345,13 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
     }
     float hi = face > 0.0 ? step(w * 0.5, u) : step(u, w * 0.5);
     float tp = mix(R * 0.55, R, hi);
-    o.cov = cover(u, 0.0, w) * clamp(tp - r + 0.5, 0.0, 1.0);
+    o.cov = cover(u, 0.0, w) * edge(tp - r);
     o.acc = o.cov * (1.0 - smoothstep(0.0, 1.6, tp - r));
     return o;
   }
   if (kind < 15.5) {                            // Winter: gable / hip
     if (kind < 14.5) o.cov = triC(u, r, w * 0.5, w * 0.5 + 1.5, 0.0, R);
-    else o.cov = cover(u, -1.0, w + 1.0) * clamp(min(R, min(u + 1.0, w + 1.0 - u) * R / (w * 0.25)) - r + 0.5, 0.0, 1.0);
+    else o.cov = cover(u, -1.0, w + 1.0) * edge(min(R, min(u + 1.0, w + 1.0 - u) * R / (w * 0.25)) - r);
     return o;
   }
   if (kind < 17.5) {                            // Harbour warehouse: sawtooth with north lights
@@ -360,6 +374,7 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
 
 void main(){
   vec2 p = vPx;
+  gPx = max(fwidth(vPx.x), 1e-3);
   float x0 = vA.x, top = vA.y, w = vA.z, h = vA.w, x1 = x0 + w;
   float sideW = vE.x, haze = vE.y, mat = vE.z, kind = vB.x, seed = vB.z, display = vB.w;
   vec3 wallTop = vC.rgb, wallBot = vD.rgb;
@@ -375,7 +390,8 @@ void main(){
   vec3 irr = irradiance(vScr);
   // street light rising from the promenade at the tower's foot
   float street = exp(-(uHorizon - p.y) / (uRes.y * 0.03));
-  if (p.x >= x0 && p.x < x1 && p.y >= top) {
+  float frontCov = cover(p.x, x0, x1) * edge(p.y - top);
+  if (frontCov > 0.0) {
     // ---------------- front face
     vec3 alb = mix(wallTop, wallBot, fy);
     float n = vnoise(p * 0.45 + seed) - 0.5;
@@ -401,26 +417,33 @@ void main(){
     col += uSkyHorizon * 0.35 * (1.0 - smoothstep(0.0, max(1.2, w * 0.012), rimX)) * (1.0 - fy * 0.6);
     // the foot of the tower sits in its own shadow (ambient occlusion)
     col *= 0.75 + 0.25 * smoothstep(0.0, uRes.y * 0.02, uHorizon - p.y);
-    cov = 1.0;
-  } else if (p.x >= x1 && p.x < x1 + sideW + 1.0) {
+    cov = frontCov;
+  }
+  if (sideW > 0.0) {
     // ---------------- side face (pseudo-depth), its top edge receding
     float sx = (p.x - x1) / max(1.0, sideW);
     float st = top + sideW * 0.5 * (1.0 - sx);
-    float c = clamp(p.y - st + 0.5, 0.0, 1.0) * cover(p.x, x1, x1 + sideW);
+    float slope = sideW * 0.5 / max(1.0, sideW);
+    float c = edge((p.y - st) / length(vec2(1.0, slope))) * cover(p.x, x1, x1 + sideW);
     if (c > 0.0) {
       vec3 alb = mix(wallTop, wallBot, fy) * (mat < 0.5 ? 0.6 : 0.5);
-      col = alb * uAmbient * 0.6 + alb * irr * uSpill * 0.8 + alb * uStreet * street;
-      cov = c;
+      vec3 sc = alb * uAmbient * 0.6 + alb * irr * uSpill * 0.8 + alb * uStreet * street;
+      // Adjacent faces partition the seam; neither is a transparent overlay.
+      col = (col * cov + sc * c) / (cov + c);
+      cov = min(1.0, cov + c);
     }
   }
-  if (p.y < top + 1.0 && p.x >= x0 - w * 0.25 && p.x < x1 + w * 0.25) {
+  if (p.y < top + max(1.0, 0.5 * gPx) && p.x >= x0 - w * 0.25 - 0.5 * gPx && p.x < x1 + w * 0.25 + 0.5 * gPx) {
     // ---------------- crown / roof
     float u = p.x - x0, r = top - p.y;
     float face = kind >= 100.0 ? -1.0 : 1.0;
     float rk = mod(kind, 100.0);
     if (display > 0.5 && rk > 3.5 && rk < 4.5) rk = 3.0;   // message towers: a calm setback
-    Roof rf = roofOf(u, r, w, h, rk, vE.w, face, seed, display);
-    if (rf.cov > 0.0 && r > -0.5) {
+    // Evaluate the base of the crown just below its logical boundary as
+    // well; partition coverage at the facade/roof junction without a gap.
+    Roof rf = roofOf(u, max(r, 0.0), w, h, rk, vE.w, face, seed, display);
+    float rcov = min(rf.cov, edge(r));
+    if (rcov > 0.0 && cov < 1.0) {
       vec3 alb = wallTop * (rk > 17.5 ? 1.8 : 1.05);
       vec3 rc = alb * (uAmbient * 1.1 + irr * uSpill * 1.5) + uSkyUpper * 0.25;
       if (uSnow > 0.5 && rk > 13.5 && rk < 15.5) rc = mix(rc, vec3(0.06, 0.07, 0.1) + irr * 0.3, 0.85);
@@ -429,8 +452,9 @@ void main(){
       rc += uCrown * uCrownEnergy * 1.6 * rf.e + vec3(1.0, 0.85, 0.6) * 4.0 * max(0.0, rf.e - 1.0);
       if (rf.acc > 0.0) rc += uAccent * 2.2 * rf.acc;
       else rc *= 1.0 + 0.35 * rf.acc;
-      col = mix(col, rc, rf.cov * (1.0 - cov * step(top, p.y)));
-      cov = max(cov, rf.cov);
+      float c = min(rcov, 1.0 - cov);
+      col = (col * cov + rc * c) / (cov + c);
+      cov += c;
     }
     // antenna mast and its blinking beacon
     if (vB.y > 0.0) {
@@ -529,6 +553,9 @@ vec3 room(vec2 uv, vec2 p, float seed, vec3 light, float paneH){
 
 void main(){
   vec2 p = vPx;
+  // the ¼-resolution light pass keeps its 1 px edges (its energy is tuned)
+  float fw = max(fwidth(vPx.x), 1e-3);
+  gPx = uMode == 1 ? 1.0 : fw;
   float fr = vC.x;                         // frame width around the pane
   vec4 pane = vec4(vRect.xy + fr, vRect.zw - 2.0 * fr);
   float inPane = cover(p.x, pane.x, pane.x + pane.z) * cover(p.y, pane.y, pane.y + pane.w);
@@ -673,6 +700,9 @@ void main(){
   float tear = sx * uRes.y * (0.0012 + 0.012 * z) * uRough;
   float spread = uRes.y * (0.003 + 0.07 * z) * uRough;
   float streak = uRes.y * (0.003 + 0.05 * z) * uRough;
+  // U19g: and a little sideways, growing away from the horizon, so the
+  // grid of a lit facade's panes melts into strokes in its reflection
+  float smear = uRes.y * 0.006 * z * uRough;
   float ry0 = uHorizon - d / uSquash + sy * spread;
   // stratified taps along the streak; a fixed per-pixel offset turns the
   // remaining steps into fine grain instead of repeated copies
@@ -682,7 +712,8 @@ void main(){
   for (int i = 0; i < 8; i++) {
     if (i >= uTaps) break;
     float ry = ry0 + ((float(i) + jit) / n - 0.5) * streak;
-    acc += scene(vec2(p.x + tear, min(ry, uHorizon - 1.0)));
+    float rx = (fract(float(i) * 0.618034 + jit * 7.0) - 0.5) * smear;
+    acc += scene(vec2(p.x + tear + rx, min(ry, uHorizon - 1.0)));
   }
   vec3 refl = acc / n;
   // crests that face the sky catch more of it: fine horizontal ripple lines
