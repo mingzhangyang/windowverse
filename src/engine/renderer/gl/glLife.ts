@@ -34,7 +34,8 @@ export interface LampPlan {
 }
 
 /** The waterfront lamps, front row then back row, seeded by `rnd`.
- *  Lit runs of 10–35% of the frame width alternate with dark gaps of
+ *  Lit runs of 10–35% of the frame width (extended across message towers)
+ *  alternate with dark gaps of
  *  2.5–8.5% (never under the message towers); about one lamp in six starts
  *  a plaza of three close, brighter lamps. The back row stands higher, at
  *  ~1.7× the spacing, smaller and at 45% of the energy, and goes dark with
@@ -50,26 +51,36 @@ export function planStreetLamps(rnd: () => number, o: LampPlan): StreetLamp[] {
     row.push({ x, y, r, rgb: [c[0] * e, c[1] * e, c[2] * e] });
   };
   const yFront = o.horizon - o.H * 0.0068, yBack = o.horizon - o.H * 0.0105;
+  // Leave room for the largest back-row step on either side: even the
+  // last lamp before a gap and the first after it must be outside quiet.
+  const margin = o.spacing * 1.7 * 1.2;
   let x = -o.ext;
   while (x < end) {
-    // a lit run…
-    const runEnd = x + o.W * (0.1 + 0.25 * rnd());
+    let runEnd = x + o.W * (0.1 + 0.25 * rnd());
+    const gap = o.W * (0.025 + 0.06 * rnd());
+    // If the proposed gap overlaps the protected interval (including its
+    // spacing margin), extend the SAME run across it. Restarting either row
+    // there would leave a gap between two independently jittered runs.
+    if (o.quiet && runEnd < o.quiet[1] + margin && runEnd + gap > o.quiet[0] - margin) {
+      runEnd = o.quiet[1] + margin;
+    }
+    const limit = Math.min(runEnd, end);
     let xb = x + rnd() * o.spacing * 1.7;
-    for (let xf = x + rnd() * o.spacing; xf < Math.min(runEnd, end); ) {
+    for (let xf = x + rnd() * o.spacing; xf < limit; ) {
       if (rnd() < 0.17) {
-        // a plaza: three lamps close together, a little brighter
-        for (let k = 0; k < 3 && xf < end; k++, xf += o.spacing * 0.45) lamp(front, xf, yFront, dot * 0.75, 1.15);
+        // A plaza: up to three close lamps, never crossing the run edge.
+        lamp(front, xf, yFront, dot * 0.75, 1.15);
+        for (let k = 1; k < 3 && xf + o.spacing * 0.45 < limit; k++) {
+          xf += o.spacing * 0.45;
+          lamp(front, xf, yFront, dot * 0.75, 1.15);
+        }
       } else {
         lamp(front, xf, yFront, dot * 0.75, 1);
       }
       xf += o.spacing * (0.75 + 0.5 * rnd());
     }
-    for (; xb < Math.min(runEnd, end); xb += o.spacing * 1.7 * (0.8 + 0.4 * rnd())) lamp(back, xb, yBack, dot * 0.5, 0.45);
-    x = runEnd;
-    // …then a dark gap, except where the message towers stand
-    let gap = o.W * (0.025 + 0.06 * rnd());
-    if (quiet(x) || quiet(x + gap)) gap = o.spacing * 0.8;
-    x += gap;
+    for (; xb < limit; xb += o.spacing * 1.7 * (0.8 + 0.4 * rnd())) lamp(back, xb, yBack, dot * 0.5, 0.45);
+    x = runEnd + gap;
   }
   return [...front, ...back];
 }
@@ -101,4 +112,28 @@ export function carLight(x: number, y: number, dot: number, dir: 1 | -1): [numbe
     [x, y, dot * 0.5, dot * 0.4, 1],
     [x - dir * dot * 1.6, y, dot * 2, dot * 0.32, 0.22],
   ];
+}
+
+/** Build the sharp waterline emission row from the packed Float32 light
+ *  instances. Compare the radius in buffer precision before camera scaling:
+ *  a car streak has exactly 2*dot in scene space, while flat pools are wider. */
+export function writeLampRow(row: Float32Array, d: Float32Array, n: number, stride: number, dot: number, disp: { s: number; tx: number }): void {
+  row.fill(0);
+  const W = row.length / 4, ax = W / 2;
+  const maxRx = Math.fround(dot * 2);
+  for (let k = 0; k < n; k++) {
+    const o = k * stride;
+    if (d[o + 12] !== 1 || d[o + 11]! > 0.5) continue; // waterline points only
+    if (d[o + 7]! > d[o + 6]! || d[o + 6]! > maxRx) continue; // not the flat pools
+    const rx = d[o + 6]! * disp.s;
+    const cx = ax + (d[o + 4]! - ax) * disp.s + disp.tx;
+    const r = d[o + 8]!, g0 = d[o + 9]!, b = d[o + 10]!;
+    for (let x = Math.max(0, Math.floor(cx - rx * 2.5)); x <= Math.min(W - 1, Math.ceil(cx + rx * 2.5)); x++) {
+      const u = (x + 0.5 - cx) / rx;
+      const g = Math.exp(-u * u * 2);
+      row[x * 4] = row[x * 4]! + r * g;
+      row[x * 4 + 1] = row[x * 4 + 1]! + g0 * g;
+      row[x * 4 + 2] = row[x * 4 + 2]! + b * g;
+    }
+  }
 }
