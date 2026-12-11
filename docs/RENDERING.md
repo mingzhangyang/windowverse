@@ -459,3 +459,24 @@ A review of the U19c frames against Canvas 2D found three things the light-first
 - **Stars** scale with the frame (`uRes.y / 1080`), so a 3× screen or a 4K export keeps the same sky instead of shrinking the stars to needle points.
 
 Before/after (real engine, 1600×900, t = 4 s, WebGL2 on SwiftShader): [u19d-gl-water-tone-clouds.jpg](assets/art-of-light/u19d-gl-water-tone-clouds.jpg). Unchanged: geometry, light energies, bloom, quality tiers and every Canvas 2D path. On SwiftShader the frame-export e2e went from about 25–28 s to 26–33 s, so that spec now has a 90 s timeout (it already waited up to 60 s for the download).
+
+## Measuring the GPU path: device bench and visual gates (U19e)
+
+**Device bench (`?bench`, `?bench=quick`).** Every WebGL2 cost quoted above was measured on SwiftShader (CPU). Opening the app with `?bench` replaces the editor with a full-window stage at the device's own density (the player's `fitCanvasSize`, DPR cap 3). It then plays the default show in each GPU theme at quality 0, 1 and 2, with the scaler pinned, for 5 s each after a 0.6 s warm-up; `?bench=quick` runs quality 0 only, for 3 s each. Per run it reports p50/p95 of:
+
+- **cpu:** time spent in `renderAt`;
+- **gpu:** the timer query, or the fence lower bound, when available;
+- **frame:** the interval between animation frames, which is what the viewer gets.
+
+It also shows the GPU name, the CSS and stage sizes and the DPR. The results stay on the page (and in `window.__bench`) with a copy-as-JSON button; nothing is sent anywhere. Add `&renderer=webgl` to force the GPU path on a software rasterizer. The code is `src/app/bench.ts`, its own lazy chunk (≈ 1.7 KB gzip); the first load is unchanged.
+
+**Visual gates (`tests/e2e/u19e-gl-gates.spec.ts`).** The unit tests cannot run WebGL, so the GPU look used to be checked only by eye. The spec serves the U19b/U19c comparison harness through Vite (`tests/e2e/fixtures/gl-frame.html`), renders Midnight Gold, Moonlit City and Harbor Lights at t = 4 s, 1280×720, through WebGL2, and checks four numbers from `tests/e2e/glMetrics.ts`. Each threshold sits between the frames before and after U19d:
+
+| Metric | Before U19d | After | Gate |
+| --- | --- | --- | --- |
+| Letter saturation, Midnight Gold (bright pixels, (max − min)/max) | 0.199 | 0.244 | > 0.72 × the authored colour's (0.223) |
+| Water edge coherence under the letters (\|Σ dx\| / Σ \|dx\| over 8-row runs) | 0.72–0.75 | 0.58–0.60 | < 0.64, every theme |
+| Cloud contrast, Moonlit City (spread of 16 px block means, open sky, ×1000) | 6.0 | 12.4 | > 9 |
+| Laplacian RMS above the horizon (×100) | 11.8–12.7 | 10.6–11.6 | > 7, every theme (a floor against blur only) |
+
+All three U19d gates fail on the U19c shaders (checked by swapping them in). The Laplacian proxy is lower after U19d because the letter panes are no longer clipped to white, which lowers their edge contrast; 1:1 crops show no loss of sharpness, so it is only a floor. The metrics are logged as a test annotation on every run.

@@ -1392,6 +1392,15 @@ function relocalizeEditor(): void {
 
 async function init(): Promise<void> {
   applyLanguage();
+  // U19e: `?bench` (or `?bench=quick`) measures this device's frame costs
+  // instead of opening the editor (src/app/bench.ts, its own chunk).
+  const bench = new URLSearchParams(location.search).get("bench");
+  if (bench !== null) {
+    player.destroy();
+    const { runBench } = await import("./app/bench");
+    await runBench(bench);
+    return;
+  }
   // Recipient play links (#p=..., or legacy #c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
