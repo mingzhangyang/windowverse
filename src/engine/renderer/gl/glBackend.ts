@@ -40,7 +40,7 @@ import type { CanvasLike } from "../canvasFactory";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
-import { aircraftAt, blurRow, boatAt, carLight, planStreetLamps, type PointLight } from "./glLife";
+import { aircraftAt, blurRow, boatAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
 const STRIDE = 24; // floats per instance: aRect + aA..aE
 const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE"] as const;
@@ -165,7 +165,7 @@ class GlContext {
   async compile(): Promise<void> {
     const gl = this.gl;
     const list: [string, string, string][] = [
-      ["sky", SH.FULLSCREEN_VS, SH.SKY_FS], ["far", SH.RECT_VS, SH.FAR_FS],
+      ["sky", SH.FULLSCREEN_VS, SH.SKY_FS], ["far", SH.FAR_VS, SH.FAR_FS],
       ["bld", SH.RECT_VS, SH.BUILDING_FS], ["win", SH.RECT_VS, SH.WINDOW_FS],
       ["light", SH.RECT_VS, SH.LIGHT_FS], ["particle", SH.RECT_VS, SH.PARTICLE_FS],
       ["fog", SH.RECT_VS, SH.FOG_FS], ["fg", SH.RECT_VS, SH.FG_FS],
@@ -771,23 +771,7 @@ export class GlScene {
     // along the shore, the light the promenade throws on the towers' feet.
     if (this.lampRowData.length !== W * 8) this.lampRowData = new Float32Array(W * 8);
     const row = this.lampRowData.subarray(0, W * 4);
-    row.fill(0);
-    const ax = W / 2;
-    for (let k = 0; k < n; k++) {
-      const o = k * STRIDE;
-      if (d[o + 12] !== 1 || d[o + 11]! > 0.5) continue;  // waterline points only
-      const rx = d[o + 6]! * disp.s, ry = d[o + 7]! * disp.s;
-      if (ry > rx || rx > dot * 2 * disp.s) continue;     // not the flat pools
-      const cx = ax + (d[o + 4]! - ax) * disp.s + disp.tx;
-      const r = d[o + 8]!, g0 = d[o + 9]!, b = d[o + 10]!;
-      for (let x = Math.max(0, Math.floor(cx - rx * 2.5)); x <= Math.min(W - 1, Math.ceil(cx + rx * 2.5)); x++) {
-        const u = (x + 0.5 - cx) / rx;
-        const g = Math.exp(-u * u * 2);
-        row[x * 4] = row[x * 4]! + r * g;
-        row[x * 4 + 1] = row[x * 4 + 1]! + g0 * g;
-        row[x * 4 + 2] = row[x * 4 + 2]! + b * g;
-      }
-    }
+    writeLampRow(row, d, n, STRIDE, dot, disp);
     const pool = this.lampRowData.subarray(W * 4);
     pool.set(row);
     blurRow(pool, W, H * 0.018);
