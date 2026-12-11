@@ -509,3 +509,14 @@ The waterfront was one evenly spaced string of lamps across the whole frame, whi
 - **Light on the towers' feet.** `uLampRow` gains a second row: the same lamps, box-blurred three times along the shore (radius 1.8% of the height). In `BUILDING_FS`, a third of the street light on a tower's foot stays even (`uStreet`) and two thirds come from the lamps below it, scaled (`uPoolK`) so the mean is what it was. Walls brighten above a plaza and go dark above a park.
 
 Before/after: [u19h-gl-street-life.jpg](assets/art-of-light/u19h-gl-street-life.jpg). Pinned by `tests/unit/u19h-street-life.test.ts`.
+
+## The city in motion (U19i)
+
+While the letter holds, the GPU city used to be almost still: the water moved, cars ran along the shore, and that was all. Four things now pass through the night. Each is a closed-form function of the show clock: seek, frame export, posters and recordings match the screen, and the frozen clock of reduced motion freezes them.
+
+- **Late rooms** (`WINDOW_FS` `lateRoom`). One dark city window in about 170 switches a room on and off on its own cycle (30–90 s, on for 30–70% of it, a 0.15 s fade). Its light is the mean of the city rooms lit this frame, in a warm 3000 K white (`uLateRoom`, computed in `updateWindows`), so the letter's hush still governs it. Message towers are excluded.
+- **Television** (`tvLevel`). About one dark flat in forty glows a cool blue-white, brighter toward the ceiling. Its level changes at each "cut" (every 0.6–2 s, eased over 0.15 s) and its tint every few seconds. There is no fast flicker, for photosensitive viewers, and the glow is ≤ 0.11 of radiance against a letter pane's 3.4.
+- **Aircraft** (`glLife.aircraftAt`). About every 46 s (a quarter of the slots stay empty) an airliner crosses the sky in 30 s, at 7–23% of the height, gently climbing or descending. It has a steady white light, red and green wingtips, a 1 Hz red beacon and a white double strobe every 1.5 s. It is drawn right after the far city, so the towers hide it.
+- **A boat** (`glLife.boatAt`). About every 90 s (three in ten skipped) a boat crosses the water in 70 s, 15–40% of the way from the horizon to the bottom; nearer boats are bigger. It has a masthead light, a green or red side light, three warm cabin windows, and a soft streak of reflection under each. It is drawn on the water after the reflection pass and before the painted shore.
+
+Minimal Noir, which has no traffic, has no aircraft or boats. Illustration (t = 62 s): [u19i-gl-city-motion.jpg](assets/art-of-light/u19i-gl-city-motion.jpg). Pinned by `tests/unit/u19i-city-motion.test.ts` (purity in time, recurrence with empty slots, steady motion, blinking duty, the boat staying on the water).

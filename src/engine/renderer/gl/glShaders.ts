@@ -485,6 +485,29 @@ out vec4 oColor;
 uniform sampler2D uIrr;
 uniform int uMode;       // 0 shade, 1 emission only
 uniform float uSpill, uFog, uDetail;
+uniform vec3 uLateRoom;  // U19i: a room switched on late (warm × the lit rooms' mean)
+
+/** U19i: one city window in ~170 switches a room on and off on its own
+ *  slow cycle (30–90 s, on for 30–70% of it, a 0.15 s fade), so the city
+ *  keeps changing while the letter holds. Closed-form in uTime. */
+float lateRoom(float seed){
+  if (hash11(seed + 41.0) < 0.994) return 0.0;
+  float T = 30.0 + 60.0 * hash11(seed + 43.0);
+  float c = (uTime + hash11(seed + 47.0) * T) / T;
+  float duty = 0.3 + 0.4 * hash11(seed + floor(c) * 1.7 + 53.0);
+  float f = fract(c) * T, on = duty * T;
+  return smoothstep(0.0, 0.15, f) * (1.0 - smoothstep(on, on + 0.15, f));
+}
+
+/** U19i: a television in a dark flat: cool light that changes level at
+ *  each cut (every 0.6–2 s, eased over 0.15 s). No fast flicker. */
+float tvLevel(float seed){
+  float rate = 0.5 + 1.2 * hash11(seed + 61.0);
+  float c = uTime * rate + hash11(seed + 67.0) * 10.0;
+  float k = floor(c);
+  float a = 0.35 + 0.65 * hash11(seed + k * 3.1), b = 0.35 + 0.65 * hash11(seed + (k - 1.0) * 3.1);
+  return mix(b, a, smoothstep(0.0, 0.15 * rate, fract(c)));
+}
 
 // Interior mapping: a virtual room box behind the pane, seen along the
 // view ray from a camera in front of the frame. Returns radiance factor.
@@ -557,6 +580,10 @@ void main(){
   float kind = vA.a < 0.0 ? 2.0 : vA.a > 0.0 ? 1.0 : 0.0;
   float seed = vB.y, display = vB.z, mat = vB.w;
   vec3 light = vA.rgb * abs(vA.a);
+  if (kind < 0.5 && display < 0.5) {
+    float late = lateRoom(seed);
+    if (late > 0.0) { kind = 1.0; light = uLateRoom * late; }
+  }
   vec3 emit = vec3(0.0);
   if (kind > 1.5) {
     // A letter pane: a white-hot core burning out of the letter's own
@@ -588,6 +615,11 @@ void main(){
     vec3 refl = skyAt(uHorizon - (p.y - vRect.y) * 0.2 - uRes.y * (0.04 + 0.08 * v));
     col = refl * (display > 0.5 ? 0.04 : 0.08) + irr * (display > 0.5 ? 0.012 : 0.04);
     if (display < 0.5 && v > 0.93) col += vec3(0.25, 0.35, 0.6) * 0.035 * (0.7 + 0.3 * sin(uTime * 3.0 + seed));
+    // U19i: a television: cool light thrown on the ceiling of a dark flat
+    if (display < 0.5 && hash11(seed + 59.0) > 0.975) {
+      vec3 tv = mix(vec3(0.45, 0.6, 1.0), vec3(0.8, 0.85, 1.0), hash11(seed + floor(uTime * 0.2) + 71.0));
+      col += tv * 0.11 * tvLevel(seed) * (0.6 + 0.4 * (1.0 - uv.y));
+    }
   }
   // The frame: mullions on glass, a recessed reveal in stone. It catches
   // the light of its own pane and of the letters around it.
