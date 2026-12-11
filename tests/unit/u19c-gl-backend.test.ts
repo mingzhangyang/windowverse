@@ -105,6 +105,31 @@ describe("roofCode", () => {
     expect(roofCode(b({ harborRoof: { kind: "lighthouse", rise: 4 } }), 1).kind).toBe(18);
     expect(roofCode(b({ harborRoof: { kind: "shed", bays: 3, rise: 4 } }), 1).kind).toBe(17);
   });
+
+  // U19f: message towers carry the crown the Canvas 2D painter gives them.
+  const tower = (extra: Record<string, unknown>) =>
+    ({ roof: "flat", type: "slab", isDisplay: true, height: 100, width: 40, antennaHeight: 0, ...extra }) as never;
+  it("gives Midnight Gold's message towers Deco crowns (U19f)", () => {
+    // stepped → setback (rise = steppedCrownRise = min(17, 8) = 8 world units)
+    expect(roofCode(tower({ roof: "stepped" }), 2, "midnight-gold", 0, 80)).toEqual({ kind: 5, R: 16 });
+    // crown → lantern, at most 12 world units or 24% of the width in px
+    expect(roofCode(tower({ roof: "crown" }), 2, "midnight-gold", 0, 80)).toEqual({ kind: 6, R: 80 * 0.24 });
+    // a mast → a finial under it, 82% of the mast
+    expect(roofCode(tower({ roof: "spire", antennaHeight: 20 }), 2, "midnight-gold", 0, 80)).toEqual({ kind: 7, R: 20 * 0.82 * 2 });
+  });
+  it("gives Neon Future's message towers blades and splits that alternate their facing (U19f)", () => {
+    expect(roofCode(tower({ roof: "stepped" }), 1, "neon-future", 0, 40)).toEqual({ kind: 13, R: 8 * 0.7 });
+    expect(roofCode(tower({ roof: "stepped" }), 1, "neon-future", 1, 40)).toEqual({ kind: 113, R: 8 * 0.7 });
+    expect(roofCode(tower({ roof: "crown" }), 1, "neon-future", 2, 40).kind).toBe(12);
+    expect(roofCode(tower({ roof: "antenna", antennaHeight: 10 }), 1, "neon-future", 3, 40)).toEqual({ kind: 112, R: 6.4 });
+  });
+  it("keeps other message towers calm: a spire becomes a flat roof with its mast (U19f)", () => {
+    expect(roofCode(tower({ roof: "spire", antennaHeight: 20 }), 1, "harbor-lights", 0, 40)).toEqual({ kind: 2, R: 0 });
+    expect(roofCode(tower({ roof: "stepped" }), 1, "moonlit-city", 0, 40)).toEqual({ kind: 3, R: 0 });
+    // city towers and callers without a theme are unchanged
+    expect(roofCode(b({ roof: "spire" }), 1, "harbor-lights", 0, 40)).toEqual({ kind: 1, R: 0 });
+    expect(roofCode(tower({ roof: "spire" }), 1)).toEqual({ kind: 1, R: 0 });
+  });
 });
 
 describe("shaders", () => {

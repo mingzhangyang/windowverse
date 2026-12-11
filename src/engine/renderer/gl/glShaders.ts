@@ -432,7 +432,10 @@ void main(){
     // antenna mast and its blinking beacon
     if (vB.y > 0.0) {
       float mw = max(1.0, w * 0.018);
-      float mc = cover(p.x, x0 + w * 0.5 - mw * 0.5, x0 + w * 0.5 + mw * 0.5) * cover(r, 0.0, vB.y);
+      // U19f: on a finial or a blade the mast starts at the crown's roofline
+      // (the finial's tip; the blade's height at its middle), as in 2D.
+      float mastBase = rk > 6.5 && rk < 7.5 ? vE.w : rk > 11.5 && rk < 12.5 ? vE.w * 0.575 : 0.0;
+      float mc = cover(p.x, x0 + w * 0.5 - mw * 0.5, x0 + w * 0.5 + mw * 0.5) * cover(r, mastBase, vB.y);
       if (mc > 0.0) { col = mix(col, wallTop * 0.8 + uSkyUpper * 0.2, mc); cov = max(cov, mc); }
       vec2 bp = vec2(x0 + w * 0.5, top - vB.y);
       float blink = step(0.55, fract(uTime * 0.5 + hash11(seed) ));

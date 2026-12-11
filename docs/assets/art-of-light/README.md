@@ -24,6 +24,7 @@
 | [u19a-city-lights-before-after.jpg](u19a-city-lights-before-after.jpg) | U19a 城市灯火：渲染器 0.4.23 / 0.4.24 前后对照，四个主题 + 1:1 局部（真实引擎渲染；参考的真实城市夜景照片只用于观察，未放入仓库，来源见 [RENDERING.md](../../RENDERING.md)） |
 | [u19b-light-first-comparison.jpg](u19b-light-first-comparison.jpg) | U19b 实验：现有 Canvas 2D 渲染器 / 从头设计的光优先 WebGL2 HDR 原型，同一引擎同一帧，六个主题 + 1:1 与 2× 局部（说明见 [experiments/u19b-light-first](../../../experiments/u19b-light-first/README.md)） |
 | [u19d-gl-water-tone-clouds.jpg](u19d-gl-water-tone-clouds.jpg) | U19d WebGL2 渲染器 0.5.0 / 0.5.1 前后对照：连续波纹水面、保住字幕颜色的色调映射、被月光照亮的云（真实引擎渲染，说明见 [RENDERING.md](../../RENDERING.md)） |
+| [u19f-gl-display-crowns.jpg](u19f-gl-display-crowns.jpg) | U19f WebGL2 字幕楼的主题楼顶：午夜鎏金的 Deco 阶梯顶与尖顶饰、霓虹未来的斜刃顶，其他主题不再出现大尖塔；最后一行是 Canvas 2D 参照 |
 
 ## 原路线图的图片搜索描述（供进一步研究）
 
