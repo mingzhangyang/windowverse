@@ -575,7 +575,7 @@ export class CanvasRenderer {
   ): boolean {
     const W = this.canvas.width, H = this.canvas.height;
     if (typeof ctx.drawImage !== "function") return false;
-    const fg = this.foregroundFor(city, geom, theme);
+    const fg = this.foregroundFor(city, geom, theme, "webgl2");
     const art = ART_DIRECTION[theme.id];
     const fgLayer = geom.compact ? compactShoreTransform(cam, W) : layerTransform(cam, PARALLAX.foreground, W, H);
     let out;
@@ -1824,14 +1824,16 @@ export class CanvasRenderer {
   /** The near-shore plan for the current scene (QA / tests). */
   foregroundPlan(city: City): ForegroundPlan | null {
     if (!this.geom) return null;
-    return this.foregroundFor(city, this.geom, this.theme).plan;
+    return this.foregroundFor(city, this.geom, this.theme, this.backend).plan;
   }
 
-  private foregroundFor(city: City, geom: SceneGeom, theme: Theme) {
+  private foregroundFor(city: City, geom: SceneGeom, theme: Theme, backend: RendererBackend) {
     const W = this.canvas.width;
     const H = this.canvas.height;
     const sig = city.foreground.map((f) => `${f.x},${f.width},${f.height}`).join(";");
-    const key = `${structureCacheKey(city, W, H, theme.id)}|${sig}`;
+    // A failed GL draw can fall back in the same frame. The two backends
+    // share the plan, but the detailed GL texture must not leak into 2D.
+    const key = `${structureCacheKey(city, W, H, theme.id)}|${sig}|${backend}`;
     if (this.foregroundCache && this.foregroundCache.key === key) return this.foregroundCache;
     let min = Infinity;
     let max = -Infinity;
@@ -1877,13 +1879,13 @@ export class CanvasRenderer {
     const canvas = createCanvas(cw, ch);
     const c = canvas.getContext("2d");
     c.translate(-x0, -y0);
-    this.paintForeground(c, plan, W, H, theme, ext);
+    this.paintForeground(c, plan, W, H, theme, ext, backend);
     if (trees) paintCafe(c, city.seed, W, H, plan.shoreTop, trees.clear, theme.foreground.fill);
     this.foregroundCache = { key, canvas, x0, y0, plan, tall };
     return this.foregroundCache;
   }
 
-  private paintForeground(c: any, plan: ForegroundPlan, W: number, H: number, theme: Theme, ext: number): void {
+  private paintForeground(c: any, plan: ForegroundPlan, W: number, H: number, theme: Theme, ext: number, backend: RendererBackend): void {
     const art = ART_DIRECTION[theme.id];
     const rim = Math.max(0.5, H * 0.0014);
     const line = Math.max(0.6, H * 0.0013);
@@ -1911,9 +1913,14 @@ export class CanvasRenderer {
       c.fillRect(tr.x - line, tr.trunkTop - H * 0.01, line * 2, shoreTop - tr.trunkTop + H * 0.012);
       // Split each round mass into sprays of leaves. Stay inside its
       // planned radius so the clear span and cached bounds still hold.
-      const leaves = mulberry32("quay-leaves");
+      const leaves = backend === "webgl2" ? mulberry32("quay-leaves") : null;
       c.beginPath();
       for (const [px, py, pr] of tr.puffs) {
+        if (!leaves) {
+          c.moveTo(px + pr, py);
+          c.arc(px, py, pr, 0, Math.PI * 2);
+          continue;
+        }
         c.moveTo(px + pr * 0.56, py);
         c.arc(px, py, pr * 0.56, 0, Math.PI * 2);
         for (let i = 0; i < 28; i++) {
@@ -1940,7 +1947,7 @@ export class CanvasRenderer {
       c.lineTo(sh.x + sh.w + eave, sh.wallTop + eave * 0.5);
       c.closePath();
       c.fill();
-      if (theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) {
+      if (backend === "webgl2") {
         // A fine glint along the roof and vertical timber joints.
         const eavesY = sh.wallTop + eave * 0.5;
         c.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.65})`;
@@ -2034,7 +2041,7 @@ export class CanvasRenderer {
     cam: CameraTransform,
   ): void {
     const W = this.canvas.width;
-    const fg = this.foregroundFor(city, geom, theme);
+    const fg = this.foregroundFor(city, geom, theme, "canvas2d");
     ctx.save();
     if (geom.compact) {
       const H = this.canvas.height;

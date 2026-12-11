@@ -525,7 +525,7 @@ Minimal Noir, which has no traffic, has no aircraft or boats. Illustration (t = 
 
 In WebGL2 the display walls and mullions pick up less spill. The final pass compresses overlapping bloom in linear light, so gaps between bright panes stay visible. Ordinary rooms vary in brightness and have a brighter ceiling. The stairwell on a tower's side fades out as the visible floor pitch or side width drops from six screen pixels to 2.5. Some towers of twelve floors or more have a moving lift instead. It follows the decorative clock and the same traffic switch as the boat.
 
-The outer skyline has occasional taller silhouettes with recessed roof equipment. The near shore uses small clusters of leaves inside the original tree bounds and fine highlights on the boathouse. These details are cached and shared with Canvas 2D. The two painted themes retain their own foreground treatment.
+The outer skyline has occasional taller silhouettes with recessed roof equipment. The near shore uses small clusters of leaves inside the original tree bounds and fine highlights on the boathouse. These details are cached in the WebGL2 foreground texture. The cache key includes the backend so Canvas 2D keeps its original silhouettes even when a WebGL2 frame falls back mid-draw. The two painted themes retain their own foreground treatment.
 
 The fixed 1280×720 WebGL2 frame in `tests/e2e/u19e-gl-gates.spec.ts` now checks contrast across the letter's window frames as well as whole-scene sharpness. The former isolates the lettering, since adding detail elsewhere can lift the latter even when the letter gets softer.
 
