@@ -92,6 +92,8 @@ test("frame export renders through the GPU path too", async ({ page }) => {
 });
 
 test("a ×2 export on a GPU with a small texture limit keeps every upload within it (PR review)", async ({ page }) => {
+  // Leave room for stage setup and UI work before the 90 s download wait.
+  test.setTimeout(120_000);
   const LIMIT = 1536;
   // Report a small MAX_TEXTURE_SIZE and record the size of every image
   // upload. The padded near shore of a ×2 export is wider than the limit.
