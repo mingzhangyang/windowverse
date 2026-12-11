@@ -37,6 +37,7 @@ import {
   weatherParticlesAt, weatherWaveForce, type WeatherField,
 } from "../weather";
 import type { CanvasLike } from "../canvasFactory";
+import { Facade, planFacades } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
@@ -536,6 +537,7 @@ export class GlScene {
     // Far to near: the alpha-blended roof edges composite in order; the
     // depth buffer keeps each tower's windows behind the towers in front.
     const order = [...city.buildings].sort((a, b) => a.depth - b.depth);
+    const facades = planFacades(order, theme.id, city.seed);
     const n = order.length;
     const zOf = new Map<string, number>();
     order.forEach((b, i) => zOf.set(b.id, 0.9 - 0.8 * (i / Math.max(1, n - 1))));
@@ -564,7 +566,7 @@ export class GlScene {
       const wt = hexLinear(tone.top), wb = hexLinear(tone.bottom);
       d.set([r.x - 2 - r.w * 0.25, top, r.w * 1.5 + sideW + 4, horizon + 1 - top], o);
       d.set([r.x, r.top, r.w, r.h], o + 4);                                         // aA face
-      d.set([roofKind, antenna, (i * 7.31 + city.seed * 0.001) % 97, b.isDisplay ? 1 : 0], o + 8); // aB
+      d.set([roofKind, antenna, (i * 7.31 + city.seed * 0.001) % 97, facades.get(b.id)!], o + 8); // aB
       d.set([wt[0], wt[1], wt[2], b.floors], o + 12);                               // aC
       d.set([wb[0], wb[1], wb[2], zOf.get(b.id)!], o + 16);                          // aD (z)
       d.set([sideW, geom.haze.get(b.id) ?? 0, MATERIAL[mat] ?? 1, R], o + 20);       // aE
@@ -582,6 +584,8 @@ export class GlScene {
     let i = 0;
     for (const b of order) {
       const mat = (b.isDisplay ? fd.displayMaterial : fd.cityMaterial) ?? b.material;
+      const facade = facades.get(b.id)!;
+      const variation = mulberry32(city.seed + "|front|" + b.id)();
       const gx = b.windowGapX * geom.scaleX, gy = b.windowGapY * geom.scaleY;
       const fr = Math.max(0.5, Math.min(gx, gy) * 0.4);
       const z = zOf.get(b.id)! - 1e-4;
@@ -591,9 +595,15 @@ export class GlScene {
         if (!sw) continue;
         const d = win.data, o = i * STRIDE;
         d.set([sw.x - fr, sw.y - fr, sw.w + 2 * fr, sw.h + 2 * fr], o);
-        d.set([0, (w.ambientSeed % 1000) + w.row * 0.37 + w.col * 1.71, b.isDisplay ? 1 : 0, MATERIAL[mat] ?? 1], o + 8);
-        d.set([fr, geom.haze.get(b.id) ?? 0, 0, 0], o + 12);
-        d.set([0, 0, 0, z], o + 16);
+        d.set([facade, (w.ambientSeed % 1000) + w.row * 0.37 + w.col * 1.71, b.isDisplay ? 1 : 0, MATERIAL[mat] ?? 1], o + 8);
+        // Register architectural details to whole floors and columns.
+        const floor = b.windowRows - 1 - w.row;
+        const bay = Math.min(w.col, b.windowCols - 1 - w.col);
+        const pier = facade === Facade.stone && (bay === 1 || (b.windowCols >= 10 && bay === 4));
+        const balcony = facade === Facade.balcony && bay < Math.ceil(b.windowCols / 3) && floor % 3 !== 0;
+        d.set([fr, geom.haze.get(b.id) ?? 0, pier ? 1 : 0, balcony ? 1 : 0], o + 12);
+        d.set([(w.col + 0.5) / b.windowCols, (w.row + 0.5) / b.windowRows, floor, z], o + 16);
+        d[o + 20] = variation;
         keys.push(key);
         meta.push({ display: b.isDisplay, fade: sw.fade });
         i++;

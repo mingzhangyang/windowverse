@@ -542,3 +542,9 @@ Fixed-camera WebGL2 measurements in Chromium with SwiftShader at 1280×720 and 4
 | Harbor Lights | 0.322 | 0.408 | 70.67% | 97.77% |
 
 The existing gates of mean above 0.28 and coverage at least 80% apply to all three themes. The coverage floor separates the two sets of frames even though both clear the mean threshold.
+
+## Street architecture (U20a)
+
+WebGL2 assigns secondary buildings in street order with `planFacades`. A separate seeded sequence picks a different treatment from the adjacent building. Winter mixes stone and balconies, Harbor mixes stone and glass, Neon mixes glass and balconies, and Midnight Gold and Moonlit City use all three. Display towers, lighthouses, plots narrower than four columns and Minimal Noir retain their previous treatment. Canvas 2D and the two painted themes keep their existing painters.
+
+The existing instance buffers carry the building role, normalised pane location, floor counted from the street and a per-building variation. Stone piers catch the crown and street lights. Glass towers reflect a diagonal strip of sky and tint office lighting cooler. Apartments use warmer rooms and staggered balcony rails. The small details fade with projected pane size, and entrance lighting follows each building's variation. Some secondary Midnight Gold roofs use a glazed lounge or an offset terrace within the decorative roof envelope. Geometry for the letter, the timing of occupancy changes and firework clearance stay fixed.

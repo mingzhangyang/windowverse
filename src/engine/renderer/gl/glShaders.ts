@@ -214,7 +214,7 @@ void main(){
 
 // ---------------------------------------------------------------- buildings
 // vRect: the quad. vA: front face x, top, w, h. vE: sideW, haze, material.
-// vB: roof, antennaPx, seed, isDisplay. vC: wall top rgb, floors.
+// vB: roof, antennaPx, seed, facade (see glFacades.ts). vC: wall top rgb, floors.
 // vD: wall bottom rgb, z (used by the vertex shader). The crown rise is
 // derived from the face size, as production does.
 export const BUILDING_FS = COMMON + /* glsl */ `
@@ -297,6 +297,30 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
     return o;
   }
   if (kind < 7.5) {                             // Art Deco: setback / lantern / finial
+    // On secondary Art Deco blocks, vary the skyline inside the
+    // original roof envelope. Keep finials and message crowns intact.
+    if (kind < 5.5 && vB.w == 3.0) {
+      // Glazed sky lounge with a pitched blade of light.
+      float x = hash11(seed) > 0.5 ? u : w - u;
+      float slope = -(0.18 + 0.26 * hash11(seed + 19.0)) * R / w;
+      float line = R * 0.84 + slope * x;
+      o.cov = cover(x, 0.0, w) * underC(x, r, R * 0.84, slope);
+      float pitch = w / 8.0;
+      float bars = cover(mod(x, pitch), pitch * 0.2, pitch * 0.8);
+      o.e = 0.32 * bars * cover(r, R * 0.15, line - R * 0.18);
+      o.acc = cover(r, line - R * 0.085, line) * 0.32;
+      return o;
+    }
+    if (kind < 6.5 && vB.w == 4.0) {
+      // Offset roof terrace and a small lit stair enclosure.
+      float x = hash11(seed) > 0.5 ? u : w - u;
+      float rise = R * (0.47 + 0.24 * hash11(seed + 3.0));
+      o.cov = max(boxC(x, r, w * 0.04, w * 0.96, 0.0, rise * 0.48),
+                  boxC(x, r, w * 0.5, w * 0.85, 0.0, rise));
+      o.e = boxC(x, r, w * 0.56, w * 0.73, rise * 0.56, rise * 0.83) * 0.54;
+      o.f = r / (rise * 0.48);
+      return o;
+    }
     float nt = kind < 5.5 ? 4.0 : 3.0;
     float body = kind < 5.5 ? R : R * 0.6;
     float th = body / nt, k = floor(r / th);
@@ -397,7 +421,8 @@ void main(){
   vec2 p = vPx;
   gPx = max(fwidth(vPx.x), 1e-3);
   float x0 = vA.x, top = vA.y, w = vA.z, h = vA.w, x1 = x0 + w;
-  float sideW = vE.x, haze = vE.y, mat = vE.z, kind = vB.x, seed = vB.z, display = vB.w;
+  float sideW = vE.x, haze = vE.y, mat = vE.z, kind = vB.x, seed = vB.z, facade = vB.w;
+  float display = facade == 1.0 ? 1.0 : 0.0;
   vec3 wallTop = vC.rgb, wallBot = vD.rgb;
   float floors = max(1.0, vC.a);
   if (uMode == 1) {
@@ -442,6 +467,13 @@ void main(){
     // moonlit rim on the edge that faces the key light
     float rimX = uLightRight > 0.5 ? (x1 - p.x) : (p.x - x0);
     col += uSkyHorizon * 0.35 * (1.0 - smoothstep(0.0, max(1.2, w * 0.012), rimX)) * (1.0 - fy * 0.6);
+    // A pair of fluted corner piers catch the crown's downlight.
+    if (facade == 2.0) {
+      float dx = min(p.x - x0, x1 - p.x);
+      float width = min(0.035 * w, 0.22 * h / floors);
+      float rib = cover(dx, 0.0, width);
+      col += rib * uCrown * uCrownEnergy * (0.06 + 0.46 * exp(-fy * 6.0) + street);
+    }
     // the foot of the tower sits in its own shadow (ambient occlusion)
     col *= 0.75 + 0.25 * smoothstep(0.0, uRes.y * 0.02, uHorizon - p.y);
     cov = frontCov;
@@ -533,8 +565,8 @@ void main(){
 // ---------------------------------------------------------------- windows
 // One instance per window cell. vRect: pane x, y, w, h (px).
 // vA: rgb (linear light colour), energy: 0 off, > 0 a lit room, < 0 a
-// letter pane (the only per-frame data). vB: 0, seed, isDisplay, material.
-// vC: frame px, building haze, 0, 0. vD: 0,0,0, z.
+// letter pane (the only per-frame data). vB: facade, seed, isDisplay, material.
+// vC: frame px, haze, pier, balcony. vD: normalised column, row, floor from ground, z. vE.x: tower variation.
 export const WINDOW_FS = COMMON + /* glsl */ `
 in vec2 vPx;
 in vec2 vScr;
@@ -649,6 +681,11 @@ void main(){
   float late = kind < 0.5 && display < 0.5 ? lateRoom(seed) : 0.0;
   float lit = kind > 0.5 ? 1.0 : late;
   vec3 light = late > 0.0 ? uLateRoom : vA.rgb * abs(vA.a);
+  // Cool offices and warm flats share the existing occupancy and fade
+  // clocks. Tint their light before both the spill and the colour pass.
+  float facade = vB.x;
+  if (kind < 1.5 && facade == 3.0) light = mix(light, luma(light) * vec3(0.68, 1.04, 1.45), 0.58);
+  if (kind < 1.5 && facade == 4.0) light *= vec3(1.18, 0.91, 0.68);
   vec3 emit = vec3(0.0);
   if (kind > 1.5) {
     // A letter pane: a white-hot core burning out of the letter's own
@@ -720,6 +757,46 @@ void main(){
     inPane /= 1.0 + (1.0 - inPane) * resolved * max(0.0, peak - 1.0);
   }
   col = mix(frameC, col, inPane);
+  // Secondary facades, registered to the pane grid. Fade the small
+  // profiles out as the camera pulls back instead of snapping to pixels.
+  if (facade > 1.5 && kind < 1.5) {
+    float detail = smoothstep(1.5, 4.0, pane.z / gPx) * uDetail;
+    vec2 cell = p - vRect.xy;
+    float h = vRect.w, w = vRect.z;
+    float variation = vE.x;
+    float floorY = vD.y;
+    float level = vD.z;
+    vec3 trim = uSkyHorizon + vec3(0.012, 0.017, 0.026);
+    if (facade == 2.0 && vC.z > 0.5 && level > 0.0) {
+      // Recessed bays between stone piers, grazed by uplights at street level.
+      float ridge = cover(cell.x, 0.0, w * 0.34);
+      float lightK = 0.04 + 0.35 * exp(-floorY * 7.0) + 0.2 * exp(-level * 0.4);
+      vec3 stone = mix(trim * 0.18, (uStreet * 7.0 + trim) * lightK, ridge);
+      col = mix(col, stone, detail * 0.88);
+    } else if (facade == 3.0) {
+      // Coated glass reflects a broad sliver of sky across many floors.
+      float x = variation > 0.5 ? vD.x : 1.0 - vD.x;
+      float streak = 1.0 - smoothstep(0.0, 0.24, abs(x + 0.54 * floorY - 0.5 - 0.55 * variation));
+      float tilt = 0.8 + hash11(level + 31.0) * 0.4;
+      vec3 sky = (trim + vec3(0.007, 0.018, 0.028)) * tilt;
+      col += sky * (0.14 + 1.05 * streak) * (1.0 - floorY) * (1.0 - lit) * inPane;
+      float band = cover(cell.y, h * 0.04, h * 0.19);
+      col += sky * band * detail * (mod(level + floor(variation * 7.0), 7.0) == 0.0 ? 1.1 : 0.12);
+    } else if (facade == 4.0 && vC.w > 0.5) {
+      // Projecting balcony, dark glass balustrade and thin metal handrail.
+      float rail = cover(cell.y, h * 0.56, h * 0.66);
+      float slab = cover(cell.y, h * 0.83, h);
+      float post = cover(cell.x, 0.0, w * 0.17);
+      col *= 1.0 - detail * cover(cell.y, h * 0.6, h) * (0.6 + 0.34 * post);
+      col += detail * ((trim + uStreet * 0.36) * (rail + 0.52 * slab) + 0.14 * slab * emit * lit);
+    }
+    // A warm recessed lobby behind the promenade.
+    if (level == 0.0 && abs(vD.x - (0.28 + variation * 0.44)) < 0.16 + 0.14 * variation) {
+      float downlight = 1.0 - smoothstep(0.0, 0.55, uv.y);
+      vec3 lobby = facade == 3.0 ? vec3(0.48, 0.7, 0.9) : 7.0 * uStreet;
+      col += lobby * inPane * (0.12 + 0.92 * downlight) * detail;
+    }
+  }
   col = mix(col, skyAt(p.y), vC.y * uFog);
   oColor = vec4(col, 1.0);
 }
