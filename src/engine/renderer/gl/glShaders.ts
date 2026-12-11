@@ -790,8 +790,25 @@ void main(){
       col *= 1.0 - detail * cover(cell.y, h * 0.6, h) * (0.6 + 0.34 * post);
       col += detail * ((trim + uStreet * 0.36) * (rail + 0.52 * slab) + 0.14 * slab * emit * lit);
     }
-    // A warm recessed lobby behind the promenade.
-    if (level == 0.0 && abs(vD.x - (0.28 + variation * 0.44)) < 0.16 + 0.14 * variation) {
+    // A two-storey shopfront. Share one awning across the bays, with
+    // a shadowed entrance between the warm display cases.
+    if (level < 2.0 && facade != 3.0 && variation > 0.3 && abs(vD.x - 0.5) < 0.24 + 0.15 * variation) {
+      vec3 enamel = variation < 0.58 ? vec3(0.36, 0.046, 0.019) : vec3(0.015, 0.19, 0.19);
+      vec3 warm = vec3(0.86, 0.43, 0.16);
+      vec3 shop;
+      if (level == 1.0) {
+        float stripe = cover(cell.x, w * 0.15, w * 0.48);
+        float valance = cover(cell.y, h * 0.41, h);
+        shop = mix(col * 0.26, enamel + warm * stripe * 0.34, valance);
+        shop += warm * cover(cell.y, h * 0.26, h * 0.39);
+      } else {
+        float door = abs(vD.x - 0.43) < 0.085 ? 0.21 : 1.0;
+        float shelf = cover(cell.y, h * 0.56, h * 0.7);
+        float bulb = 1.0 - smoothstep(0.0, 0.29, length(uv - vec2(0.5, 0.14)));
+        shop = warm * inPane * (bulb + door * (0.87 - 0.6 * uv.y - 0.38 * shelf));
+      }
+      col = mix(col, shop, detail);
+    } else if (level == 0.0 && abs(vD.x - (0.28 + variation * 0.44)) < 0.16 + 0.14 * variation) {
       float downlight = 1.0 - smoothstep(0.0, 0.55, uv.y);
       vec3 lobby = facade == 3.0 ? vec3(0.48, 0.7, 0.9) : 7.0 * uStreet;
       col += lobby * inPane * (0.12 + 0.92 * downlight) * detail;
@@ -799,6 +816,26 @@ void main(){
   }
   col = mix(col, skyAt(p.y), vC.y * uFog);
   oColor = vec4(col, 1.0);
+}
+`;
+
+// Instanced street details, premultiplied. FAR_VS pads the logical bounds
+// by one screen pixel to preserve both halves of the antialiased edge.
+export const STREET_FS = COMMON + /* glsl */ `
+in vec2 vPx;
+flat in vec4 vA, vB;
+out vec4 oColor;
+void main(){
+  gPx = max(fwidth(vPx.x), 1e-3);
+  float alpha;
+  if (vB.w == 0.0) {
+    alpha = cover(vPx.x, vA.x, vA.z) * cover(vPx.y, vA.y, vA.w);
+  } else {
+    vec2 offset = vPx - vA.xy, segment = vA.zw - vA.xy;
+    float t = clamp(dot(offset, segment) / max(dot(segment, segment), 1e-6), 0.0, 1.0);
+    alpha = edge(vB.w - length(offset - t * segment));
+  }
+  oColor = vec4(vB.rgb, 1.0) * alpha;
 }
 `;
 

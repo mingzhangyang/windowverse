@@ -41,6 +41,7 @@ import { Facade, planFacades } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
+import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
 const STRIDE = 24; // floats per instance: aRect + aA..aE
@@ -169,6 +170,7 @@ class GlContext {
       ["sky", SH.FULLSCREEN_VS, SH.SKY_FS], ["far", SH.FAR_VS, SH.FAR_FS],
       ["bld", SH.RECT_VS, SH.BUILDING_FS], ["win", SH.RECT_VS, SH.WINDOW_FS],
       ["light", SH.RECT_VS, SH.LIGHT_FS], ["particle", SH.RECT_VS, SH.PARTICLE_FS],
+      ["street", SH.FAR_VS, SH.STREET_FS],
       ["fog", SH.RECT_VS, SH.FOG_FS], ["fg", SH.RECT_VS, SH.FG_FS],
       ["water", SH.FULLSCREEN_VS, SH.WATER_FS], ["down", SH.FULLSCREEN_VS, SH.DOWN_FS],
       ["up", SH.FULLSCREEN_VS, SH.UP_FS], ["final", SH.FULLSCREEN_VS, SH.FINAL_FS],
@@ -293,6 +295,7 @@ export interface GlForeground {
   layer: LayerTransform;
   ax: number;
   ay: number;
+  shoreTop: number;
   /** promenade lamp heads (canvas px) and their light */
   lamps: { x: number; y: number }[];
   lampRgb: string;
@@ -341,6 +344,10 @@ export class GlScene {
   private nearParticles: Batch | null = null;
   private fog: Batch | null = null;
   private fgBatch: Batch | null = null;
+  private transit: Batch | null = null;
+  private walkers: Batch | null = null;
+  private signalX = 0;
+  private strideSeed = 0;
   private fgLights: Batch | null = null;
   /** U19i: an aircraft in the sky, a boat on the water */
   private air: Batch | null = null;
@@ -655,6 +662,11 @@ export class GlScene {
     this.ext = Math.max(40, W * 0.08);
     this.span = W + 2 * this.ext;
     const kMin = Math.min(...this.displayRects.map((r) => r.x)), kMax = Math.max(...this.displayRects.map((r) => r.x + r.w));
+    // Prefer the right bank, moving to the opposite side for asymmetric text.
+    this.signalX = !this.displayRects.length || W - kMax >= kMin
+      ? Math.max(W * 0.81, (Math.min(W, kMax) + W) / 2)
+      : Math.min(W * 0.19, kMin / 2);
+    this.strideSeed = mulberry32(city.seed + "|promenade")();
     this.lamps = [];
     const life = art.nightLife;
     if (look.lampEnergy > 0 && life.street > 0) {
@@ -715,6 +727,21 @@ export class GlScene {
     const mean = rooms ? roomSum / rooms : look.roomEnergy * 0.3;
     const warm = kelvin(3000);
     this.lateRoom = [warm[0] * mean, warm[1] * mean, warm[2] * mean];
+  }
+
+  private strokes(batch: Batch | null, strokes: Stroke[]): Batch {
+    const b = this.ensure(batch, strokes.length);
+    b.count = strokes.length;
+    let o = 0;
+    for (const [x, y, x2, y2, r, rgb] of strokes) {
+      b.data.set([Math.min(x, x2) - r, Math.min(y, y2) - r, Math.abs(x2 - x) + 2 * r, Math.abs(y2 - y) + 2 * r], o);
+      b.data.set([x, y, x2, y2], o + 4);
+      b.data.set(rgb, o + 8);
+      b.data[o + 11] = r;
+      o += STRIDE;
+    }
+    this.upload(b);
+    return b;
   }
 
   /** U19i: point lights into a batch (shape 0, a soft point). */
@@ -1034,6 +1061,12 @@ export class GlScene {
     const passing = look.traffic > 0 && life.traffic > 0;
     this.air = this.pointBatch(this.air, passing ? aircraftAt(city.seed, timeMs, W, H) : []);
     this.boat = this.pointBatch(this.boat, passing ? boatAt(city.seed, timeMs, W, H, horizon) : []);
+    // Limit the street scale by width in portrait shots.
+    if (passing) {
+      const scaleH = Math.min(H, W * 0.8);
+      this.transit = this.strokes(this.transit, transit(timeMs, W, scaleH, horizon, this.signalX));
+      if (f.foreground) this.walkers = this.strokes(this.walkers, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
+    }
     this.beginTimer();
 
     // 1. light field: emitters, occluded by the towers in front of them
@@ -1136,6 +1169,13 @@ export class GlScene {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.draw(this.lights);
+    if (passing) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+      this.draw(this.transit);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      this.use("light");
+    }
     if (this.fxBehind) gl.enable(gl.DEPTH_TEST);
     this.draw(this.fx);
     gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
@@ -1171,6 +1211,11 @@ export class GlScene {
       set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
       this.tex(0, this.fgTex); this.int("fg", "uTex", 0);
       this.draw(this.fgBatch);
+      if (passing) {
+        set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK);
+        set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
+        this.draw(this.walkers);
+      }
       if (this.fgLights?.count) {
         gl.blendFunc(gl.ONE, gl.ONE);
         set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK);
@@ -1301,7 +1346,7 @@ export class GlScene {
     const gl = this.gl;
     for (const t of this.targets.values()) this.freeTarget(t);
     this.targets.clear();
-    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.air, this.boat]) this.freeBatch(b);
+    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.transit, this.walkers, this.air, this.boat]) this.freeBatch(b);
     if (this.lampRow) gl.deleteTexture(this.lampRow);
     if (this.fgTex) gl.deleteTexture(this.fgTex);
     if (this.fence) gl.deleteSync(this.fence);
