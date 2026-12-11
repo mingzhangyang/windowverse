@@ -6,11 +6,12 @@
 // an annotation so a run shows where each theme stands.
 import { expect, test } from "@playwright/test";
 import { getTheme } from "../../src/engine/themes/themes";
-import { decodeDataUrl, hexSaturation, laplacianRms, letterSaturation, paneContrast, skyCloudContrast, waterEdgeCoherence } from "./glMetrics";
+import { decodeDataUrl, hexSaturation, laplacianRms, letterSaturation, skyCloudContrast, waterEdgeCoherence } from "./glMetrics";
+import { paneContrast } from "./paneContrast";
 
 const W = 1280, H = 720, T = 4000;
 
-interface Metrics { saturation: number; authored: number; water: number; clouds: number; sharpness: number; panes: number }
+interface Metrics { saturation: number; authored: number; water: number; clouds: number; sharpness: number; panes: ReturnType<typeof paneContrast> }
 
 test("WebGL2 frames keep the letter's colour, a swaying reflection, visible clouds and sharp facades", async ({ page }) => {
   // SwiftShader (CPU) draws each GPU frame in about a second or two.
@@ -21,7 +22,7 @@ test("WebGL2 frames keep the letter's colour, a swaying reflection, visible clou
 
   const results: Record<string, Metrics> = {};
   for (const id of ["midnight-gold", "moonlit-city", "harbor-lights"] as const) {
-    const r = await page.evaluate(([th, t, w, h]) => (window as any).renderPair(th, t, w, h), [id, T, W, H] as const);
+    const r = await page.evaluate(([th, t, w, h]) => (window as any).renderPair(th, t, w, h, { sampleMessagePanes: true }), [id, T, W, H] as const);
     expect(r.backends[1], `${id} drawn by`).toBe("webgl2");
     const im = await decodeDataUrl(r.proto);
     const theme = getTheme(id);
@@ -32,15 +33,21 @@ test("WebGL2 frames keep the letter's colour, a swaying reflection, visible clou
       water: waterEdgeCoherence(im, horizon),
       clouds: skyCloudContrast(im),
       sharpness: laplacianRms(im, horizon),
-      panes: paneContrast(im),
+      panes: paneContrast(im, r.messagePairs ?? []),
     };
   }
   test.info().annotations.push({ type: "gl-metrics", description: JSON.stringify(results) });
   console.log("gl-metrics", JSON.stringify(results));
 
   const mg = results["midnight-gold"]!;
-  // The original gold letter averaged 0.347 across its lit panes.
-  expect.soft(mg.panes).toBeGreaterThan(0.37);
+  // These conservative geometry-based floors are provisional until real
+  // WebGL frames are recalibrated; the old luminance-selected means are
+  // not comparable. Apply the same minimum readability to all themes.
+  for (const [id, m] of Object.entries(results)) {
+    expect.soft(m.panes.count, `${id} expected pane pairs`).toBeGreaterThanOrEqual(20);
+    expect.soft(m.panes.mean, `${id} mean pane contrast`).toBeGreaterThan(0.28);
+    expect.soft(m.panes.coverage, `${id} readable pane fraction`).toBeGreaterThanOrEqual(0.8);
+  }
   // A warm letter keeps most of its authored saturation (U19d tone map).
   expect.soft(mg.saturation).toBeGreaterThan(0.72 * mg.authored);
   // Every reflection sways; none is cut into blocks (U19d water).

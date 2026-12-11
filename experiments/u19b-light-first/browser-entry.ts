@@ -10,7 +10,12 @@ import { createDefaultShowConfig, type ShowConfig, type ThemeId } from "../../sr
 import { THEMES } from "../../src/engine/themes/themes";
 import { setRendererPreference, glDisabledReason } from "../../src/engine/renderer/gl/glSupport";
 
+import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
+import { messagePanePairs } from "../../tests/e2e/paneContrast";
+
 export interface CompareOptions {
+  /** Opt in to geometry samples for the fixed whole-letter visual gate. */
+  sampleMessagePanes?: boolean;
   text?: string;
   camera?: string;
   weather?: { kind: string; intensity: number };
@@ -71,7 +76,17 @@ window.renderPair = async (theme, t, W, H, o) => {
   const p = await makePair(theme, W, H, o);
   drawBoth(p, t); // warm caches
   const times = drawBoth(p, t);
+  // Select samples from the authored mapping and facade geometry of the
+  // reference engine, not the GPU image or its lit-window state.
+  const unit = o?.sampleMessagePanes ? p.a.frameAt(t).unit : undefined;
+  const cameraClamped = (p.b as any).renderer?.lastCameraClamp?.clamped;
+  const messagePairs = o?.sampleMessagePanes
+    ? p.a.city && unit?.kind === "unit" && (o.camera ?? "fixed") === "fixed" && !cameraClamped
+      ? messagePanePairs(unit.map.placements, computeSceneGeometry(p.a.city, W, H, p.a.theme).winGeom)
+      : []
+    : null;
   const out = {
+    messagePairs,
     current: p.current.toDataURL("image/png"), proto: p.proto.toDataURL("image/png"), ...times,
     backends: [p.a.rendererBackend, p.b.rendererBackend], disabled: glDisabledReason(),
     glStats: (p.b as any).renderer?.glScene?.stats ?? null,
