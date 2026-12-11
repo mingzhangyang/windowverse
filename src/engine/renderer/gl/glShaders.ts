@@ -98,22 +98,24 @@ void main(){
   vec3 c = skyAt(p.y);
   if (p.y > uHorizon + 1.0) { oColor = vec4(c, 1.0); return; }
   float v = p.y / uHorizon;
-  // Clouds: thin layers lit by the moon above and by the city from below.
+  // Cloud density first (U19d): the clouds are drawn over the stars and
+  // the moon, so they must be known before either.
   float cd = 0.0;
   if (uCloud.x > 0.0) {
-    vec2 q = vec2(p.x / uRes.y * 1.4 + uTime * 0.004 * uCloud.y, p.y / uRes.y * 5.5);
-    float n = fbm(q * vec2(1.0, 1.0) + uSeed);
+    vec2 q = vec2(p.x / uRes.y * 1.4 + uTime * 0.007 * uCloud.y, p.y / uRes.y * 5.5 + uTime * 0.002);
+    float n = fbm(q + uSeed);
     cd = smoothstep(0.52, 0.86, n) * smoothstep(0.05, 0.35, v) * (1.0 - smoothstep(0.7, 1.0, v) * 0.6);
-    vec3 lit = uCloudTint * 0.018 + uHaze * (0.6 + 1.6 * v);
-    c = mix(c, lit, clamp(cd * uCloud.x * 9.0, 0.0, 0.85));
   }
   // Stars: one candidate per cell, sub-pixel sharp, fading into the glow.
+  // Their size follows the frame (U19d), so a 3× screen or a 4K export
+  // keeps the same sky instead of shrinking the stars to needle points.
+  float px = max(1.0, uRes.y / 1080.0);
   float cell = sqrt(uRes.x * uHorizon / max(1.0, uStars.x * 1.25));
   vec2 ci = floor(p / cell);
   vec2 jr = hash22(ci + uSeed * 0.37);
   vec2 sp = (ci + 0.15 + 0.7 * jr) * cell;
   float pw = hash21(ci + 7.13 + uSeed);
-  float sr = 0.55 + 0.9 * pw * pw * pw;
+  float sr = (0.55 + 0.9 * pw * pw * pw) * px;
   float star = exp(-dot(p - sp, p - sp) / (sr * sr * 0.5));
   float tw = 0.75 + 0.25 * sin(uTime * (1.3 + 2.0 * jr.x) + jr.y * 40.0);
   float fade = (1.0 - smoothstep(0.35, 0.92, v)) * (1.0 - cd * 0.9);
@@ -121,7 +123,9 @@ void main(){
   c += sc * star * uStars.y * (0.06 + 0.5 * pw * pw * pw) * tw * fade;
   // Moon: a lit sphere with maria and a soft terminator; halo from bloom
   // plus a faint aureole from the air.
+  float moonNear = 0.0;
   if (uMoon.w > 0.5) {
+    moonNear = exp(-length(p - uMoon.xy) / (uRes.y * 0.3));
     vec2 d = (p - uMoon.xy) / uMoon.z;
     float r2 = dot(d, d);
     float ang = 3.14159 * clamp(uMoonPhase, 0.0, 1.0);
@@ -137,6 +141,18 @@ void main(){
     }
     float rr = sqrt(r2);
     c += uMoonColor * uMoonHalo * 0.05 * exp(-max(0.0, rr - 1.0) / 1.6);
+  }
+  // Clouds: thin layers lit by the moon from above (brightest around it,
+  // with a silver rim where they thin out) and by the city from below.
+  // U19d: they used to be lit at the sky's own level and vanished.
+  if (cd > 0.0) {
+    float moonLit = uMoon.w > 0.5 ? 1.0 : 0.6;
+    vec3 lit = uCloudTint * (0.045 + 0.16 * moonNear) * moonLit + uHaze * (0.8 + 2.2 * v);
+    lit += uMoonColor * 0.05 * moonNear * cd * (1.0 - cd) * 4.0;
+    // the moon still shows through a thin veil
+    float onMoon = uMoon.w > 0.5 ? 1.0 - smoothstep(0.9, 1.8, length(p - uMoon.xy) / uMoon.z) : 0.0;
+    float a = clamp(cd * uCloud.x * 9.0, 0.0, 0.85) * (1.0 - 0.45 * onMoon);
+    c = mix(c, lit, a);
   }
   oColor = vec4(c, 1.0);
 }
@@ -516,10 +532,13 @@ void main(){
   vec3 light = vA.rgb * abs(vA.a);
   vec3 emit = vec3(0.0);
   if (kind > 1.5) {
-    // A letter pane: an even, hot field with a slightly hotter core.
+    // A letter pane: a white-hot core burning out of the letter's own
+    // colour (U19d). Only the core is bright enough to roll off to white;
+    // the rim keeps the theme's hue, so a gold letter reads gold.
     vec2 q = abs(uv - 0.5) * 2.0;
-    float core = 1.0 - 0.12 * max(q.x, q.y) * max(q.x, q.y);
-    emit = light * core;
+    float m = max(q.x, q.y);
+    float core = 1.0 - smoothstep(0.15, 1.0, m);
+    emit = light * (0.78 + 0.35 * core) + vec3(luma(light)) * 0.3 * core * core;
   } else if (kind > 0.5) {
     float detail = uDetail * smoothstep(3.0, 12.0, pane.w);
     emit = room(clamp(uv, 0.0, 1.0), p, seed, light, pane.w) ;
@@ -613,52 +632,69 @@ uniform float uLampDot;
 
 vec3 scene(vec2 p){ return texture(uScene, uvOf(p)).rgb; }
 
-// Water as a stack of thin ripple bands (thinner toward the horizon, by
-// perspective). Each band shifts the mirror image sideways a little and
-// each band's facets are tilted at random, so they reflect the scene from
-// different heights. A small light is therefore caught only by some bands:
-// it becomes a long, broken column of dashes, as in night photographs of
-// harbours. Near the shore the tilts are small and the mirror stays sharp.
-float bandIndex(float d, float z){
-  float bh = uRes.y * (0.0014 + 0.009 * z * z + 0.003 * z);
-  return floor((d + uTime * uRes.y * 0.003 * (0.4 + z)) / bh);
-}
+// U19d: water as a continuous ripple field, not a stack of hashed bands.
+// Ripple crests are nearly horizontal and get thinner toward the horizon
+// (perspective): phi counts the crests between the horizon and a row.
+// Three wave trains, warped by slow noise so they break and wander, give
+// each pixel a smooth slope. Across the crests (sy) the slope tilts the
+// mirror up or down; along them (sx) it sways it sideways. Every quantity
+// is continuous, so a reflection is stretched into vertical streaks and
+// swayed, never cut into blocks. Trains whose crests would be thinner
+// than ~2.5 px fade out (no moiré), so the far water stays a calm mirror.
+const float BAND_A = 0.0018, BAND_B = 0.011;
 
 void main(){
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
   if (p.y < uHorizon) { oColor = vec4(scene(p), 1.0); return; }
   float d = p.y - uHorizon;
-  float z = clamp(d / (uRes.y - uHorizon), 0.0, 1.0);
+  float wH = max(1.0, uRes.y - uHorizon);
+  float z = clamp(d / wH, 0.0, 1.0);
   vec3 base = mix(uWaterTop, uWaterBottom, smoothstep(0.0, 1.0, z));
-  float bi = bandIndex(d, z);
-  // sideways tear of this band, varying slowly along it
-  float wob = p.x / (uRes.y * (0.05 + 0.3 * z));
-  float jag = hash21(vec2(bi * 0.37, 7.7)) - 0.5;      // each band its own small jolt
-  float tear = ((vnoise(vec2(wob, bi * 0.23 + 3.1)) - 0.5) * 0.7 + jag * 0.5) * uRes.y * (0.002 + 0.016 * z) * uRough;
-  // how far the facets of this band look up or down (in reflected px)
-  float spread = uRes.y * (0.004 + 0.1 * z * (0.6 + 0.4 * z)) * uRough;
+  // crest spacing (px) here, and how many crests lie above this row
+  float bh = uRes.y * (BAND_A + BAND_B * z);
+  float phi = wH / (uRes.y * BAND_B) * log(1.0 + BAND_B * z / BAND_A);
+  float X = p.x / (bh * 7.0);                   // crests are ~7× longer than apart
+  float t = uTime;
+  float w1 = vnoise(vec2(X * 0.45, phi * 0.07 + t * 0.04));
+  float w2 = vnoise(vec2(X * 1.2 + 7.0, phi * 0.19 - t * 0.06));
+  float ph1 = 6.28318 * (phi + 1.3 * w1 - t * 0.3);
+  float ph2 = 6.28318 * (phi * 1.73 + 0.9 * w2 + X * 0.12 - t * 0.47);
+  float ph3 = 6.28318 * (phi * 0.47 - X * 0.2 + 0.8 * w1 - t * 0.2);
+  float a1 = smoothstep(2.0, 4.0, bh), a2 = smoothstep(2.0, 4.0, bh / 1.73), a3 = smoothstep(2.0, 4.0, bh / 0.47);
+  float sy = 0.55 * a1 * cos(ph1) + 0.3 * a2 * cos(ph2) + 0.25 * a3 * cos(ph3);
+  float sx = (vnoise(vec2(X * 0.8 + 3.0, phi * 0.45 + t * 0.25)) - 0.5) * 1.2 + 0.2 * a2 * sin(ph2);
+  // sideways sway, vertical tilt, and the vertical smear of a rough surface
+  float tear = sx * uRes.y * (0.0012 + 0.012 * z) * uRough;
+  float spread = uRes.y * (0.003 + 0.07 * z) * uRough;
+  float streak = uRes.y * (0.003 + 0.05 * z) * uRough;
+  float ry0 = uHorizon - d / uSquash + sy * spread;
+  // stratified taps along the streak; a fixed per-pixel offset turns the
+  // remaining steps into fine grain instead of repeated copies
+  float jit = hash21(floor(p) + 0.5);
+  float n = float(uTaps);
   vec3 acc = vec3(0.0);
   for (int i = 0; i < 8; i++) {
     if (i >= uTaps) break;
-    float tilt = hash21(vec2(bi * 1.37 + float(i) * 11.3, floor(wob * 3.0 + float(i) * 0.41))) * 2.0 - 1.0;
-    tilt *= abs(tilt);                                  // most facets are nearly flat
-    float ry = uHorizon - d / uSquash + tilt * spread;
+    float ry = ry0 + ((float(i) + jit) / n - 0.5) * streak;
     acc += scene(vec2(p.x + tear, min(ry, uHorizon - 1.0)));
   }
-  vec3 refl = acc / float(uTaps);
+  vec3 refl = acc / n;
+  // crests that face the sky catch more of it: fine horizontal ripple lines
+  float facing = 0.8 + 0.4 * smoothstep(-0.6, 0.9, sy);
   float fres = mix(0.6, 0.14, pow(z, 0.55)) * uReflect;
-  vec3 col = base * 0.55 + refl * fres;
+  vec3 col = base * 0.55 + refl * fres * facing;
   // Glitter: a street lamp is thousands of times brighter than a wall, so
   // the few facets tilted toward it are enough to draw a long column under
-  // it. Each band either catches it or not (dashes); columns widen and
-  // fade with distance from the shore.
-  float gx = p.x + jag * uLampDot * (1.0 + 5.0 * z);   // columns stay vertical, jagged
+  // it. Crests catch it or not (dashes); columns sway, widen and fade with
+  // distance from the shore. The unfaded wave phases are used here: a
+  // flicker of sub-pixel crests reads as sparkle, not moiré.
+  float gx = p.x + tear * 1.5;
   float xr = gx / uRes.x;
   float wcol = uLampDot * (0.4 + 3.0 * z) / uRes.x;
   vec3 row = texture(uLampRow, vec2(xr, 0.5)).rgb * 0.4
            + (texture(uLampRow, vec2(xr - wcol, 0.5)).rgb + texture(uLampRow, vec2(xr + wcol, 0.5)).rgb) * 0.3;
-  float cell = floor(gx / (uRes.y * 0.006 * (1.0 + 2.0 * z)));
-  float dash = mix(1.0, smoothstep(0.45, 0.85, hash21(vec2(bi * 0.91, cell))), smoothstep(0.0, uRes.y * 0.008, d));
+  float facet = 0.6 * cos(ph1) + 0.4 * cos(ph2) + 0.5 * (vnoise(vec2(gx / (uRes.y * 0.006), phi * 0.6)) - 0.5);
+  float dash = mix(1.0, smoothstep(0.1, 0.7, facet), smoothstep(0.0, uRes.y * 0.008, d));
   float fall = exp(-d / (uRes.y * 0.05 * uRough));
   col += row * dash * fall * 0.3 * uReflect;
   oColor = vec4(col, 1.0);
@@ -799,12 +835,17 @@ void main(){
   vec3 b = texture(uBloom, vUv).rgb;
   c = (c + b * uBloomK) * uExposure;
   // Tone map: a linear toe (dark values are designed, not crushed) and a
-  // soft shoulder. Half hue-preserving (on luminance), half per channel
-  // (which burns very bright light toward white, like film).
-  float L = luma(c);
-  vec3 hp = c * (shoulder(L) / max(L, 1e-5));
+  // soft shoulder. Mostly hue-preserving, with a share per channel that
+  // burns the very brightest light toward white, like film.
+  // U19d: the hue-preserving part scales by the brightest channel, not by
+  // luminance. Scaled by luminance, a warm highlight's red and green went
+  // past 1 and clipped, so every letter, lamp and room read as cream white.
+  // The per-channel share drops from 0.55 to 0.3; the white-hot centre of a
+  // letter pane is now part of the emitter (WINDOW_FS).
+  float M = max(c.r, max(c.g, c.b));
+  vec3 hp = c * (shoulder(M) / max(M, 1e-5));
   vec3 pc = vec3(shoulder(c.r), shoulder(c.g), shoulder(c.b));
-  c = mix(hp, pc, 0.55);
+  c = mix(hp, pc, 0.3);
   c = min(c, vec3(1.0));
   // Grade: deep shadows lean toward the sky's hue.
   float s = 1.0 - smoothstep(0.0, 0.06, luma(c));
