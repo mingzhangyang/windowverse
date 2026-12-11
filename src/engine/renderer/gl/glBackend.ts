@@ -164,7 +164,7 @@ class GlContext {
   async compile(): Promise<void> {
     const gl = this.gl;
     const list: [string, string, string][] = [
-      ["sky", SH.FULLSCREEN_VS, SH.SKY_FS], ["far", SH.RECT_VS, SH.FAR_FS],
+      ["sky", SH.FULLSCREEN_VS, SH.SKY_FS], ["far", SH.FAR_VS, SH.FAR_FS],
       ["bld", SH.RECT_VS, SH.BUILDING_FS], ["win", SH.RECT_VS, SH.WINDOW_FS],
       ["light", SH.RECT_VS, SH.LIGHT_FS], ["particle", SH.RECT_VS, SH.PARTICLE_FS],
       ["fog", SH.RECT_VS, SH.FOG_FS], ["fg", SH.RECT_VS, SH.FG_FS],
