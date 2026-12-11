@@ -621,14 +621,21 @@ export class GlScene {
     const foot = H * 0.03;
     plan.forEach((b, k) => {
       const x = b.x * W, w = b.width * W;
-      const h = Math.min(horizon * 0.44, distantHeight(b, DEPTH_PROFILES[theme.id], W / H) * H);
+      const base = distantHeight(b, DEPTH_PROFILES[theme.id], W / H) * H;
+      // A few narrow, hazy towers peek through gaps at the shoulders.
+      // Keep the centre open and the sparse noir skyline low.
+      const shoulder = Math.min(1, Math.abs(b.x + b.width / 2 - 0.5) * 3);
+      const peak = b.tier === 0 && theme.id !== "minimal-noir"
+        ? shoulder * Math.max(0, (b.detail - 0.38) / 0.62) : 0;
+      const h = Math.min(horizon * 0.54, base + peak * horizon * 0.4);
       const d = far.data, o = k * STRIDE;
-      d.set([x, horizon - h, w, h + foot], o);
+      const inset = w * peak * 0.18;
+      d.set([x + inset, horizon - h, w - 2 * inset, h + foot], o);
       d.set([b.tier, (k * 13.7) % 101, b.tier === 0 ? 0.55 : 0.25, (b.tier === 0 ? 0.22 : 0.34) * restrained], o + 4);
       d.set([sil[0], sil[1], sil[2], silA * (b.tier === 0 ? 0.75 : 1)], o + 8);
       d.set([warm[0] * 1.3, warm[1] * 1.3, warm[2] * 1.3, 0], o + 12);
       d.set([cool[0], cool[1], cool[2], 0.99], o + 16);
-      d.set([0, 0, 0, 0], o + 20);
+      d.set([b.roof === "mast" ? 1 : 0, peak, 0, 0], o + 20);
     });
     this.upload(far);
 
@@ -1096,6 +1103,7 @@ export class GlScene {
     set("uBeacon", ...hexLinear(theme.aviationColor));
     const acc = life.edge > 0 ? tripletLinear(life.edgeRgb) : look.crown;
     set("uAccent", acc[0], acc[1], acc[2]);
+    set("uLifts", passing ? 1 : 0);
     set("uSnow", theme.id === "winter-letter" ? 1 : 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.lampRow);

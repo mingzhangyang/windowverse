@@ -520,3 +520,25 @@ While the letter holds, the GPU city used to be almost still: the water moved, c
 - **A boat** (`glLife.boatAt`). About every 90 s (three in ten skipped) a boat crosses the water in 70 s, 15–40% of the way from the horizon to the bottom; nearer boats are bigger. It has a masthead light, a green or red side light, three warm cabin windows, and a soft streak of reflection under each. It is drawn on the water after the reflection pass and before the painted shore.
 
 Minimal Noir, which has no traffic, has no aircraft or boats. Illustration (t = 62 s): [u19i-gl-city-motion.jpg](assets/art-of-light/u19i-gl-city-motion.jpg). Pinned by `tests/unit/u19i-city-motion.test.ts` (purity in time, recurrence with empty slots, steady motion, blinking duty, the boat staying on the water).
+
+## Window contrast and city depth
+
+In WebGL2 the display walls and mullions pick up less spill. The final pass compresses overlapping bloom in linear light, so gaps between bright panes stay visible. Ordinary rooms vary in brightness and have a brighter ceiling. The stairwell on a tower's side fades out as the visible floor pitch or side width drops from six screen pixels to 2.5. Some towers of twelve floors or more have a moving lift instead. It follows the decorative clock and the same traffic switch as the boat.
+
+The outer skyline has occasional taller silhouettes with recessed roof equipment. The near shore uses small clusters of leaves inside the original tree bounds and fine highlights on the boathouse. These details are cached in the WebGL2 foreground texture. The cache key includes the backend so Canvas 2D keeps its original silhouettes even when a WebGL2 frame falls back mid-draw. The two painted themes retain their own foreground treatment.
+
+The fixed 1280×720 WebGL2 frame in `tests/e2e/u19e-gl-gates.spec.ts` now checks contrast across the letter's window frames as well as whole-scene sharpness. The former isolates the lettering, since adding detail elsewhere can lift the latter even when the letter gets softer.
+
+### Letter edges at fractional pixels
+
+At a narrow mullion, even half a pixel of HDR emission can approach display white after tone mapping. In the full-resolution window pass, a letter's coverage `a` becomes `a / (1 + (1 - a) * max(peak - 1, 0))` for a resolved pane, where `peak` is the strongest emitted channel. This keeps fully lit pixels and empty gaps intact. The correction fades out as the smaller pane dimension drops from three screen pixels to one. The quarter-resolution lighting pass and ordinary rooms keep their original weights.
+
+Fixed-camera WebGL2 measurements in Chromium with SwiftShader at 1280×720 and 4 s, compared with commit `4e690ca`. Each theme uses the same 358 authored pairs before and after. The mean uses the dimmer pane's luminance minus the gap luminance, floored at zero. Missing pairs and pairs whose dimmer pane is below 0.65 contribute zero and stay in the denominator. Coverage is the fraction with contrast at least 0.20.
+
+| Theme | Mean before | Mean after | Coverage before | Coverage after |
+| --- | ---: | ---: | ---: | ---: |
+| Midnight Gold | 0.324 | 0.413 | 70.39% | 97.21% |
+| Moonlit City | 0.344 | 0.438 | 71.23% | 97.21% |
+| Harbor Lights | 0.322 | 0.408 | 70.67% | 97.77% |
+
+The existing gates of mean above 0.28 and coverage at least 80% apply to all three themes. The coverage floor separates the two sets of frames even though both clear the mean threshold.

@@ -9,7 +9,7 @@ import {
   CANVAS_ONLY_THEMES, chooseBackend, disableGl, GL_SLOW_FRAME_MS, GL_SLOW_FRAMES, GlSlowFrameGuard, glDisabledReason, glEnvironment, parseRendererPreference,
   rendererPreference, resetGlSupport, setRendererPreference, wantsGl, type BackendChoiceInput,
 } from "../../src/engine/renderer/gl/glSupport";
-import { foregroundTextureSize, GL_MAX_PIXELS, glRenderSize, roofCode } from "../../src/engine/renderer/gl/glBackend";
+import { type GlFrameInput, type GlForeground, foregroundTextureSize, GL_MAX_PIXELS, glRenderSize, roofCode } from "../../src/engine/renderer/gl/glBackend";
 import * as SH from "../../src/engine/renderer/gl/glShaders";
 import { particleOverDisplay, rainStrokeWidth, type ParticleScreen } from "../../src/engine/renderer/weather";
 import { CityLightEngineImpl } from "../../src/engine/engine";
@@ -156,6 +156,33 @@ describe("weather thinning is shared", () => {
 });
 
 describe("engine under Node", () => {
+  it("rebuilds the 2D shore when a WebGL frame fails after preparing its texture", async () => {
+    const canvas = createCanvas(960, 540);
+    const e = new CityLightEngineImpl(canvas as never);
+    await e.load({ ...createDefaultShowConfig(), camera: { mode: "fixed" } });
+    e.renderAt(1200);
+    const reference = canvas.toBuffer("image/png");
+    const renderer = (e as unknown as { renderer: {
+      foregroundCache: Pick<GlForeground, "canvas">;
+      gpuScene(): { render(input: GlFrameInput): null };
+    } }).renderer;
+    const original = renderer.foregroundCache.canvas;
+    let texture: GlForeground["canvas"] | undefined;
+    renderer.gpuScene = () => ({
+      render({ foreground }) {
+        texture = foreground?.canvas;
+        return null;
+      },
+    });
+    e.renderAt(1200);
+    expect(texture).toBeDefined();
+    expect(texture).not.toBe(original);
+    expect(renderer.foregroundCache.canvas).not.toBe(texture);
+    expect(e.rendererBackend).toBe("canvas2d");
+    expect(canvas.toBuffer("image/png").equals(reference)).toBe(true);
+    e.destroy();
+  });
+
   it("draws with Canvas 2D even when WebGL is asked for", async () => {
     setRendererPreference("webgl");
     const e = new CityLightEngineImpl(createCanvas(640, 360) as never);
