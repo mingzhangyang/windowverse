@@ -682,6 +682,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.renderer?.noteFrameCost(cost, this.quality.level);
     return this.quality.update(cost);
   }
+  /** U19e: the GPU's time for a recent frame (0 on Canvas 2D or when the
+   *  browser does not say); the device bench reports it. */
+  get gpuFrameMs(): number {
+    return this.renderer?.gpuFrameMs ?? 0;
+  }
   /** U19c: which renderer drew the last frame ("webgl2" or "canvas2d"). */
   get rendererBackend(): RendererBackend {
     return this.renderer?.backend ?? "canvas2d";
