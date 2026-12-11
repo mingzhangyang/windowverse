@@ -177,14 +177,24 @@ in vec2 vPx;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
 uniform float uFarK;   // how many far rooms are lit (the bustling prologue lights more)
-// vA: tier, seed, fog, occupancy ; vB: silhouette rgb (linear), alpha ; vC: warm rgb, 0 ; vD: cool rgb, z
+// vA: tier, seed, fog, occupancy ; vB: silhouette rgb (linear), alpha ; vC: warm rgb, 0 ; vD: cool rgb, z ; vE.xy: mast, peak
 void main(){
   vec2 p = vPx;
   gPx = max(fwidth(vPx.x), 1e-3);
   float top = vRect.y, x0 = vRect.x, x1 = vRect.x + vRect.z;
   float cov = cover(p.x, x0, x1) * cover(p.y, top, top + vRect.w);
   if (cov <= 0.0) discard;
-  vec3 sil = mix(skyAt(p.y), vB.rgb, vB.a);
+  // Low setbacks on distant peaks. Keep their roof plant unlit.
+  float cap = vE.y * min(vRect.z * 0.36, vRect.w * 0.15);
+  if (cap > 0.0 && p.y < top + cap + gPx) {
+    float dx = abs(p.x - (x0 + x1) * 0.5);
+    float base = edge(p.y - top - cap);
+    float mid = min(edge(vRect.z * 0.36 - dx), edge(p.y - top - cap * 0.48));
+    float tip = edge(mix(vRect.z * 0.2, 0.6, vE.x) - dx);
+    cov = min(cov, max(base, max(mid, tip)));
+  }
+  top += cap;
+  vec3 sil = mix(skyAt(p.y), vB.rgb, vB.a * (1.0 - 0.32 * vE.y));
   // Rooms of the far city: a regular grid of tiny lights.
   float pitchX = max(1.6, uRes.y * 0.0052), pitchY = max(1.8, uRes.y * 0.0062);
   vec2 g = vec2((p.x - x0) / pitchX, (p.y - top) / pitchY);
@@ -196,7 +206,7 @@ void main(){
   float inY = cover(gf.y * pitchY, 0.4 * pitchY - dotS * 0.55, 0.4 * pitchY + dotS * 0.55);
   float edge = step(top + pitchY * 0.8, p.y) * step(p.y, uHorizon - pitchY * 0.4) * step(x0 + 1.0, p.x) * step(p.x, x1 - 1.0);
   vec3 lc = hash21(gi + 5.7) < 0.3 ? vD.rgb : vC.rgb;
-  float e = on * inX * inY * edge * (0.25 + 0.45 * hash21(gi + 9.1)) * (vA.x < 0.5 ? 0.55 : 1.0);
+  float e = on * inX * inY * edge * (0.25 + 0.45 * hash21(gi + 9.1)) * (vA.x < 0.5 ? 0.14 : 1.0);
   vec3 col = sil + lc * e * (1.0 - vA.z * 0.6);
   oColor = vec4(col * cov, cov);
 }
@@ -218,6 +228,7 @@ uniform float uAmbient, uSpill, uFog, uCrownEnergy;
 uniform vec3 uCrown;
 uniform float uLightRight;   // 1 when the key light comes from the right
 uniform vec3 uBeacon;
+uniform float uLifts;
 
 vec3 irradiance(vec2 p){ return texture(uIrr, uvOf(p)).rgb; }
 
@@ -421,7 +432,12 @@ void main(){
       float fl = fract((p.y - top) / fh);
       col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 1.5 / fh, fl));
     }
-    col += alb * irr * uSpill * 2.2;
+    col += alb * irr * uSpill * (display > 0.5 ? 1.25 : 2.2);
+    // A narrow cornice and its cast shadow tie the crown to the wall.
+    float lip = min(w * 0.035, h / floors * 0.32);
+    float below = p.y - top;
+    col *= 1.0 - 0.48 * cover(below, lip, 2.0 * lip);
+    col += (uSkyHorizon + uCrown * uCrownEnergy * 0.08) * cover(below, 0.0, lip);
     col += alb * streetC * street * 1.6;
     // moonlit rim on the edge that faces the key light
     float rimX = uLightRight > 0.5 ? (x1 - p.x) : (p.x - x0);
@@ -439,6 +455,31 @@ void main(){
     if (c > 0.0) {
       vec3 alb = mix(wallTop, wallBot, fy) * (mat < 0.5 ? 0.6 : 0.5);
       vec3 sc = alb * uAmbient * 0.6 + alb * irr * uSpill * 0.8 + alb * streetC * street;
+      // Recessed stairwell on the return wall. Follow the receding
+      // roofline and fade the bay out before its rails become subpixel.
+      float pitch = h / floors;
+      float detail = smoothstep(2.5, 6.0, min(sideW, pitch) / gPx);
+      if (detail > 0.0) {
+        float x = p.x - x1, y = p.y - st;
+        float bay = cover(x, sideW * 0.24, sideW * 0.8);
+        float floorId = floor(y / pitch);
+        float pane = bay * cover(y - floorId * pitch, pitch * 0.14, pitch * 0.78);
+        float room = hash11(seed + floorId * 3.1);
+        float glow = 0.008 + 0.09 * smoothstep(0.7, 1.0, room);
+        // A glass lift coasts to a stop at either end. Its clock is the
+        // same seekable, reduced-motion-aware clock as the street lights.
+        if (uLifts > 0.5 && floors >= 12.0 && hash11(seed + 17.0) < 0.32) {
+          float phase = uTime * (0.028 + 0.016 * hash11(seed)) + hash11(seed + 33.0);
+          float travel = smoothstep(0.08, 0.92, abs(fract(phase) * 2.0 - 1.0));
+          float dy = y - mix(1.5 * pitch, h - 1.5 * pitch, travel);
+          pane = bay * (0.48 + 0.52 * pane);
+          glow = 0.005 + 0.58 * cover(dy, -0.44 * pitch, 0.44 * pitch);
+        }
+        vec3 lamp = mix(vec3(1.0, 0.58, 0.26), vec3(0.52, 0.75, 1.0), step(0.5, hash11(seed + 8.0)));
+        sc *= 1.0 - detail * bay * 0.48;
+        sc += detail * (uSkyHorizon * cover(x, 0.0, sideW * 0.14)
+            + lamp * pane * glow * (display > 0.5 ? 0.38 : 1.0));
+      }
       // Adjacent faces partition the seam; neither is a transparent overlay.
       col = (col * cov + sc * c) / (cov + c);
       cov = min(1.0, cov + c);
@@ -618,11 +659,19 @@ void main(){
     float core = 1.0 - smoothstep(0.15, 1.0, m);
     emit = light * (0.78 + 0.35 * core) + vec3(luma(light)) * 0.3 * core * core;
   } else if (lit > 0.0) {
-    float detail = uDetail * smoothstep(3.0, 12.0, pane.w);
+    float detail = uDetail * smoothstep(3.0, 10.0, pane.w / gPx);
     emit = room(clamp(uv, 0.0, 1.0), p, seed, light, pane.w) ;
     // small panes cannot show a room: keep its ceiling light and depth cue
     vec3 flat_ = light * (0.62 + 0.38 * (1.0 - uv.y));
     emit = mix(flat_, emit, detail);
+    // Give even a narrow room a bright ceiling and a dark lower reveal.
+    // A few brighter apartments break up the repeated office rows.
+    if (display < 0.5) {
+      float depth = uDetail * smoothstep(2.0, 6.0, pane.w / gPx);
+      float lamp = hash11(seed + 81.0);
+      float ceiling = 1.0 - smoothstep(0.0, 0.38, uv.y);
+      emit *= mix(1.0, (0.95 + 1.85 * lamp * lamp) * (0.72 + 0.98 * ceiling), depth);
+    }
   }
   if (uMode == 1) {
     oColor = vec4(emit * lit * inPane, 1.0);
@@ -651,8 +700,8 @@ void main(){
   vec3 frameAlb = mat < 0.5 ? vec3(0.06, 0.065, 0.075) : vec3(0.035, 0.03, 0.03);
   // On the message towers the mullions stay dark: each letter is a field
   // of separate panes, and the gaps are what keeps it legible.
-  float spillK = display > 0.5 ? 0.9 : 3.0;
-  vec3 frameC = frameAlb * (irr * uSpill * spillK + uSkyHorizon * 0.3) + light * lit * (kind > 1.5 ? 0.012 : 0.05);
+  float spillK = display > 0.5 ? 0.45 : 3.0;
+  vec3 frameC = frameAlb * (irr * uSpill * spillK + uSkyHorizon * 0.3) + light * lit * (kind > 1.5 ? 0.005 : 0.05);
   // lintel shadow above a stone window, a lit sill below
   if (mat > 0.5) {
     float above = cover(p.y, vRect.y, pane.y);
@@ -921,7 +970,10 @@ void main(){
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
   vec3 c = texture(uScene, vUv).rgb;
   vec3 b = texture(uBloom, vUv).rgb;
-  c = (c + b * uBloomK) * uExposure;
+  // Compress dense overlapping halos in the letter interiors. Faint
+  // scattered light in the sky and around isolated lamps stays intact.
+  float bloom = uBloomK / (1.0 + 4.0 * uBloomK * luma(b));
+  c = (c + b * bloom) * uExposure;
   // Tone map: a linear toe (dark values are designed, not crushed) and a
   // soft shoulder. Mostly hue-preserving, with a share per channel that
   // burns the very brightest light toward white, like film.

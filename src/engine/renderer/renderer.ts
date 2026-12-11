@@ -1,4 +1,4 @@
-import { AMBIENT_COLORS, hashSeed, type Building, type City } from "../city/city";
+import { AMBIENT_COLORS, hashSeed, mulberry32, type Building, type City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
 import { getTheme, type Theme } from "../themes/themes";
@@ -1909,10 +1909,21 @@ export class CanvasRenderer {
     // Painted Night draws its own bare trees instead of the leafy crown.
     for (const tr of theme.id === PAINTED_THEME || theme.id === STARRY_THEME ? [] : plan.trees) {
       c.fillRect(tr.x - line, tr.trunkTop - H * 0.01, line * 2, shoreTop - tr.trunkTop + H * 0.012);
+      // Split each round mass into sprays of leaves. Stay inside its
+      // planned radius so the clear span and cached bounds still hold.
+      const leaves = mulberry32("quay-leaves");
       c.beginPath();
       for (const [px, py, pr] of tr.puffs) {
-        c.moveTo(px + pr, py);
-        c.arc(px, py, pr, 0, Math.PI * 2);
+        c.moveTo(px + pr * 0.56, py);
+        c.arc(px, py, pr * 0.56, 0, Math.PI * 2);
+        for (let i = 0; i < 28; i++) {
+          const a = i * 2.4;
+          const r = pr * (0.07 + leaves() * 0.15);
+          const d = (pr - r) * (0.55 + leaves() * 0.45);
+          const x = px + Math.cos(a) * d, y = py + Math.sin(a) * d;
+          c.moveTo(x + r, y);
+          c.arc(x, y, r, 0, Math.PI * 2);
+        }
       }
       c.fill();
     }
@@ -1929,6 +1940,23 @@ export class CanvasRenderer {
       c.lineTo(sh.x + sh.w + eave, sh.wallTop + eave * 0.5);
       c.closePath();
       c.fill();
+      if (theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) {
+        // A fine glint along the roof and vertical timber joints.
+        const eavesY = sh.wallTop + eave * 0.5;
+        c.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.65})`;
+        c.beginPath();
+        c.moveTo(sh.x - eave, eavesY);
+        c.lineTo(sh.ridgeX, sh.ridge);
+        c.lineTo(sh.x + sh.w + eave, eavesY);
+        c.lineTo(sh.ridgeX, sh.ridge + rim);
+        c.closePath();
+        c.fill();
+        c.fillStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * 0.18})`;
+        for (let x = wl + eave; x < wr; x += eave * 1.6) {
+          c.fillRect(x, sh.wallTop + eave, rim, shoreTop - sh.wallTop - eave);
+        }
+        c.fillStyle = theme.foreground.fill;
+      }
     }
     // railing: posts, top rail and a mid rail (Painted Night is an open
     // square, like the reference painting: no railing)

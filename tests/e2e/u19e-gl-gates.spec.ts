@@ -6,11 +6,11 @@
 // an annotation so a run shows where each theme stands.
 import { expect, test } from "@playwright/test";
 import { getTheme } from "../../src/engine/themes/themes";
-import { decodeDataUrl, hexSaturation, laplacianRms, letterSaturation, skyCloudContrast, waterEdgeCoherence } from "./glMetrics";
+import { decodeDataUrl, hexSaturation, laplacianRms, letterSaturation, paneContrast, skyCloudContrast, waterEdgeCoherence } from "./glMetrics";
 
 const W = 1280, H = 720, T = 4000;
 
-interface Metrics { saturation: number; authored: number; water: number; clouds: number; sharpness: number }
+interface Metrics { saturation: number; authored: number; water: number; clouds: number; sharpness: number; panes: number }
 
 test("WebGL2 frames keep the letter's colour, a swaying reflection, visible clouds and sharp facades", async ({ page }) => {
   // SwiftShader (CPU) draws each GPU frame in about a second or two.
@@ -32,12 +32,15 @@ test("WebGL2 frames keep the letter's colour, a swaying reflection, visible clou
       water: waterEdgeCoherence(im, horizon),
       clouds: skyCloudContrast(im),
       sharpness: laplacianRms(im, horizon),
+      panes: paneContrast(im),
     };
   }
   test.info().annotations.push({ type: "gl-metrics", description: JSON.stringify(results) });
   console.log("gl-metrics", JSON.stringify(results));
 
   const mg = results["midnight-gold"]!;
+  // The original gold letter averaged 0.347 across its lit panes.
+  expect.soft(mg.panes).toBeGreaterThan(0.37);
   // A warm letter keeps most of its authored saturation (U19d tone map).
   expect.soft(mg.saturation).toBeGreaterThan(0.72 * mg.authored);
   // Every reflection sways; none is cut into blocks (U19d water).

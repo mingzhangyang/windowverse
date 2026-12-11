@@ -93,3 +93,18 @@ export function laplacianRms(im: Rgba, horizon: number): number {
   }
   return n ? Math.sqrt(s / n) * 100 : 0;
 }
+
+/** Contrast across vertical mullions in the fixed 1280×720 whole-letter
+ * fixture. Sample gaps with a bright pane two pixels to either side so
+ * extra texture on the other buildings cannot mask washed-out lettering. */
+export function paneContrast(im: Rgba): number {
+  let sum = 0, n = 0;
+  for (let y = 200; y < 500; y++) for (let x = 320; x < 850; x++) {
+    const left = lum(im, x - 2, y), right = lum(im, x + 2, y), gap = lum(im, x, y);
+    if (Math.min(left, right) > 0.78 && gap < 0.75) {
+      sum += (left + right) / 2 - gap;
+      n++;
+    }
+  }
+  return n ? sum / n : 0;
+}
