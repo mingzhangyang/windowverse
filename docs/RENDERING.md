@@ -528,3 +528,17 @@ In WebGL2 the display walls and mullions pick up less spill. The final pass comp
 The outer skyline has occasional taller silhouettes with recessed roof equipment. The near shore uses small clusters of leaves inside the original tree bounds and fine highlights on the boathouse. These details are cached and shared with Canvas 2D. The two painted themes retain their own foreground treatment.
 
 The fixed 1280×720 WebGL2 frame in `tests/e2e/u19e-gl-gates.spec.ts` now checks contrast across the letter's window frames as well as whole-scene sharpness. The former isolates the lettering, since adding detail elsewhere can lift the latter even when the letter gets softer.
+
+### Letter edges at fractional pixels
+
+At a narrow mullion, even half a pixel of HDR emission can approach display white after tone mapping. In the full-resolution window pass, a letter's coverage `a` becomes `a / (1 + (1 - a) * max(peak - 1, 0))` for a resolved pane, where `peak` is the strongest emitted channel. This keeps fully lit pixels and empty gaps intact. The correction fades out as the smaller pane dimension drops from three screen pixels to one. The quarter-resolution lighting pass and ordinary rooms keep their original weights.
+
+Fixed-camera WebGL2 measurements in Chromium with SwiftShader at 1280×720 and 4 s, compared with commit `4e690ca`. Each theme uses the same 358 authored pairs before and after. The mean uses the dimmer pane's luminance minus the gap luminance, floored at zero. Missing pairs and pairs whose dimmer pane is below 0.65 contribute zero and stay in the denominator. Coverage is the fraction with contrast at least 0.20.
+
+| Theme | Mean before | Mean after | Coverage before | Coverage after |
+| --- | ---: | ---: | ---: | ---: |
+| Midnight Gold | 0.324 | 0.413 | 70.39% | 97.21% |
+| Moonlit City | 0.344 | 0.438 | 71.23% | 97.21% |
+| Harbor Lights | 0.322 | 0.408 | 70.67% | 97.77% |
+
+The existing gates of mean above 0.28 and coverage at least 80% apply to all three themes. The coverage floor separates the two sets of frames even though both clear the mean threshold.

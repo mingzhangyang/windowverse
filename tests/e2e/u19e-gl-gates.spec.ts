@@ -40,9 +40,9 @@ test("WebGL2 frames keep the letter's colour, a swaying reflection, visible clou
   console.log("gl-metrics", JSON.stringify(results));
 
   const mg = results["midnight-gold"]!;
-  // These conservative geometry-based floors are provisional until real
-  // WebGL frames are recalibrated; the old luminance-selected means are
-  // not comparable. Apply the same minimum readability to all themes.
+  // At 358 authored pairs per theme, linear HDR edges scored 70–71%
+  // coverage on SwiftShader. Corrected edges score 97–98% (see
+  // docs/RENDERING.md). Leave headroom for differences across GPUs.
   for (const [id, m] of Object.entries(results)) {
     expect.soft(m.panes.count, `${id} expected pane pairs`).toBeGreaterThanOrEqual(20);
     expect.soft(m.panes.mean, `${id} mean pane contrast`).toBeGreaterThan(0.28);

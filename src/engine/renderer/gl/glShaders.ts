@@ -709,6 +709,16 @@ void main(){
     frameC *= 1.0 - 0.6 * above;
     frameC += light * lit * 0.12 * sill;
   }
+  // A fractional pixel of an HDR letter can still saturate after tone
+  // mapping, hiding the mullion when it falls between pixel centres.
+  // Attenuate partial coverage as the peak rises above display white.
+  // Keep both endpoints exact and fade out the correction for tiny panes
+  // so dense text survives a camera pullback.
+  if (kind > 1.5) {
+    float peak = max(emit.r, max(emit.g, emit.b));
+    float resolved = smoothstep(1.0, 3.0, min(pane.z, pane.w) / gPx);
+    inPane /= 1.0 + (1.0 - inPane) * resolved * max(0.0, peak - 1.0);
+  }
   col = mix(frameC, col, inPane);
   col = mix(col, skyAt(p.y), vC.y * uFog);
   oColor = vec4(col, 1.0);
