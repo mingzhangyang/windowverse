@@ -227,7 +227,7 @@ float underC(float u, float r, float a, float b){
 // floodlit). e: emissive mask (lit slits, a lantern). acc: edge light.
 struct Roof { float cov; float f; float e; float acc; };
 
-Roof roofOf(float u, float r, float w, float h, float kind, float R, float face, float seed){
+Roof roofOf(float u, float r, float w, float h, float kind, float R, float face, float seed, float display){
   Roof o = Roof(0.0, 2.0, 0.0, 0.0);
   if (r < -0.5) return o;
   if (kind < 4.5) {
@@ -289,7 +289,10 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
       o.cov = triC(u, r, w * 0.5, w * 0.16, lt, R - lt + w * 0.05);
       return o;
     }
-    o.cov = triC(u, r, w * 0.5, max(0.8, w * 0.045), body, R - body + w * 0.2);   // finial
+    // Display finials end at R, where their mast begins. Preserve the
+    // taller ornamental needle on ordinary city towers.
+    float tip = R + (display > 0.5 ? 0.0 : w * 0.2);
+    o.cov = triC(u, r, w * 0.5, max(0.8, w * 0.045), body, tip - body);   // finial
     return o;
   }
   if (kind < 10.5) {                            // Moonlit: needle / chamfer / terrace
@@ -416,7 +419,7 @@ void main(){
     float face = kind >= 100.0 ? -1.0 : 1.0;
     float rk = mod(kind, 100.0);
     if (display > 0.5 && rk > 3.5 && rk < 4.5) rk = 3.0;   // message towers: a calm setback
-    Roof rf = roofOf(u, r, w, h, rk, vE.w, face, seed);
+    Roof rf = roofOf(u, r, w, h, rk, vE.w, face, seed, display);
     if (rf.cov > 0.0 && r > -0.5) {
       vec3 alb = wallTop * (rk > 17.5 ? 1.8 : 1.05);
       vec3 rc = alb * (uAmbient * 1.1 + irr * uSpill * 1.5) + uSkyUpper * 0.25;
@@ -432,7 +435,10 @@ void main(){
     // antenna mast and its blinking beacon
     if (vB.y > 0.0) {
       float mw = max(1.0, w * 0.018);
-      float mc = cover(p.x, x0 + w * 0.5 - mw * 0.5, x0 + w * 0.5 + mw * 0.5) * cover(r, 0.0, vB.y);
+      // U19f: on a finial or a blade the mast starts at the crown's roofline
+      // (the finial's tip; the blade's height at its middle), as in 2D.
+      float mastBase = rk > 6.5 && rk < 7.5 ? vE.w : rk > 11.5 && rk < 12.5 ? vE.w * 0.575 : 0.0;
+      float mc = cover(p.x, x0 + w * 0.5 - mw * 0.5, x0 + w * 0.5 + mw * 0.5) * cover(r, mastBase, vB.y);
       if (mc > 0.0) { col = mix(col, wallTop * 0.8 + uSkyUpper * 0.2, mc); cov = max(cov, mc); }
       vec2 bp = vec2(x0 + w * 0.5, top - vB.y);
       float blink = step(0.55, fract(uTime * 0.5 + hash11(seed) ));

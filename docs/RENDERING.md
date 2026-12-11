@@ -480,3 +480,15 @@ It also shows the GPU name, the CSS and stage sizes and the DPR. The results sta
 | Laplacian RMS above the horizon (×100) | 11.8–12.7 | 10.6–11.6 | > 7, every theme (a floor against blur only) |
 
 All three U19d gates fail on the U19c shaders (checked by swapping them in). The Laplacian proxy is lower after U19d because the letter panes are no longer clipped to white, which lowers their edge contrast; 1:1 crops show no loss of sharpness, so it is only a floor. The metrics are logged as a test annotation on every run.
+
+## Message towers wear the theme's crown on the GPU path (U19f)
+
+The city plan gives themed roofs (Deco, Neon, Moonlit, Winter, Harbour) to city towers only. Canvas 2D (`architecturePainter`) gives the message towers their crowns itself, but the GPU path drew the plain plan roofs. Every theme therefore showed the same four message towers: a stepped top, a large needle on a spire tower, and rooftop plant.
+
+`roofCode` now mirrors the 2D choices for message towers:
+
+- **Midnight Gold:** stepped → Deco setback, crown → lantern, mast → finial (82% of the mast).
+- **Neon Future:** stepped → split (70% of the stepped rise), crown → blade, mast → blade (64% of the mast). Facing alternates by building index, as in 2D.
+- **Other themes:** a spire becomes a flat roof with its mast, as in 2D, which never draws a needle on a message tower.
+
+The mast now stands on the crown (from the finial's tip, or from the blade's height at its middle) instead of rising from the facade top through it. City towers and the shader's roof shapes are unchanged. Before/after: [u19f-gl-display-crowns.jpg](assets/art-of-light/u19f-gl-display-crowns.jpg). Pinned by `tests/unit/u19c-gl-backend.test.ts` (roofCode).

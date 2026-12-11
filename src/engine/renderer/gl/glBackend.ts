@@ -24,7 +24,7 @@
 // result onto its 2D canvas right after drawing it, so recording, export
 // and pixel reads of the stage canvas work as they always did.
 import type { Building, City } from "../../city/city";
-import { mulberry32 } from "../../city/city";
+import { mulberry32, steppedCrownRise } from "../../city/city";
 import type { FrameResult } from "../renderer";
 import type { Theme } from "../../themes/themes";
 import { computeSceneGeometry, type SceneGeom } from "../sceneGeometry";
@@ -55,13 +55,39 @@ const WINTER: Record<string, number> = { gable: 14, hip: 15 };
 const MATERIAL: Record<string, number> = { glass: 0, concrete: 1, metal: 2 };
 
 /** The theme's own roof (data from the city plan), as a shader code and its
- *  rise in px. Facing −1 is encoded as +100. */
-export function roofCode(b: Building, scaleY: number): { kind: number; R: number } {
+ *  rise in px. Facing −1 is encoded as +100.
+ *
+ *  U19f: message towers have no themed roof in the plan; the Canvas 2D
+ *  painter (architecturePainter) gives them the theme's crown instead, and
+ *  this mirrors its choices so both backends draw the same skyline:
+ *  Midnight Gold's setback / lantern / finial, Neon Future's split / blade
+ *  (facing alternates by building index, as in 2D). A mast stands on the
+ *  crown (the shader starts it at the crown's roofline). Elsewhere a
+ *  message tower with a spire or mast gets a calm flat roof and the mast,
+ *  not the big needle, as in 2D. Pass `themeId` (and the tower's index in
+ *  city.buildings and its width in px) to get these. */
+export function roofCode(b: Building, scaleY: number, themeId = "", index = 0, wPx = 0): { kind: number; R: number } {
   if (b.decoRoof) return { kind: DECO[b.decoRoof.kind] ?? 5, R: b.decoRoof.rise * scaleY };
   if (b.moonlitRoof) return { kind: MOONLIT[b.moonlitRoof.kind] ?? 9, R: b.moonlitRoof.rise * scaleY };
   if (b.neonRoof) return { kind: (NEON[b.neonRoof.kind] ?? 13) + (b.neonRoof.facing < 0 ? 100 : 0), R: b.neonRoof.rise * scaleY };
   if (b.winterRoof) return { kind: WINTER[b.winterRoof.kind] ?? 14, R: b.winterRoof.rise * scaleY };
   if (b.harborRoof) return { kind: b.harborRoof.kind === "lighthouse" ? 18 : b.harborRoof.bays === 3 ? 17 : 16, R: b.harborRoof.rise * scaleY };
+  if (b.isDisplay && themeId) {
+    const stepped = b.roof === "stepped" || b.type === "stepped";
+    const mast = b.antennaHeight > 0 && (b.roof === "spire" || b.roof === "antenna");
+    const crownRise = Math.min(wPx * 0.24, 12 * scaleY);
+    if (themeId === "midnight-gold") {
+      if (stepped) return { kind: DECO.setback!, R: steppedCrownRise(b) * scaleY };
+      if (b.roof === "crown") return { kind: DECO.lantern!, R: crownRise };
+      if (mast) return { kind: DECO.finial!, R: b.antennaHeight * 0.82 * scaleY };
+    } else if (themeId === "neon-future") {
+      const flip = index % 2 ? 100 : 0;
+      if (stepped) return { kind: NEON.split! + flip, R: steppedCrownRise(b) * 0.7 * scaleY };
+      if (b.roof === "crown") return { kind: NEON.blade! + flip, R: crownRise };
+      if (mast) return { kind: NEON.blade! + flip, R: b.antennaHeight * 0.64 * scaleY };
+    }
+    if (b.roof === "spire") return { kind: ROOF.antenna!, R: 0 };
+  }
   return { kind: ROOF[b.roof] ?? 0, R: 0 };
 }
 
@@ -520,7 +546,7 @@ export class GlScene {
       const tone = theme.materials[mat];
       const sideW = Math.min(r.w * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
       const rise = Math.min(r.h * 0.17, r.w * 0.2);
-      const { kind: roofKind, R } = roofCode(b, geom.scaleY);
+      const { kind: roofKind, R } = roofCode(b, geom.scaleY, theme.id, city.buildings.indexOf(b), r.w);
       const generic = roofKind >= 3 ? rise * 1.7 : roofKind === 1 ? rise * 0.6 + Math.min(r.w * 0.9, r.h * 0.22) : r.w * 0.14;
       const roofExt = R > 0 ? R * 1.3 + r.w * 0.25 : generic;
       if (b.harborRoof?.kind === "lighthouse") this.lighthouses.push({ x: r.x + r.w * 0.5, y: r.top - R * 0.865, w: r.w });
