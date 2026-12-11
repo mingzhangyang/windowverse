@@ -59,6 +59,10 @@ test("?renderer=2d keeps Canvas 2D", async ({ page }) => {
 });
 
 test("frame export renders through the GPU path too", async ({ page }) => {
+  // Headless browsers draw WebGL2 on SwiftShader (CPU): a ×2 export alone
+  // takes many seconds there, so 30 s left no margin (it already waits up
+  // to 60 s for the download below).
+  test.setTimeout(90_000);
   await page.goto("/?renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
   await gpuStageReady(page);
@@ -88,6 +92,8 @@ test("frame export renders through the GPU path too", async ({ page }) => {
 });
 
 test("a ×2 export on a GPU with a small texture limit keeps every upload within it (PR review)", async ({ page }) => {
+  // Leave room for stage setup and UI work before the 90 s download wait.
+  test.setTimeout(120_000);
   const LIMIT = 1536;
   // Report a small MAX_TEXTURE_SIZE and record the size of every image
   // upload. The padded near shore of a ×2 export is wider than the limit.
