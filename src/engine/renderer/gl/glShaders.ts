@@ -227,7 +227,7 @@ float underC(float u, float r, float a, float b){
 // floodlit). e: emissive mask (lit slits, a lantern). acc: edge light.
 struct Roof { float cov; float f; float e; float acc; };
 
-Roof roofOf(float u, float r, float w, float h, float kind, float R, float face, float seed){
+Roof roofOf(float u, float r, float w, float h, float kind, float R, float face, float seed, float display){
   Roof o = Roof(0.0, 2.0, 0.0, 0.0);
   if (r < -0.5) return o;
   if (kind < 4.5) {
@@ -289,7 +289,10 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
       o.cov = triC(u, r, w * 0.5, w * 0.16, lt, R - lt + w * 0.05);
       return o;
     }
-    o.cov = triC(u, r, w * 0.5, max(0.8, w * 0.045), body, R - body + w * 0.2);   // finial
+    // Display finials end at R, where their mast begins. Preserve the
+    // taller ornamental needle on ordinary city towers.
+    float tip = R + (display > 0.5 ? 0.0 : w * 0.2);
+    o.cov = triC(u, r, w * 0.5, max(0.8, w * 0.045), body, tip - body);   // finial
     return o;
   }
   if (kind < 10.5) {                            // Moonlit: needle / chamfer / terrace
@@ -416,7 +419,7 @@ void main(){
     float face = kind >= 100.0 ? -1.0 : 1.0;
     float rk = mod(kind, 100.0);
     if (display > 0.5 && rk > 3.5 && rk < 4.5) rk = 3.0;   // message towers: a calm setback
-    Roof rf = roofOf(u, r, w, h, rk, vE.w, face, seed);
+    Roof rf = roofOf(u, r, w, h, rk, vE.w, face, seed, display);
     if (rf.cov > 0.0 && r > -0.5) {
       vec3 alb = wallTop * (rk > 17.5 ? 1.8 : 1.05);
       vec3 rc = alb * (uAmbient * 1.1 + irr * uSpill * 1.5) + uSkyUpper * 0.25;
