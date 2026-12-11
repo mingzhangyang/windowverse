@@ -40,7 +40,7 @@ import type { CanvasLike } from "../canvasFactory";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
-import { blurRow, carLight, planStreetLamps, writeLampRow } from "./glLife";
+import { aircraftAt, blurRow, boatAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
 const STRIDE = 24; // floats per instance: aRect + aA..aE
 const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE"] as const;
@@ -341,6 +341,11 @@ export class GlScene {
   private fog: Batch | null = null;
   private fgBatch: Batch | null = null;
   private fgLights: Batch | null = null;
+  /** U19i: an aircraft in the sky, a boat on the water */
+  private air: Batch | null = null;
+  private boat: Batch | null = null;
+  /** U19i: light of a room switched on late (mean lit room, warm), linear */
+  private lateRoom: RGB = [0, 0, 0];
   private winKeys: string[] = [];
   private winMeta: { display: boolean; fade: number }[] = [];
   private lamps: { x: number; y: number; r: number; rgb: RGB }[] = [];
@@ -670,6 +675,7 @@ export class GlScene {
     // Message towers keep their rooms dim so the letter sits on dark glass;
     // in the bustling prologue they are offices like any other.
     const displayRooms = 0.3 + 0.6 * bustle;
+    let roomSum = 0, rooms = 0;
     for (let i = 0; i < this.winKeys.length; i++) {
       const o = i * 4;
       const fw = frame.lit.get(this.winKeys[i]!);
@@ -682,10 +688,32 @@ export class GlScene {
         const tone = b < 0.7 ? 0.7 * Math.pow(b / 0.7, 0.42) : b;
         const m = this.winMeta[i]!;
         e = look.roomEnergy * tone * m.fade * (m.display ? displayRooms : 1);
+        if (!m.display) { roomSum += e; rooms++; }
       }
       d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = e;
     }
     this.uploadDyn(win);
+    // U19i: a room switched on late burns like the rooms lit now (so the
+    // letter's hush still holds), in a warm tungsten white.
+    const mean = rooms ? roomSum / rooms : look.roomEnergy * 0.3;
+    const warm = kelvin(3000);
+    this.lateRoom = [warm[0] * mean, warm[1] * mean, warm[2] * mean];
+  }
+
+  /** U19i: point lights into a batch (shape 0, a soft point). */
+  private pointBatch(b: Batch | null, lights: PointLight[]): Batch {
+    const out = this.ensure(b, lights.length);
+    out.count = 0;
+    for (const l of lights) {
+      const o = out.count * STRIDE, d = out.data;
+      d.set([l.x - l.rx * 2.2, l.y - l.ry * 2.2, l.rx * 4.4, l.ry * 4.4], o);
+      d.set([l.x, l.y, l.rx, l.ry], o + 4);
+      d.set([l.rgb[0] * l.k, l.rgb[1] * l.k, l.rgb[2] * l.k, 0], o + 8);
+      d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
+      out.count++;
+    }
+    this.upload(out);
+    return out;
   }
 
   private updateLights(timeMs: number, W: number, H: number, horizon: number, disp: LayerTransform): void {
@@ -985,6 +1013,10 @@ export class GlScene {
     this.updateFireworks(frame);
     this.updateWeather(f.weather, timeMs, W, H, f.camera, disp, horizonScr);
     this.updateForeground(f.foreground, k, H);
+    // U19i: what passes through the night (none in Minimal Noir, no traffic)
+    const passing = look.traffic > 0 && life.traffic > 0;
+    this.air = this.pointBatch(this.air, passing ? aircraftAt(city.seed, timeMs, W, H) : []);
+    this.boat = this.pointBatch(this.boat, passing ? boatAt(city.seed, timeMs, W, H, horizon) : []);
     this.beginTimer();
 
     // 1. light field: emitters, occluded by the towers in front of them
@@ -998,6 +1030,7 @@ export class GlScene {
       set = this.use("bld"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set); this.int("bld", "uMode", 1);
       this.draw(this.buildings);
       set = this.use("win"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set); this.int("win", "uMode", 1); set("uDetail", 0);
+      set("uLateRoom", ...this.lateRoom);
       this.draw(this.windows);
       gl.depthMask(false);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
@@ -1037,6 +1070,13 @@ export class GlScene {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     set = this.use("far"); this.common(set, W, H, timeMs, horizon, hazeK); ident(set); set("uFarK", farK);
     this.draw(this.far);
+    if (this.air?.count) {
+      // an aircraft, behind every tower (they are drawn over it)
+      gl.blendFunc(gl.ONE, gl.ONE);
+      set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); ident(set);
+      this.draw(this.air);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
     this.tex(0, this.t("irr"));
     if (this.fog?.count) {
       set = this.use("fog"); this.common(set, W, H, timeMs, horizonScr, hazeK); ident(set); set("uTint", ...tint);
@@ -1072,6 +1112,7 @@ export class GlScene {
     set = this.use("win"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.int("win", "uMode", 0); this.int("win", "uIrr", 0);
     set("uSpill", look.spill); set("uFog", look.fog * (1 + 1.5 * fogW)); set("uDetail", quality === 2 ? 0.6 : 1);
+    set("uLateRoom", ...this.lateRoom);
     this.draw(this.windows);
     gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
@@ -1098,8 +1139,14 @@ export class GlScene {
     set("uLampDot", Math.max(0.9, H * 0.0021) * disp.s);
     this.fullscreen();
 
-    // 4. the near shore, then the near rain or snow
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // 4. a boat on the water, the near shore, then the near rain or snow
+    gl.enable(gl.BLEND);
+    if (this.boat?.count) {
+      gl.blendFunc(gl.ONE, gl.ONE);
+      set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+      this.draw(this.boat);
+    }
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (f.foreground && this.fgBatch?.count && this.fgTex) {
       const fg = f.foreground;
       set = this.use("fg"); this.common(set, W, H, timeMs, horizon, hazeK);
@@ -1236,7 +1283,7 @@ export class GlScene {
     const gl = this.gl;
     for (const t of this.targets.values()) this.freeTarget(t);
     this.targets.clear();
-    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights]) this.freeBatch(b);
+    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.air, this.boat]) this.freeBatch(b);
     if (this.lampRow) gl.deleteTexture(this.lampRow);
     if (this.fgTex) gl.deleteTexture(this.fgTex);
     if (this.fence) gl.deleteSync(this.fence);

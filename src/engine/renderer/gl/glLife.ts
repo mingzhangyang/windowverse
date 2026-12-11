@@ -137,3 +137,84 @@ export function writeLampRow(row: Float32Array, d: Float32Array, n: number, stri
     }
   }
 }
+
+// ---------------------------------------------------------------------
+// U19i · The city in motion: things that pass. Closed-form in show time
+// (seek, export and recording stay exact; a frozen clock freezes them).
+
+/** A point of light: centre, radii (px), linear colour, energy. */
+export interface PointLight { x: number; y: number; rx: number; ry: number; rgb: RGB; k: number }
+
+/** A stable hash of a number to [0, 1). */
+export function hash01(n: number): number {
+  let h = Math.imul(((n * 2654435761) | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+const frac = (v: number): number => v - Math.floor(v);
+
+/** Which crossing of a recurring visitor is under way at `tMs`, if any:
+ *  every `periodMs` one may pass (`skip` of them do not), taking `spanMs`.
+ *  Returns the cycle number and the progress 0..1, or null. */
+export function crossingAt(seed: number, tMs: number, periodMs: number, spanMs: number, skip: number): { cycle: number; u: number } | null {
+  const t = tMs + hash01(seed) * periodMs;
+  const cycle = Math.floor(t / periodMs);
+  const tc = t - cycle * periodMs;
+  if (tc > spanMs || hash01(seed * 31 + cycle) < skip) return null;
+  return { cycle, u: tc / spanMs };
+}
+
+const WHITE: RGB = [1, 0.95, 0.88], RED: RGB = [1, 0.06, 0.04], GREEN: RGB = [0.1, 1, 0.35], WARM: RGB = [1, 0.62, 0.3];
+
+/** An airliner crossing the sky: a steady light, a red beacon (1 Hz) and a
+ *  white double strobe on its tail (every 1.5 s). About every 46 s, a
+ *  quarter of the crossings skipped, each taking 30 s, at 7–23% of the
+ *  height and gently climbing or descending. */
+export function aircraftAt(seed: number, tMs: number, W: number, H: number): PointLight[] {
+  const c = crossingAt(seed, tMs, 46_000, 30_000, 0.25);
+  if (!c) return [];
+  const h = (k: number) => hash01(seed * 131 + c.cycle * 17 + k);
+  const dir = h(1) < 0.5 ? 1 : -1;
+  const x = dir > 0 ? -0.06 * W + 1.12 * W * c.u : 1.06 * W - 1.12 * W * c.u;
+  const y = H * (0.07 + 0.16 * h(2)) + H * 0.025 * (c.u - 0.5) * (h(3) < 0.5 ? 1 : -1);
+  const dot = Math.max(0.8, H * 0.0016);
+  const s = (c.u * 30_000) / 1000 + h(4) * 10;
+  // a steady white light and the wingtips' red (left) and green (right)
+  const out: PointLight[] = [
+    { x, y, rx: dot * 0.6, ry: dot * 0.6, rgb: WHITE, k: 1.1 },
+    { x: x - dot * 1.5, y, rx: dot * 0.5, ry: dot * 0.5, rgb: RED, k: 1.4 },
+    { x: x + dot * 1.5, y, rx: dot * 0.5, ry: dot * 0.5, rgb: GREEN, k: 1.2 },
+  ];
+  if (frac(s + 0.3) < 0.12) out.push({ x, y: y + dot * 0.9, rx: dot * 0.7, ry: dot * 0.7, rgb: RED, k: 3.5 });
+  const f = frac(s / 1.5);
+  if (f < 0.03 || (f > 0.08 && f < 0.11)) out.push({ x: x - dir * dot * 2, y, rx: dot * 0.6, ry: dot * 0.6, rgb: WHITE, k: 7 });
+  return out;
+}
+
+/** A boat crossing the water: masthead light, a green (heading right) or
+ *  red side light, three warm cabin windows, and below each a soft streak
+ *  of its reflection. About every 90 s, three in ten skipped, each taking
+ *  70 s, 15–40% of the way from the horizon to the bottom (nearer boats
+ *  are bigger). */
+export function boatAt(seed: number, tMs: number, W: number, H: number, horizon: number): PointLight[] {
+  const c = crossingAt(seed + 7, tMs, 90_000, 70_000, 0.3);
+  if (!c) return [];
+  const h = (k: number) => hash01(seed * 977 + c.cycle * 23 + k);
+  const dir = h(1) < 0.5 ? 1 : -1;
+  const z = 0.15 + 0.25 * h(2);
+  const y = horizon + (H - horizon) * z;
+  const sc = 0.9 + 1.6 * z;
+  const x = dir > 0 ? -0.08 * W + 1.16 * W * c.u : 1.08 * W - 1.16 * W * c.u;
+  const dot = Math.max(0.9, H * 0.0019) * sc;
+  const lights: PointLight[] = [
+    { x, y: y - H * 0.016 * sc, rx: dot * 0.6, ry: dot * 0.6, rgb: WHITE, k: 2.2 },
+    { x: x + dir * dot * 2, y: y - H * 0.004 * sc, rx: dot * 0.55, ry: dot * 0.55, rgb: dir > 0 ? GREEN : RED, k: 2 },
+  ];
+  for (let i = 1; i <= 3; i++) lights.push({ x: x - dir * i * dot * 1.6, y: y - H * 0.006 * sc, rx: dot * 0.5, ry: dot * 0.4, rgb: WARM, k: 0.9 });
+  const out = [...lights];
+  for (const l of lights) out.push({ x: l.x, y: y + (y - l.y) + H * 0.004 * sc, rx: dot * 0.7, ry: H * 0.01 * sc, rgb: l.rgb, k: l.k * 0.35 });
+  return out;
+}

@@ -27,6 +27,7 @@
 | [u19f-gl-display-crowns.jpg](u19f-gl-display-crowns.jpg) | U19f WebGL2 字幕楼的主题楼顶：午夜鎏金的 Deco 阶梯顶与尖顶饰、霓虹未来的斜刃顶，其他主题不再出现大尖塔；最后一行是 Canvas 2D 参照 |
 | [u19g-gl-reflection-smear.jpg](u19g-gl-reflection-smear.jpg) | U19g WebGL2 倒影：离岸越近横向轻微抹开，窗格网格融成笔触，波纹与近处镜面保持清晰（水面 2× 局部） |
 | [u19h-gl-street-life.jpg](u19h-gl-street-life.jpg) | U19h WebGL2 沿岸街景：路灯成段、成簇、有暗段，后排一行更暗的灯，车灯拖出光迹，路灯照亮楼脚（岸线局部） |
+| [u19i-gl-city-motion.jpg](u19i-gl-city-motion.jpg) | U19i WebGL2 城市的动静：飞机（翼尖红绿灯、信标、频闪）、水面上的船和它的倒影、暗窗里的电视光（t = 62 s 全帧 + 放大局部） |
 
 ## 原路线图的图片搜索描述（供进一步研究）
 
