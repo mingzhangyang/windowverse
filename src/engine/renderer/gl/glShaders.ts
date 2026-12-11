@@ -218,6 +218,16 @@ vec3 irradiance(vec2 p){ return texture(uIrr, uvOf(p)).rgb; }
 
 uniform vec3 uAccent;        // neon edge light
 uniform float uSnow;         // snow on pitched roofs (winter)
+uniform sampler2D uLampRow;  // row 1: the promenade's light, blurred along the shore
+uniform float uPoolK;        // scales it to street light (mean = uStreet's level)
+
+/** U19h: the street light reaching a tower's foot at screen x: a third
+ *  even (uStreet), two thirds from the lamps actually below it, so walls
+ *  brighten over a plaza and go dark over a park. */
+vec3 streetLight(float sx){
+  vec3 pool = texture(uLampRow, vec2(sx / uRes.x, 0.75)).rgb * uPoolK;
+  return uStreet * 0.35 + pool * 0.65;
+}
 
 float boxC(float u, float r, float a, float b, float r0, float r1){ return cover(u, a, b) * cover(r, r0, r1); }
 /** Isosceles triangle standing on r0: exact distance to its slanted edges. */
@@ -382,6 +392,7 @@ void main(){
   vec3 irr = irradiance(vScr);
   // street light rising from the promenade at the tower's foot
   float street = exp(-(uHorizon - p.y) / (uRes.y * 0.03));
+  vec3 streetC = streetLight(vScr.x);
   if (p.x >= x0 && p.x < x1 && p.y >= top) {
     // ---------------- front face
     vec3 alb = mix(wallTop, wallBot, fy);
@@ -402,7 +413,7 @@ void main(){
       col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 1.5 / fh, fl));
     }
     col += alb * irr * uSpill * 2.2;
-    col += alb * uStreet * street * 1.6;
+    col += alb * streetC * street * 1.6;
     // moonlit rim on the edge that faces the key light
     float rimX = uLightRight > 0.5 ? (x1 - p.x) : (p.x - x0);
     col += uSkyHorizon * 0.35 * (1.0 - smoothstep(0.0, max(1.2, w * 0.012), rimX)) * (1.0 - fy * 0.6);
@@ -416,7 +427,7 @@ void main(){
     float c = edge(p.y - st) * cover(p.x, x1, x1 + sideW);
     if (c > 0.0) {
       vec3 alb = mix(wallTop, wallBot, fy) * (mat < 0.5 ? 0.6 : 0.5);
-      col = alb * uAmbient * 0.6 + alb * irr * uSpill * 0.8 + alb * uStreet * street;
+      col = alb * uAmbient * 0.6 + alb * irr * uSpill * 0.8 + alb * streetC * street;
       cov = c;
     }
   }
@@ -711,8 +722,9 @@ void main(){
   float gx = p.x + tear * 1.5;
   float xr = gx / uRes.x;
   float wcol = uLampDot * (0.4 + 3.0 * z) / uRes.x;
-  vec3 row = texture(uLampRow, vec2(xr, 0.5)).rgb * 0.4
-           + (texture(uLampRow, vec2(xr - wcol, 0.5)).rgb + texture(uLampRow, vec2(xr + wcol, 0.5)).rgb) * 0.3;
+  // row 0 of uLampRow: the lamps, sharp (row 1 is their blurred pool)
+  vec3 row = texture(uLampRow, vec2(xr, 0.25)).rgb * 0.4
+           + (texture(uLampRow, vec2(xr - wcol, 0.25)).rgb + texture(uLampRow, vec2(xr + wcol, 0.25)).rgb) * 0.3;
   float facet = 0.6 * cos(ph1) + 0.4 * cos(ph2) + 0.5 * (vnoise(vec2(gx / (uRes.y * 0.006), phi * 0.6)) - 0.5);
   float dash = mix(1.0, smoothstep(0.1, 0.7, facet), smoothstep(0.0, uRes.y * 0.008, d));
   float fall = exp(-d / (uRes.y * 0.05 * uRough));

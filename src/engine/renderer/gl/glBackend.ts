@@ -40,6 +40,7 @@ import type { CanvasLike } from "../canvasFactory";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
+import { blurRow, carLight, planStreetLamps } from "./glLife";
 
 const STRIDE = 24; // floats per instance: aRect + aA..aE
 const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE"] as const;
@@ -350,7 +351,9 @@ export class GlScene {
   private ext = 0;
   private colorCache = new Map<string, RGB>();
   private lampRow: WebGLTexture | null = null;
-  private lampRowData = new Float32Array(4);
+  private lampRowData = new Float32Array(8);
+  /** scales the blurred lamp row into street light on the towers (U19h) */
+  private poolK = 0;
   private fgTex: WebGLTexture | null = null;
   private fgKey = "";
   private fence: WebGLSync | null = null;
@@ -633,14 +636,12 @@ export class GlScene {
     this.lamps = [];
     const life = art.nightLife;
     if (look.lampEnergy > 0 && life.street > 0) {
-      const spacing = H * look.lampSpacing;
-      for (let x = -this.ext + rnd() * spacing; x < W + this.ext; x += spacing * (0.7 + rnd() * 0.6)) {
-        const k = look.lampKelvin[Math.floor(rnd() * look.lampKelvin.length)]!;
-        const under = x > kMin && x < kMax ? 0.45 : 1;
-        const e = look.lampEnergy * (0.55 + 0.45 * rnd()) * under;
-        const c = kelvin(k);
-        this.lamps.push({ x, y: horizon - H * 0.0068, r: dot * 0.75, rgb: [c[0] * e, c[1] * e, c[2] * e] });
-      }
+      // U19h: runs, plazas, dark gaps and a dimmer back row (./glLife)
+      this.lamps = planStreetLamps(rnd, {
+        W, H, horizon, ext: this.ext, spacing: H * look.lampSpacing,
+        colours: look.lampKelvin.map((k) => kelvin(k)), energy: look.lampEnergy,
+        quiet: this.displayRects.length ? [kMin, kMax] : null,
+      });
     }
     this.cars = [];
     if (look.traffic > 0 && life.traffic > 0) {
@@ -650,7 +651,7 @@ export class GlScene {
       }
     }
     this.freeBatch(this.lights);
-    this.lights = this.batch(this.lamps.length * 2 + this.cars.length * 2 + this.lighthouses.length * 2 + 4);
+    this.lights = this.batch(this.lamps.length * 2 + this.cars.length * 4 + this.lighthouses.length * 2 + 4);
 
     // targets
     this.target("E", W / 4, H / 4, true);
@@ -714,8 +715,10 @@ export class GlScene {
       const y = horizon - H * (c.lane === 0 ? 0.0026 : 0.0016);
       const rgb = c.lane === 0 ? head : tail;
       const k = (c.lane === 0 ? 3.2 : 2.4) * c.e * this.look.traffic;
-      put(x - dot * 0.55, y, dot * 0.5, dot * 0.4, rgb, k);
-      put(x + dot * 0.55, y, dot * 0.5, dot * 0.4, rgb, k);
+      // U19h: each lamp of the pair is a hot head with a streak behind it
+      for (const side of [-0.55, 0.55]) {
+        for (const [cx, cy, rx, ry, share] of carLight(x + side * dot, y, dot, c.lane === 0 ? 1 : -1)) put(cx, cy, rx, ry, rgb, k * share);
+      }
     }
     // A lighthouse: its beam sweeps round (seen from the side it swings left
     // and right, longest when side-on) and flashes when it faces us.
@@ -736,9 +739,10 @@ export class GlScene {
     lights.count = n;
     this.upload(lights);
     // The same lights as one row of emission along x (where they land on
-    // screen), for the water's glitter.
-    if (this.lampRowData.length !== W * 4) this.lampRowData = new Float32Array(W * 4);
-    const row = this.lampRowData;
+    // screen), for the water's glitter; U19h: a second row holds it blurred
+    // along the shore, the light the promenade throws on the towers' feet.
+    if (this.lampRowData.length !== W * 8) this.lampRowData = new Float32Array(W * 8);
+    const row = this.lampRowData.subarray(0, W * 4);
     row.fill(0);
     const ax = W / 2;
     for (let k = 0; k < n; k++) {
@@ -756,6 +760,15 @@ export class GlScene {
         row[x * 4 + 2] = row[x * 4 + 2]! + b * g;
       }
     }
+    const pool = this.lampRowData.subarray(W * 4);
+    pool.set(row);
+    blurRow(pool, W, H * 0.018);
+    // Scale the pool so that on average the towers' feet get the street light
+    // they always had (uStreet), now brighter under lamps and dark in gaps.
+    let mean = 0;
+    for (let x = 0; x < W; x++) mean += 0.2126 * pool[x * 4]! + 0.7152 * pool[x * 4 + 1]! + 0.0722 * pool[x * 4 + 2]!;
+    mean /= W;
+    this.poolK = mean > 1e-6 ? 0.05 * (this.look.lampEnergy / 5) / mean : 0;
     const gl = this.gl;
     if (!this.lampRow) {
       this.lampRow = gl.createTexture();
@@ -766,7 +779,7 @@ export class GlScene {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
     gl.bindTexture(gl.TEXTURE_2D, this.lampRow);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, 1, 0, gl.RGBA, gl.FLOAT, row);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, W, 2, 0, gl.RGBA, gl.FLOAT, this.lampRowData);
   }
 
   /** Firework sparks, shells and burst flashes as light. */
@@ -1060,6 +1073,10 @@ export class GlScene {
     const acc = life.edge > 0 ? tripletLinear(life.edgeRgb) : look.crown;
     set("uAccent", acc[0], acc[1], acc[2]);
     set("uSnow", theme.id === "winter-letter" ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.lampRow);
+    this.int("bld", "uLampRow", 1);
+    set("uPoolK", this.poolK);
     this.draw(this.buildings);
     if (this.fog?.count) {
       gl.disable(gl.DEPTH_TEST);

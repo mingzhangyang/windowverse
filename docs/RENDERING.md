@@ -498,3 +498,14 @@ The mast now stands on the crown (from the finial's tip, or from the blade's hei
 - **Zoom-aware anti-aliasing.** Every analytic edge used to be anti-aliased over one *scene* pixel. Through the camera that is 1/s screen pixels: a little soft when the camera pushes in, and aliased when it pulls back to keep a long text in frame (the clamp goes down to 0.5×). `COMMON` now has `gPx`, the scene pixels per screen pixel, which the building, window and far-city shaders set from `fwidth(vPx.x)`. All coverage (`cover`, `edge`, the roof SDFs, the side face) goes through `edge(d)`, which ramps over one screen pixel. The ¼-resolution light pass keeps its 1 px edges, so its energy is unchanged. So are the light and spark shader (it also draws into that buffer) and the screen-space weather. At the usual camera moves (≤ 1.07×) the difference is too small to see. It matters when the frame is pulled back.
 - **Reflection.** Each water tap is also offset sideways by up to `0.006·H·z` (stratified, with the per-pixel offset). That is nothing at the horizon and about a pane gap near the shore, so a lit facade's grid of panes melts into strokes in the lower reflection, while the ripples and the near mirror stay crisp. Before/after: [u19g-gl-reflection-smear.jpg](assets/art-of-light/u19g-gl-reflection-smear.jpg).
 - The U19e gates are unchanged (water edge coherence 0.58–0.60, sharpness 10.5–11.8).
+
+## Street life on the GPU path (U19h)
+
+The waterfront was one evenly spaced string of lamps across the whole frame, which read as an LED strip. Planners in `gl/glLife.ts` (pure, unit-tested) now shape it after night photographs:
+
+- **Runs, plazas and gaps.** Lit runs of 10–35% of the frame width alternate with dark gaps of 2.5–8.5% (a park, a pier); there is never a gap under the message towers, where the lamps stay at 45%. About one lamp in six starts a plaza of three close, brighter lamps.
+- **A back row.** A second, dimmer row (45% energy, smaller heads, ~1.7× spacing) stands a little higher, on the street behind, and goes dark with the same gaps.
+- **Car streaks.** Each headlamp and tail lamp is a hot head plus a streak behind it along the lane (`carLight`), so traffic reads as moving light. The streaks also enter the water glitter.
+- **Light on the towers' feet.** `uLampRow` gains a second row: the same lamps, box-blurred three times along the shore (radius 1.8% of the height). In `BUILDING_FS`, a third of the street light on a tower's foot stays even (`uStreet`) and two thirds come from the lamps below it, scaled (`uPoolK`) so the mean is what it was. Walls brighten above a plaza and go dark above a park.
+
+Before/after: [u19h-gl-street-life.jpg](assets/art-of-light/u19h-gl-street-life.jpg). Pinned by `tests/unit/u19h-street-life.test.ts`.
