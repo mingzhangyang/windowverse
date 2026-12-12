@@ -17,13 +17,12 @@ import { wireMotionPreview } from "./app/motionPreview";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
-  LEGACY_DRAFT_KEY,
   aspectValue,
   configFromState,
   starterEditorState,
   starterShowConfig,
   initialQualityLevel,
-  parseDraft,
+  restoreEditorDraft,
   qualityLevel,
   readQualityEnv,
   serializeDraft,
@@ -519,6 +518,7 @@ function scheduleApply(delayMs: number): void {
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
 }
 
+let canSaveDraft = true;
 let persistTimer: number | undefined;
 let urlSeq = 0;
 // The fragment the editor last wrote or processed. If the address bar
@@ -533,7 +533,7 @@ function persistSoon(): void {
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
     try {
-      localStorage.setItem(DRAFT_KEY, serializeDraft(state));
+      if (canSaveDraft) localStorage.setItem(DRAFT_KEY, serializeDraft(state));
     } catch {
       /* storage unavailable (private mode etc.) — drafts are best-effort */
     }
@@ -1224,8 +1224,7 @@ function wireControls(): void {
     input("shareUrlFallback").hidden = true;
     if (!letterDraft) {
       try {
-        localStorage.removeItem(DRAFT_KEY);
-        localStorage.removeItem(LEGACY_DRAFT_KEY);
+        if (canSaveDraft) localStorage.removeItem(DRAFT_KEY);
       } catch { /* ignore */ }
     }
     const resetBase = letterDraft?.base ?? starterShowConfig();
@@ -1523,19 +1522,14 @@ async function init(): Promise<void> {
   });
 
   let draft: EditorState | null = null;
+  let protectedDraft = false;
   if (!letterDraft) {
     try {
-      draft = parseDraft(localStorage.getItem(DRAFT_KEY));
-      // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
-      const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
-      if (legacy !== null) {
-        if (!draft) {
-          draft = parseDraft(legacy);
-          if (draft) localStorage.setItem(DRAFT_KEY, legacy);
-        }
-        localStorage.removeItem(LEGACY_DRAFT_KEY);
-      }
-    } catch { /* storage unavailable */ }
+      const restored = restoreEditorDraft(localStorage);
+      draft = restored.draft;
+      protectedDraft = restored.protectedDraft;
+      canSaveDraft = restored.canSave;
+    } catch { canSaveDraft = false; }
   }
 
   const route = parseShareRoute(location.hash);
@@ -1590,6 +1584,7 @@ async function init(): Promise<void> {
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
   if (shareError) showStageError(corruptLinkMsg());
+  else if (protectedDraft) showStageError(t(canSaveDraft ? "legacyPreserved" : "draftPreserved"));
   if (letterDraft) {
     syncLetterDraft();
     if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();
