@@ -276,16 +276,17 @@ const MODE_IDS: readonly string[] = ["per-char", "whole", "per-word", "per-line"
 const QUALITY_IDS: readonly string[] = ["auto", "high", "medium", "low"];
 
 /** Copy only known, correctly-typed fields over the defaults. */
-export function sanitizeState(raw: unknown): EditorState | null {
+export function sanitizeState(raw: unknown, defaults = defaultEditorState()): EditorState | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const src = raw as Record<string, unknown>;
-  const out = defaultEditorState();
+  const out = { ...defaults };
   for (const k of STRING_KEYS) if (typeof src[k] === "string") out[k] = src[k] as string;
   for (const k of NUMBER_KEYS) if (typeof src[k] === "number" && Number.isFinite(src[k])) out[k] = src[k] as number;
   for (const k of BOOLEAN_KEYS) if (typeof src[k] === "boolean") out[k] = src[k] as boolean;
   if (typeof src.theme === "string" && THEME_IDS.includes(src.theme)) out.theme = src.theme as ThemeId;
   if (typeof src.mode === "string" && MODE_IDS.includes(src.mode)) out.mode = src.mode as PlaybackMode;
   if (typeof src.quality === "string" && QUALITY_IDS.includes(src.quality)) out.quality = src.quality as QualityChoice;
+  if (typeof src.matrixSize === "number" && MATRIX_CHOICES.includes(src.matrixSize)) out.matrixSize = src.matrixSize;
   if (src.textColor === null) out.textColor = null;
   else if (typeof src.textColor === "string" && /^#[0-9a-fA-F]{6}$/.test(src.textColor)) out.textColor = src.textColor;
   return out;
