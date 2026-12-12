@@ -9,8 +9,39 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
+  scope:
+    name: Change scope and documentation links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Identify Markdown-only changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the tested merge tree with the PR base, or the entire push
+          # with its previous tip. Unknown bases and moves out of code run full CI.
+          docs_only=false
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BASE_SHA" HEAD -- . \
+               ':(exclude)README.md' ':(exclude,glob)docs/**/*.md'; then
+            docs_only=true
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+      - run: node scripts/check-doc-links.mjs
+
   check:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     name: Typecheck · unit tests · build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -23,10 +54,9 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
       # Same command Cloudflare Pages runs; fails the PR before it can break a deploy.
       - run: npm run build
+      - run: npm test
       - name: Render U3 art direction review frames
         run: node scripts/render-u3.mjs
       - uses: actions/upload-artifact@v4
@@ -80,8 +110,14 @@ jobs:
             test "$bytes" -le 32768 || { echo "::error::lazy chunk $(basename "$file") is $bytes bytes gzip (budget 32 KiB)"; exit 1; }
           done
 
-  e2e:
-    name: Playwright e2e
+  browser:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    name: Browser shard ${{ matrix.shard }}/3
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -91,43 +127,73 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps --only-shell chromium
       # dist-release.spec.mjs serves the real production build with _headers.
-      - run: npm run build
-      - run: npx playwright test
-      - name: U13b isolated Midnight Gold image-pipeline pilot
-        if: github.event_name == 'pull_request'
-        run: node experiments/u13b/run.mjs
-      - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'pull_request'
-        with:
-          name: u13b-blind-review
-          path: test-results/u13b-pilot/blind-review/
-          if-no-files-found: warn
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always() && github.event_name == 'pull_request'
-        with:
-          name: u13b-evidence-do-not-open-before-scoring
-          path: test-results/u13b-pilot/evidence/
-          if-no-files-found: warn
-          retention-days: 14
+      # The check job runs the full build including tsc. Each shard needs dist.
+      - run: npx vite build
+      - run: npx playwright test --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: review-input-${{ matrix.shard }}
+          path: |
+            test-results/**/u2-*.png
+            test-results/**/u4-*.png
+            test-results/**/u5-*.png
+          if-no-files-found: ignore
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  # Keep the original required check name and review artifact names. Playwright
+  # can move screenshot-producing specs between shards as the suite grows.
+  e2e:
+    name: Playwright e2e
+    needs: [scope, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful scope and all applicable shards
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          test "$SCOPE" = success
+          if [ "$DOCS_ONLY" = true ]; then
+            test "$BROWSER" = skipped
+          else
+            test "$BROWSER" = success
+          fi
+      - uses: actions/download-artifact@v4
+        if: always() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true'
+        with:
+          pattern: review-input-*
+          path: test-results/
+          merge-multiple: true
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true'
         with:
           name: u2-visual-review
           path: test-results/**/u2-*.png
           if-no-files-found: warn
           retention-days: 7
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true'
         with:
           name: u4-letter-review
           path: test-results/**/u4-*.png
           if-no-files-found: warn
           retention-days: 7
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true'
         with:
           name: u5-final-visual-review
           path: |
@@ -135,11 +201,3 @@ jobs:
             test-results/**/u4-*.png
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
-          retention-days: 7

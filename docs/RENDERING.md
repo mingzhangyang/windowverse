@@ -1,7 +1,7 @@
 # Rendering (M3)
 
 ## Layers (§4.2, drawn back-to-front in CanvasRenderer.renderFrame)
-1. **Sky + celestial** — U14b theme-specific eased gradient, low horizon glow, continuous seeded cloud field, attenuated stars and a spherical phased moon. All baked into the existing static cache, keyed by seed, size and theme; the sky and celestial passes are separate so the isolated U13b image experiment can replace the sky only.
+1. **Sky + celestial** — U14b theme-specific eased gradient, low horizon glow, continuous seeded cloud field, attenuated stars and a spherical phased moon. All baked into the existing static cache, keyed by seed, size and theme. Sky and celestial objects are drawn in separate procedural passes.
 2. **Far skyline silhouette** — seeded procedural rooftops/antennas in the theme's `farSkyline` color. Static cache.
 3. **Clouds** (§8.3) — folded into layer 1 behind the distant skyline. A bounded temporary raster is baked into the static cache; no per-frame sprite drift or cloud blits. Minimal Noir has no clouds.
 4. **Mid buildings** — structure cache: per-material facade treatment (§8.2: glass gradient + mullion overlay, concrete/metal banding tint, side shading, floor banding, roof silhouettes, antennas), unlit window glass with seeded per-window alpha jitter. Noir themes flatten this to silhouettes.
