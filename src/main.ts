@@ -534,7 +534,7 @@ function persistSoon(): void {
   }
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
-    if (unchangedSource()?.letter === null) return;
+    if (decodingNav || location.hash !== knownHash || unchangedSource()?.letter === null) return;
     try {
       if (canSaveDraft) localStorage.setItem(DRAFT_KEY, serializeDraft(state));
     } catch {
@@ -560,15 +560,15 @@ function unchangedSource() {
 }
 
 async function syncUrl(): Promise<void> {
-  if (unchangedSource()) return;
+  if (unchangedSource() || decodingNav || location.hash !== knownHash) return;
   const seq = ++urlSeq;
   const r = configFromState(state, cfg);
   if (!r.ok) return;
   try {
     const enc = await encodeShowConfig(r.config);
-    if (seq !== urlSeq) return; // a newer edit superseded this encode
+    if (seq !== urlSeq) return; // a newer edit or navigation superseded this encode
     if (location.hash !== knownHash) return; // an unprocessed navigation wins
-    if (decodingNav) return; // a pasted link is still decoding; it wins too
+    if (decodingNav || unchangedSource()) return; // preserve a link accepted during encoding
     const url = `#c=${encodeURIComponent(enc)}`;
     // Tag the entry so a reload can tell this self-mirrored fragment from a
     // link someone opened (history state survives reloads, not copies).
@@ -1420,8 +1420,9 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   // the time this task runs.
   let destination = location.hash;
   try { destination = new URL(e.newURL).hash; } catch { /* keep location.hash */ }
-  // Every navigation, whatever it points at, supersedes a link still decoding.
+  // Every navigation supersedes both a link still decoding and old URL writes.
   const nav = ++hashNavSeq;
+  ++urlSeq;
   knownHash = destination;
   decodingNav = 0;
   const route = parseShareRoute(destination);
@@ -1439,6 +1440,9 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   decodingNav = 0;
   original = undefined;
   if (decoded === "unsupported") {
+    hideUndo();
+    window.clearTimeout(persistTimer);
+    showFromLink = true;
     original = { hash: destination, state: { ...state }, letter: null };
     showStageError(t("letterVersion"));
     return;
@@ -1585,6 +1589,7 @@ async function init(): Promise<void> {
   }
 
   if (decoded === "unsupported" || decoded?.letter) {
+    if (decoded === "unsupported") showFromLink = true;
     original = { hash: location.hash, state: { ...state }, letter: decoded === "unsupported" ? null : decoded.letter };
   }
   motionPreview = wireMotionPreview(covers);
