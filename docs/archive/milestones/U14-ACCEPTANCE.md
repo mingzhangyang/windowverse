@@ -6,7 +6,7 @@
 
 - 被验收代码（合并前）：分支 `claude/youthful-franklin-33aj5a` = 未合并的 U14f 候选（[#41](https://github.com/mingzhangyang/windowverse/pull/41)，`a465e5a`）+ 本次修正。渲染器 0.4.13，share-wire ID 15（未改动）。
 - 对照：main `d5f99ff`（U14e 合并后，0.4.12）；U14 入口 `c8217c6`（0.4.6）；冻结的 U13a 性能参照 `2769765`（未改动）。
-- 证据图：[彩色](../assets/art-of-light/u14-acceptance-color.jpg) · [灰度](../assets/art-of-light/u14-acceptance-gray.jpg)（六主题 × word-hold / mixed-scroll；列：U14 入口 → main → U14 最终版。由真实引擎 + @napi-rs/canvas 渲染，非概念图）。
+- 证据图：[彩色](../../assets/art-of-light/u14-acceptance-color.jpg) · [灰度](../../assets/art-of-light/u14-acceptance-gray.jpg)（六主题 × word-hold / mixed-scroll；列：U14 入口 → main → U14 最终版。由真实引擎 + @napi-rs/canvas 渲染，非概念图）。
 
 ## 1. 发现并修复的问题
 

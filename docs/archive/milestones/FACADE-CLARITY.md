@@ -3,7 +3,7 @@
 **目标：** 解决“大楼灰蒙蒙、缺乏质感，整体不够清晰锐利”。方向按评审确认的方案 B：按主题区分材质——现代都市主题的文字楼改为夜间玻璃幕墙，午夜鎏金保留深色装饰艺术石材作为城市，雪夜保留暖色住宅石材，极简黑夜不变。
 
 - 分支：`claude/magical-thompson-8ovvgq`，入口 main `168dafe`（0.4.17）。
-- 证据图（真实引擎 + @napi-rs/canvas，1600×900，quality 0，每行左为入口、右为本阶段）：[facade-clarity-before-after.jpg](../assets/art-of-light/facade-clarity-before-after.jpg)。
+- 证据图（真实引擎 + @napi-rs/canvas，1600×900，quality 0，每行左为入口、右为本阶段）：[facade-clarity-before-after.jpg](../../assets/art-of-light/facade-clarity-before-after.jpg)。
 
 ## 1. 诊断（入口）
 

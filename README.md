@@ -30,13 +30,15 @@ npm run preview    # 预览生产构建
 node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench.test.ts）
 ```
 
-技术栈：TypeScript + Vite + Canvas 2D，无 UI 框架，无运行时依赖。
+技术栈：TypeScript + Vite + WebGL2（Canvas 2D 回退），无 UI 框架，无运行时依赖。
 
 ## 部署（Cloudflare Pages）
 
 仓库 git 连接 Pages 即可：构建命令 `npm run build`，输出目录 `dist`，构建默认把分享预览图和 canonical 指向 `https://skyletter.orangely.xyz`（换域名时设 `SITE_URL`）。完整清单（自定义域名、图标/OG 资产、安全头、CI、部署后核对、SW 更新与回滚）见 [docs/DEPLOY.md](docs/DEPLOY.md)；发布前逐项核对 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 文档
+
+[文档导航](docs/README.md) · [当前架构](docs/ARCHITECTURE.md)
 
 - [docs/SHOW-CONFIG.md](docs/SHOW-CONFIG.md) — 演出配置格式（链接里的一切）
 - [docs/ANIMATION.md](docs/ANIMATION.md) — 播放模式与动画语义
@@ -47,7 +49,8 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 - [docs/EXPORT.md](docs/EXPORT.md) — 帧图与录像导出、浏览器支持矩阵
 - [docs/DEPLOY.md](docs/DEPLOY.md) — Pages 部署清单
 - [docs/RELEASE.md](docs/RELEASE.md) — 发布检查清单（CI 自动覆盖 / 需真机或线上确认）
-- [docs/ROADMAP.md](docs/ROADMAP.md) — M0–M6.1 里程碑（已完成）与 M7 展望；各里程碑验收记录在 [docs/milestones/](docs/milestones/)
+- [当前路线图](docs/ROADMAP.md) — U22–U29 升级方案、依赖与验收标准
+- [历史归档](docs/archive/README.md) — 早期架构、历次计划、PR 记录与验收证据
 
 ## 默认演出
 

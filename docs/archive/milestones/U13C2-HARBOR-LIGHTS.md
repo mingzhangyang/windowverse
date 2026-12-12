@@ -1,6 +1,6 @@
 # U13c-2 · Harbor Lights — waterfront architecture candidate
 
-**Draft candidate.** Started from main f78cf9d after #28 and #29 merged; [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47672353844) and [#29 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47567073865) passed. No stacked branches. See [Harbor Lights concept](../assets/art-of-light/u13-harbor-lights.svg). No promotion of the unaccepted U13b image/perspective experiment.
+**Draft candidate.** Started from main f78cf9d after #28 and #29 merged; [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47672353844) and [#29 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47567073865) passed. No stacked branches. See [Harbor Lights concept](../../assets/art-of-light/u13-harbor-lights.svg). No promotion of the unaccepted U13b image/perspective experiment.
 
 ## Architecture direction
 A waterfront district with a tapered lighthouse and warm, steady lantern room, a rhythm of low warehouses with two- or three-bay sawtooth roofs, metal terminal eaves on the message towers, and a restrained dock coping/deck and mooring bollards on the near quay. The original harbor's broad water band and moving reflections stay unchanged. No rotating beam, new raster assets, additional runtime dependencies or per-frame roof drawing.

@@ -1,0 +1,12 @@
+# 天际来信文档
+
+| 想了解什么 | 从这里开始 |
+| --- | --- |
+| 接下来开发什么 | [U22–U29 路线图](ROADMAP.md) |
+| 当前程序如何组织 | [架构与入口](ARCHITECTURE.md) · [演出配置](SHOW-CONFIG.md) |
+| 一封信如何写、寄、播放和保存 | [编辑器](EDITOR.md) · [分享与收信](SHARING.md) · [导出](EXPORT.md) |
+| 一帧画面如何生成 | [动画](ANIMATION.md) · [主题](THEMES.md) · [渲染、后端选择与设备测试](RENDERING.md) |
+| 如何部署和验收 | [部署](DEPLOY.md) · [发布清单](RELEASE.md) · [CI 工作流](../.github/workflows/ci.yml) |
+| 如何复查过去的技术决策 | [历史归档](archive/README.md) · [美术参考与证据图](assets/art-of-light/README.md) |
+
+维护时将现行行为写入对应主题文档，将尚未实施的目标写入路线图。阶段结束后，保留方案、测试条件和验收结论，在归档索引中注明仍需跟进的事项。图片沿用原有目录，避免复制同一份证据。

@@ -1,6 +1,6 @@
 # U13c-6 · Midnight Gold — Art Deco architecture
 
-**Draft candidate.** Started from main 516ef19, after #33 merged; [final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47715100830) and [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47718548370) passed. No stacked branch. See [Midnight Gold concept](../assets/art-of-light/u13-midnight-gold.svg).
+**Draft candidate.** Started from main 516ef19, after #33 merged; [final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47715100830) and [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47718548370) passed. No stacked branch. See [Midnight Gold concept](../../assets/art-of-light/u13-midnight-gold.svg).
 
 ## Architecture direction
 

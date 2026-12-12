@@ -6,9 +6,9 @@
 - 累计对照：U16 入口 `5adcef4`（#44 / U15，0.4.14）。相邻对照：#45 `84ad629`、#46 `d0bdbee`、#47 `3f20f00` 各自 PR CI 中的 golden 检查。冻结性能参照：U13a `2769765`（未改动）。
 - 本次只新增测量工具和文档：`scripts/u16-acceptance.mjs`、`scripts/u16-timing-gate.mjs`、`scripts/u16-firework-timing.mjs`。渲染器、阈值和美术参数都没有改动。
 - 证据图（真实引擎 + @napi-rs/canvas，字形由随站点发布的 Noto Sans SC Bold 分片光栅化，不是概念图）：
-  - [排版矩阵](../assets/art-of-light/u16-acceptance-typography.jpg)：10 类内容 × 6 主题，16:9，每对左为入口、右为 U16；
-  - [四种比例](../assets/art-of-light/u16-acceptance-aspects.jpg)：10 类内容 × 16:9 / 9:16 / 1:1 / 4:5，主题轮换；
-  - [烟花全过程](../assets/art-of-light/u16-acceptance-fireworks.jpg)：CELEBRATION 的发射、炸开、成形、刚成形、停留、退场 30% / 75%，三个主题，入口与 U16 对照。
+  - [排版矩阵](../../assets/art-of-light/u16-acceptance-typography.jpg)：10 类内容 × 6 主题，16:9，每对左为入口、右为 U16；
+  - [四种比例](../../assets/art-of-light/u16-acceptance-aspects.jpg)：10 类内容 × 16:9 / 9:16 / 1:1 / 4:5，主题轮换；
+  - [烟花全过程](../../assets/art-of-light/u16-acceptance-fireworks.jpg)：CELEBRATION 的发射、炸开、成形、刚成形、停留、退场 30% / 75%，三个主题，入口与 U16 对照。
 
 ## 1. 工程检查（本地，完整仓库）
 
