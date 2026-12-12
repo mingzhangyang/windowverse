@@ -1,6 +1,6 @@
 import type { AnimationTriple } from "../engine/animation/effects";
 import { OPENING_MS, presentationAt, presentationDuration } from "../engine/animation/presentation";
-import { planSchedule, resolveTriple, scheduleAt, type Schedule, type SegmentTiming } from "../engine/animation/schedule";
+import { hasCityResponse, planSchedule, resolveTriple, scheduleAt, type Schedule, type SegmentTiming } from "../engine/animation/schedule";
 import { aspectRatioValue, LIMITS, validateShowConfig, type Scene, type ShowConfig } from "../engine/config/showConfig";
 import { segmentGraphemes } from "../engine/glyph/glyph";
 import type { CameraMode } from "../engine/renderer/camera";
@@ -44,8 +44,7 @@ export interface ShowPerformance {
 
 /** Balance pages within a paragraph, keeping grapheme clusters intact.
  * The reader still shows the original paragraph boundaries. */
-function pagesFor(letter: Letter) {
-  const columns = aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
+function pagesFor(letter: Letter, columns: number) {
   return letter.paragraphs.flatMap(paragraph => {
     const glyphs = segmentGraphemes(paragraph.text);
     const count = Math.ceil(glyphs.length / columns);
@@ -60,8 +59,18 @@ function pagesFor(letter: Letter) {
 export function directLetter(letter: Letter): ShowPerformance {
   const { skyLetter, ...base } = letterConfig(letter);
   const style = styles[skyLetter.mood];
-  const pages = pagesFor(letter);
-  if (pages.length > LIMITS.scenes) throw new Error("letter exceeds the display page limit");
+  // Try shorter lines before accepting the engine's per-character fallback.
+  // Keep paragraph identity and obey the existing 32-scene budget.
+  let pages = pagesFor(letter, LIMITS.textLength);
+  const maxColumns = aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
+  for (let columns = maxColumns; columns >= 1; columns--) {
+    const candidate = pagesFor(letter, columns);
+    if (candidate.length > LIMITS.scenes) break;
+    const layout: ShowConfig = { ...base, scenes: candidate.map(({ text }) => ({ text })),
+      playback: { ...base.playback, mode: "whole" } };
+    pages = candidate;
+    if (planSchedule(layout).segments.length === pages.length) break;
+  }
   const scenes: Scene[] = pages.map(({ paragraph, text, length, last }) => {
     const pause = last && paragraph.emphasis ? 1200 : 0;
     const readable = Math.max(style.holdMs, 600 + 280 * length) + pause;
@@ -100,7 +109,7 @@ export function directLetter(letter: Letter): ShowPerformance {
     atmosphere: { startMs: 0, endMs: durationMs, ...resolveWeather(config.weather, getTheme(config.theme).weather) },
     lighting: shots.map(({ startMs, endMs }, i) => ({
       startMs, endMs, ...resolveTriple(config, scenes[schedule.segments[i]!.sceneIndex]),
-      cityResponse: config.finale === "city" && i === shots.length - 1,
+      cityResponse: hasCityResponse(config, schedule, i),
     })),
     typography: shots.map(({ startMs, endMs, paragraphId, emphasis }, i) => ({
       startMs, endMs, paragraphId, emphasis, text: schedule.segments[i]!.text,

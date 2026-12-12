@@ -151,6 +151,12 @@ export function buildSchedule(
 }
 
 export type SchedulePhase = "enter" | "hold" | "exit" | "done";
+/** A short final exit must never turn into a city-wide flash at 4x. */
+export function hasCityResponse(cfg: ShowConfig, schedule: Schedule, index: number): boolean {
+  return cfg.finale === "city" && index === schedule.segments.length - 1 &&
+    schedule.segments[index]!.exitMs >= 400 * MAX_PLAYBACK_SPEED;
+}
+
 export interface ScheduleAt {
   segment: ScheduleSegment;
   phase: SchedulePhase;

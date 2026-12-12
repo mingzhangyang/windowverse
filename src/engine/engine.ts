@@ -39,6 +39,7 @@ import {
 } from "./mapping/scroll";
 import {
   buildSchedule,
+  hasCityResponse,
   layoutContext,
   displayDemand,
   selectGlyphSnapshots,
@@ -559,8 +560,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     const art = ART_DIRECTION[this.theme.id].bustle;
     // U23: let the city answer as the last line fades. Use the existing
     // seeded suites, and avoid a city-wide pulse on very short exits.
-    const response = cfg.finale === "city" && at.phase === "exit" &&
-      idx === this.schedule.segments.length - 1 && at.segment.exitMs >= 400 * MAX_PLAYBACK_SPEED
+    const response = at.phase === "exit" && hasCityResponse(cfg, this.schedule, idx)
       ? Math.sin(Math.PI * at.progress) ** 2 : 0;
     const level = Math.max(moment.bustle, response);
     const bustle = level > 0 ? {

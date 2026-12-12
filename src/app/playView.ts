@@ -3,7 +3,8 @@
 import { Player } from "./player";
 import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./editorState";
 import { shareUrls } from "../sharing/share";
-import { decodeShowConfig } from "../sharing/codec/codec";
+import { decodeSharedShow } from "../sharing/letter";
+import { UnsupportedLetterVersion } from "../letter/document";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { t } from "./i18n";
 import { enlargedPixelBudget, fullBleedLayout, StageBleed } from "./fullBleed";
@@ -71,19 +72,23 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   }
   $("playErrorBtn").addEventListener("click", () => { location.href = location.pathname; });
   let cfg: ShowConfig;
+  let body: string;
+  let readerTitle: string;
   try {
     if (!encoded) throw new Error(t("playNoConfig"));
-    cfg = await decodeShowConfig(decodeURIComponent(encoded));
+    const shared = await decodeSharedShow(decodeURIComponent(encoded));
+    cfg = shared.config;
+    body = shared.letter?.paragraphs.map(p => p.text).join("\n") ?? cfg.scenes.map(s => s.text).join("");
+    readerTitle = shared.letter ? shared.letter.recipient ?? "" : cfg.title === body ? "" : cfg.title;
   } catch (e) {
     console.warn("SkyLetter: share link could not be opened:", e);
-    showError(encoded ? t("playCorrupt") : t("playEmpty"));
+    showError(e instanceof UnsupportedLetterVersion ? t("letterVersion") : encoded ? t("playCorrupt") : t("playEmpty"));
     return { destroy: () => {} };
   }
 
   document.title = t("showTitle", { title: t("posterKicker") });
   applyChromeTheme(cfg.theme);
   const urls = shareUrls(location.origin, location.pathname, decodeURIComponent(encoded));
-  const body = cfg.scenes.map(s => s.text).join("");
   const reply = () => openLetterDraft("reply", cfg);
   const edit = () => openLetterDraft("copy", cfg);
   $("readerReply").addEventListener("click", reply);
@@ -95,7 +100,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   const read = (): void => {
     if (!ready && !header.hidden) readingDuringLoad = true;
     if (ready) player.pause();
-    $("readerTitle").textContent = cfg.title === body ? "" : cfg.title;
+    $("readerTitle").textContent = readerTitle;
     $("readerText").textContent = body;
     $("readerSender").textContent = letter || cfg.sender ? signature : "";
     reader.showModal();

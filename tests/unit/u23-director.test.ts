@@ -18,7 +18,7 @@ describe("U23b deterministic direction", () => {
     expect(longing?.enter).toBe("sunrise");
     expect(love?.hold).toBe("heartbeat");
     expect(birthday!.enterMs).toBeLessThan(longing!.enterMs);
-    expect(shows[2]!.config.scenes[0]!.durationMs).toBe(2000);
+    expect(shows[2]!.config.scenes[0]).toMatchObject({ text: "我想你", durationMs: 1440 });
     expect(goodnight!.exitMs).toBeGreaterThan(longing!.exitMs);
     expect(gratitude?.enter).toBe("city-relay");
     expect(memorial!.holdMs).toBeGreaterThan(longing!.holdMs);
@@ -75,7 +75,11 @@ describe("U23b deterministic direction", () => {
   });
 
   it("lights the city on the last exit, preserving all other frames", async () => {
-    const show = directLetter(createLetter(["Hi", "♡"], 77, "love"));
+    const letter = createLetter(["Hi", "♡"], 77, "love");
+    const show = directLetter(letter);
+    expect(show.tracks.lighting.at(-1)?.cityResponse).toBe(true);
+    const short = directLetter({ ...letter, overrides: { exitMs: 500 } });
+    expect(short.tracks.lighting.at(-1)?.cityResponse).toBe(false);
     const engine = new CityLightEngineImpl(undefined, true);
     const plain = new CityLightEngineImpl(undefined, true);
     await engine.load(show.config);

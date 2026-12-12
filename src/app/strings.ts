@@ -278,6 +278,7 @@ export const MESSAGES = {
 
   // play view
   playNoConfig: { zh: "链接里没有演出配置", en: "the link has no show in it" },
+  letterVersion: { zh: "暂不支持这封信的版本。请保留链接，更新后重试，或请寄信人发送兼容版本。", en: "This letter needs another version. Keep the link and retry after updating, or ask the sender for a compatible copy." },
   playCorrupt: { zh: "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。", en: "This SkyLetter can't be opened: the link may be damaged or incomplete. Ask the sender to send it again." },
   playEmpty: { zh: "这封天际来信打不开：链接里没有演出内容。", en: "This SkyLetter can't be opened: the link has no show in it." },
 

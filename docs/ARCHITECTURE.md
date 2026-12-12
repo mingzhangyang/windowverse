@@ -1,6 +1,6 @@
 # 当前架构与代码入口
 
-基线为 [U21](https://github.com/mingzhangyang/windowverse/pull/63)。早期的 [M0–M1 架构说明](archive/ARCHITECTURE-M0.md) 和下一阶段的 [U22–U29 方案](ROADMAP.md) 分别记录历史和计划。
+早期的 [M0–M1 架构说明](archive/ARCHITECTURE-M0.md) 和下一阶段的 [U22–U29 方案](ROADMAP.md) 分别记录历史和计划。
 
 ## 从写信到收信
 
@@ -9,6 +9,8 @@
 3. [播放器](../src/app/player.ts) 驱动[引擎](../src/engine/engine.ts)，负责帧循环、尺寸和可见性。[声音](../src/app/sound.ts) 跟随演出时钟，默认静音。
 
 ## 从时间到画面
+
+[版本化书信与导演](LETTER.md)将段落、重点和情绪编排为五轨演出，并生成引擎使用的 ShowConfig。旧配置直接加载。
 
 - 引擎加载配置后生成城市、准备字形和映射。区分[正文时间表](../src/engine/animation/schedule.ts)和[包含开场、收尾的演出时间](../src/engine/animation/presentation.ts)。跳转和导出需要明确使用哪一条时间轴，参见[导出说明](EXPORT.md)。
 - [渲染入口](../src/engine/renderer/renderer.ts) 支持 WebGL2 与 Canvas 2D。主题、运行环境和性能会影响选择，见 [GPU 支持检测](../src/engine/renderer/gl/glSupport.ts)与[渲染说明](RENDERING.md)。
