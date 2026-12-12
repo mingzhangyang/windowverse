@@ -12,6 +12,7 @@ import { getTheme } from "../engine/themes/themes";
 import { loadLetterFont } from "./letterFont";
 import { applyChromeTheme } from "./chromeTheme";
 import { letterChapter, revealCues, saveLetterPoster } from "./letterReveal";
+import { openLetterDraft } from "./letterDraft";
 import { LetterSound } from "./sound";
 
 /** U9: phones, tablets and short landscape screens get the full-bleed letter;
@@ -37,7 +38,8 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   skipBtn.textContent = t("skipOpening");
   const fullscreenBtn = $("playFs") as HTMLButtonElement;
   const soundBtn = $("playSound") as HTMLButtonElement;
-  const cta = $("playCta") as HTMLAnchorElement;
+  const cta = $("playCta");
+  const editBtn = $("playEdit");
   const seek = $("playSeek") as HTMLInputElement;
   const saveBtn = $("playSave") as HTMLButtonElement;
   const chapter = $("playChapter");
@@ -55,7 +57,6 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     document.title = t("showTitle", { title: cfg.title });
     title.textContent = cfg.title;
     if (letter || cfg.sender) sender.textContent = signature;
-    cta.href = `#c=${encoded}`;
     title.removeAttribute("aria-hidden");
     canvas.setAttribute("aria-label", t("stageLabel", { text: body }));
     title.classList.remove("concealed");
@@ -85,6 +86,11 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   applyChromeTheme(cfg.theme);
   const urls = shareUrls(location.origin, location.pathname, decodeURIComponent(encoded));
   const body = cfg.scenes.map(s => s.text).join("");
+  const reply = () => openLetterDraft("reply", cfg);
+  const edit = () => openLetterDraft("copy", cfg);
+  $("readerReply").addEventListener("click", reply);
+  $("readerEdit").addEventListener("click", edit);
+  $("envelope").classList.toggle("east", cfg.replyWindow === "east");
   const signature = "— " + (cfg.sender || t("anonymous"));
   const reader = $("letterReader") as HTMLDialogElement;
   let readingDuringLoad = false;
@@ -129,9 +135,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   $("playProgress").hidden = letter;
   if (letter) {
     cta.hidden = replayBtn.hidden = true;
-    cta.removeAttribute("href");
   } else {
-    cta.href = `#c=${encoded}`;
     title.textContent = cfg.title;
   }
   title.setAttribute("aria-hidden", "true");
@@ -176,6 +180,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
           (!letter && showSkip && document.activeElement === cta)) toggleBtn.focus();
       skipBtn.hidden = !showSkip;
       cta.hidden = letter ? !revealed : showSkip;
+      editBtn.hidden = letter && !revealed;
       if (letter) {
         replayBtn.hidden = saveBtn.hidden = !revealed;
         if (ended && document.activeElement === toggleBtn) replayBtn.focus({ preventScroll: true });
@@ -275,7 +280,6 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
       title.setAttribute("aria-hidden", "true");
       title.classList.add("concealed");
       canvas.setAttribute("aria-label", t("recipientStage"));
-      cta.removeAttribute("href");
       cta.classList.remove("revealed");
     }
     player.replay();
@@ -327,11 +331,6 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     else void stageWrap.requestFullscreen?.().catch(() => {});
   };
-  const edit = (ev: MouseEvent): void => {
-    ev.preventDefault();
-    location.hash = `#c=${encoded}`;
-    location.reload();
-  };
   const motionChange = (): void => {
     player.engine.lowMotion = motion.matches;
     if (motion.matches && ready) {
@@ -353,7 +352,8 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   fullscreenBtn.addEventListener("click", fullscreen);
   soundBtn.addEventListener("click", toggleSound);
   document.addEventListener("fullscreenchange", applyLayout);
-  cta.addEventListener("click", edit);
+  cta.addEventListener("click", reply);
+  editBtn.addEventListener("click", edit);
   motion.addEventListener("change", motionChange);
 
   function destroy(): void {
@@ -379,7 +379,8 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     fullscreenBtn.removeEventListener("click", fullscreen);
     soundBtn.removeEventListener("click", toggleSound);
     sound?.destroy();
-    cta.removeEventListener("click", edit);
+    cta.removeEventListener("click", reply);
+    editBtn.removeEventListener("click", edit);
     player.destroy();
   }
   $("loadingOverlay").classList.remove("hidden");

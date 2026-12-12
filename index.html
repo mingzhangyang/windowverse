@@ -630,10 +630,12 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
         <path fill="#131d30" d="M0 200V60h61v93h57v-46h40v67h100V85h29V66h18v19h26v82h67v-58h65v46h42V68h46v66h82v-22h55v47h58V94h70v50h87V64h49v109h89v-50h76v77Z"/>
         <path fill="#192136" d="M558 200V39h14V26h35v13h35v161Z"/>
         <path fill="url(#unlit)" d="M558 45h84v155h-84Z"/>
+        <g class="lit-window">
         <circle cx="594" cy="82" r="37" fill="url(#windowGlow)"/>
         <rect x="591" y="78" width="6" height="8" fill="#fff4cf"/>
+        </g>
         <path fill="#080d19" d="M0 230V162h128v-29h80v32h150v-38h34v42h75v-35h90v47h62v-28h39v-25h49v46h145V98h40v60h86v-27h70v40h152v59Z"/>
-        <path stroke="currentColor" opacity=".4" d="M581 203h26m-20 5h14m-19 6h15m3 0h4m-14 8h11"/>
+        <path class="lit-reflection" stroke="currentColor" opacity=".4" d="M581 203h26m-20 5h14m-19 6h15m3 0h4m-14 8h11"/>
       </svg>
       <div class="open-actions">
         <button id="openSilent">静音开启</button>
@@ -646,7 +648,11 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
       <p id="readerTitle" dir="auto"></p>
       <p id="readerText" dir="auto"></p>
       <p id="readerSender" dir="auto"></p>
-      <form method="dialog"><button>关闭正文</button></form>
+      <form method="dialog" class="reader-actions">
+        <button>关闭正文</button>
+        <button id="readerEdit" type="button">编辑同款</button>
+        <button id="readerReply" type="button">回一封信 ✦</button>
+      </form>
     </dialog>
     <header id="playLetterHeader" hidden>
       <div class="letter-masthead">
@@ -655,6 +661,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
           <p class="letter-kicker" id="playChapter">一封来自城市的信</p>
         </div>
         <button id="playRead" aria-haspopup="dialog">直接阅读</button>
+        <button id="playEdit" hidden>编辑同款</button>
       </div>
       <p id="playTitle" dir="auto"></p>
       <p id="playSender" role="status" dir="auto"></p>
@@ -674,7 +681,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
           <button id="playFs" aria-label="全屏" title="全屏">全屏</button>
           <button id="playSkip" type="button" hidden>跳过序章</button>
           <button id="playSave" type="button" hidden>保存海报</button>
-          <a id="playCta" href="#">回一封信 ✦</a>
+          <button id="playCta" type="button">回一封信 ✦</button>
         </span>
         <p id="playSaveStatus" role="status"></p>
       </div>
@@ -706,6 +713,11 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
       <button id="sheetHandle" type="button" aria-label="收起编辑面板" aria-controls="panelScroll" hidden></button>
       <section id="pane-write" data-editor-pane="write" aria-labelledby="writeHeading">
         <h2 id="writeHeading" class="paneHeading">写信</h2>
+        <div id="draftContext" hidden>
+          <strong id="draftKind"></strong>
+          <button id="backToLetter" type="button">返回原信</button>
+          <button id="myDraft" type="button">我的草稿</button>
+        </div>
         <label class="flabel" for="text">想要点亮的话</label>
         <textarea id="text" rows="3" dir="auto" placeholder="例如：我想你了" aria-describedby="textError wordHint"></textarea>
         <div class="fieldMeta"><span id="wordHint" class="wordHint">英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。</span><span id="charCount"></span></div>
@@ -730,7 +742,8 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
             </select></div>
           <div id="separatorSettings"><label class="flabel" for="separator">分段符号</label><input id="separator" type="text" maxlength="4" placeholder="如 |"/></div>
         </details>
-        <p class="hint">草稿自动保存在此设备。完成后，点击「寄出」分享。</p>
+        <p id="deviceHint" class="hint">草稿自动保存在此设备。完成后，点击「寄出」分享。</p>
+        <p id="tabHint" class="hint" hidden>草稿仅保存在当前标签页。关闭前，点击「寄出」保存分享链接。</p>
         <details class="shortcutHelp"><summary>键盘快捷键</summary><p class="hint">空格 播放 / 暂停 · ← → 快退 / 快进 5 秒 · R 重播 · F 全屏 · H 沉浸模式 · M 声音</p></details>
       </section>
       <section id="pane-scene" data-editor-pane="scene" aria-labelledby="sceneHeading" hidden>

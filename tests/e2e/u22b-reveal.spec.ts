@@ -21,7 +21,7 @@ async function expectSealed(page: Page) {
   await expect(page).toHaveTitle("一封来自城市的信 · 天际来信");
   const tree = await page.locator("body").ariaSnapshot();
   for (const value of [title, body, sender]) expect(tree).not.toContain(value);
-  for (const id of ["playReplay", "playSave", "playCta"]) await expect(page.locator("#" + id)).toBeHidden();
+  for (const id of ["playReplay", "playSave", "playCta", "playEdit"]) await expect(page.locator("#" + id)).toBeHidden();
 }
 
 test("first pass stops on a signed letter, saves a poster and replays without the envelope", async ({ page }, info) => {
@@ -34,7 +34,8 @@ test("first pass stops on a signed letter, saves a poster and replays without th
   await expect(page.locator("#bigPlay")).toBeHidden();
   await expect(page.locator("#playReplay")).toBeFocused();
   await expect(page).toHaveTitle(title + " · 天际来信");
-  await expect(page.locator("#playCta")).toHaveAttribute("href", /^#c=/);
+  await expect(page.locator("#playCta")).toBeVisible();
+  await expect(page.locator("#playEdit")).toBeVisible();
   await page.screenshot({ path: info.outputPath("signature.png") });
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#playSave").click()]);
   expect(download.suggestedFilename()).toBe("skyletter-letter.png");
@@ -128,7 +129,7 @@ test("the ending action opens the editor and Back restores the unopened letter",
   const original = page.url();
   await page.locator("#playSeek").press("End");
   await page.locator("#playCta").click();
-  await expect(page).toHaveURL(/#c=/);
+  await expect(page).toHaveURL(/#reply=/);
   await expect(page.locator("#text")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(original);

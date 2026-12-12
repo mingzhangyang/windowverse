@@ -27,6 +27,12 @@ state layer `src/app/editorState.ts`.
 
 The Write pane includes an optional signature. Changing only the signature preserves the preview clock. It is included in autosaved drafts and shared configurations. New letters stop at the signature unless the author enables looping in Motion.
 
+## Reply and copy drafts
+
+The two recipient actions create separate history entries, each with its own random identifier. The tab stores input in `sessionStorage` under `skyletter.letter.v1.#reply=<id>` or `skyletter.letter.v1.#copy=<id>`. The entry holds the starting configuration. A reply entry has only the filtered scenery and an empty message. Keystrokes are saved before the preview debounce. Reload, Back followed by Forward, and reopening the action on the same letter entry recover the input. If session storage is unavailable, the current history entry holds the input for reload and Back/Forward.
+
+Reset returns to the starting reply or copy and supports Undo. Both operations leave the ordinary editor draft and its legacy key alone. These private draft addresses work only within their history entries. Use Send before closing the tab to keep a portable link. The normal editor rules below apply outside these drafts.
+
 ## State flow
 
 ```

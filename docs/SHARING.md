@@ -43,7 +43,14 @@ Letter links use the U18a clock. The prologue wakes the city. The first entrance
 - At the first completed pass, the page title, accessible canvas label, sender (anonymous when omitted), replay, save and reply become available. Direct reading is always an explicit alternative. Anyone with the URL can decode it.
 - New letters stop at the signature. Explicit loops keep playing without repeating the opening and retain the signature. Replay starts from the prologue, conceals the signature again and skips the waiting screen.
 - Save renders a 1080 × 1350 PNG using the climax frame, headline, optional signature and a QR code for the letter when it fits. This leaves the playback position untouched. The QR code grants access to the entire letter.
-- 「回一封信 ✦」 currently opens the original configuration as an editable copy. Independent reply drafts are planned in U22c.
+
+### U22c · Reply and edit a copy
+
+After the first reveal, 「回一封信 ✦」 opens an empty reply. 「编辑同款」 starts with the received show, including its text and signature. The static reader offers both choices without starting playback. Direct play links keep early access to both.
+
+A reply starts from a fresh one-pass show. It keeps the seed, recognized city layout, building count, theme, lighting, weather, optional text color and supported aspect ratio. The waiting window and its reflection move to the other pane of the tower. The reply has no original title, sender, scenes, glyph snapshots, custom separator or other playback settings. Its first message supplies its own title. Send is disabled while the reply is blank.
+
+Each received history entry has a separate reply and copy. The editor uses a random tab-local draft address. Use Send to share a normal letter, direct play or editor URL. These URLs contain only the current show. 「返回原信」 goes back to the source, and 「我的草稿」 opens the main editor. See [editor storage](EDITOR.md) for the lifetime of each draft.
 
 ## Cross-device glyph determinism
 ### Bundled font (primary)

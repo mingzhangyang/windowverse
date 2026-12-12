@@ -112,8 +112,8 @@ test("hash navigation switches between editor and play view", async ({ page }) =
   // Another play link in the same tab replaces the show.
   await page.goto("/" + (await linkHash("另一封播放的信", {}, true)));
   await expect(page.locator("#playTitle")).toHaveText("另一封播放的信");
-  // The CTA reopens the same show in the editor.
-  await page.locator("#playCta").click();
+  // Editing a copy reopens the same show.
+  await page.locator("#playEdit").click();
   await expect(page.locator("#panel")).toBeVisible();
   await expect(page.locator("#text")).toHaveValue("另一封播放的信");
 });

@@ -53,6 +53,7 @@ import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
+import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
 import { bootPlayView } from "./app/playView";
 import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
@@ -84,6 +85,7 @@ const PHASE_KEYS: Record<string, MessageKey> = { enter: "phaseEnter", hold: "pha
 const ASPECT_KEYS: Record<string, MessageKey> = { "16:9": "aspect169", "9:16": "aspect916", "1:1": "aspect11", "4:5": "aspect45" };
 const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"];
 
+const letterDraft = currentLetterDraft();
 let state: EditorState = starterEditorState();
 let cfg: ShowConfig = starterShowConfig();
 let loaded = false;
@@ -225,7 +227,8 @@ function syncCreativeChoices(): void {
   // default), whole and per-line keep the text as written.
   const words = state.mode === "per-char" || state.mode === "per-word";
   $("wordHint").hidden = !words;
-  $("text").setAttribute("aria-describedby", words ? "textError wordHint" : "textError");
+  const hints = words ? "textError wordHint" : "textError";
+  $("text").setAttribute("aria-describedby", letterDraft ? "draftKind " + hints : hints);
   motionPreview?.sync(state);
 }
 
@@ -425,8 +428,37 @@ function validatedEditorConfig(base: ShowConfig): ShowConfig | null {
   return r.config;
 }
 
+// Leave an unwritten reply on its lit window. No placeholder show is
+// loaded, announced, or made available for sharing.
+function blankReply(): boolean {
+  return letterDraft?.kind === "reply" && !state.text.trim();
+}
+
+function syncLetterDraft(): void {
+  if (!letterDraft) return;
+  const blank = blankReply();
+  $("envelope").hidden = !blank;
+  $("envelope").classList.toggle("east", letterDraft.base.replyWindow === "east");
+  $("transport").hidden = blank;
+  ($("btnShare") as HTMLButtonElement).disabled = blank;
+  if (blank) {
+    canvas.setAttribute("aria-hidden", "true");
+    player.pause();
+    clearTextError();
+    showStatus("");
+    $("noteLine").textContent = "";
+    endLoadingVisual();
+  } else canvas.removeAttribute("aria-hidden");
+}
+
 async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+  if (blankReply()) return;
+  if (letterDraft && !hasLoadedOnce) intent ??= "play";
   const next = validatedEditorConfig(base);
+  if (next && letterDraft && !$("envelope").hidden) {
+    syncLetterDraft();
+    intent ??= "play";
+  }
   if (next) await loadAppliedConfig(next, intent);
 }
 
@@ -476,6 +508,12 @@ let applyTimer: number | undefined;
 // switch must then never swap its text for the other language's starter.
 let showFromLink = false;
 function scheduleApply(delayMs: number): void {
+  if (letterDraft) {
+    // Save the input before any debounce, including a deliberately blank
+    // reply. Back can arrive before validation or font loading completes.
+    saveLetterDraft(letterDraft, state);
+    if (blankReply()) syncLetterDraft();
+  }
   hideUndo();
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
@@ -488,6 +526,10 @@ let urlSeq = 0;
 // handler has not processed yet, and no stale state may overwrite it.
 let knownHash = location.hash;
 function persistSoon(): void {
+  if (letterDraft) {
+    saveLetterDraft(letterDraft, state);
+    return; // never mirror into the main draft or expose a private draft URL
+  }
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
     try {
@@ -1174,21 +1216,31 @@ function wireControls(): void {
     window.clearTimeout(persistTimer);
     ++urlSeq;
     let draft: string | null = null;
-    try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
+    if (!letterDraft) {
+      try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
+    }
     undoSnapshot = { state: { ...state }, cfg, hash: location.hash, historyState: history.state, draft, fromLink: showFromLink };
-    showFromLink = false;
+    showFromLink = !!letterDraft;
     input("shareUrlFallback").hidden = true;
-    try {
-      localStorage.removeItem(DRAFT_KEY);
-      localStorage.removeItem(LEGACY_DRAFT_KEY);
-    } catch { /* ignore */ }
-    state = starterEditorState();
+    if (!letterDraft) {
+      try {
+        localStorage.removeItem(DRAFT_KEY);
+        localStorage.removeItem(LEGACY_DRAFT_KEY);
+      } catch { /* ignore */ }
+    }
+    const resetBase = letterDraft?.base ?? starterShowConfig();
+    state = stateFromConfig(resetBase);
     syncDomFromState();
     player.setQualityOverride(null);
     applyLayout();
-    history.replaceState(null, "", location.pathname);
-    knownHash = location.hash;
-    void applyConfig("play", starterShowConfig());
+    if (letterDraft) {
+      saveLetterDraft(letterDraft, state);
+      syncLetterDraft();
+    } else {
+      history.replaceState(null, "", location.pathname);
+      knownHash = location.hash;
+    }
+    void applyConfig("play", resetBase);
     $("undoToastText").textContent = t("resetDone");
     $("btnUndoReset").hidden = false;
     $("undoToast").hidden = false;
@@ -1206,22 +1258,31 @@ function wireControls(): void {
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
-    try {
-      if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
-      else localStorage.removeItem(DRAFT_KEY);
-    } catch { /* ignore */ }
+    if (!letterDraft) {
+      try {
+        if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
+        else localStorage.removeItem(DRAFT_KEY);
+      } catch { /* ignore */ }
+    }
     state = { ...snap.state };
     showFromLink = snap.fromLink;
     syncDomFromState();
     player.setQualityOverride(qualityLevel(state.quality));
     applyLayout();
-    history.replaceState(snap.historyState, "", location.pathname + snap.hash);
-    knownHash = location.hash;
+    if (letterDraft) {
+      saveLetterDraft(letterDraft, state);
+      syncLetterDraft();
+    } else {
+      history.replaceState(snap.historyState, "", location.pathname + snap.hash);
+      knownHash = location.hash;
+    }
     // Resume valid edits that Reset canceled before their debounce/load/save.
     // Invalid input instead restores the last applied show and saved draft/hash.
-    const restored = validatedEditorConfig(snap.cfg);
-    if (restored) void loadAppliedConfig(restored, "play");
-    else void loadAppliedConfig(snap.cfg, "play", false);
+    if (!blankReply()) {
+      const restored = validatedEditorConfig(snap.cfg);
+      if (restored) void loadAppliedConfig(restored, "play");
+      else if (snap.cfg.scenes.length) void loadAppliedConfig(snap.cfg, "play", false);
+    }
     undoSnapshot = null;
     $("undoToastText").textContent = t("resetUndone");
     $("btnUndoReset").hidden = true;
@@ -1348,8 +1409,8 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   knownHash = destination;
   decodingNav = 0;
   const route = parseShareRoute(destination);
-  if (route.play) {
-    location.reload(); // the recipient view is a separate boot path
+  if (route.play || letterDraft || isLetterDraftHash(destination)) {
+    location.reload(); // recipient and isolated drafts each have their own boot path
     return;
   }
   if (!route.encoded) return; // bare URL / unrelated fragment: keep the show
@@ -1387,6 +1448,10 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
 
 /** Re-render every piece of copy the editor built in TypeScript. */
 function relocalizeEditor(): void {
+  if (letterDraft) {
+    $("draftKind").textContent = t(letterDraft.kind === "reply" ? "replyDraft" : "copyDraft");
+    $("envelopeTitle").textContent = t("replyPrompt");
+  }
   // The language switch speaks the other language: its label and its
   // accessible name both, so the button itself carries that lang.
   const toggle = $("langToggle");
@@ -1443,27 +1508,38 @@ async function init(): Promise<void> {
     showStatus("");
     // Re-validate so the text error shows in the new language.
     const r = configFromState(state, cfg);
-    if (!r.ok) showTextError(r.errors[0] ?? "");
+    if (!r.ok && !blankReply()) showTextError(r.errors[0] ?? "");
   });
 
   let draft: EditorState | null = null;
-  try {
-    draft = parseDraft(localStorage.getItem(DRAFT_KEY));
-    // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
-    const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
-    if (legacy !== null) {
-      if (!draft) {
-        draft = parseDraft(legacy);
-        if (draft) localStorage.setItem(DRAFT_KEY, legacy);
+  if (!letterDraft) {
+    try {
+      draft = parseDraft(localStorage.getItem(DRAFT_KEY));
+      // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
+      const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
+      if (legacy !== null) {
+        if (!draft) {
+          draft = parseDraft(legacy);
+          if (draft) localStorage.setItem(DRAFT_KEY, legacy);
+        }
+        localStorage.removeItem(LEGACY_DRAFT_KEY);
       }
-      localStorage.removeItem(LEGACY_DRAFT_KEY);
-    }
-  } catch { /* storage unavailable */ }
+    } catch { /* storage unavailable */ }
+  }
 
   const route = parseShareRoute(location.hash);
   const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
   const shareError = !!route.encoded && !shared;
-  if (shared) {
+  if (letterDraft) {
+    showFromLink = true;
+    cfg = letterDraft.base;
+    state = restoreLetterDraft(letterDraft);
+    $("draftContext").hidden = false;
+    $("deviceHint").hidden = true;
+    $("tabHint").hidden = false;
+    $("backToLetter").addEventListener("click", () => history.back());
+    $("myDraft").addEventListener("click", () => location.assign(location.pathname));
+  } else if (shared) {
     // A fragment this tab mirrored itself (then reloaded) keeps the show's
     // provenance: an untouched starter is still the starter. Any other
     // fragment came from a link.
@@ -1503,6 +1579,11 @@ async function init(): Promise<void> {
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
   if (shareError) showStageError(corruptLinkMsg());
+  if (letterDraft) {
+    syncLetterDraft();
+    if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();
+    $("text").focus({ preventScroll: true });
+  } else if (isLetterDraftHash(location.hash)) showStageError(t("draftExpired"));
   await applyConfig("play");
 }
 
