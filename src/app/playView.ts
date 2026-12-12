@@ -1,6 +1,5 @@
 // U4: a recipient letter. The canvas occupies a measured stage slot,
 // while the header and transport sit outside the picture.
-import "./envelope.css";
 import { Player } from "./player";
 import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./editorState";
 import { shareUrls } from "../sharing/share";
@@ -12,7 +11,7 @@ import { getTheme } from "../engine/themes/themes";
 import { loadLetterFont } from "./letterFont";
 import { applyChromeTheme } from "./chromeTheme";
 import { letterChapter, revealCues, saveLetterPoster } from "./letterReveal";
-import { openLetterDraft } from "./letterDraft";
+import { openLetterDraft } from "./letterReply";
 import { LetterSound } from "./sound";
 
 /** U9: phones, tablets and short landscape screens get the full-bleed letter;
@@ -23,7 +22,6 @@ const $ = (id: string) => document.getElementById(id)!;
 export interface PlayViewHandle { destroy(): void }
 
 export async function bootPlayView(encoded: string | null, letter = false): Promise<PlayViewHandle> {
-  document.body.classList.add("play-mode");
   document.title = t("brand");
   const canvas = $("stage") as HTMLCanvasElement;
   const stageWrap = $("stageWrap");

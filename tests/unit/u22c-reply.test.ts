@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { createDefaultShowConfig, validateShowConfig } from "../../src/engine/config/showConfig";
 import { configFromState, stateFromConfig } from "../../src/app/editorState";
-import { replyBase } from "../../src/app/letterDraft";
+import { replyBase } from "../../src/app/letterReply";
 import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
 
 it("starts with scenery only and alternates the window through the codec", async () => {

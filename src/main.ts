@@ -54,7 +54,7 @@ import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
 import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
-import { bootPlayView } from "./app/playView";
+import "./app/envelope.css"; // also used by the empty reply editor
 import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
 import { LetterSound } from "./app/sound";
@@ -1486,7 +1486,18 @@ async function init(): Promise<void> {
     window.addEventListener("hashchange", () => location.reload());
     // Only the recipient Player should own resize/visibility listeners.
     player.destroy();
-    await bootPlayView(bootRoute.encoded, bootRoute.letter);
+    document.body.classList.add("play-mode");
+    const view = await import("./app/playView").catch(() => null);
+    if (!view) {
+      // A stale shell can request a retired chunk after a deployment.
+      endLoadingVisual();
+      $("playErrorMsg").textContent = t("recipientRenderFailed");
+      $("playError").hidden = false;
+      $("playErrorBtn").onclick = () => { location.href = location.pathname; };
+      $("playErrorBtn").focus();
+      return;
+    }
+    await view.bootPlayView(bootRoute.encoded, bootRoute.letter);
     return;
   }
   relocalizeEditor();

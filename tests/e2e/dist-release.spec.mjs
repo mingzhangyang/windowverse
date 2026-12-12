@@ -121,7 +121,13 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await play.goto(playUrl.replace(/^https?:\/\/[^/]+/, origin));
     await play.locator("#openSilent").click();
     await expect(play.locator("#playChrome")).toBeVisible();
+    await expect(play.locator("#playSeek")).toBeEnabled({ timeout: 15000 });
     await expect(play.locator("#playError")).toBeHidden();
+    await play.locator("#playSeek").press("End");
+    await play.locator("#playCta").click();
+    await expect(play.locator("#text")).toBeFocused();
+    await expect(play.locator("#text")).toHaveValue("");
+    await expect(play.locator("#btnShare")).toBeDisabled();
     await context.setOffline(false);
     expect(problems).toEqual([]);
   } finally {
