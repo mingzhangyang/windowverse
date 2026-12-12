@@ -23,7 +23,8 @@ test("U6 recipient: the message is named only after the city has shown it", asyn
   await page.goto(await shortPlayLink("Only after"));
   await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/);
   const title = page.locator("#playTitle");
-  await expect(title).toHaveText("Only after"); // still in the accessible tree
+  await expect(title).toHaveText("Only after");
+  await expect(title).toHaveAttribute("aria-hidden", "true");
   await expect(title).toHaveClass(/\bconcealed\b/);
   await expect(page).toHaveTitle(/^(一封来自城市的信 · 天际来信|A letter from the city · SkyLetter)$/);
   await expect(page.locator("#playCta")).toHaveClass(/\bquiet\b/);

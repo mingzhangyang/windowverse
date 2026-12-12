@@ -5,7 +5,7 @@
 ## 从写信到收信
 
 1. [应用入口](../src/main.ts) 连接编辑器和播放页。[编辑器状态](../src/app/editorState.ts) 负责草稿和表单值与 [ShowConfig](../src/engine/config/showConfig.ts) 的转换。
-2. [分享编解码器](../src/sharing/codec/codec.ts) 把演出配置编码到 URL 片段。[收信页](../src/app/playView.ts) 解码播放链接，处理首轮揭晓、跳过、回信和低动态偏好。兼容格式见[分享说明](SHARING.md)。
+2. [分享编解码器](../src/sharing/codec/codec.ts) 把演出配置编码到 URL 片段。[收信页](../src/app/playView.ts) 解码拆信和直接播放链接，处理静态阅读、首轮揭晓、跳过、回信和低动态偏好。兼容格式见[分享说明](SHARING.md)。
 3. [播放器](../src/app/player.ts) 驱动[引擎](../src/engine/engine.ts)，负责帧循环、尺寸和可见性。[声音](../src/app/sound.ts) 跟随演出时钟，默认静音。
 
 ## 从时间到画面

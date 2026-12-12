@@ -170,6 +170,7 @@ test.describe("English browser", () => {
     await zh.close();
     // ...the recipient's browser is English.
     await page.goto(playUrl);
+    await page.getByRole("button", { name: "Open silently" }).click();
     await expect(page.locator("#playChrome")).toBeVisible();
     await expect(page.locator("#playCta")).toHaveText("Write one back ✦");
     await expect(page.locator("#playFs")).toHaveText("Fullscreen");

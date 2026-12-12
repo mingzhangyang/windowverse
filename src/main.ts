@@ -609,7 +609,7 @@ function isCurrentShare(revision: number): boolean {
 }
 
 function setShareActionsReady(ready: boolean): void {
-  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame"]) {
+  for (const id of ["shareVariantLetter", "shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame"]) {
     ($(id) as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled = !ready;
   }
   if (ready && $("shareArtwork").hidden) ($("sharePoster") as HTMLButtonElement).disabled = true;
@@ -633,7 +633,6 @@ function captureShareArtwork(links: ShareLinks): void {
   $("shareLetterTitle").textContent = posterHeadline(links.config.scenes.map(s => s.text).join(""));
   void loadLetterFont($("shareLetterTitle").textContent ?? "");
   const preview = $("sharePreview") as HTMLAnchorElement;
-  preview.href = links.playUrl;
   preview.hidden = false;
   $("shareLetter").hidden = false;
   try {
@@ -656,7 +655,7 @@ function clearShareData(): void {
   shareLinks = null;
   clearShareArtwork();
   setShareActionsReady(false);
-  setShareVariant("play");
+  setShareVariant("letter");
   $("shareSnapshotNote").hidden = true;
   $("qrBlock").hidden = true;
   $("qrToggle").hidden = true;
@@ -667,11 +666,16 @@ function clearShareData(): void {
   qr.width = qr.height = 1;
   $("shareStatus").textContent = "";
 }
-let shareVariant: "play" | "edit" = "play";
+const shareVariants = {
+  letter: { id: "shareVariantLetter", hint: "shareLetterHint", url: "letterUrl" },
+  play: { id: "shareVariantPlay", hint: "sharePlayHint", url: "playUrl" },
+  edit: { id: "shareVariantEdit", hint: "shareEditHint", url: "editorUrl" },
+} as const;
+type ShareVariant = keyof typeof shareVariants;
+let shareVariant: ShareVariant = "letter";
 
 function currentShareUrl(): string {
-  if (!shareLinks) return "";
-  return shareVariant === "play" ? shareLinks.playUrl : shareLinks.editorUrl;
+  return shareLinks?.[shareVariants[shareVariant].url] ?? "";
 }
 
 // Copy feedback belongs to one variant and one copy attempt, not merely
@@ -686,15 +690,19 @@ function resetShareCopyFeedback(): number {
   return revision;
 }
 
-function setShareVariant(v: "play" | "edit"): void {
+function setShareVariant(v: ShareVariant): void {
   resetShareCopyFeedback();
   shareVariant = v;
-  $("shareVariantPlay").classList.toggle("active", v === "play");
-  $("shareVariantEdit").classList.toggle("active", v === "edit");
-  $("shareVariantPlay").setAttribute("aria-pressed", String(v === "play"));
-  $("shareVariantEdit").setAttribute("aria-pressed", String(v === "edit"));
+  for (const [key, { id }] of Object.entries(shareVariants)) {
+    $(id).classList.toggle("active", key === v);
+    $(id).setAttribute("aria-pressed", String(key === v));
+  }
   input("shareLinkText").value = currentShareUrl();
-  $("shareVariantHint").textContent = t(v === "play" ? "sharePlayHint" : "shareEditHint");
+  $("shareVariantHint").textContent = t(shareVariants[v].hint);
+  if (shareLinks) {
+    const preview = $("sharePreview") as HTMLAnchorElement;
+    preview.href = v === "play" ? shareLinks.playUrl : shareLinks.letterUrl;
+  }
 }
 
 async function openShareSheet(): Promise<void> {
@@ -734,12 +742,12 @@ async function openShareSheet(): Promise<void> {
   $("shareStatus").textContent = "";
   $("shareSnapshotNote").hidden = !shareLinks.snapshotOmitted;
   input("shareUrlFallback").hidden = true;
-  setShareVariant("play");
+  setShareVariant("letter");
   captureShareArtwork(shareLinks);
-  // QR for the play link (the recipient experience).
+  // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
-    const qr = encodeQr(shareLinks.playUrl);
+    const qr = encodeQr(shareLinks.letterUrl);
     // Fit whole CSS pixels per module (including the quiet zone) at DPR 1.
     // A 2x backing store also preserves sharp modules on high-DPR displays.
     const modules = qr.size + 8;
@@ -853,13 +861,13 @@ async function savePoster(): Promise<void> {
     await loadLetterFont(headline);
     if (!isCurrentShare(revision)) return;
     let qr = null;
-    try { qr = encodeQr(shareLinks.playUrl); } catch { /* oversized URL */ }
+    try { qr = encodeQr(shareLinks.letterUrl); } catch { /* oversized URL */ }
     drawPoster(ctx, {
       frame: artwork, width: size.width, height: size.height,
       text: headline,
       bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
       accent: shareConfig.textColor ?? theme.textColor, qr,
-      siteLabel: new URL(shareLinks.playUrl).host,
+      siteLabel: new URL(shareLinks.letterUrl).host,
     });
     const blob = await canvasToBlob(poster, "png");
     if (!isCurrentShare(revision)) return;
@@ -1139,6 +1147,7 @@ function wireControls(): void {
   $("shareSheet").addEventListener("click", (e) => {
     if (e.target === $("shareSheet")) closeShareSheet();
   });
+  $("shareVariantLetter").addEventListener("click", () => setShareVariant("letter"));
   $("shareVariantPlay").addEventListener("click", () => setShareVariant("play"));
   $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
   $("shareCopy").addEventListener("click", () => void copyShareLink());
@@ -1401,14 +1410,14 @@ async function init(): Promise<void> {
     await runBench(bench);
     return;
   }
-  // Recipient play links (#p=..., or legacy #c=...&play=1) boot the minimal play view and
+  // Recipient links (#p=... with or without &letter=1, or legacy #c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {
     window.addEventListener("hashchange", () => location.reload());
     // Only the recipient Player should own resize/visibility listeners.
     player.destroy();
-    await bootPlayView(bootRoute.encoded);
+    await bootPlayView(bootRoute.encoded, bootRoute.letter);
     return;
   }
   relocalizeEditor();

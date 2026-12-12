@@ -1,0 +1,61 @@
+#envelope {
+  grid-area: 1 / 1 / -1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden auto;
+  padding: 24px 0 calc(24px + env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse 80% 35% at 50% 44%, var(--stage-glow), transparent),
+    linear-gradient(var(--stage-sky), #1f2b44 48%, #080d19 56%);
+}
+#envelopeTitle {
+  margin: auto 0 clamp(16px, 6vh, 68px);
+  font: 500 clamp(21px, 3vw, 34px)/1.6 var(--letter-serif);
+  letter-spacing: .12em;
+  text-align: center;
+  outline: none;
+}
+#envelope svg {
+  flex: none;
+  width: max(100%, 860px);
+  height: clamp(148px, 19vw, 32vh);
+  color: var(--accent);
+  background: linear-gradient(transparent 70%, #080d19 88%);
+}
+.open-actions {
+  width: min(94%, 380px);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: clamp(10px, 4vh, 48px) 0 auto;
+}
+.open-actions button, #letterReader button { min-height: 46px; padding: 8px 16px; }
+#openSilent { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+#openSound { background: var(--accent-wash); color: var(--accent); border-color: var(--accent); }
+#openRead, #playRead { background: transparent; color: var(--muted); border: none; text-decoration: underline; text-underline-offset: 4px; }
+#openRead { flex-basis: 100%; }
+.letter-masthead { display: flex; align-items: center; justify-content: center; gap: 12px; }
+#playRead { pointer-events: auto; min-height: 44px; font-size: 13px; padding: 6px; }
+body.play-mode #loadingOverlay { pointer-events: none; }
+#letterReader {
+  width: min(90%, 32rem);
+  max-height: 85dvh;
+  padding: clamp(18px, 5vw, 40px);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sheet);
+  overflow-wrap: anywhere;
+}
+#letterReader::backdrop { background: #030713e6; }
+#readerHeading { margin: 0; color: var(--accent); font-size: 15px; }
+#readerTitle { font: 500 22px/1.6 var(--letter-serif); }
+#readerTitle:empty { display: none; }
+#readerText { white-space: pre-wrap; font: 500 20px/1.9 var(--letter-serif); }
+@media (max-height: 500px) {
+  #envelope { padding-block: 8px; }
+  #envelopeTitle, .open-actions { margin-block: auto; }
+  .open-actions { width: 100%; }
+  #openRead { flex-basis: auto; }
+}

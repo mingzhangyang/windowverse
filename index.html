@@ -136,7 +136,7 @@ body.play-mode #btnExitImmersive{display:none}
 .sheetCard{overflow-y:auto;border:1px solid var(--line-soft)}
 .sheetHead{display:flex;align-items:center;justify-content:space-between}
 #shareClose{min-width:44px;min-height:44px}
-.segRow{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:14px 0 10px}
+.segRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:14px 0 10px}
 .segRow .seg{padding:9px 2px}
 .segRow .seg.active{border-color:var(--accent);color:var(--accent)}
 #shareLinkText{margin-bottom:8px}
@@ -614,9 +614,47 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
     <!-- U4: recipient artwork and chrome occupy separate grid rows.
          U9: on phones and in fullscreen the stage fills the screen
          (body.play-bleed); header and controls float over sky and water. -->
+    <section id="envelope" hidden aria-labelledby="envelopeTitle">
+      <h1 id="envelopeTitle" tabindex="-1">有一封信寄给你</h1>
+      <svg viewBox="0 0 1200 230" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="windowGlow">
+            <stop stop-color="currentColor" stop-opacity=".55"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+          </radialGradient>
+          <pattern id="unlit" width="12" height="15" patternUnits="userSpaceOnUse">
+            <rect x="3" y="3" width="6" height="8" fill="#020612" opacity=".5"/>
+          </pattern>
+        </defs>
+        <path fill="#273248" d="M0 200V120h82V90h48v62h57V72h55v60h80V84h50v49h40V44h19V28h6v16h18v102h72V92h56v36h83V73h28v-9h14v9h25v58h50V49h21V19h3v30h16v103h68V98h55v49h80V77h70v61h54v62Z"/>
+        <path fill="#131d30" d="M0 200V60h61v93h57v-46h40v67h100V85h29V66h18v19h26v82h67v-58h65v46h42V68h46v66h82v-22h55v47h58V94h70v50h87V64h49v109h89v-50h76v77Z"/>
+        <path fill="#192136" d="M558 200V39h14V26h35v13h35v161Z"/>
+        <path fill="url(#unlit)" d="M558 45h84v155h-84Z"/>
+        <circle cx="594" cy="82" r="37" fill="url(#windowGlow)"/>
+        <rect x="591" y="78" width="6" height="8" fill="#fff4cf"/>
+        <path fill="#080d19" d="M0 230V162h128v-29h80v32h150v-38h34v42h75v-35h90v47h62v-28h39v-25h49v46h145V98h40v60h86v-27h70v40h152v59Z"/>
+        <path stroke="currentColor" opacity=".4" d="M581 203h26m-20 5h14m-19 6h15m3 0h4m-14 8h11"/>
+      </svg>
+      <div class="open-actions">
+        <button id="openSilent">静音开启</button>
+        <button id="openSound">有声开启</button>
+        <button id="openRead" aria-haspopup="dialog">直接阅读</button>
+      </div>
+    </section>
+    <dialog id="letterReader" aria-labelledby="readerHeading">
+      <h2 id="readerHeading" tabindex="-1" autofocus>信件正文</h2>
+      <p id="readerTitle" dir="auto"></p>
+      <p id="readerText" dir="auto"></p>
+      <form method="dialog"><button>关闭正文</button></form>
+    </dialog>
     <header id="playLetterHeader" hidden>
-      <h1 id="playBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
-      <p class="letter-kicker">一封来自城市的信</p>
+      <div class="letter-masthead">
+        <div>
+          <h1 id="playBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
+          <p class="letter-kicker">一封来自城市的信</p>
+        </div>
+        <button id="playRead" aria-haspopup="dialog">直接阅读</button>
+      </div>
       <p id="playTitle" dir="auto"></p>
     </header>
     <div id="playStageSlot" hidden>
@@ -639,6 +677,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
     <div id="playError" hidden>
       <div class="playErrorCard">
         <h1 class="playErrorBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
+        <button id="errorRead" aria-haspopup="dialog" hidden>直接阅读</button>
         <p id="playErrorMsg" role="alert"></p>
         <button id="playErrorBtn">打开编辑器，点亮一座城</button>
       </div>
@@ -816,7 +855,8 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
     <section class="shareSection" aria-labelledby="sendHeading">
       <h3 id="sendHeading">寄给对方</h3>
       <div class="segRow" role="group" aria-label="链接类型">
-        <button id="shareVariantPlay" class="seg active" aria-pressed="true">播放链接</button>
+        <button id="shareVariantLetter" class="seg active" aria-pressed="true">拆信链接</button>
+        <button id="shareVariantPlay" class="seg" aria-pressed="false">直接播放</button>
         <button id="shareVariantEdit" class="seg" aria-pressed="false">编辑链接</button>
       </div>
       <p id="shareVariantHint" class="share-help"></p>
@@ -833,7 +873,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
       <button id="qrToggle" type="button" aria-expanded="false" aria-controls="qrBlock" hidden>显示二维码</button>
       <div id="qrBlock" hidden>
         <canvas id="shareQr" width="196" height="196" aria-hidden="true"></canvas>
-        <div class="qr-copy"><p class="qr-heading">扫码收信</p><p class="qrCaption">扫码在手机上看播放页</p></div>
+        <div class="qr-copy"><p class="qr-heading">扫码收信</p><p class="qrCaption">扫码在手机上拆信</p></div>
         <p class="shareNote qr-size-note">屏幕太窄，无法完整显示二维码，请复制链接分享。</p>
       </div>
       <p id="qrUnavailable" class="shareNote" hidden>链接过长，二维码不可用，请复制链接分享</p>

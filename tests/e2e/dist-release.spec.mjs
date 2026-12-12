@@ -119,6 +119,7 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     }
     const play = await context.newPage();
     await play.goto(playUrl.replace(/^https?:\/\/[^/]+/, origin));
+    await play.locator("#openSilent").click();
     await expect(play.locator("#playChrome")).toBeVisible();
     await expect(play.locator("#playError")).toBeHidden();
     await context.setOffline(false);

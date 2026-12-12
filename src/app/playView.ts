@@ -1,5 +1,6 @@
 // U4: a recipient letter. The canvas occupies a measured stage slot,
 // while the header and transport sit outside the picture.
+import "./envelope.css";
 import { Player } from "./player";
 import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./editorState";
 import { decodeShowConfig } from "../sharing/codec/codec";
@@ -18,7 +19,7 @@ export const FULL_BLEED_QUERY = "(max-width: 760px), (max-height: 500px), (point
 const $ = (id: string) => document.getElementById(id)!;
 export interface PlayViewHandle { destroy(): void }
 
-export async function bootPlayView(encoded: string | null): Promise<PlayViewHandle> {
+export async function bootPlayView(encoded: string | null, letter = false): Promise<PlayViewHandle> {
   document.body.classList.add("play-mode");
   document.title = t("brand");
   const canvas = $("stage") as HTMLCanvasElement;
@@ -43,6 +44,8 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     if (revealed) return;
     revealed = true;
     document.title = t("showTitle", { title: cfg.title });
+    title.removeAttribute("aria-hidden");
+    canvas.setAttribute("aria-label", t("stageLabel", { text: body }));
     title.classList.remove("concealed");
     cta.classList.remove("quiet");
     cta.classList.add("revealed");
@@ -67,14 +70,51 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   }
 
   document.title = t("showTitle", { title: t("posterKicker") });
+  applyChromeTheme(cfg.theme);
+  const body = cfg.scenes.map(s => s.text).join("");
+  const reader = $("letterReader") as HTMLDialogElement;
+  let readingDuringLoad = false;
+  const read = (): void => {
+    if (!ready && !header.hidden) readingDuringLoad = true;
+    if (ready) player.pause();
+    $("readerTitle").textContent = cfg.title === body ? "" : cfg.title;
+    $("readerText").textContent = body;
+    reader.showModal();
+  };
+  reader.addEventListener("close", () => {
+    $("readerTitle").textContent = $("readerText").textContent = "";
+  });
+  for (const id of ["openRead", "playRead", "errorRead"]) $(id).addEventListener("click", read);
+  $("errorRead").hidden = false;
+
+  const sound = LetterSound.supported
+    ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
+    : null;
+  sound?.setTheme(cfg.theme);
+  if (!sound) soundBtn.hidden = $("openSound").hidden = true;
+  if (letter) {
+    // Do not request message-specific font slices or mount the stage until
+    // the recipient chooses playback. Reading alone needs neither.
+    $("loadingOverlay").classList.add("hidden");
+    $("envelope").hidden = false;
+    $("envelopeTitle").focus();
+    await new Promise<void>(resolve => {
+      $("openSilent").onclick = () => resolve();
+      $("openSound").onclick = () => {
+        try { sound?.enable(); } catch { soundBtn.hidden = true; }
+        resolve();
+      };
+    });
+    $("openSilent").onclick = $("openSound").onclick = null;
+    $("envelope").hidden = true;
+  }
   cta.href = `#c=${encoded}`;
   title.textContent = cfg.title;
-  applyChromeTheme(cfg.theme);
+  title.setAttribute("aria-hidden", "true");
   // U10: fetch only the serif slices the title uses, while the city plays.
   void loadLetterFont(cfg.title);
   title.classList.add("concealed");
   cta.classList.add("quiet");
-  canvas.setAttribute("aria-label", t("stageLabel", { text: cfg.scenes.map(s => s.text).join("") }));
   slot.prepend(canvas);
   header.hidden = chrome.hidden = slot.hidden = false;
   toggleBtn.disabled = replayBtn.disabled = fullscreenBtn.disabled = soundBtn.disabled = true;
@@ -190,12 +230,6 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   };
   const replay = (): void => { if (ready) player.replay(); };
   const skip = (): void => { if (ready) player.skipOpening(); };
-  // U10: the recipient hears nothing until they ask for sound.
-  const sound = LetterSound.supported
-    ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
-    : null;
-  sound?.setTheme(cfg.theme);
-  if (!sound) soundBtn.hidden = true;
   const toggleSound = (): void => { if (ready) sound?.toggle(); };
   const fullscreen = (): void => {
     if (!ready) return;
@@ -255,10 +289,12 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     applyLayout();
     toggleBtn.disabled = replayBtn.disabled = soundBtn.disabled = false;
     fullscreenBtn.disabled = typeof stageWrap.requestFullscreen !== "function";
-    if (!(motion.matches || cfg.playback.lowMotion)) player.play();
-    // Without autoplay the city waits for a tap; name the letter at once.
-    else reveal();
+    // Reading during font loading is also a pause request. Direct links
+    // retain the old reduced-motion startup policy.
+    if (!letter && (motion.matches || cfg.playback.lowMotion)) reveal();
+    else if (!readingDuringLoad) player.play();
     player.emitStatus();
+    if (letter && !readingDuringLoad) toggleBtn.focus({ preventScroll: true });
   } catch (e) {
     console.warn("SkyLetter: recipient render failed:", e);
     destroy();

@@ -80,6 +80,15 @@ describe("share route parsing (M5 §11)", () => {
     expect(parseShareRoute("#play=1")).toEqual({ encoded: null, play: true, legacy: false });
   });
 
+  it("keeps the original play payload and accepts the letter flag in either order", () => {
+    const urls = shareUrls(ORIGIN, "/", "b.AAA");
+    expect(urls.letterUrl).toBe(`${urls.playUrl}&letter=1`);
+    for (const hash of [new URL(urls.letterUrl).hash, "#letter=1&p=b.AAA"]) {
+      expect(parseShareRoute(hash)).toEqual({ encoded: "b.AAA", play: true, letter: true, legacy: false });
+    }
+    expect(parseShareRoute("#p=&letter=1")).toMatchObject({ encoded: null, play: true, letter: true });
+  });
+
   it("shareUrls builds the short #p= play variant", () => {
     const u = shareUrls(ORIGIN, "/", "z.abc");
     expect(u.editorUrl).toBe(`${ORIGIN}/#c=z.abc`);
@@ -97,7 +106,16 @@ describe("buildShareLinks length guard (M5 §11)", () => {
     expect(links.config.glyphSnapshots).toHaveLength(5);
   });
 
-  it("omits snapshots (visibly) when the play URL would exceed the limit", async () => {
+  it("counts the opening flag against the snapshot budget", async () => {
+    const cfg = createDefaultShowConfig();
+    const links = await buildShareLinks(cfg, ORIGIN, "/", embedded);
+    const padding = "a".repeat(SHARE_URL_LIMIT - links.playUrl.length);
+    const tight = await buildShareLinks(cfg, ORIGIN, "/" + padding, embedded);
+    expect(tight.snapshotOmitted).toBe(true);
+    expect(tight.letterUrl.length).toBeLessThanOrEqual(SHARE_URL_LIMIT);
+  });
+
+  it("omits snapshots (visibly) when the letter URL would exceed the limit", async () => {
     // high-entropy rasterizer: gzip cannot shrink pseudo-random matrices,
     // so a long text's snapshots cannot fit — the guard must trip anywhere
     const noisy = {
