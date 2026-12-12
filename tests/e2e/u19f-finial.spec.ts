@@ -13,12 +13,13 @@ test("display finial ends at its mast base, below the beacon", async ({ page }) 
 precision highp float;
 uniform vec2 uTower;
 out vec2 vPx, vScr;
-flat out vec4 vRect, vA, vB, vC, vD, vE;
+flat out vec4 vRect, vA, vB, vC, vD, vE, vShoulders;
 void main(){
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
   gl_Position = vec4(p, 0.0, 1.0);
   vPx = vec2(p.x + 1.0, 1.0 - p.y) * 64.0;
   vScr = vPx;
+  vShoulders = vec4(0.0);
   vRect = vec4(0.0, 0.0, 128.0, 128.0);
   vA = vec4(20.5, 80.5, 80.0, 40.0);
   vB = vec4(7.0, uTower.x, 0.0, uTower.y);

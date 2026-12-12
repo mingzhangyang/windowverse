@@ -37,6 +37,7 @@ import {
   weatherParticlesAt, weatherWaveForce, type WeatherField,
 } from "../weather";
 import type { CanvasLike } from "../canvasFactory";
+import { sculptSkyline } from "./glSkyline";
 import { Facade, planFacades, reflectionSources } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
@@ -45,7 +46,7 @@ import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
 const STRIDE = 24; // floats per instance: aRect + aA..aE
-const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE"] as const;
+const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE", "aShoulders"] as const;
 /** The GPU path renders at most a 4K frame and scales up beyond it (a 5K
  *  stage or a ×2 export of one): float targets at 16 MP would need ~0.5 GB. */
 export const GL_MAX_PIXELS = 3840 * 2160;
@@ -278,7 +279,7 @@ export function createGlScene(): GlScene | null {
 // ======================================================================
 interface Target { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number; depth?: WebGLRenderbuffer | undefined }
 interface Batch {
-  vao: WebGLVertexArrayObject; buf: WebGLBuffer; data: Float32Array; count: number; cap: number;
+  vao: WebGLVertexArrayObject; buf: WebGLBuffer; data: Float32Array; count: number; cap: number; stride: number;
   /** windows: aA (light colour × energy) in its own buffer, the only data
    *  that changes per frame */
   dyn?: { buf: WebGLBuffer; data: Float32Array } | undefined;
@@ -303,6 +304,7 @@ export interface GlForeground {
 }
 
 export interface GlFrameInput {
+  clearTopRows?: ReadonlyMap<string, number>;
   city: City;
   frame: FrameResult;
   theme: Theme;
@@ -330,6 +332,7 @@ export interface GlSceneStats { windows: number; buildings: number; lights: numb
 export class GlScene {
   private readonly gl: WebGL2RenderingContext;
   private targets = new Map<string, Target>();
+  private clearTopRows?: ReadonlyMap<string, number>;
   private city: City | null = null;
   private key = "";
   private geom: SceneGeom | null = null;
@@ -461,21 +464,21 @@ export class GlScene {
     gl.bindTexture(gl.TEXTURE_2D, t && "fbo" in (t as Target) ? (t as Target).tex : (t as WebGLTexture | null));
   }
 
-  private batch(cap: number, dynA = false): Batch {
+  private batch(cap: number, dynA = false, stride = STRIDE): Batch {
     const gl = this.gl;
     cap = Math.max(1, cap);
     const vao = gl.createVertexArray()!;
     const buf = gl.createBuffer()!;
-    const data = new Float32Array(cap * STRIDE);
+    const data = new Float32Array(cap * stride);
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ctx.quad);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < stride / 4; i++) {
       gl.enableVertexAttribArray(1 + i);
-      gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRIDE * 4, i * 16);
+      gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, stride * 4, i * 16);
       gl.vertexAttribDivisor(1 + i, 1);
     }
     let dyn: Batch["dyn"];
@@ -488,7 +491,7 @@ export class GlScene {
       dyn = { buf: dbuf, data: ddata };
     }
     gl.bindVertexArray(null);
-    return { vao, buf, data, count: 0, cap, dyn };
+    return { vao, buf, data, count: 0, cap, stride, dyn };
   }
   /** A batch that holds at least n instances (grown, never shrunk). */
   private ensure(b: Batch | null, n: number): Batch {
@@ -506,7 +509,7 @@ export class GlScene {
     if (!b.count) return;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.data, 0, b.count * STRIDE);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.data, 0, b.count * b.stride);
   }
   private uploadDyn(b: Batch): void {
     if (!b.count || !b.dyn) return;
@@ -536,6 +539,7 @@ export class GlScene {
   // ------------------------------------------------------------ scene setup
   private setScene(city: City, theme: Theme, W: number, H: number): void {
     const geom = computeSceneGeometry(city, W, H, theme);
+    const shapes = sculptSkyline(city, theme.id, geom, this.clearTopRows);
     this.geom = geom;
     this.theme = theme;
     this.look = lookFor(theme);
@@ -556,7 +560,7 @@ export class GlScene {
     this.lighthouses = [];
     this.displayRects = [];
     this.freeBatch(this.buildings);
-    const bld = this.buildings = this.batch(n);
+    const bld = this.buildings = this.batch(n, false, STRIDE + 4);
     bld.count = n;
     order.forEach((b, i) => {
       const r = geom.buildingRects.get(b.id)!;
@@ -571,12 +575,15 @@ export class GlScene {
       if (b.harborRoof?.kind === "lighthouse") this.lighthouses.push({ x: r.x + r.w * 0.5, y: r.top - R * 0.865, w: r.w });
       const antenna = masts && b.antennaHeight > 0 ? b.antennaHeight * geom.scaleY : 0;
       const top = r.top - roofExt - antenna - 6;
-      const d = bld.data, o = i * STRIDE;
+      const d = bld.data, o = i * bld.stride;
+      const shoulders = shapes.get(b.id);
+      if (shoulders) d.set(shoulders, o + STRIDE);
       const wt = hexLinear(tone.top), wb = hexLinear(tone.bottom);
       d.set([r.x - 2 - r.w * 0.25, top, r.w * 1.5 + sideW + 4, horizon + 1 - top], o);
       d.set([r.x, r.top, r.w, r.h], o + 4);                                         // aA face
       d.set([roofKind, antenna, (i * 7.31 + city.seed * 0.001) % 97, facades.get(b.id)!], o + 8); // aB
-      d.set([wt[0], wt[1], wt[2], b.floors], o + 12);                               // aC
+      const floors = Math.round(b.floors * r.h / (b.height * geom.scaleY));
+      d.set([wt[0], wt[1], wt[2], floors], o + 12);                                 // aC
       d.set([wb[0], wb[1], wb[2], zOf.get(b.id)!], o + 16);                          // aD (z)
       d.set([sideW, geom.haze.get(b.id) ?? 0, MATERIAL[mat] ?? 1, R], o + 20);       // aE
     });
@@ -1041,7 +1048,8 @@ export class GlScene {
     const { city, frame, theme, quality } = f;
     const timeMs = f.timeMs;
     const key = `${theme.id}|${W}x${H}`;
-    if (key !== this.key || city !== this.city) {
+    if (key !== this.key || city !== this.city || f.clearTopRows !== this.clearTopRows) {
+      this.clearTopRows = f.clearTopRows;
       this.setScene(city, theme, W, H);
       this.key = key;
       this.city = city;
@@ -1298,10 +1306,10 @@ export class GlScene {
     // rebinding: re-point them at the first instance
     if (first) {
       gl.bindBuffer(gl.ARRAY_BUFFER, b.buf);
-      for (let i = 0; i < 6; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRIDE * 4, first * STRIDE * 4 + i * 16);
+      for (let i = 0; i < b.stride / 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, b.stride * 4, first * b.stride * 4 + i * 16);
     }
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-    if (first) for (let i = 0; i < 6; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, STRIDE * 4, i * 16);
+    if (first) for (let i = 0; i < b.stride / 4; i++) gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, b.stride * 4, i * 16);
     gl.bindVertexArray(null);
   }
 

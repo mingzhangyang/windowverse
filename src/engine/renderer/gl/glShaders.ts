@@ -75,6 +75,8 @@ in vec4 aB;
 in vec4 aC;
 in vec4 aD;
 in vec4 aE;
+in vec4 aShoulders;
+flat out vec4 vShoulders;
 uniform vec2 uRes;
 uniform vec3 uLayer;   // s, tx, ty
 uniform vec2 uAnchor;
@@ -87,7 +89,7 @@ void main(){
   vec2 pad = ${padded ? "vec2(1.0 / max(uLayer.x, 1e-3))" : "vec2(0.0)"};
   vec2 p = aRect.xy - pad + aCorner * (aRect.zw + 2.0 * pad);
   vec2 q = uAnchor + (p - uAnchor) * uLayer.x + uLayer.yz;
-  vPx = p; vScr = q; vRect = aRect; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE;
+  vPx = p; vScr = q; vRect = aRect; vA = aA; vB = aB; vC = aC; vD = aD; vE = aE; vShoulders = aShoulders;
   gl_Position = vec4(q.x / uRes.x * 2.0 - 1.0, 1.0 - q.y / uRes.y * 2.0, aD.w, 1.0);
 }
 `;
@@ -243,6 +245,7 @@ in vec2 vPx;
 in vec2 vScr;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
+flat in vec4 vShoulders; // left/right inset per tier and two shoulder heights
 uniform sampler2D uIrr;      // blurred emission: light falling on walls
 uniform int uMode;           // 0 shade, 1 depth/black only
 uniform float uAmbient, uSpill, uFog, uCrownEnergy;
@@ -442,6 +445,14 @@ void main(){
   vec2 p = vPx;
   gPx = max(fwidth(vPx.x), 1e-3);
   float x0 = vA.x, top = vA.y, w = vA.z, h = vA.w, x1 = x0 + w;
+  // Use the same outline for depth, side walls, crown and colour.
+  // A first break exactly at the roof denotes a continuous chamfer.
+  bool chamfer = vShoulders.z == top && vShoulders.w > top;
+  float tiers = chamfer ? clamp((vShoulders.w - p.y) / (vShoulders.w - top), 0.0, 1.0)
+      : step(max(top, p.y), vShoulders.z) + step(max(top, p.y), vShoulders.w);
+  x0 += tiers * vShoulders.x;
+  x1 -= tiers * vShoulders.y;
+  w = x1 - x0;
   float sideW = vE.x, haze = vE.y, mat = vE.z, kind = vB.x, seed = vB.z, facade = vB.w;
   float display = facade == 1.0 ? 1.0 : 0.0;
   vec3 wallTop = vC.rgb, wallBot = vD.rgb;
@@ -494,6 +505,16 @@ void main(){
       float width = min(0.035 * w, 0.22 * h / floors);
       float rib = cover(dx, 0.0, width);
       col += rib * uCrown * uCrownEnergy * (0.06 + 0.46 * exp(-fy * 6.0) + street);
+    }
+    // A recessed band of light under the exposed terrace parapets.
+    if (chamfer && tiers > 0.0) {
+      float edgeX = min(p.x - x0, x1 - p.x);
+      col += uCrown * uCrownEnergy * 0.28 * cover(edgeX, 0.0, max(0.8, lip));
+    } else if (!chamfer && vShoulders.w > top) {
+      float ledge = p.y - vShoulders.w;
+      if (p.y < vShoulders.w && vShoulders.z > top) ledge = p.y - vShoulders.z;
+      float wing = max(cover(p.x, x0, x0 + vShoulders.x), cover(p.x, x1 - vShoulders.y, x1));
+      col += wing * uCrown * uCrownEnergy * 0.55 * cover(ledge, 0.0, max(0.8, lip));
     }
     // the foot of the tower sits in its own shadow (ambient occlusion)
     col *= 0.75 + 0.25 * smoothstep(0.0, uRes.y * 0.02, uHorizon - p.y);
