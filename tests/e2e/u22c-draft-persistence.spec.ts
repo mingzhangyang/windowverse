@@ -93,3 +93,50 @@ for (const mode of ["blocked", "quota"] as const) {
     await expect(text).toHaveValue("");
   });
 }
+
+// A source entry may keep its last fallback even after a successful save:
+// visiting another letter cuts off the forward entry with the clear marker.
+test("storage recovery and truncated forward history keep the latest saved reply", async ({ page }) => {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && localStorage.getItem("test-letter-quota") === "full") {
+        throw new DOMException("full", "QuotaExceededError");
+      }
+      return set.call(this, key, value);
+    };
+  });
+  const url = await sourceLetter(page);
+  await page.evaluate(() => localStorage.setItem("test-letter-quota", "full"));
+  const text = page.locator("#text");
+  await openDraft(page, "reply");
+  await text.fill("old history backup");
+  await page.locator("#backToLetter").click();
+  await openDraft(page, "reply");
+  await expect(text).toHaveValue("old history backup");
+  await page.evaluate(() => localStorage.removeItem("test-letter-quota"));
+  await text.fill("newest stored reply");
+  await page.locator("#backToLetter").click();
+  await expect(page).toHaveURL(url);
+  await expect(page.locator("#openRead")).toBeVisible();
+  expect(await page.evaluate(() => !!history.state?.letterFallbacks?.reply)).toBe(true);
+
+  const other = { ...createDefaultShowConfig(), title: "Another letter", scenes: [{ text: "Another letter" }] };
+  const otherHash = "#p=" + await encodeShowConfig(other) + "&letter=1";
+  await Promise.all([
+    page.waitForEvent("domcontentloaded"),
+    page.evaluate(hash => { location.hash = hash; }, otherHash),
+  ]);
+  await expect(page).toHaveURL(new URL(otherHash, url).href);
+  await page.locator("#openRead").click();
+  await expect(page.locator("#readerText")).toHaveText("Another letter");
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+  await openDraft(page, "reply");
+  await expect(text).toHaveValue("newest stored reply");
+  await page.reload();
+  await expect(text).toHaveValue("newest stored reply");
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareCopy")).toBeEnabled();
+  expect((await decodeLink(await page.locator("#shareLinkText").inputValue())).scenes.map(s => s.text).join("")).toBe("newest stored reply");
+});

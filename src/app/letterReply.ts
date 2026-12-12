@@ -2,7 +2,7 @@
 // public scenery fields only, including when the source has unknown extras.
 import { isLayoutMode } from "../engine/city/city";
 import type { ShowConfig } from "../engine/config/showConfig";
-import { isAspectId, starterShowConfig, type EditorState } from "./editorState";
+import { isAspectId, starterShowConfig } from "./editorState";
 import { letterNavigation, type LetterDraft } from "./letterDraft";
 import { t } from "./i18n";
 
@@ -27,7 +27,7 @@ export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig): 
   // gets a separate slot, even if the two letters have identical text.
   const sourceState = history.state ?? {};
   const slots: Partial<Record<LetterDraft["kind"], string>> = { ...sourceState.letterSlots };
-  const fallbacks: Partial<Record<LetterDraft["kind"], EditorState>> = { ...sourceState.letterFallbacks };
+  const fallbacks: Partial<Record<LetterDraft["kind"], LetterDraft["fallback"]>> = { ...sourceState.letterFallbacks };
   // Before pushState removes the forward entry, retain its most recent
   // fallback in the source entry, even when opening the other draft kind.
   const nav = letterNavigation();
