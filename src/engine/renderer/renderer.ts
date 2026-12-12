@@ -587,6 +587,7 @@ export class CanvasRenderer {
         foreground: {
           key: fg.key, canvas: fg.canvas, x0: fg.x0, y0: fg.y0,
           layer: fgLayer, ax: W / 2, ay: geom.compact ? H : geom.horizon,
+          shoreTop: fg.plan.shoreTop,
           lamps: fg.plan.lamps.map((l) => ({ x: l.x + l.arm * H * 0.012, y: l.top + H * 0.006 })),
           lampRgb: art.distantLightRgb, shoreLight: art.shoreLight,
         },
@@ -2016,9 +2017,9 @@ export class CanvasRenderer {
     // light pools on the coping under each lamp
     for (const l of plan.lamps) {
       const hx = l.x + l.arm * H * 0.012;
-      const r = H * 0.05;
+      const r = H * (backend === "webgl2" ? 0.127 : 0.05);
       const pool = c.createRadialGradient(hx, shoreTop, 0, hx, shoreTop, r);
-      pool.addColorStop(0, `rgba(${lampRgb},${(art.shoreLight * 0.3).toFixed(3)})`);
+      pool.addColorStop(0, `rgba(${lampRgb},${(art.shoreLight * (backend === "webgl2" ? 0.65 : 0.3)).toFixed(3)})`);
       pool.addColorStop(1, `rgba(${lampRgb},0)`);
       c.fillStyle = pool;
       c.fillRect(hx - r, shoreTop, r * 2, cap + H * 0.004);

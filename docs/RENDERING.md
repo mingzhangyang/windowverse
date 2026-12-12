@@ -542,3 +542,25 @@ Fixed-camera WebGL2 measurements in Chromium with SwiftShader at 1280×720 and 4
 | Harbor Lights | 0.322 | 0.408 | 70.67% | 97.77% |
 
 The existing gates of mean above 0.28 and coverage at least 80% apply to all three themes. The coverage floor separates the two sets of frames even though both clear the mean threshold.
+
+## Street architecture (U20a)
+
+WebGL2 assigns secondary buildings in street order with `planFacades`. A separate seeded sequence picks a different treatment from the adjacent building. Winter mixes stone and balconies, Harbor mixes stone and glass, Neon mixes glass and balconies, and Midnight Gold and Moonlit City use all three. Display towers, lighthouses, plots narrower than four columns and Minimal Noir retain their previous treatment. Canvas 2D and the two painted themes keep their existing painters.
+
+The existing instance buffers carry the building role, normalised pane location, floor counted from the street and a per-building variation. Stone piers catch the crown and street lights. Glass towers reflect a diagonal strip of sky and tint office lighting cooler. Apartments use warmer rooms and staggered balcony rails. The small details fade with projected pane size, and entrance lighting follows each building's variation. Some secondary Midnight Gold roofs use a glazed lounge or an offset terrace within the decorative roof envelope. Geometry for the letter, the timing of occupancy changes and firework clearance stay fixed.
+
+## Riverfront life (U20b)
+
+The WebGL2 street runs on the decorative clock. Seeking to a given timestamp restores the same stride, signal and bus position. Reduced motion freezes all three at time zero. Minimal Noir keeps its quiet waterfront.
+
+* Some secondary stone and apartment buildings have a two-floor shopfront with a striped awning, recessed door and warm display cases. The detailing fades with projected pane size.
+* The bus and its dedicated signal share a cycle. The bus brakes over 1.5 seconds, waits from 3 to 5.6 seconds and accelerates on green. It wraps beyond the frame. The through lanes retain their previous timing. Drawing this bank before water lets the lamps and vehicle appear in the reflection.
+* The nearer pair and lone walker use the quay height and foreground camera. Steps follow distance travelled. Lamp pools on the stone remain part of the cached foreground. Both banks use instanced boxes and round-ended strokes with one screen pixel of edge coverage. Narrow stages limit the scale by width.
+
+## Atmospheric light and the boat wake (U20c)
+
+The sky pass integrates the expected lit area of distant buildings in eight strips, weighted by the room occupancy of each skyline tier. The glow spreads up into the clouds and follows the far city's activity. Minimal Noir keeps its original sky. On moonlit nights, a second, faster cloud layer scatters light at its edges and attenuates the moon through its denser strands.
+
+Dark windows sample a horizontally reversed patch of the adjacent tower from the quarter-resolution emission buffer before blur. Glass receives a stronger reflection than stone or balconies. Source coordinates follow the display camera. Message towers are excluded on both sides. The lowest quality level uses the cleared illumination buffer because it skips the emission pass.
+
+The water pass projects the same boat pose used for cabin and navigation lights. A tapered pair of wave fronts perturbs the sampling direction of the city reflection and catches broken highlights. Wake and hull follow the crossing clock, including seeks, pauses and reduced motion. All four effects reuse the WebGL2 passes. Vite loads the shader sources alongside the lazy backend, and the offline build precaches both.
