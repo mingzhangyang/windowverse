@@ -1,6 +1,6 @@
 # U13c-4 · Neon Future — asymmetric architecture
 
-**Draft candidate.** Started from main 42a2294 after #31 merged, no open PR. [#31 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47699110672) passed; [main push CI](https://github.com/mingzhangyang/windowverse/actions/runs/47699960840) was in progress at kickoff. See [Neon Future concept](../assets/art-of-light/u13-neon-future.svg).
+**Draft candidate.** Started from main 42a2294 after #31 merged, no open PR. [#31 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47699110672) passed; [main push CI](https://github.com/mingzhangyang/windowverse/actions/runs/47699960840) was in progress at kickoff. See [Neon Future concept](../../assets/art-of-light/u13-neon-future.svg).
 
 ## Architecture direction
 

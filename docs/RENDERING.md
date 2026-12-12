@@ -19,7 +19,7 @@ Each lit text window is drawn as three parts: a **pre-rendered glow sprite** (pe
 
 Facade clarity: the lit pane's halo uses its own sprite (`makePaneHaloSprite`) with the same reach but a tighter radial profile — 0.5 alpha at 14% radius, 0.17 at 30%, a 0.05 tail at 60% — instead of the shared glow sprite's 0.38 at 30%, which filled the gaps between neighbouring panes and melted strokes together. Wall spill (`ART_DIRECTION.wallSpill`) dropped ~40% per theme so the wall around a letter no longer turns into a warm grey haze, and every theme's `water.reflectionAlpha` dropped ~15% (ordering unchanged; harbor keeps the richest water), so the mirrored message no longer competes with the facade.
 
-U16b: [local optical refinement](milestones/U16B-OPTICAL-REFINEMENT.md) keeps this U8 base halo, then softly compresses excess diameter toward 2.1 projected cell pitches independently on each axis, only for bright panes (smooth from zero at brightness .7 to 25% of excess at 1). The body/core, wall spill, broad bloom and reflected halo remain independent and unchanged.
+U16b: [local optical refinement](archive/milestones/U16B-OPTICAL-REFINEMENT.md) keeps this U8 base halo, then softly compresses excess diameter toward 2.1 projected cell pitches independently on each axis, only for bright panes (smooth from zero at brightness .7 to 25% of excess at 1). The body/core, wall spill, broad bloom and reflected halo remain independent and unchanged.
 
 ## Reflection (§8.5)
 Two passes over one `FrameResult`, so the reflection can never drift from the facade:
@@ -53,7 +53,7 @@ EMA of frame render time with streak hysteresis:
 `fitCanvasSize()`: DPR capped at `STAGE_DPR_CAP` = 3 and total pixels capped at `MAX_CANVAS_PIXELS` = 14,745,600 (a 5K panel, 5120×2880). A 3× phone draws at its native density and a 2× desktop or 4K stage is not resampled by the browser. History: DPR 2 and 2,073,600 px at M1, 4,147,200 px after the facade-clarity pass, then U18c raised both because the art takes priority over frame cost. `CANVAS_AREA_LIMIT` = 16,000,000 is a hard limit on any single canvas (iOS Safari refuses canvases above ~16.7 MP): the stage, the supersampled structure cache and a ×2 frame export all stay below it. `QualityScaler` sheds per-frame effects but never resizes the backing store, so on slow hardware the fill cost of a large store remains.
 
 ## Perf budgets
-Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in [milestones/M3-PR-NOTES.md](milestones/M3-PR-NOTES.md), including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
+Desktop 60 fps / mobile 30 fps targets (spec §14); initial JS ≤ 150 KiB gzip (M3 build: 24.90 KiB). Measured frame costs are in [archive/milestones/M3-PR-NOTES.md](archive/milestones/M3-PR-NOTES.md), including the worst case (harbor-lights + heavy rain + full bloom, full `renderAt` on the headless software rasterizer). Known hot spot: `computeFrame` evaluates ambient state for every window per frame; an ambient index is future work if profiling demands it.
 
 ## Headless verification
 `node scripts/render-frame.mjs [seed]` (M1/M2 frames) and `node scripts/render-m3.mjs [seed]` (M3: one hold frame per theme + winter snowfall + neon heavy rain) bundle the real engine with esbuild, inject `@napi-rs/canvas` via `setCanvasFactory()`, and export 1280×720 PNG frames. The engine itself has no DOM dependency (spec §13) — the browser is just one canvas host.
@@ -118,7 +118,7 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   Formed dots are drawn at 0.58 × the dot pitch. ≤600 particles per frame
   (target dots first, with bounded decorative sparks, rocket trails and willow
   streaks). Oversized pages fade only at the unit edges, without launches
-  or burst flashes. See [U16c](milestones/U16C-FIREWORK-TYPOGRAPHY.md).
+  or burst flashes. See [U16c](archive/milestones/U16C-FIREWORK-TYPOGRAPHY.md).
 - **Drawing**: in the display layer (same parallax as the towers), before
   the structure cache, so shells rise from behind the towers (except the
   no-open-sky foreground fallback); the burst
@@ -171,7 +171,7 @@ hold) is written in the sky by firework sparks (`renderer/fireworks.ts`).
   hushed once, after its bustling opening, and stays at the faintest unit's
   hushed scale for the whole letter. The per-unit breathing described above
   only applies to raw engines (poster, samples). See
-  [milestones/U18A-CITY-HOLDS-ITS-BREATH.md](milestones/U18A-CITY-HOLDS-ITS-BREATH.md).
+  [archive/milestones/U18A-CITY-HOLDS-ITS-BREATH.md](archive/milestones/U18A-CITY-HOLDS-ITS-BREATH.md).
 
 ## U11 · Light that emits
 

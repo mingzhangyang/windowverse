@@ -1,36 +1,155 @@
-# Roadmap
-- [x] M0 Architecture & tech validation — skeleton, ShowConfig v1, glyph readability (embedded 16×16), window mapping + fallback, glow perf smoke, test framework. Acceptance: tests pass, build passes, bench recorded, default demo renders 我→想→你→了→♡ (visual check status in [M0-PR-NOTES.md](milestones/M0-PR-NOTES.md)).
-- [x] M1 Core city renderer — full building model (materials/facades/roofs/antennas, §4.1), 4 layout modes + auto recommendation (§4.3), 8-layer parallax scene with static/structure caches (§4.2), CanvasGlyphSource as primary browser path with font detection + fallback and serializable glyph snapshots (§5.1), engine load-once caching + DPR cap + visibility pause + adaptive quality (§14), seeded ambient window life, headless PNG visual verification via @napi-rs/canvas (我 and ♡ frames inspected — glyphs complete on one hero facade, reflections synced). Acceptance: 39/39 tests pass (16 M0 + 23 M1), build gzip 12.06 KiB, details in [M1-PR-NOTES.md](milestones/M1-PR-NOTES.md).
-- [x] M2 Animation & playback engine — all 5 playback modes on a deterministic segment schedule (§6), unified effect interface with 10 enter / 8 hold / 8 exit effects incl. real facade-level morph (§7), 8 named presets as data (§7.4), scroll via virtual glyph strip with exact logical shifts, transport (seek/play/pause/replay/speed) with pure frameAt, motion safety (3 Hz flash guard + reduced-motion sanitization). Acceptance: 70/70 tests pass (45 prior + 25 M2), build gzip 17.90 KiB, three headless frames inspected (ripple mid-enter, scroll long sentence, morph mid-transition), details in [M2-PR-NOTES.md](milestones/M2-PR-NOTES.md) and docs/ANIMATION.md.
-- [x] M3 Visual art upgrade — six complete themes as data (§9: sky/celestial, material treatments, palettes, water, weather + camera defaults, preset, post; noir silhouette + harbor wide-water are structural, not hue swaps), window bloom from per-color sprites with pixel-tested luminance ratios (§8.1), theme-tinted materials (§8.2), sky system with clipped moon phase + drifting cloud sprites (§8.3), deterministic pure-function weather with a tested never-obscure-text cap (§8.4), two-pass reflection synced to the live lit map (§8.5), camera system with recorded text-bounds clamping (§8.6, §19 demo ends on slow pull-out), foreground redesigned onto the near shore. Acceptance: 100/100 tests pass (85 prior + 15 M3), build gzip 24.90 KiB, worst-case bench (harbor + heavy rain + bloom) 23.00 ms/frame headless, eight headless frames inspected (one per theme + snowfall + heavy rain), details in [M3-PR-NOTES.md](milestones/M3-PR-NOTES.md) and docs/THEMES.md.
-- [x] M4 Editor & mobile — the debug harness replaced by the real editor (vanilla TS/CSS): grouped controls （文字/主题/动画/城市/画面） over a DOM-free state layer (`src/app/editorState.ts`) with one write path state → validated ShowConfig → engine, Chinese inline text validation, live preview; transport bar with seek/time/current-unit, keyboard shortcuts, double-click fullscreen, immersive mode with idle cursor hide, loading overlay; aspect presets (16:9/9:16/1:1/4:5) driving a letterboxed stage AND aspect-aware city composition (portrait reflow: outermost non-display buildings dropped, display facades are the floor — glyph went from a 36px squeezed strip to a readable ~91px at 540×960); mobile bottom sheet (≤760px, transport-only when collapsed, ≥44px targets, safe-area insets); draft autosave (versioned localStorage, sanitize + schema-gated parse) and #c= URL sync via the M0 codec, load priority link > draft > defaults; optional `textColor` config field (editor color picker, theme-default reset). Acceptance: 122/122 tests pass (105 prior + 17 M4), build gzip JS 29.58 KiB / HTML 4.62 KiB, portrait frames for midnight-gold + winter-letter inspected, details in [M4-PR-NOTES.md](milestones/M4-PR-NOTES.md) and docs/EDITOR.md.
-- [x] M5 Sharing system — recipient play view (`#c=...&play=1`: autoplay, reduced-motion starts paused behind a big play button, minimal chrome + progress hairline, 「我也来点亮一座城」 CTA back into the editor with the same config, friendly full-screen error for corrupt links); editor share sheet (editor/play link variants, clipboard + fallback copy, navigator.share when available, snapshot-omission notice); vendored dependency-free QR encoder (byte mode, ECC M, versions 1–40; jsQR-verified byte-exact decode incl. a full-length V34 play link); poster export (1080×1350 / 1080×1080: current frame + headline + tagline + brand + QR card); cross-device glyph determinism via serialized snapshots in the codec (byte-packed wire form, 2000-char play-URL guard with a visible omission fallback, engine consults snapshots before local fonts — tested against a deliberately wrong local source); static OG/Twitter meta + generated og-image.png. Acceptance: 142/142 tests pass (122 prior + 20 M5), build gzip JS 35.61 KiB / HTML 6.32 KiB, poster + QR + OG frames inspected, details in [M5-PR-NOTES.md](milestones/M5-PR-NOTES.md) and docs/SHARING.md. (Short links via Worker+D1 remain optional and unbuilt — fragment links carry everything.)
-- [x] M6 Export & release — current-frame image export (PNG/JPG ×1/×2, offscreen deterministic re-render, pixel-equality tested), WebM show recording (MediaRecorder state machine, fake-tested; honest disable + note where unsupported), perf pass (per-frame gradient caches — output md5-identical; worst-case software-raster numbers unchanged within this VM's noise, reported as such), initial-quality heuristic (constrained devices start one tier lower unless the user pinned a quality), PWA (manifest + SVG/PNG icons, versioned service worker: navigations network-first, hashed assets cache-first, no skipWaiting), Cloudflare Pages deploy config (`public/_headers`, wrangler.toml, product README, docs/DEPLOY.md), §16 acceptance sweep in [M6-PR-NOTES.md](milestones/M6-PR-NOTES.md). Acceptance: 161/161 tests pass (144 prior + 17 M6), build gzip JS 37.89 KiB / HTML 6.76 KiB, final frames (default show / portrait / poster) md5-identical to M3–M5 artifacts and re-inspected, details in [M6-PR-NOTES.md](milestones/M6-PR-NOTES.md) and docs/EXPORT.md. (GIF export deliberately not built — see EXPORT.md.)
-- [x] M6.1 Release hardening — CI on every PR (typecheck, unit tests, build, dist artifact + OG size + 150 KiB gzip budget checks, Playwright e2e incl. a production-build run); every visible phone control ≥44×44 px (e2e-measured at 390×844) and portrait stages kept above the bottom sheet; links pasted into an open tab load via `hashchange` without stale debounced writes reverting the URL; OG preview re-encoded as a 76 KB JPEG with type/size/alt meta and absolute URLs via `SITE_URL`; accessibility pass (labelled sliders/colour well, main landmark + play-view h1, keyboard-operable sheet handle and corrupt-link warning, `aria-pressed` toggles, named stage canvas — axe-core clean on editor, share sheet, mobile, play view and play error); no console warnings (Canvas2D readback); WebM recordings carry their duration; same-origin CSP + X-Frame-Options in `_headers`, verified against the real build with its service worker offline. Acceptance: 178 unit + 7 SW regression tests, 44 e2e tests pass; build gzip JS 39.57 KiB / HTML 7.23 KiB; release checklist in [RELEASE.md](RELEASE.md) (device-only items listed there).
-- [ ] M7 Creative extensions (multi-scene timeline, SDK) — future, not started
+# 天际来信 2.0 · 一扇窗，一座城
 
-## UI/UX refinement (U series)
-- [x] U1 Cinematic editor shell: design tokens, three panes, mobile dock, stage transport; merged in #12. See [U1-PR-NOTES.md](milestones/U1-PR-NOTES.md).
-- [x] U2 Visual theme and animation selection — merged in #13; see [U2-PR-NOTES.md](milestones/U2-PR-NOTES.md).
-- [x] U3 Cinematic scene art direction — merged in #14; see [U3-PR-NOTES.md](milestones/U3-PR-NOTES.md).
-- [x] U4 Letter delivery experience — merged in #15; PR and main CI passed. See [U4-PR-NOTES.md](milestones/U4-PR-NOTES.md).
-- [ ] U5 Final refinement — implementation and regression coverage; merge gate: CI green, inspect every real-render visual artifact, verify physical devices. See [U5-PR-NOTES.md](milestones/U5-PR-NOTES.md).
-- [x] U6 Quick fixes: no-spoiler recipient header, no debug text, safe Reset, mobile send sheet and transport. Plan: [U6-U10-PLAN.md](milestones/U6-U10-PLAN.md); notes: [U6-PR-NOTES.md](milestones/U6-PR-NOTES.md).
-- [x] U7 English words: ≤6 letters lit whole across buildings, longer words as fireworks (gated for old links). Notes: [U7-PR-NOTES.md](milestones/U7-PR-NOTES.md).
-- [x] U8 Letter prominence: city dims while text is lit, stronger glow and reflection. Notes: [U8-PR-NOTES.md](milestones/U8-PR-NOTES.md).
-- [x] U9 Recipient full-bleed on phones and ending scene. Notes: [U9-PR-NOTES.md](milestones/U9-PR-NOTES.md).
-- [x] U10 Polish: serif subset, stage frame, theme-adaptive accent, optional sound. Notes: [U10-PR-NOTES.md](milestones/U10-PR-NOTES.md).
-- [x] U11 Light that emits: additive light bloom with a sky dome, water light pillars and glints, darker facades, soft moon terminator, live editor ambient light. See [RENDERING.md § U11](RENDERING.md#u11--light-that-emits).
-- [x] U12 Material: a quay-and-railing near shore with lamps, aerial perspective on the mid-ground towers, seeded facade grain per material. See [RENDERING.md § U12](RENDERING.md#u12--material-near-shore-air-and-grain).
+**规划基线**　[U21 · a9739da](https://github.com/mingzhangyang/windowverse/commit/a9739da30729963efabedb7a5d66e841cae32a0c)　｜　[当前架构](ARCHITECTURE.md) · [历史计划与验收](archive/README.md)
 
-### The Art of Light (U13–U19)
+这是一份待实施方案。目标是让寄信人写下一句话就能预览作品，让收信人决定何时开启，并让同一座城市在回信时从另一扇窗亮起。
 
-Planned, not implemented. Full design charter, illustrated reference boards, dependencies, engineering constraints and acceptance gates: [U13–U19 ART OF LIGHT](milestones/U13-U19-ART-OF-LIGHT.md). [Local visual references](assets/art-of-light/README.md).
+第一轮用「我想你了♡」和「午夜鎏金」贯穿创作、收信、回信和导出。第二轮加入「北京今天下雪了。／突然想起那年冬天。／我想你了。」检验多段节奏与重点句。先验证完整体验，再扩展主题。
 
-- [ ] U13 Architecture — independent city identities and architecture.
-- [ ] U14 Cinematography — layered scenes, lighting and water.
-- [ ] U15 Immersion — artwork-first desktop and mobile studio; [implementation candidate and acceptance](milestones/U15-IMMERSION.md).
-- [x] U16 Light Typography — legible, expressive window and firework typography; [U16a layout and symbol candidate](milestones/U16A-LIGHT-TYPOGRAPHY.md), [U16b local optics candidate](milestones/U16B-OPTICAL-REFINEMENT.md), [U16c firework typography candidate](milestones/U16C-FIREWORK-TYPOGRAPHY.md); [acceptance](milestones/U16-ACCEPTANCE.md): engineering, golden, real-font typography matrix, firework films and performance closed (no confirmed regression in a balanced 10-round p95 re-test under the unchanged rule); art review accepted by the owner 2026-12-09; physical-device and full photosensitivity checks carried into U19.
-- [ ] U17 Collectible Art — refined art, letter and share posters.
-- [ ] U18 Emotional Experience — complete delivery and recipient narrative.
-- [ ] U19 Masterpiece — cross-platform refinement and visual acceptance.
+## 批次与依赖
+
+共 8 批，按子项估算 23 个主要 PR。版本名用于划分交付范围，拆分数量和性能目标可根据实验调整。下表描述计划，当前行为以[主题文档](README.md)和代码为准。
+
+| 批次 | 交付 | 优先级 | 前置条件 | PR 估算 |
+| --- | --- | --- | --- | ---: |
+| [U22](#u22) | 拆信、揭晓和独立回信 | P0 | 复用 U18a 演出时间轴 | 3 |
+| [U23](#u23) | 书信、导演与多轨时间轴 | P0 | 复用 ShowConfig 和历史样本 | 3 |
+| [U24](#u24) | 写信首页、情绪编辑、寄出预览 | P0 | U22、U23 | 3 |
+| [U25](#u25) | 四轨声音与有声导出 | P1 | U23 的时钟和事件 | 3 |
+| [U26](#u26) | 独立 2.5D 实验与技术决策 | P1 | U21 双后端基线 | 3 |
+| [U27](#u27) | 城市蓝图、分画幅构图与排版 | P1 | U23、U26 的技术结论 | 4 |
+| [U28](#u28) | 镜头与标志性演出 | P1 | U22、U25、U27 | 2 |
+| [U29](#u29) | 真机、兼容与端到端验收 | P0 | U24、U28 | 2 |
+
+**建议顺序**　先交付 U22a。U23a 可以同时冻结历史样本和书信字段，U26a 在实验目录独立验证。U24 和 U25 共享 U23 的编排结果。U27 的参考板可以提前画，生产接入等待 U26c 选定技术路径。
+
+| 阶段 | 范围 | 发布前演示 |
+| --- | --- | --- |
+| V1.5 更好地写信 | U22–U24 | 从空白页写一封信，换设备打开，回信后原信和旧草稿仍可读 |
+| V1.8 有声音的城市 | U25–U27 | 同一封信在横竖屏、有声和静音下可完整观看，展示渲染方案取舍 |
+| V2.0 一扇窗，一座城 | U28–U29 | 完整演出、历史链接、回退和导出通过验收 |
+
+## U22
+
+### 收信体验优先
+
+从[收信页](../src/app/playView.ts)、[播放器](../src/app/player.ts)与 [U18a 记录](archive/milestones/U18A-CITY-HOLDS-ITS-BREATH.md)开始。先用现有演出验证拆信流程，避免同时重做时间轴。
+
+- **U22a 拆信。** 等待页只显示安静的城市、一扇亮窗和「有一封信寄给你」。提供静音开启、有声开启和直接阅读。用户明确选择有声后才启动音频。保留直接播放入口，为旧链接明确沿用原播放策略。
+- **U22b 揭晓。** 等待 → 苏醒 → 点亮 → 正文 → 高潮 → 余韵 → 落款。开场可跳过，暂停或切换后台保留位置。首轮结束显露署名、重播、保存与回信。新信默认停在结尾，显式循环沿用原设置。重播可略过等待页。
+- **U22c 回信。** 只继承城市和氛围，从另一扇窗起笔。清空原文、标题、署名和旧字形快照，分配独立草稿。区分「回信」和「编辑同款」，原信与已有草稿均可恢复。
+
+**验收**　手机、桌面、键盘和读屏分别走一遍。检查揭晓前的页面标题、可访问名称和焦点，直接阅读始终可达。减少动态时可以静态读完。测试跳过、反复切后台、拖动、重播、回退和回信后再次分享，确认不会提前揭晓或携带原信私密字段。
+
+## U23
+
+### 书信与导演编排
+
+把作者输入、演出安排和某一帧的绘制分开。以 [ShowConfig](SHOW-CONFIG.md) 和[分享编码](SHARING.md)作为兼容边界。
+
+- **U23a 书信文档。** 定义 Letter、段落、重点句和版本字段。保存作者选择和高级覆盖项，为每段分配稳定标识，重排时让覆盖项跟随原段。准备旧链接、草稿、字形快照及损坏输入样本。
+- **U23b 导演。** 纯函数根据书信、构图和版本生成 ShowPerformance。想念用渐亮与停顿，告白以全城响应收束，生日用明快节奏，晚安渐暗，感谢让光逐楼传递，纪念保持长镜头。规则优先考虑可读时长，用户手动调整优先于默认值。
+- **U23c 时间轴与兼容层。** 将镜头、灯光、文字、天气、声音事件映射到统一时钟，明确开场、正文、收尾及循环边界。先通过适配层调用现有引擎。旧配置直接解码，无须反推情绪。新格式仅编码书信、必要版本、种子、覆盖项和必要字形快照，避免把逐帧数据写进链接。
+
+下列字段用于讨论接口，实际编码需先验证链接长度和迁移策略。
+
+```ts
+interface Letter {
+  version: number
+  sender?: string
+  recipient?: string
+  paragraphs: { id: string, text: string, emphasis?: boolean }[]
+  cityId: string
+  mood: "longing" | "love" | "birthday" | "goodnight" | "gratitude" | "memorial"
+  seed: number
+  directorVersion: string
+  cityVersion: string
+}
+
+interface ShowPerformance {
+  durationMs: number
+  shots: Shot[]
+  tracks: {
+    camera: CameraTrack
+    lighting: LightingTrack
+    typography: TypographyTrack
+    atmosphere: AtmosphereTrack
+    audio: AudioTrack
+  }
+}
+```
+
+**验收**　相同输入、版本、画幅与种子可重建相同时间表和点灯结果。逐帧播放与直接跳到同一时刻对照。覆盖现有 `#p=`、`#c=`、`#s=` 及旧播放参数，测试中英混排、emoji、超长链接和二维码降级。旧草稿迁移失败保留原件，未知版本给出可恢复提示。新链接上线前验证回滚版本仍能读取已发出的格式。
+
+## U24
+
+### 默认创作流程
+
+- **U24a 写信首页。** 全屏城市、一处输入框、一个「点亮这座城」动作。有草稿时提供继续入口。首次输入即可用默认城市和情绪预览。
+- **U24b 情绪编辑。** 流程为写信 → 城市 → 情绪 → 寄出，中间两步可跳过。桌面浮动工具栏和移动底部抽屉共用状态。保留文字、动画、灯光、镜头、天气、画幅等高级设置。逐步拆分 [main.ts](../src/main.ts)，沿用[现有编辑状态](../src/app/editorState.ts)。
+- **U24c 分镜与寄出预览。** 支持添加段落、重排、修改时长和标记重点。复用 U22 播放界面预览拆信、声音、署名和结尾。切换横竖屏或退出预览不丢编辑位置。
+
+**验收**　用新用户试写验证简单信件约 15 秒内可发起分享，从输入到分享不超过三个主要动作。记录耗时与卡点。检查手机软键盘、桌面键盘、中文输入法、撤销恢复、刷新草稿和旧高级配置往返。
+
+## U25
+
+### 多轨声音
+
+以[现有声音系统](../src/app/sound.ts)跟随演出时钟的行为为起点。
+
+- **U25a 混音。** 环境、城市事件、灯光音符、配乐四轨分别控制增益，再汇入总线和限幅器。未启用声音时不创建持续运行的音源。
+- **U25b 编曲。** 用情绪决定音色和节奏，用点灯顺序、重点句和种子生成受音阶约束的旋律。环境声让出正文与高潮的空间。静音时画面独立传达所有信息。
+- **U25c 同步与导出。** 跳转、变速、循环、挂起和恢复时取消过期调度，按当前时间重建。可选录入混音输出，保留[无声导出](EXPORT.md)。不支持目标格式时提示用户并回退。
+
+**验收**　用可定位的点灯事件对照音轨起点，主要事件偏差目标 ≤50 ms，分别记录实时播放和导出结果。连续暂停、跳转、重播后没有残留音符、重复配乐或爆音。拒绝音频授权时可以继续阅读和播放。
+
+## U26
+
+### 第二代 GPU 独立实验
+
+[U19b 原型](../experiments/u19b-light-first/README.md) 已在 U19c 接入生产，U20–U21 继续完善街景和楼体。新实验集中验证空间深度、近景材质与镜头运动。
+
+- **U26a 几何原型。** 在 `experiments/u26-cinematic-city/` 单独实现午夜鎏金。与现有 WebGL2、Canvas 2D 共用城市、字形和 FrameResult。尝试有限深度的建筑、侧立面、透视、遮挡、实例化窗户和雾。记录原生 WebGL2 与引入图形库的成本。
+- **U26b 光照材质。** 分别开关室内层次、玻璃反射、墙面溢光、水波、曝光、景深和多尺度光晕。检查笔画粘连及亮部细节，隔离每项成本。
+- **U26c 决策。** 同设备、分辨率、质量档、种子、时间点和镜头做三方对照。提交静帧、连续片段、设备与浏览器、实际后端、帧耗时 p50/p95、资源占用和反复切场景结果。用 [U19e 设备测试](RENDERING.md#measuring-the-gpu-path-device-bench-and-visual-gates-u19e) 对照，单列 SwiftShader 数据。
+
+**验收与退出条件**　桌面 60 FPS、手机 30 FPS 为目标。对照文字窗格对比度、首屏体积、显存趋势、上下文丢失与导出一致性。若画面和性能均达标，可分步接入。若仅局部改善，移植该部分。若收益不足，保留现有 WebGL2 和 Canvas 2D，U27–U28 在其镜头能力内继续。实验代码不进入默认加载路径。
+
+## U27
+
+### 美术构图驱动的城市
+
+- **U27a 城市蓝图。** CityBlueprint 固定版本、天际线、地标、街区、文字承载区、材质、气氛、三套构图与镜头边界。种子只在蓝图允许的范围内改变细节。
+- **U27b 午夜鎏金试点。** 先为 16:9、9:16 和 1:1 设计独立地平线、主楼、留白与水岸，再检查 4:5 海报。竖屏调整建筑组合和阅读顺序。旧版构图保持可选。
+- **U27c 城市家族。** 按[参考板](assets/art-of-light/README.md)逐组评审。午夜鎏金突出退台塔冠，雪夜来信突出雪顶住宅与列车，月下之城突出坡地与月亮，海港灯火突出灯塔与码头，未来霓虹突出空中轨道，极简黑夜突出剪影与负空间。夜色油画和星月夜分别保留独立绘画路径。
+- **U27d 文字适配。** 分析全部段落，选构图模板，再在限定范围内微调楼高、楼距和窗格。用笔画完整性、楼缝干扰、光晕粘连、画面平衡和裁切风险比较候选。一次演出共用稳定几何，纳入滚动文字的完整路径。
+
+**验收**　去色、关天气、隐藏文字后评审城市辨识度。用[排版验收样本](archive/milestones/U16-ACCEPTANCE.md)复查密集汉字、英文、符号、烟花、长句和竖屏。对照[紧凑画幅测量记录](archive/milestones/U14G-COMPACT-COMPOSITION.md)，重测现版工作量和累计性能，保留独立美术评审与真机证据。
+
+## U28
+
+### 电影镜头与标志性演出
+
+- **U28a 镜头。** 支持窗户特写、拉远、天际线揭示、沿岸平移、推进、抬升和结尾定格。用文字安全区限制运动，逐帧检查遮挡。低动态采用固定构图与缓慢明暗变化。
+- **U28b 完整演出。** 先编排「我想你了」，再适配六种情绪。以下时长为试片参考，短句、长信与跳过开场均可调整。
+
+| 时间 | 画面 | 声音 |
+| --- | --- | --- |
+| 0–3 秒 | 一扇窗亮起 | 城市底音 |
+| 3–6 秒 | 拉远至公寓，邻窗亮起 | 单个钢琴音 |
+| 6–10 秒 | 灯光跨楼传递 | 旋律展开 |
+| 10–15 秒 | 正文依次点亮 | 音符跟随笔画 |
+| 15–19 秒 | 全城呈现完整句子 | 和声高潮 |
+| 19–23 秒 | 街区恢复平静 | 配乐渐弱 |
+| 23–26 秒 | 回到一扇窗，显示落款 | 环境余音 |
+
+**验收**　观看完整首轮、跳过、重播和导出片段。检查声画节奏、文字停留、建筑跳变、镜头穿透与裁切。静音、低动态和 Canvas 回退仍能完整传达信件。
+
+## U29
+
+### 整合、发布与回滚
+
+- **U29a 设备与安全。** 覆盖 iPhone Safari、Android Chrome、微信内置浏览器、Windows Chrome/Edge、macOS Safari、高 DPI、超宽屏和低端设备。检查 WebGL2 丢失、Canvas 回退、内存、软键盘、读屏、低动态和光敏风险。接续 [U16 验收遗留项](archive/milestones/U16-ACCEPTANCE.md)，单列尚未实测的设备和场景。
+- **U29b 全链路验收。** 首访 → 写信 → 调整 → 收信预览 → 分享 → 另一设备拆信 → 重播 → 回信 → 保存或导出。覆盖历史链接、草稿迁移、缺字与快照、二维码容量、中英文、静音及有声录像。确认正文仍通过 URL 片段传递，按[部署说明](DEPLOY.md)核查统计请求。
+
+**交付证据**　对照[发布清单](RELEASE.md)和 [CI](../.github/workflows/ci.yml)，记录基线与候选提交、复现配置、真实设备数据、视觉差异、未通过项和回滚验证。分别记录自动检查、人工评审和待测项。新功能可逐项停用，保留已发布格式的读取路径。跳过的测试不计入通过项。

@@ -1,6 +1,6 @@
 # U14a-1 · Cinematic depth — first candidate
 
-Base main c8217c6 (tree e6eed3a); #34 merged, final PR/main CI green, no stacked PR. See [U14 plan](U14-CINEMATOGRAPHY.md) and [concept board](../assets/art-of-light/u14-cinematic-depth.svg).
+Base main c8217c6 (tree e6eed3a); #34 merged, final PR/main CI green, no stacked PR. See [U14 plan](U14-CINEMATOGRAPHY.md) and [concept board](../../assets/art-of-light/u14-cinematic-depth.svg).
 
 ## Implementation
 

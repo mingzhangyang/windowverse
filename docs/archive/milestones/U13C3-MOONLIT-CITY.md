@@ -1,6 +1,6 @@
 # U13c-3 · Moonlit City — negative space and slender architecture
 
-**Draft candidate.** Started from main 379af0f after #30 merged, with no open PR. [#30 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47690170930) passed; [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47697998238) was still running at kickoff. See [Moonlit City concept](../assets/art-of-light/u13-moonlit-city.svg).
+**Draft candidate.** Started from main 379af0f after #30 merged, with no open PR. [#30 final PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47690170930) passed; [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47697998238) was still running at kickoff. See [Moonlit City concept](../../assets/art-of-light/u13-moonlit-city.svg).
 
 ## Architecture direction
 

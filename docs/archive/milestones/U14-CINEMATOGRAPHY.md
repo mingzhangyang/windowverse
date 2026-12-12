@@ -1,6 +1,6 @@
 # U14 · Cinematography — 电影级场景与光影
 
-**Status: staged candidate, not artistic acceptance.** Start from main [c8217c6](https://github.com/mingzhangyang/windowverse/commit/c8217c6c3463b149cffb0b0169eff999f55abea9), renderer 0.4.6, after #34. All six independent U13 building candidates merged; #34 final [PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47726797495) and [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47728325378) passed. No open PR at kickoff. [Roadmap](U13-U19-ART-OF-LIGHT.md) · [U14 concept board](../assets/art-of-light/u14-cinematic-depth.svg) (concept, not evidence).
+**Status: staged candidate, not artistic acceptance.** Start from main [c8217c6](https://github.com/mingzhangyang/windowverse/commit/c8217c6c3463b149cffb0b0169eff999f55abea9), renderer 0.4.6, after #34. All six independent U13 building candidates merged; #34 final [PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47726797495) and [main CI](https://github.com/mingzhangyang/windowverse/actions/runs/47728325378) passed. No open PR at kickoff. [Roadmap](U13-U19-ART-OF-LIGHT.md) · [U14 concept board](../../assets/art-of-light/u14-cinematic-depth.svg) (concept, not evidence).
 
 ## Art direction and boundaries
 

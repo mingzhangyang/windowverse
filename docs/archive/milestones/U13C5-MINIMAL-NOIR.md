@@ -1,6 +1,6 @@
 # U13c-5 · Minimal Noir — architectural negative space
 
-**Draft candidate.** Based on main 8d79107 after #32 merged with [passing PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47700546893). No stacked branch. See [Minimal Noir concept](../assets/art-of-light/u13-minimal-noir.svg).
+**Draft candidate.** Based on main 8d79107 after #32 merged with [passing PR CI](https://github.com/mingzhangyang/windowverse/actions/runs/47700546893). No stacked branch. See [Minimal Noir concept](../../assets/art-of-light/u13-minimal-noir.svg).
 
 ## Architecture direction
 
