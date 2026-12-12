@@ -805,6 +805,16 @@ async function openShareSheet(): Promise<void> {
   input("shareUrlFallback").hidden = true;
   setShareVariant("letter");
   captureShareArtwork(shareLinks);
+  const canNativeShare = typeof navigator.share === "function";
+  $("shareNative").hidden = !canNativeShare;
+  // U6: on touch devices the phone that would scan the QR is this one, and
+  // the system share sheet is the natural way to send.
+  $("shareSheet").classList.toggle("native-first", canNativeShare && coarsePointer());
+  setShareActionsReady(true);
+  // Recording (§14): honestly unavailable where the platform lacks
+  // MediaRecorder/captureStream (older Safari) — note instead of a
+  // dead button; image/poster export remains available there.
+  $("recordNote").hidden = recordSupported;
   // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
@@ -830,21 +840,11 @@ async function openShareSheet(): Promise<void> {
     $("qrBlock").hidden = true;
     $("qrUnavailable").hidden = false;
   }
-  const canNativeShare = typeof navigator.share === "function";
-  $("shareNative").hidden = !canNativeShare;
-  // U6: on touch devices the phone that would scan the QR is this one, and
-  // the system share sheet is the natural way to send.
-  $("shareSheet").classList.toggle("native-first", canNativeShare && coarsePointer());
   if (!$("qrBlock").hidden && coarsePointer()) {
     $("qrBlock").hidden = true;
     setQrToggle(false);
     $("qrToggle").hidden = false;
   }
-  setShareActionsReady(true);
-  // Recording (§14): honestly unavailable where the platform lacks
-  // MediaRecorder/captureStream (older Safari) — note instead of a
-  // dead button; image/poster export remains available there.
-  $("recordNote").hidden = recordSupported;
 }
 
 function coarsePointer(): boolean {
