@@ -116,7 +116,15 @@ export function messageClearance(city: City, units: readonly PlaybackUnit[]) {
   const display = city.buildings.filter(b => b.isDisplay);
   const clear = new Map(display.map(b => [b.id, b.windowRows]));
   for (const unit of units) {
-    for (const p of unit.map.placements) clear.set(p.buildingId, Math.min(clear.get(p.buildingId)!, p.row));
+    // The particle exit can move text up by half of its four-cell scatter
+    // radius, scaled to the pane density. Reserve it even in reduced motion:
+    // motion can be enabled later without rebuilding the skyline. Scroll
+    // segments have no exit phase; their aligned strip reservation is enough.
+    const drift = unit.kind === "unit" && unit.triple.exit === "particle-disintegrate"
+      ? Math.ceil(2 / (city.windowScale ?? 1)) : 0;
+    for (const p of unit.map.placements) {
+      clear.set(p.buildingId, Math.min(clear.get(p.buildingId)!, Math.max(0, p.row - drift)));
+    }
     if (unit.strip?.horizontal) {
       for (const [id, row] of alignedRowStarts(display, unit.strip.rows)) clear.set(id, Math.min(clear.get(id)!, row));
     } else if (unit.strip) {
