@@ -60,8 +60,8 @@ import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
 import { LetterSound } from "./app/sound";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
-import { encodeQr, drawQr } from "./sharing/qr/qr";
-import { POSTER_SIZES, drawPoster, posterHeadline, type PosterSizeId } from "./sharing/poster";
+import { posterHeadline } from "./sharing/posterHeadline";
+import type { PosterSizeId } from "./sharing/poster";
 import { t, localName, applyLanguage, getLang, setLang } from "./app/i18n";
 import { MESSAGES, type MessageKey } from "./app/strings";
 import { parseRendererPreference, setRendererPreference } from "./engine/renderer/gl/glSupport";
@@ -808,6 +808,9 @@ async function openShareSheet(): Promise<void> {
   // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
+    // QR generation is only needed once the share sheet is opened.
+    const { encodeQr, drawQr } = await import("./sharing/qr/qr");
+    if (!isCurrentShare(revision)) return;
     const qr = encodeQr(shareLinks.letterUrl);
     // Fit whole CSS pixels per module (including the quiet zone) at DPR 1.
     // A 2x backing store also preserves sharp modules on high-DPR displays.
@@ -823,6 +826,7 @@ async function openShareSheet(): Promise<void> {
     $("qrBlock").hidden = false;
     $("qrUnavailable").hidden = true;
   } catch {
+    if (!isCurrentShare(revision)) return;
     $("qrBlock").hidden = true;
     $("qrUnavailable").hidden = false;
   }
@@ -910,9 +914,13 @@ async function savePoster(): Promise<void> {
   if (artwork.hidden) { $("shareStatus").textContent = t("posterFailed"); return; }
   const shareConfig = shareLinks.config;
   const sizeId = select("posterSize").value as PosterSizeId;
-  const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
   const poster = document.createElement("canvas");
   try {
+    const [{ POSTER_SIZES, drawPoster }, { encodeQr }] = await Promise.all([
+      import("./sharing/poster"), import("./sharing/qr/qr"),
+    ]);
+    if (!isCurrentShare(revision)) return;
+    const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
     poster.width = size.width;
     poster.height = size.height;
     const ctx = poster.getContext("2d");

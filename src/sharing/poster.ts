@@ -7,8 +7,8 @@
 
 import { t } from "../app/i18n";
 import type { CanvasLike } from "../engine/renderer/canvasFactory";
-import { segmentGraphemes } from "../engine/glyph/glyph";
 import { drawQr, type QrCode } from "./qr/qr";
+export { posterHeadline } from "./posterHeadline";
 
 export const POSTER_SIZES = {
   "4:5": { width: 1080, height: 1350 },
@@ -46,12 +46,6 @@ export function posterLayout(width: number, height: number, hasQr = true): Poste
   const qr: Rect = { x: qrCard.x + 12, y: qrCard.y + 12, w: QR_CARD_W - 24, h: QR_CARD_W - 24 };
   const qrCaption: Rect = { x: qrCard.x + 12, y: qr.y + qr.h + 5, w: qrCard.w - 24, h: 28 };
   return { image, kicker, text, tagline, brand, site, qrCard, qr, qrCaption };
-}
-/** First line of the show text, truncated to `max` graphemes with an ellipsis. */
-export function posterHeadline(text: string, max = 14): string {
-  const firstLine = text.split(/\r?\n/)[0] ?? "";
-  const parts = segmentGraphemes(firstLine);
-  return parts.length > max ? parts.slice(0, max).join("") + "…" : firstLine;
 }
 
 export interface PosterOptions {

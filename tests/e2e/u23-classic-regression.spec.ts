@@ -5,6 +5,23 @@ import { decodeSharedShow } from "../../src/sharing/letter";
 import { planSchedule } from "../../src/engine/animation/schedule";
 import { parseShareRoute } from "../../src/sharing/share";
 
+test("QR loads on demand and a failed QR module does not disable link sharing", async ({ page }) => {
+  let qrRequests = 0;
+  // The Playwright web server serves Vite source modules.
+  await page.route(/\/src\/sharing\/qr\/qr\.ts(?:\?.*)?$/, async route => {
+    qrRequests++;
+    await route.abort();
+  });
+  await page.goto("/");
+  await expect.poll(() => new URL(page.url()).hash).toMatch(/^#c=/);
+  expect(qrRequests).toBe(0);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareCopy")).toBeEnabled();
+  await expect(page.locator("#qrUnavailable")).toBeVisible();
+  await expect(page.locator("#shareLinkText")).toHaveValue(/#p=/);
+  expect(qrRequests).toBeGreaterThan(0);
+});
+
 async function futureHash() {
   const wire = letterConfig(createLetter(["未来"], 7));
   Object.assign(wire.skyLetter, { directorVersion: "999" });
