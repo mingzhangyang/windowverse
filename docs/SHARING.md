@@ -30,12 +30,20 @@ Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapp
 The recipient view (`src/app/playView.ts`) leaves the editor and its draft untouched.
 
 - **U22a** — A letter opens on a static city with a single lit window. Focus starts on 「有一封信寄给你」. The recipient can start the show silently or with sound (when Web Audio is available). Only that explicit sound choice or the playback sound button starts audio. The player and message-specific font requests wait for playback.
-- 「直接阅读」 opens a static, keyboard-accessible dialog containing the title and full text. It works before playback, during the show (pauses it), and after a rendering failure. Escape or the close button returns to the previous view. Reading alone never starts the player.
+- 「直接阅读」 opens a static, keyboard-accessible dialog containing the title, full text and signature. It works before playback, during the show (pauses it), and after a rendering failure. Escape or the close button returns to the previous view. Reading alone never starts the player.
 - Direct play and legacy `&play=1` links autoplay silently. Either `prefers-reduced-motion` or the config's `lowMotion` starts these links paused. On a letter, both preferences still allow explicit playback with reduced motion or reading without animation.
 - U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot (desktop; phones and fullscreen use the U9 full bleed below); tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
-- CTA 「回一封信 ✦」 ("Write one back ✦") reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots). It stays quiet during the show and becomes the primary button once the message is revealed.
-- No spoiler (U6): during the show the header carries only the brand and 「一封来自城市的信」; the message title and canvas text stay out of accessible names and the title is visually concealed until the first full pass ends (`engine.elapsedMs ≥ durationMs`), then fades in and stays for later loops and replays. Paused direct links reveal the title immediately. This is presentation only. Anyone with the link can decode the payload.
-- A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
+- Direct links keep the existing early edit shortcut and retain the title after replay. Paused direct links reveal the title immediately. A corrupt link shows a full-screen recovery action.
+
+### U22b · First pass and signature
+
+Letter links use the U18a clock. The prologue wakes the city. The first entrance lights the letter, followed by the body. The climax starts halfway through the last hold, then the last exit and return form the afterglow. A scrolling strip uses the midpoint of its travel for the climax and up to one second at each edge for entrance and exit. These cues use actual schedule times, including per-scene overrides. No separate timer runs while paused or hidden.
+
+- Skip works during the opening, including while paused. The range control supports pointer and keyboard seeking. During a drag, playback pauses and a preview at the end keeps the signature hidden until release. A paused show stays paused.
+- At the first completed pass, the page title, accessible canvas label, sender (anonymous when omitted), replay, save and reply become available. Direct reading is always an explicit alternative. Anyone with the URL can decode it.
+- New letters stop at the signature. Explicit loops keep playing without repeating the opening and retain the signature. Replay starts from the prologue, conceals the signature again and skips the waiting screen.
+- Save renders a 1080 × 1350 PNG using the climax frame, headline, optional signature and a QR code for the letter when it fits. This leaves the playback position untouched. The QR code grants access to the entire letter.
+- 「回一封信 ✦」 currently opens the original configuration as an editable copy. Independent reply drafts are planned in U22c.
 
 ## Cross-device glyph determinism
 ### Bundled font (primary)

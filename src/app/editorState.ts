@@ -32,6 +32,7 @@ export type QualityChoice = "auto" | "high" | "medium" | "low";
 
 export interface EditorState {
   text: string;
+  sender: string;
   theme: ThemeId;
   preset: string;
   enter: string;
@@ -156,6 +157,8 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
     if (hasLatinWords(text)) candidate.playback.latinUnits = "word";
     else delete candidate.playback.latinUnits;
   }
+  if (state.sender.trim()) candidate.sender = state.sender.trim();
+  else delete candidate.sender;
   if (state.textColor) candidate.textColor = state.textColor;
   else delete candidate.textColor;
   // Glyph snapshots (M5) were rasterized for the shared text; once the text
@@ -176,6 +179,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
 export function stateFromConfig(cfg: ShowConfig): EditorState {
   const preset = getPreset(cfg.playback.preset);
   return {
+    sender: cfg.sender ?? "",
     text: cfg.scenes.map((s) => s.text).join(""),
     theme: cfg.theme,
     preset: cfg.playback.preset ?? preset.id,
@@ -224,7 +228,7 @@ export function defaultEditorState(): EditorState {
 
 /**
  * The show a new visitor starts with (and 「恢复默认」/ Reset returns to),
- * in their interface language. Chinese is the engine default; English
+ * in their interface language. Both start with one pass; English
  * lights "Miss you ♡" word by word (U7): "Miss", "you" and "♡" are three
  * units, each word lit whole across neighbouring display buildings with
  * no letter cut by a street (see docs/ANIMATION.md).
@@ -232,6 +236,9 @@ export function defaultEditorState(): EditorState {
  */
 export function starterShowConfig(lang: Lang = getLang()): ShowConfig {
   const cfg = createDefaultShowConfig();
+  // Only new letters stop at the signature. Never change the codec base,
+  // the engine default or an explicit setting from a link or draft.
+  cfg.playback.loop = false;
   if (lang !== "en") return cfg;
   const text = "Miss you ♡";
   return { ...cfg, title: text, scenes: [{ text }], playback: { ...cfg.playback, latinUnits: "word" } };
@@ -257,7 +264,7 @@ export function serializeDraft(state: EditorState): string {
 }
 
 const STRING_KEYS = [
-  "text", "preset", "enter", "hold", "exit", "segmentSeparator", "scrollDirection",
+  "text", "sender", "preset", "enter", "hold", "exit", "segmentSeparator", "scrollDirection",
   "layout", "weatherKind", "cameraMode", "aspectRatio",
 ] as const;
 const NUMBER_KEYS = ["enterMs", "holdMs", "exitMs", "speed", "seed", "buildingCount", "weatherIntensity"] as const;

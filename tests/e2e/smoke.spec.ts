@@ -111,8 +111,11 @@ test("recipient controls fit narrow viewports on a valid play route", async ({ p
     await page.goto("about:blank");
     await page.goto(url);
     await page.locator("#openSilent").click();
+    await expect(page.locator("#playToggle")).toBeEnabled();
+    await expect(page.locator("#playCta")).toBeHidden();
+    await page.locator("#playSeek").press("End");
     await expect(page.locator("#playCta")).toHaveAttribute("href", /#c=/);
-    for (const id of ["playToggle", "playReplay", "playFs", "playCta"]) {
+    for (const id of ["playSave", "playReplay", "playFs", "playCta"]) {
       const control = page.locator("#" + id);
       await expect(control).toBeVisible();
       const box = (await control.boundingBox())!;

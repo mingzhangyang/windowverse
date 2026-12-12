@@ -54,12 +54,13 @@ describe("copy tables", () => {
 });
 
 describe("starter show per language", () => {
-  it("Chinese keeps the engine default (scroll); English carries word units (U7)", async () => {
+  it("new letters stop after one pass and English carries word units (U7)", async () => {
     const { starterShowConfig, starterEditorState } = await import("../../src/app/editorState");
     const { createDefaultShowConfig, validateShowConfig } = await import("../../src/engine/config/showConfig");
     const { segmentSceneUnits } = await import("../../src/engine/animation/schedule");
     const { encodeShowConfig } = await import("../../src/sharing/codec/codec");
-    expect(starterShowConfig("zh")).toEqual(createDefaultShowConfig());
+    const base = createDefaultShowConfig();
+    expect(starterShowConfig("zh")).toEqual({ ...base, playback: { ...base.playback, loop: false } });
     const en = starterShowConfig("en");
     expect(validateShowConfig(en).ok).toBe(true);
     expect(en.title).toBe("Miss you ♡");

@@ -275,6 +275,7 @@ function readDomIntoState(): void {
   state = {
     ...state,
     text: ($("text") as HTMLTextAreaElement).value,
+    sender: input("sender").value,
     theme: (activeTheme as ThemeId | undefined) ?? state.theme,
     preset: select("preset").value,
     enter: select("enterFx").value,
@@ -324,6 +325,7 @@ function updateCharCount(): void {
 
 function syncDomFromState(): void {
   ($("text") as HTMLTextAreaElement).value = state.text;
+  input("sender").value = state.sender;
   document.querySelectorAll<HTMLElement>("#themeGrid .theme-card").forEach((el) => {
     const on = el.dataset.theme === state.theme;
     el.classList.toggle("active", on);
@@ -432,7 +434,8 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
 async function loadAppliedConfig(next: ShowConfig, intent?: "play" | "replay", persist = true): Promise<void> {
   // Speed is a live clock setting, not a structural scene change. Compare
   // with the requested speed so a speed-only reset does not rebuild the city.
-  const comparable = { ...cfg, playback: { ...cfg.playback, speed: next.playback.speed } };
+  // The signature is metadata and must not restart a running preview.
+  const comparable = { ...cfg, sender: next.sender, playback: { ...cfg.playback, speed: next.playback.speed } };
   if (loaded && JSON.stringify(next) === JSON.stringify(comparable)) {
     const speed = next.playback.speed ?? 1;
     if (player.engine.playbackSpeed !== speed) player.setSpeed(speed);
@@ -858,13 +861,13 @@ async function savePoster(): Promise<void> {
     if (!ctx) throw new Error("No canvas context");
     const theme = getTheme(shareConfig.theme);
     const headline = posterHeadline(shareConfig.scenes.map(s => s.text).join(""));
-    await loadLetterFont(headline);
+    await loadLetterFont(headline + (shareConfig.sender ?? ""));
     if (!isCurrentShare(revision)) return;
     let qr = null;
     try { qr = encodeQr(shareLinks.letterUrl); } catch { /* oversized URL */ }
     drawPoster(ctx, {
       frame: artwork, width: size.width, height: size.height,
-      text: headline,
+      text: headline, sender: shareConfig.sender,
       bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
       accent: shareConfig.textColor ?? theme.textColor, qr,
       siteLabel: new URL(shareLinks.letterUrl).host,
@@ -1053,6 +1056,7 @@ function wireControls(): void {
       scheduleApply(220);
     });
   }
+  input("sender").addEventListener("input", structural);
   input("separator").addEventListener("change", structural);
   input("seed").addEventListener("change", structural);
   input("loop").addEventListener("change", structural);

@@ -645,17 +645,19 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
       <h2 id="readerHeading" tabindex="-1" autofocus>信件正文</h2>
       <p id="readerTitle" dir="auto"></p>
       <p id="readerText" dir="auto"></p>
+      <p id="readerSender" dir="auto"></p>
       <form method="dialog"><button>关闭正文</button></form>
     </dialog>
     <header id="playLetterHeader" hidden>
       <div class="letter-masthead">
         <div>
           <h1 id="playBrand"><svg class="mark" aria-hidden="true" focusable="false"><use href="#slMark"/></svg>天际来信 · SkyLetter</h1>
-          <p class="letter-kicker">一封来自城市的信</p>
+          <p class="letter-kicker" id="playChapter">一封来自城市的信</p>
         </div>
         <button id="playRead" aria-haspopup="dialog">直接阅读</button>
       </div>
       <p id="playTitle" dir="auto"></p>
+      <p id="playSender" role="status" dir="auto"></p>
     </header>
     <div id="playStageSlot" hidden>
       <canvas id="playBleed" aria-hidden="true"></canvas>
@@ -663,6 +665,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
     </div>
     <div id="playChrome" hidden>
       <div id="playProgress" role="progressbar" aria-label="播放进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="playProgressFill"></span></div>
+      <input id="playSeek" hidden disabled type="range" min="0" max="1000" value="0" aria-label="播放进度"/>
       <div class="playBar">
         <span class="playBtns">
           <button id="playToggle" data-playing="false" aria-label="播放或暂停">⏸</button>
@@ -670,8 +673,10 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
           <button id="playSound" aria-label="声音" aria-pressed="false" title="声音">声音</button>
           <button id="playFs" aria-label="全屏" title="全屏">全屏</button>
           <button id="playSkip" type="button" hidden>跳过序章</button>
+          <button id="playSave" type="button" hidden>保存海报</button>
           <a id="playCta" href="#">回一封信 ✦</a>
         </span>
+        <p id="playSaveStatus" role="status"></p>
       </div>
     </div>
     <div id="playError" hidden>
@@ -704,6 +709,8 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
         <label class="flabel" for="text">想要点亮的话</label>
         <textarea id="text" rows="3" dir="auto" placeholder="例如：我想你了" aria-describedby="textError wordHint"></textarea>
         <div class="fieldMeta"><span id="wordHint" class="wordHint">英文单词会整词点亮，超过 8 个字母的单词以烟花绽放。</span><span id="charCount"></span></div>
+        <label class="flabel" for="sender">署名（选填）</label>
+        <input id="sender" type="text" maxlength="32" autocomplete="off" dir="auto"/>
         <label class="flabel" for="pbMode">播放模式</label>
         <select id="pbMode">
           <option value="per-char">逐字</option>

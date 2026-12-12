@@ -25,6 +25,8 @@ state layer `src/app/editorState.ts`.
   reparenting and ARIA state, without mutating EditorState or ShowConfig.
 - Safe-area bottom padding and at least 44px touch targets remain requirements.
 
+The Write pane includes an optional signature. Changing only the signature preserves the preview clock. It is included in autosaved drafts and shared configurations. New letters stop at the signature unless the author enables looping in Motion.
+
 ## State flow
 
 ```
