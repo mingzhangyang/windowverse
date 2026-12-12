@@ -1078,7 +1078,7 @@ export class GlScene {
     // Limit the street scale by width in portrait shots.
     if (passing) {
       const scaleH = Math.min(H, W * 0.8);
-      this.transit = this.strokes(this.transit, transit(timeMs, W, scaleH, horizon, this.signalX));
+      this.transit = this.strokes(this.transit, transit(timeMs, W, scaleH, horizon, this.signalX, W / 2 - disp.tx / disp.s));
       if (f.foreground) this.walkers = this.strokes(this.walkers, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
     }
     this.beginTimer();

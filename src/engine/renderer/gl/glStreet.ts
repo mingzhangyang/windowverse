@@ -10,8 +10,10 @@ const red: RGB = [3.6, 0.035, 0.008];
 
 // Integrate constant acceleration for the two ramps. The bus travels
 // exactly one padded width per cycle, wrapping only when wholly offscreen.
-export function busAt(ms: number, W: number, H: number, signalX: number) {
-  const speed = H * 0.047, pad = W * 0.16 + H * 0.08;
+export function busAt(ms: number, W: number, H: number, signalX: number, viewX = W / 2) {
+  // Keep the loop span independent of the camera. At the display's 0.5x
+  // clamp the viewport covers 2W; include the entire bus and AA on either side.
+  const speed = H * 0.047, pad = W * 0.5 + Math.max(H * 0.09, H * 41 / 720 + 2);
   const span = W + 2 * pad;
   const stop = 3, go = 5.6, ramp = 1.5;
   const period = span / speed + go - stop + ramp;
@@ -19,13 +21,16 @@ export function busAt(ms: number, W: number, H: number, signalX: number) {
   const delta = t < stop ? t - stop : Math.max(0, t - go);
   const u = Math.abs(delta);
   const distance = speed * Math.sign(delta) * (u < ramp ? u * u / (2 * ramp) : u - ramp / 2);
-  const front = (signalX - H * 0.012 + distance + pad + span) % span - pad;
+  const x = signalX - H * 0.012 + distance;
+  // Pick an equivalent periodic position around the inverse-projected view
+  // centre. Camera pan changes only the offscreen seam, never the phase.
+  const front = x + span * Math.round((viewX - x) / span);
   const light = t >= go || t < 0.8 ? "green" : t < 1.8 ? "amber" : "red";
   return { front, light, period };
 }
 
-export function transit(ms: number, W: number, H: number, horizon: number, signalX: number): Stroke[] {
-  const { front, light } = busAt(ms, W, H, signalX);
+export function transit(ms: number, W: number, H: number, horizon: number, signalX: number, viewX = W / 2): Stroke[] {
+  const { front, light } = busAt(ms, W, H, signalX, viewX);
   const s = H / 720, y = horizon - s;
   // Separate transit signal on the river side of the through lanes.
   const out: Stroke[] = [
@@ -68,14 +73,23 @@ export function transit(ms: number, W: number, H: number, horizon: number, signa
 // distance so partners can share a pace without marching in lockstep.
 export function promenade(ms: number, W: number, H: number, shore: number, variation: number): Stroke[] {
   const out: Stroke[] = [];
+  // The foreground can pull back much further than the display. A round
+  // trip with eased turns avoids teleportation even if the ends are visible,
+  // without making walkers wait for a huge offscreen loop to return.
   const pad = W * 0.18 + H * 0.06, span = W + 2 * pad;
   const t = (ms - 4000) / 1000;
   for (let i = 0; i < 3; i++) {
-    const dir = i === 2 ? -1 : 1;
+    const initialDir = i === 2 ? -1 : 1;
     const s = H / 720 * [1, 0.91, 1.06][i]!;
     const travel = t * H * (i === 2 ? 0.031 : 0.024);
     const x0 = W * (i === 2 ? 0.83 : 0.145) + (variation - 0.5) * W * 0.04 + (i === 1 ? 17 * s : 0);
-    const x = ((x0 + pad + dir * travel) % span + span) % span - pad;
+    const cycle = 2 * span;
+    const u = ((x0 + pad + initialDir * travel) % cycle + cycle) % cycle;
+    const p = Math.min(u, cycle - u);
+    const d = Math.min(p, span - p), turn = H * 0.012;
+    const eased = d < turn ? (d * d / turn + turn) / 2 : d;
+    const x = (p < span / 2 ? eased : span - eased) - pad;
+    const dir = initialDir * (u < span ? 1 : -1) * Math.min(1, d / turn);
     const y = shore + s * (i === 2 ? 4 : 3);
     const line = (a: number, b: number, c: number, d: number, r: number, colour: RGB) =>
       out.push([x + dir * a * s, y - b * s, x + dir * c * s, y - d * s, s * r, colour]);
