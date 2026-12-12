@@ -24,6 +24,7 @@ import {
 } from "./glyph/glyph";
 import { bundledGlyphReady } from "./glyph/bundledFont";
 import { facadeWordCandidates, latinScrollPlan } from "./glyph/latinWords";
+import { alignedRowStarts } from "./mapping/rows";
 import { FacadeMapper, mapWord, type MapResult } from "./mapping/mapper";
 import { fireworkAt, planFirework, type FireworkPlan } from "./renderer/fireworks";
 import {
@@ -109,6 +110,31 @@ export interface PlaybackUnit {
   scrollFacadeLen?: number;
 }
 
+export function messageClearance(city: City, units: readonly PlaybackUnit[]) {
+  // Reserve the union of every scene before the renderer sculpts the roof.
+  // A vertical scroll visits even the first floor under the crown.
+  const display = city.buildings.filter(b => b.isDisplay);
+  const clear = new Map(display.map(b => [b.id, b.windowRows]));
+  for (const unit of units) {
+    // The particle exit can move text up by half of its four-cell scatter
+    // radius, scaled to the pane density. Reserve it even in reduced motion:
+    // motion can be enabled later without rebuilding the skyline. Scroll
+    // segments have no exit phase; their aligned strip reservation is enough.
+    const drift = unit.kind === "unit" && unit.triple.exit === "particle-disintegrate"
+      ? Math.ceil(2 / (city.windowScale ?? 1)) : 0;
+    for (const p of unit.map.placements) {
+      clear.set(p.buildingId, Math.min(clear.get(p.buildingId)!, Math.max(0, p.row - drift)));
+    }
+    if (unit.strip?.horizontal) {
+      for (const [id, row] of alignedRowStarts(display, unit.strip.rows)) clear.set(id, Math.min(clear.get(id)!, row));
+    } else if (unit.strip) {
+      const wide = widestDisplayBuilding(city);
+      if (wide) clear.set(wide.id, 0);
+    }
+  }
+  return clear;
+}
+
 const EMPTY_MAP: MapResult = { placements: [], fallback: "none", reason: "empty", usedCols: 0, usedRows: 0 };
 
 /**
@@ -150,6 +176,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   private loadRevision = 0;
   private hushPulsesSafe = false;
   private minimumTextMean = 1;
+  private clearTopRows?: ReadonlyMap<string, number>;
   private cameraEnvelope: Bounds | null = null;
 
   /** Presentation is opt-in for interactive players; raw content tools keep their original time axis. */
@@ -419,6 +446,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     });
     const schedule = buildSchedule(items, cfg.playback.loop);
     if (!schedule.segments.length || schedule.totalMs > LIMITS.timelineMs) throw new Error("invalid effective schedule");
+    this.clearTopRows = messageClearance(this.city, units);
     this.units = units;
     this.schedule = schedule;
     this.hushPulsesSafe = canPulseHush(schedule);
@@ -633,6 +661,7 @@ export class CityLightEngineImpl implements CityLightEngine {
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
         cameraEnvelope: this.cameraEnvelope,
+        clearTopRows: this.clearTopRows,
         reducedMotion: this.reducedMotion,
         theme: theme.id,
         weather: this.effectiveWeather,

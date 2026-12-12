@@ -491,6 +491,8 @@ export interface RenderFrameOpts {
   camera?: CameraTransform;
   /** Show-wide authored bounds in city coordinates (Y up). */
   cameraEnvelope?: Bounds | null;
+  /** Rows above all static letters and scroll paths, fixed for this show. */
+  clearTopRows?: ReadonlyMap<string, number>;
   /** Freeze decorative time; the engine still supplies the authored live frame. */
   reducedMotion?: boolean;
   theme?: string;
@@ -572,6 +574,7 @@ export class CanvasRenderer {
   private drawWithGl(
     gpu: GlScene, ctx: any, city: City, frame: FrameResult, geom: SceneGeom, theme: Theme,
     quality: 0 | 1 | 2, cam: CameraTransform, field: WeatherField, bloom: number, timeMs: number,
+    clearTopRows?: ReadonlyMap<string, number>,
   ): boolean {
     const W = this.canvas.width, H = this.canvas.height;
     if (typeof ctx.drawImage !== "function") return false;
@@ -581,7 +584,7 @@ export class CanvasRenderer {
     let out;
     try {
       out = gpu.render({
-        city, frame, theme, timeMs, quality, width: W, height: H,
+        city, frame, theme, timeMs, quality, clearTopRows, width: W, height: H,
         camera: cam, display: layerTransform(cam, PARALLAX.display, W, H),
         weather: field, bloom, bustle: frame.bustle ?? 0,
         foreground: {
@@ -907,7 +910,7 @@ export class CanvasRenderer {
 
     // U19c: the light-first GPU renderer draws the whole frame when it can.
     const gpu = this.gpuScene(theme.id);
-    if (gpu && this.drawWithGl(gpu, ctx, city, frame, geom, theme, quality, effective, field, bloom, timeMs)) {
+    if (gpu && this.drawWithGl(gpu, ctx, city, frame, geom, theme, quality, effective, field, bloom, timeMs, opts.clearTopRows)) {
       this.backend = "webgl2";
       this.stats.framesDrawn++;
       return;

@@ -564,3 +564,11 @@ The sky pass integrates the expected lit area of distant buildings in eight stri
 Dark windows sample a horizontally reversed patch of the adjacent tower from the quarter-resolution emission buffer before blur. Glass receives a stronger reflection than stone or balconies. Source coordinates follow the display camera. Message towers are excluded on both sides. The lowest quality level uses the cleared illumination buffer because it skips the emission pass.
 
 The water pass projects the same boat pose used for cabin and navigation lights. A tapered pair of wave fronts perturbs the sampling direction of the city reflection and catches broken highlights. Wake and hull follow the crossing clock, including seeks, pauses and reduced motion. All four effects reuse the WebGL2 passes. Vite loads the shader sources alongside the lazy backend, and the offline build precaches both.
+
+## Tower proportions and setbacks (U21)
+
+[Compare the same Midnight Gold frame before and after](assets/art-of-light/u21-skyline.jpg). The upper image is U20 and the lower image is U21. Both use the fixed WebGL2 camera at 1280×720 and 4 seconds with seed 20261129.
+
+The renderer measures the height of each flank against the shortest message tower and the distance from the central group. Narrow plots have a second limit based on their width. The ends of a level group can lose a few floors. Paired setbacks, offset terraces and chamfers narrow the upper storeys. Twin towers face each other. The crown and side wall follow the inset facade in the same building pass.
+
+The engine reserves the highest row needed by any scene, including the full path of moving text. A vertical scroll keeps the widest tower intact. The WebGL2 planner removes only unused upper panes from its own projected geometry. The city seed, letter positions, firework obstacles and Canvas 2D rendering stay unchanged. Minimal Noir, winter houses and harbor landmarks keep their original profiles.
