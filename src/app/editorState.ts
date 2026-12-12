@@ -103,7 +103,8 @@ export type ConfigFromStateResult =
 /**
  * Build a validated ShowConfig from editor state. `base` is the last applied
  * config: when the text and playback mode are unchanged its scenes are kept
- * verbatim (per-scene data from a share link survives unrelated edits); a
+ * (per-scene data from a share link survives unrelated edits). An explicit
+ * classic hold edit replaces per-scene dwell overrides with the global hold; a
  * text edit — or a mode change over single-grapheme scenes — regroups the
  * text into one scene and lets the schedule segment it, exactly like the
  * M2/M3 harness did.
@@ -120,7 +121,11 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
   const regroup =
     state.mode !== base.playback.mode &&
     base.scenes.every((s) => Object.keys(s).length === 1 && segmentGraphemes(s.text).length === 1);
-  const scenes = !sameText || regroup ? [{ text }] : base.scenes;
+  const holdMs = clampPhase(state.holdMs, base.playback.holdMs);
+  const scenes = !sameText || regroup ? [{ text }]
+    : holdMs !== base.playback.holdMs
+      ? base.scenes.map(({ durationMs: _durationMs, ...scene }) => scene)
+      : base.scenes;
 
   const candidate: ShowConfig = {
     ...base,
@@ -141,7 +146,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
       hold: state.hold,
       exit: state.exit,
       enterMs: clampPhase(state.enterMs, base.playback.enterMs),
-      holdMs: clampPhase(state.holdMs, base.playback.holdMs),
+      holdMs,
       exitMs: clampPhase(state.exitMs, base.playback.exitMs),
       speed: clampNum(state.speed, 0.25, 4, 1),
       loop: state.loop,
@@ -303,10 +308,30 @@ export function parseDraft(raw: string | null | undefined): EditorState | null {
   if (!obj || typeof obj !== "object") return null;
   const rec = obj as Record<string, unknown>;
   if (rec.version !== DRAFT_VERSION) return null;
+  if (typeof (rec.state as Partial<EditorState> | null)?.text !== "string") return null;
   const state = sanitizeState(rec.state);
   if (!state) return null;
   // The draft must still produce a valid show; otherwise it is unusable.
   return configFromState(state, createDefaultShowConfig()).ok ? state : null;
+}
+
+/** Only remove the old key after a successful copy. Never let the first
+ * autosave replace an unreadable or newer draft. */
+export function restoreEditorDraft(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">) {
+  const current = storage.getItem(DRAFT_KEY);
+  if (current !== null) {
+    const draft = parseDraft(current);
+    return { draft, protectedDraft: !draft, canSave: !!draft };
+  }
+  const legacy = storage.getItem(LEGACY_DRAFT_KEY);
+  const draft = parseDraft(legacy);
+  if (draft && legacy) {
+    try {
+      storage.setItem(DRAFT_KEY, legacy);
+      storage.removeItem(LEGACY_DRAFT_KEY);
+    } catch { /* the original is still available */ }
+  }
+  return { draft, protectedDraft: legacy !== null && !draft, canSave: true };
 }
 
 // ---------------------------------------------------------------------------

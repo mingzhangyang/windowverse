@@ -240,6 +240,8 @@ export const MESSAGES = {
   replyDraft: { zh: "回信草稿", en: "Reply draft" },
   copyDraft: { zh: "同款副本", en: "Editable copy" },
   replyPrompt: { zh: "从另一扇窗，写一封回信", en: "Write back from another window" },
+  legacyPreserved: { zh: "无法读取旧草稿，原件已保留。请尝试用更新版本打开。", en: "The old draft could not be read. The original is safe. Try a newer version." },
+  draftPreserved: { zh: "无法读取当前草稿，已暂停本地自动保存以保留原件。请复制编辑链接保存新内容。", en: "Local autosave is paused to protect an unreadable draft. Copy the editor link to keep new work." },
   draftExpired: { zh: "此草稿仅在原标签页中可用，已打开你的编辑器。", en: "This draft belongs to another tab. Your editor is open." },
   draftHistoryWarning: { zh: "此浏览器无法检查历史草稿。重新打开可能覆盖未保存的内容。取消后可使用浏览器的前进按钮恢复。仍要继续？", en: "This browser cannot check the previous draft. Reopening may discard unsaved changes. Cancel and use your browser’s Forward button to recover them. Continue?" },
   waking: { zh: "城市苏醒", en: "The city wakes" },
@@ -276,6 +278,7 @@ export const MESSAGES = {
 
   // play view
   playNoConfig: { zh: "链接里没有演出配置", en: "the link has no show in it" },
+  letterVersion: { zh: "暂不支持这封信的版本。请保留链接，更新后重试，或请寄信人发送兼容版本。", en: "This letter needs another version. Keep the link and retry after updating, or ask the sender for a compatible copy." },
   playCorrupt: { zh: "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。", en: "This SkyLetter can't be opened: the link may be damaged or incomplete. Ask the sender to send it again." },
   playEmpty: { zh: "这封天际来信打不开：链接里没有演出内容。", en: "This SkyLetter can't be opened: the link has no show in it." },
 

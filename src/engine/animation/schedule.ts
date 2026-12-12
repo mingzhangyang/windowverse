@@ -151,6 +151,12 @@ export function buildSchedule(
 }
 
 export type SchedulePhase = "enter" | "hold" | "exit" | "done";
+/** A short final exit must never turn into a city-wide flash at 4x. */
+export function hasCityResponse(cfg: ShowConfig, schedule: Schedule, index: number): boolean {
+  return cfg.finale === "city" && index === schedule.segments.length - 1 &&
+    schedule.segments[index]!.exitMs >= 400 * MAX_PLAYBACK_SPEED;
+}
+
 export interface ScheduleAt {
   segment: ScheduleSegment;
   phase: SchedulePhase;
@@ -289,6 +295,12 @@ export function displayDemand(cfg: ShowConfig): number[] | undefined {
 /** Exact schedule duration without glyph rasterization (both glyph sources
  * produce square matrices of the configured size). */
 export function effectiveTimelineMs(cfg: ShowConfig): number {
+  return planSchedule(cfg).totalMs;
+}
+
+/** The director needs the same fallback boundaries as validation, before
+ * fonts or a canvas are available. All times here exclude the prologue. */
+export function planSchedule(cfg: ShowConfig): Schedule {
   const mode = cfg.playback.mode;
   const size = cfg.typography.matrixSize;
   const spacing = cfg.typography.letterSpacing;
@@ -302,10 +314,10 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
   const display = facade?.buildings ?? [];
   // The metadata suffices to calculate static capacity without rasterizing.
   const snapshots = selectGlyphSnapshots(cfg);
-  let total = 0;
-  for (const scene of cfg.scenes) {
+  const items: Parameters<typeof buildSchedule>[0] = [];
+  for (const [sceneIndex, scene] of cfg.scenes.entries()) {
     const timing = segmentTiming(cfg, scene);
-    const unitMs = timing.enterMs + timing.holdMs + timing.exitMs;
+    const add = (text: string, duration = timing) => items.push({ sceneIndex, text, kind: "unit", ...duration });
     if (mode === "scroll") {
       const horizontal = !["btt", "ttb"].includes(cfg.playback.scrollDirection ?? "rtl");
       const count = segmentGraphemes(scene.text).length;
@@ -316,14 +328,18 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
         : count * size + Math.max(0, count - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
       const extent = horizontal ? facade!.minRows : (wide?.windowCols ?? 0);
       const length = horizontal ? facade!.totalCols : (wide?.windowRows ?? 0);
-      total += size > extent ? count * unitMs : scrollDurationMs(stripLen, length, scrollColsPerSec(size));
+      if (size > extent) {
+        for (const g of segmentGraphemes(scene.text)) add(g);
+      } else {
+        items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0,
+          holdMs: scrollDurationMs(stripLen, length, scrollColsPerSec(size)), exitMs: 0 });
+      }
       continue;
     }
     for (const unit of segmentSceneUnits(scene.text, mode, cfg.playback.segmentSeparator, cfg.playback.latinUnits)) {
       // Reserve the same conservative page dwell for facade and sky words.
       if (unit.kind !== "glyph") {
-        const word = latinWordTiming(timing, unit.text);
-        total += word.enterMs + word.holdMs + word.exitMs;
+        add(unit.text, latinWordTiming(timing, unit.text));
         continue;
       }
       const graphemes = segmentGraphemes(unit.text);
@@ -331,10 +347,12 @@ export function effectiveTimelineMs(cfg: ShowConfig): number {
       const width = Math.max(0, ...graphemes.map(g => snapshots.get(g)?.width ?? size));
       const height = Math.max(0, ...graphemes.map(g => snapshots.get(g)?.height ?? size));
       const fits = staticGlyphsFit(display, width, height, spacing, count);
-      total += (mode !== "per-char" && count > 1 && !fits ? count : 1) * unitMs;
+      if (mode !== "per-char" && count > 1 && !fits) {
+        for (const g of graphemes) add(g);
+      } else add(unit.text);
     }
   }
-  return total;
+  return buildSchedule(items, cfg.playback.loop);
 }
 
 /**

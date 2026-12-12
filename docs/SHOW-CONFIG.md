@@ -17,3 +17,7 @@ New editor sessions and Reset use `playback.loop = false`. Explicit values on in
 ## U22c · Reply window
 
 The optional `replyWindow` accepts only `"east"`. Omit it for the original pane. Replies alternate the pane on the empty writing stage and on the shared envelope. This presentation hint uses the existing JSON codecs. It carries no source identifier or content and leaves the renderer seed unchanged.
+
+## U23 · Directed playback
+
+The [letter director](LETTER.md) emits ordinary whole-mode scenes. Optional `finale: "city"` brings the seeded city lights back during the final exit when it lasts at least 1600 ms. Omit it to retain the original ending. The author link stores the mood and paragraph choices, so the recipient can rebuild the directed config.

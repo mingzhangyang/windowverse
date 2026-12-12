@@ -26,6 +26,10 @@ Links are kept short so they don't look suspicious. The encoder builds every can
 
 Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
+## U23 versioned letters
+
+See [Letter and director](LETTER.md) for the opt-in author document, classic client fallback, measured URLs and rollback check. The envelope flag is independent of the document version.
+
 ## Recipient play view
 The recipient view (`src/app/playView.ts`) leaves the editor and its draft untouched.
 

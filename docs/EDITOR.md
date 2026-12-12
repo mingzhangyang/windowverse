@@ -86,7 +86,9 @@ after, it spans ~91px with correct proportions.
   state}` via `serializeDraft` / `parseDraft`. Parsing sanitizes field by
   field (unknown keys and wrong types dropped) and requires the result to
   still produce a valid config; anything corrupt parses to null and the
-  caller falls back — never a crash. 「恢复默认」 clears the draft; for 6 s an 「已恢复默认 · 撤销」 toast can restore the previous state, config, address and draft (U6).
+  caller falls back. An unreadable current draft pauses local autosave and
+  shows a recovery notice. The editor URL still works. A pre-rename draft
+  is removed only after a successful migration into an empty current slot. 「恢复默认」 clears the draft; for 6 s an 「已恢复默认 · 撤销」 toast can restore the previous state, config, address and draft (U6).
 - URL: the applied config is encoded with the M0 codec and written with
   `history.replaceState` as `#c=...` (a sequence guard drops stale
   encodes). Refreshing or copying the address bar restores the exact show.

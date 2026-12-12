@@ -17,13 +17,12 @@ import { wireMotionPreview } from "./app/motionPreview";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
-  LEGACY_DRAFT_KEY,
   aspectValue,
   configFromState,
   starterEditorState,
   starterShowConfig,
   initialQualityLevel,
-  parseDraft,
+  restoreEditorDraft,
   qualityLevel,
   readQualityEnv,
   serializeDraft,
@@ -51,7 +50,9 @@ import {
 import { THEMES, getTheme } from "./engine/themes/themes";
 import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
-import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
+import { encodeShowConfig } from "./sharing/codec/codec";
+import { buildLetterLinks, decodeSharedShow } from "./sharing/letter";
+import { UnsupportedLetterVersion, type Letter } from "./letter/document";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
 import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
 import "./app/envelope.css"; // also used by the empty reply editor
@@ -59,8 +60,8 @@ import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
 import { LetterSound } from "./app/sound";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
-import { encodeQr, drawQr } from "./sharing/qr/qr";
-import { POSTER_SIZES, drawPoster, posterHeadline, type PosterSizeId } from "./sharing/poster";
+import { posterHeadline } from "./sharing/posterHeadline";
+import type { PosterSizeId } from "./sharing/poster";
 import { t, localName, applyLanguage, getLang, setLang } from "./app/i18n";
 import { MESSAGES, type MessageKey } from "./app/strings";
 import { parseRendererPreference, setRendererPreference } from "./engine/renderer/gl/glSupport";
@@ -519,6 +520,7 @@ function scheduleApply(delayMs: number): void {
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
 }
 
+let canSaveDraft = true;
 let persistTimer: number | undefined;
 let urlSeq = 0;
 // The fragment the editor last wrote or processed. If the address bar
@@ -532,8 +534,9 @@ function persistSoon(): void {
   }
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
+    if (decodingNav || location.hash !== knownHash || unchangedSource()?.letter === null) return;
     try {
-      localStorage.setItem(DRAFT_KEY, serializeDraft(state));
+      if (canSaveDraft) localStorage.setItem(DRAFT_KEY, serializeDraft(state));
     } catch {
       /* storage unavailable (private mode etc.) — drafts are best-effort */
     }
@@ -546,15 +549,26 @@ function isMirrorOf(st: unknown, hash: string): st is MirrorMark {
   return !!st && typeof st === "object" && (st as MirrorMark).skyletterMirror === hash;
 }
 
+// The classic editor can play directed pages. Keep the author document
+// until an actual edit, then use the edited ShowConfig as for a U22 copy.
+let original: { hash: string; state: EditorState; letter: Letter | null } | undefined;
+function unchangedSource() {
+  if (!original || location.hash !== original.hash) return;
+  const initial = original.state;
+  return (Object.keys(initial) as (keyof EditorState)[]).every(k => k === "quality" || initial[k] === state[k])
+    ? original : undefined;
+}
+
 async function syncUrl(): Promise<void> {
+  if (unchangedSource() || decodingNav || location.hash !== knownHash) return;
   const seq = ++urlSeq;
   const r = configFromState(state, cfg);
   if (!r.ok) return;
   try {
     const enc = await encodeShowConfig(r.config);
-    if (seq !== urlSeq) return; // a newer edit superseded this encode
+    if (seq !== urlSeq) return; // a newer edit or navigation superseded this encode
     if (location.hash !== knownHash) return; // an unprocessed navigation wins
-    if (decodingNav) return; // a pasted link is still decoding; it wins too
+    if (decodingNav || unchangedSource()) return; // preserve a link accepted during encoding
     const url = `#c=${encodeURIComponent(enc)}`;
     // Tag the entry so a reload can tell this self-mirrored fragment from a
     // link someone opened (history state survives reloads, not copies).
@@ -775,7 +789,9 @@ async function openShareSheet(): Promise<void> {
     // The link carries the glyphs the stage actually drew (so recipients,
     // the poster and frame exports match it), minus those drawn from the
     // loaded bundled font, which every device draws the same way.
-    const links = await buildShareLinks(r.config, location.origin, location.pathname, new CanvasGlyphSource({}), (g) => player.engine.drawnGlyph(g));
+    const sourceLetter = unchangedSource()?.letter;
+    const args = [location.origin, location.pathname, new CanvasGlyphSource({}), (g: string) => player.engine.drawnGlyph(g)] as const;
+    const links = sourceLetter ? await buildLetterLinks(sourceLetter, ...args) : await buildShareLinks(r.config, ...args);
     if (!isCurrentShare(revision)) return;
     shareLinks = links;
   } catch (e) {
@@ -789,9 +805,22 @@ async function openShareSheet(): Promise<void> {
   input("shareUrlFallback").hidden = true;
   setShareVariant("letter");
   captureShareArtwork(shareLinks);
+  const canNativeShare = typeof navigator.share === "function";
+  $("shareNative").hidden = !canNativeShare;
+  // U6: on touch devices the phone that would scan the QR is this one, and
+  // the system share sheet is the natural way to send.
+  $("shareSheet").classList.toggle("native-first", canNativeShare && coarsePointer());
+  setShareActionsReady(true);
+  // Recording (§14): honestly unavailable where the platform lacks
+  // MediaRecorder/captureStream (older Safari) — note instead of a
+  // dead button; image/poster export remains available there.
+  $("recordNote").hidden = recordSupported;
   // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
+    // QR generation is only needed once the share sheet is opened.
+    const { encodeQr, drawQr } = await import("./sharing/qr/qr");
+    if (!isCurrentShare(revision)) return;
     const qr = encodeQr(shareLinks.letterUrl);
     // Fit whole CSS pixels per module (including the quiet zone) at DPR 1.
     // A 2x backing store also preserves sharp modules on high-DPR displays.
@@ -807,24 +836,15 @@ async function openShareSheet(): Promise<void> {
     $("qrBlock").hidden = false;
     $("qrUnavailable").hidden = true;
   } catch {
+    if (!isCurrentShare(revision)) return;
     $("qrBlock").hidden = true;
     $("qrUnavailable").hidden = false;
   }
-  const canNativeShare = typeof navigator.share === "function";
-  $("shareNative").hidden = !canNativeShare;
-  // U6: on touch devices the phone that would scan the QR is this one, and
-  // the system share sheet is the natural way to send.
-  $("shareSheet").classList.toggle("native-first", canNativeShare && coarsePointer());
   if (!$("qrBlock").hidden && coarsePointer()) {
     $("qrBlock").hidden = true;
     setQrToggle(false);
     $("qrToggle").hidden = false;
   }
-  setShareActionsReady(true);
-  // Recording (§14): honestly unavailable where the platform lacks
-  // MediaRecorder/captureStream (older Safari) — note instead of a
-  // dead button; image/poster export remains available there.
-  $("recordNote").hidden = recordSupported;
 }
 
 function coarsePointer(): boolean {
@@ -894,9 +914,13 @@ async function savePoster(): Promise<void> {
   if (artwork.hidden) { $("shareStatus").textContent = t("posterFailed"); return; }
   const shareConfig = shareLinks.config;
   const sizeId = select("posterSize").value as PosterSizeId;
-  const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
   const poster = document.createElement("canvas");
   try {
+    const [{ POSTER_SIZES, drawPoster }, { encodeQr }] = await Promise.all([
+      import("./sharing/poster"), import("./sharing/qr/qr"),
+    ]);
+    if (!isCurrentShare(revision)) return;
+    const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
     poster.width = size.width;
     poster.height = size.height;
     const ctx = poster.getContext("2d");
@@ -1224,8 +1248,7 @@ function wireControls(): void {
     input("shareUrlFallback").hidden = true;
     if (!letterDraft) {
       try {
-        localStorage.removeItem(DRAFT_KEY);
-        localStorage.removeItem(LEGACY_DRAFT_KEY);
+        if (canSaveDraft) localStorage.removeItem(DRAFT_KEY);
       } catch { /* ignore */ }
     }
     const resetBase = letterDraft?.base ?? starterShowConfig();
@@ -1378,10 +1401,11 @@ function wireControls(): void {
 // Init: share link (#c=, legacy #s=) > local draft > defaults
 // ---------------------------------------------------------------------------
 
-async function decodeSharedHash(encoded: string): Promise<ShowConfig | null> {
+async function decodeSharedHash(encoded: string) {
   try {
-    return await decodeShowConfig(decodeURIComponent(encoded));
+    return await decodeSharedShow(decodeURIComponent(encoded));
   } catch (e) {
+    if (e instanceof UnsupportedLetterVersion) return "unsupported" as const;
     console.warn("SkyLetter: share link could not be decoded:", e);
     return null;
   }
@@ -1404,8 +1428,9 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   // the time this task runs.
   let destination = location.hash;
   try { destination = new URL(e.newURL).hash; } catch { /* keep location.hash */ }
-  // Every navigation, whatever it points at, supersedes a link still decoding.
+  // Every navigation supersedes both a link still decoding and old URL writes.
   const nav = ++hashNavSeq;
+  ++urlSeq;
   knownHash = destination;
   decodingNav = 0;
   const route = parseShareRoute(destination);
@@ -1417,11 +1442,20 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   // Until the link is decoded, nothing may mirror the old show into the URL
   // (syncUrl checks this); the old show itself keeps running meanwhile.
   decodingNav = nav;
-  const next = await decodeSharedHash(route.encoded);
+  const decoded = await decodeSharedHash(route.encoded);
   // Superseded by a later navigation, or the URL no longer names this link.
   if (nav !== hashNavSeq || location.hash !== destination) return;
   decodingNav = 0;
-  if (!next) {
+  original = undefined;
+  if (decoded === "unsupported") {
+    hideUndo();
+    window.clearTimeout(persistTimer);
+    showFromLink = true;
+    original = { hash: destination, state: { ...state }, letter: null };
+    showStageError(t("letterVersion"));
+    return;
+  }
+  if (!decoded) {
     showStageError(t("corruptLinkKeep"));
     persistSoon(); // the current show stays; mirror it back into the URL
     return;
@@ -1435,7 +1469,9 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   if (!$("shareSheet").hidden) closeShareSheet();
   hideStageError();
   const quality = state.quality;
+  const next = decoded.config;
   state = { ...stateFromConfig(next), quality };
+  if (decoded.letter) original = { hash: destination, state: { ...state }, letter: decoded.letter };
   // Back/Forward onto a fragment this tab mirrored itself restores that
   // entry's provenance, exactly as a reload does (init); anything else is
   // an opened link.
@@ -1523,23 +1559,19 @@ async function init(): Promise<void> {
   });
 
   let draft: EditorState | null = null;
+  let protectedDraft = false;
   if (!letterDraft) {
     try {
-      draft = parseDraft(localStorage.getItem(DRAFT_KEY));
-      // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
-      const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
-      if (legacy !== null) {
-        if (!draft) {
-          draft = parseDraft(legacy);
-          if (draft) localStorage.setItem(DRAFT_KEY, legacy);
-        }
-        localStorage.removeItem(LEGACY_DRAFT_KEY);
-      }
-    } catch { /* storage unavailable */ }
+      const restored = restoreEditorDraft(localStorage);
+      draft = restored.draft;
+      protectedDraft = restored.protectedDraft;
+      canSaveDraft = restored.canSave;
+    } catch { canSaveDraft = false; }
   }
 
   const route = parseShareRoute(location.hash);
-  const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
+  const decoded = route.encoded ? await decodeSharedHash(route.encoded) : null;
+  const shared = decoded === "unsupported" ? null : decoded?.config;
   const shareError = !!route.encoded && !shared;
   if (letterDraft) {
     showFromLink = true;
@@ -1564,6 +1596,10 @@ async function init(): Promise<void> {
     state = draft;
   }
 
+  if (decoded === "unsupported" || decoded?.letter) {
+    if (decoded === "unsupported") showFromLink = true;
+    original = { hash: location.hash, state: { ...state }, letter: decoded === "unsupported" ? null : decoded.letter };
+  }
   motionPreview = wireMotionPreview(covers);
   syncDomFromState();
   wireEditorChrome();
@@ -1589,7 +1625,9 @@ async function init(): Promise<void> {
   wireControls();
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
-  if (shareError) showStageError(corruptLinkMsg());
+  if (decoded === "unsupported") showStageError(t("letterVersion"));
+  else if (shareError) showStageError(corruptLinkMsg());
+  else if (protectedDraft) showStageError(t(canSaveDraft ? "legacyPreserved" : "draftPreserved"));
   if (letterDraft) {
     syncLetterDraft();
     if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();

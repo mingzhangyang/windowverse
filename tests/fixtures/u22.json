@@ -1,0 +1,49 @@
+{
+  "revision": "abf6597",
+  "routes": [
+    "#p=b.AAA",
+    "#c=b.AAA",
+    "#s=b.AAA",
+    "#c=b.AAA&play=1",
+    "#p=z.q1YqSs1LSS1KLQpLLSrOzM9TslIy0DPVM1TSUSpOTs1LLVayilZ61jHxWfPmJ3sXPNnV9mjmQqVYHaWSyoL89KLEgoxKJatqpdzEkqLMiuDMqlQlKyMTHaWc1JKS1KLggsTkzLx0JStjHaWczLxUBL9WR6kgJ7EyKTE5G6w9PyVVyUqpOLkoPydHqVZHqRjsKCUrpac905V0lFTSQa4A21zLQAbgBwMMNoQmgcRmGkIc1UYyxBn40WWQbcEijmYUsjIkNi41aIbisotkv8CCa5ACAA&letter=1"
+  ],
+  "draft": {
+    "version": 1,
+    "savedAt": 1710000000000,
+    "state": {
+      "sender": "",
+      "text": "旧信 Hi 🌙",
+      "theme": "midnight-gold",
+      "preset": "romantic-letter",
+      "enter": "random-converge",
+      "hold": "breathe",
+      "exit": "fade",
+      "enterMs": 900,
+      "holdMs": 1400,
+      "exitMs": 700,
+      "mode": "scroll",
+      "speed": 1,
+      "loop": true,
+      "lowMotion": false,
+      "segmentSeparator": "",
+      "scrollDirection": "rtl",
+      "layout": "skyline",
+      "seed": 20261129,
+      "buildingCount": 18,
+      "weatherKind": "auto",
+      "weatherIntensity": 0,
+      "cameraMode": "auto",
+      "aspectRatio": "16:9",
+      "quality": "auto",
+      "textColor": null,
+      "matrixSize": 24
+    }
+  },
+  "broken": [
+    "#p=z.AA",
+    "#c=b.A",
+    "#s=raw.e30"
+  ],
+  "damagedDraft": "{\"version\":1,\"state\":",
+  "futureDraft": "{\"version\":2,\"state\":{\"text\":\"保留原件\"}}"
+}

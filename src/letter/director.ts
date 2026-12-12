@@ -1,0 +1,141 @@
+import type { AnimationTriple } from "../engine/animation/effects";
+import { OPENING_MS, presentationAt, presentationDuration } from "../engine/animation/presentation";
+import { hasCityResponse, planSchedule, resolveTriple, scheduleAt, type Schedule, type SegmentTiming } from "../engine/animation/schedule";
+import { aspectRatioValue, LIMITS, validateShowConfig, type Scene, type ShowConfig } from "../engine/config/showConfig";
+import { segmentGraphemes } from "../engine/glyph/glyph";
+import type { CameraMode } from "../engine/renderer/camera";
+import { resolveWeather } from "../engine/renderer/weather";
+import { getTheme } from "../engine/themes/themes";
+import { letterConfig, type Letter, type Mood } from "./document";
+
+interface Style extends AnimationTriple, SegmentTiming { camera: CameraMode }
+
+const styles: Record<Mood, Style> = {
+  longing: { camera: "push-in", enter: "sunrise", hold: "breathe", exit: "fade", enterMs: 1400, holdMs: 2500, exitMs: 900 },
+  love: { camera: "slow-zoom-out", enter: "starfall", hold: "heartbeat", exit: "fade", enterMs: 1000, holdMs: 2200, exitMs: 1800 },
+  birthday: { camera: "rise", enter: "domino", hold: "twinkle", exit: "ripple-contract", enterMs: 550, holdMs: 1100, exitMs: 450 },
+  goodnight: { camera: "slow-zoom-out", enter: "fade-in", hold: "breathe", exit: "fade", enterMs: 950, holdMs: 2100, exitMs: 2000 },
+  gratitude: { camera: "pan", enter: "city-relay", hold: "building-wave", exit: "fade", enterMs: 1600, holdMs: 1900, exitMs: 800 },
+  memorial: { camera: "fixed", enter: "fade-in", hold: "static", exit: "fade", enterMs: 1800, holdMs: 4200, exitMs: 1600 },
+};
+
+interface Span { startMs: number; endMs: number }
+export interface Shot extends Span {
+  paragraphId: string;
+  emphasis: boolean;
+  holdAtMs: number;
+  exitAtMs: number;
+}
+
+export interface ShowPerformance {
+  config: ShowConfig;
+  schedule: Schedule;
+  durationMs: number;
+  body: Span;
+  shots: Shot[];
+  tracks: {
+    camera: Span & { mode: string };
+    lighting: (Span & AnimationTriple & { cityResponse: boolean })[];
+    typography: (Span & { text: string; paragraphId: string; emphasis: boolean })[];
+    atmosphere: Span & ReturnType<typeof resolveWeather>;
+    audio: { atMs: number; cue: "opening" | "paragraph" | "emphasis" | "return"; paragraphId?: string }[];
+  };
+}
+
+/** Balance pages within a paragraph, keeping grapheme clusters intact.
+ * The reader still shows the original paragraph boundaries. */
+function pagesFor(letter: Letter, columns: number) {
+  return letter.paragraphs.flatMap(paragraph => {
+    const glyphs = segmentGraphemes(paragraph.text);
+    const count = Math.ceil(glyphs.length / columns);
+    return Array.from({ length: count }, (_, i) => {
+      const start = Math.ceil(i * glyphs.length / count);
+      const end = Math.ceil((i + 1) * glyphs.length / count);
+      return { paragraph, text: glyphs.slice(start, end).join(""), length: end - start, last: i === count - 1 };
+    });
+  });
+}
+
+export function directLetter(letter: Letter): ShowPerformance {
+  const { skyLetter, ...base } = letterConfig(letter);
+  const style = styles[skyLetter.mood];
+  // Try shorter lines before accepting the engine's per-character fallback.
+  // Keep paragraph identity and obey the existing 32-scene budget.
+  let pages = pagesFor(letter, LIMITS.textLength);
+  const maxColumns = aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
+  for (let columns = maxColumns; columns >= 1; columns--) {
+    const candidate = pagesFor(letter, columns);
+    if (candidate.length > LIMITS.scenes) break;
+    const layout: ShowConfig = { ...base, scenes: candidate.map(({ text }) => ({ text })),
+      playback: { ...base.playback, mode: "whole" } };
+    pages = candidate;
+    if (planSchedule(layout).segments.length === pages.length) break;
+  }
+  const scenes: Scene[] = pages.map(({ paragraph, text, length, last }) => {
+    const pause = last && paragraph.emphasis ? 1200 : 0;
+    const readable = Math.max(style.holdMs, 600 + 280 * length) + pause;
+    return {
+      text, durationMs: paragraph.durationMs ?? letter.overrides?.holdMs ?? readable,
+      enter: paragraph.enter, hold: paragraph.hold, exit: paragraph.exit,
+    };
+  });
+  const { camera, ...timing } = style;
+  const config: ShowConfig = {
+    ...base, scenes, camera: { mode: letter.camera.mode === "auto" ? camera : letter.camera.mode },
+    playback: { ...base.playback, mode: "whole", ...timing, ...letter.overrides },
+    ...(letter.mood === "love" ? { finale: "city" as const } : {}),
+  };
+  const valid = validateShowConfig(config);
+  if (!valid.ok) throw new Error(valid.errors.join("; "));
+  const schedule = planSchedule(config);
+  const durationMs = presentationDuration(schedule.totalMs, schedule.loop, true);
+  const body = { startMs: OPENING_MS, endMs: OPENING_MS + schedule.totalMs };
+  const shots = schedule.segments.map(seg => {
+    const paragraph = pages[seg.sceneIndex]!.paragraph;
+    const startMs = OPENING_MS + seg.startMs;
+    const holdAtMs = startMs + seg.enterMs;
+    return { paragraphId: paragraph.id, emphasis: !!paragraph.emphasis,
+      startMs, holdAtMs, exitAtMs: holdAtMs + seg.holdMs, endMs: OPENING_MS + seg.endMs };
+  });
+  const audio: ShowPerformance["tracks"]["audio"] = [{ atMs: 0, cue: "opening" }];
+  for (const [i, shot] of shots.entries()) {
+    if (shot.paragraphId !== shots[i - 1]?.paragraphId) audio.push({
+      atMs: shot.startMs, cue: shot.emphasis ? "emphasis" : "paragraph", paragraphId: shot.paragraphId,
+    });
+  }
+  if (!schedule.loop) audio.push({ atMs: body.endMs, cue: "return" });
+  const tracks = {
+    camera: { ...body, mode: config.camera.mode },
+    atmosphere: { startMs: 0, endMs: durationMs, ...resolveWeather(config.weather, getTheme(config.theme).weather) },
+    lighting: shots.map(({ startMs, endMs }, i) => ({
+      startMs, endMs, ...resolveTriple(config, scenes[schedule.segments[i]!.sceneIndex]),
+      cityResponse: hasCityResponse(config, schedule, i),
+    })),
+    typography: shots.map(({ startMs, endMs, paragraphId, emphasis }, i) => ({
+      startMs, endMs, paragraphId, emphasis, text: schedule.segments[i]!.text,
+    })),
+    audio,
+  };
+  return { config, schedule, body, durationMs, shots, tracks };
+}
+
+/** Track positions use first-pass coordinates. Only the body repeats. */
+export function performanceAt(show: ShowPerformance, elapsedMs: number) {
+  const { schedule, tracks } = show;
+  const moment = presentationAt(elapsedMs, schedule.totalMs, schedule.loop, true, show.config.playback.lowMotion);
+  const at = moment.phase === "letter" ? scheduleAt(schedule, moment.contentMs) : null;
+  const index = at?.segment.index;
+  // Return the current cue, not only an exact timestamp hit. A consumer
+  // can key on (cycle, atMs) even when frames straddle a cue or a seek.
+  let audio = tracks.audio[0]!;
+  for (const cue of tracks.audio) {
+    if (cue.atMs > moment.positionMs) break;
+    audio = cue;
+  }
+  return {
+    moment, at, camera: tracks.camera, atmosphere: tracks.atmosphere,
+    lighting: index === undefined ? null : tracks.lighting[index],
+    typography: index === undefined ? null : tracks.typography[index],
+    audio: moment.phase === "done" ? null : audio,
+  };
+}
