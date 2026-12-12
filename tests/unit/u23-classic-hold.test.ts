@@ -25,8 +25,10 @@ it("replaces directed page dwells only on an explicit classic hold edit", async 
   expect(base.scenes[1]?.durationMs).toBe(3700);
   const engine = new CityLightEngineImpl(undefined, true);
   await engine.load(edited.config);
-  expect(engine.schedule.segments.map(s => s.holdMs)).toEqual([3500, 3500]);
+  const schedule = engine.schedule;
+  if (!schedule) throw new Error("Expected a loaded engine schedule");
+  expect(schedule.segments.map(s => s.holdMs)).toEqual([3500, 3500]);
   const shared = await decodeSharedShow(await encodeShowConfig(edited.config));
   expect(shared.letter).toBeNull();
-  expect(planSchedule(shared.config)).toEqual(engine.schedule);
+  expect(planSchedule(shared.config)).toEqual(schedule);
 });
