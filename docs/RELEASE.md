@@ -2,7 +2,7 @@
 
 天际来信 · SkyLetter 是纯静态站点，部署在 Cloudflare Pages（设置见 [DEPLOY.md](DEPLOY.md)）。本清单分三部分：
 
-1. **CI 已自动覆盖** —— 每个 PR 都会跑，合并前必须全绿，发布时无需手动重复。
+1. **CI 已自动覆盖** —— 每个 PR 都检查文档链接。仅涉及根目录 `README.md` 和 `docs/` 下 Markdown 的变更跳过应用测试，其余变更走完整流程。
 2. **只能在真机 / 线上确认** —— 容器与无头浏览器无法替代，发布前或上线当天由人逐项勾选。
 3. **发布操作步骤**。
 
@@ -10,11 +10,11 @@
 
 | 范围 | 怎么验证的 |
 | --- | --- |
-| 类型检查、单元测试（178 项 + 7 项 SW 回归） | `npm run typecheck` / `npm test` |
+| 类型检查、单元测试 | `npm run build` 先执行 TypeScript 检查，`npm test` 运行单元和回归测试 |
 | 生产构建与产物清单 | `npm run build`；检查 `dist/` 里 index / sw / sw-build / `_headers` / manifest / 全部图标 / `og-image.jpg` |
-| 包体预算 | HTML + JS + CSS gzip ≤150 KiB（当前约 47 KiB） |
+| 包体预算 | 首屏 HTML + JS + CSS gzip ≤150 KiB，单个懒加载块 ≤32 KiB |
 | 社交预览图 | `og-image.jpg` ≤200 KiB（当前 76 KB）且被 `og:image` 引用；构建默认以正式域名生成绝对地址与 canonical，非法的 `SITE_URL` 让构建失败，均有单测 |
-| 编辑器、主题、播放模式、画幅、草稿与 URL 同步 | Playwright e2e（44 项） |
+| 编辑器、主题、播放模式、画幅、草稿与 URL 同步 | Playwright 分 3 片并行，`Playwright e2e` 汇总结果与 U2、U4、U5 截图 |
 | 粘贴新链接到已打开的标签页（hashchange）、前进/后退 | `release-regressions.spec.ts`（编辑后 0 / 450 / 800 ms 三种时机） |
 | 手机 390×844：所有可见控件 ≥44×44 px，竖屏画幅不被底部抽屉遮挡 | `release-regressions.spec.ts` |
 | 可访问性：控件名称、地标、h1、`aria-pressed`、键盘可操作的抽屉把手与坏链接提示 | `release-regressions.spec.ts`；发布前另用 axe-core 扫过五个视图，零违规 |
@@ -22,6 +22,8 @@
 | 分享链接、二维码、海报、帧图、录制（含 WebM 时长元数据）、坏链接友好报错 | `smoke.spec.ts`、`m6-regressions.spec.ts`、`release-regressions.spec.ts` |
 | 真实构建 + `_headers`：安全头与缓存头、CSP 零违规（本地服务，无 Cloudflare 边缘注入）、canonical 与绝对 `og:image`、SW 注册后**断网**重开编辑器与播放页 | `dist-release.spec.mjs` |
 | SW 在 `/index.html` → `/` 重定向的主机上首次离线启动 | `sw-offline.spec.mjs` |
+
+完整 PR 检查继续生成 U3 评审图、U13a 黄金帧和性能对照。U13b 图像实验已退役。纯文档流程也适用于 main 推送。发布时请确认最近一次影响应用的提交已完成全量检查。
 
 ## 2. 只能在真机 / 线上确认
 

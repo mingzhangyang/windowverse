@@ -1220,9 +1220,7 @@ export class CanvasRenderer {
     ctx.globalCompositeOperation = prev;
   }
 
-  /** Draw a structure bitmap (1× or supersampled) into the W×H stage space.
-   *  One stable call site for the city and its reflection: the U13b pilot
-   *  (experiments/u13b/bundle-plugin.mjs) hooks exactly these two lines. */
+  /** Draw a structure bitmap (1× or supersampled) into the W×H stage space. */
   private blitStructure(ctx: any, cache: CanvasLike, W: number, H: number): void {
     if (cache.width === W && cache.height === H) { ctx.drawImage(cache, 0, 0); return; }
     // Bilinear from a 2× source is a near box filter at ~0.5 scale:

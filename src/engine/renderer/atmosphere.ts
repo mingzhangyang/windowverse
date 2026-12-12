@@ -64,8 +64,7 @@ function blit(s: CanvasRenderingContext2D, tile: CanvasLike, x: number, y: numbe
   s.drawImage(tile as unknown as CanvasImageSource, 0, 0); s.restore();
 }
 
-/** Base, low horizon glow and cloud sheets only. Celestial objects are a
- * separate pass so the isolated U13b AI plate can replace exactly this pass. */
+/** Base, low horizon glow and cloud sheets only. Celestial objects render separately. */
 export function paintAtmosphericSky(s: CanvasRenderingContext2D, seed: number, W: number, H: number, horizon: number, theme: Theme, art: ArtDirection): void {
   const p = SKY_PROFILES[theme.id];
   const top = hexToRgb(theme.sky.top), upper = hexToRgb(theme.sky.upper), low = hexToRgb(theme.sky.horizon);

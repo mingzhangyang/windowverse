@@ -22,6 +22,10 @@
 - **U15–U18**　[沉浸编辑](milestones/U15-IMMERSION.md) · [灯光排版验收](milestones/U16-ACCEPTANCE.md) · [建筑清晰度](milestones/FACADE-CLARITY.md) · [开场与收尾](milestones/U18A-CITY-HOLDS-ITS-BREATH.md)
 - **U19–U21**　[独立 GPU 实验](../../experiments/u19b-light-first/README.md) · [生产渲染与测试](../RENDERING.md) · [U20](https://github.com/mingzhangyang/windowverse/pull/62) · [U21](https://github.com/mingzhangyang/windowverse/pull/63)
 
+## 已结束的实验
+
+U13b 的天空贴图和混合透视方案已停止维护，城市继续采用程序化渲染。历史复现请使用[移除前的完整快照](https://github.com/mingzhangyang/windowverse/tree/56866defa5f910742ad575d02573e4410f5d7886/experiments/u13b)及同一提交的引擎。归档中的评分命令和产物说明仅适用于当时的实验。
+
 ## 仍需跟进
 
 U14 的历史数据只适用于对应视口和工作量。U26–U27 需要重新对照当前基线。U16 已记录工程与美术验收，跨设备和完整光敏安全评估仍需在 U29 提供证据。发布时以[发布清单](../RELEASE.md)和本次 CI 结果为准。
