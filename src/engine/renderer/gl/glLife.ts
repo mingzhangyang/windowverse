@@ -199,9 +199,9 @@ export function aircraftAt(seed: number, tMs: number, W: number, H: number): Poi
  *  of its reflection. About every 90 s, three in ten skipped, each taking
  *  70 s, 15–40% of the way from the horizon to the bottom (nearer boats
  *  are bigger). */
-export function boatAt(seed: number, tMs: number, W: number, H: number, horizon: number): PointLight[] {
+export function boatFrameAt(seed: number, tMs: number, W: number, H: number, horizon: number) {
   const c = crossingAt(seed + 7, tMs, 90_000, 70_000, 0.3);
-  if (!c) return [];
+  if (!c) return null;
   const h = (k: number) => hash01(seed * 977 + c.cycle * 23 + k);
   const dir = h(1) < 0.5 ? 1 : -1;
   const z = 0.15 + 0.25 * h(2);
@@ -216,5 +216,12 @@ export function boatAt(seed: number, tMs: number, W: number, H: number, horizon:
   for (let i = 1; i <= 3; i++) lights.push({ x: x - dir * i * dot * 1.6, y: y - H * 0.006 * sc, rx: dot * 0.5, ry: dot * 0.4, rgb: WARM, k: 0.9 });
   const out = [...lights];
   for (const l of lights) out.push({ x: l.x, y: y + (y - l.y) + H * 0.004 * sc, rx: dot * 0.7, ry: H * 0.01 * sc, rgb: l.rgb, k: l.k * 0.35 });
-  return out;
+  // One pose drives the lights and the water pass. Taper the wake at the
+  // ends of the padded crossing, including when the boat leaves the frame.
+  const fade = Math.min(1, 40 * Math.min(c.u, 1 - c.u));
+  return { lights: out, x, y, dir, scale: sc, fade };
+}
+
+export function boatAt(seed: number, tMs: number, W: number, H: number, horizon: number): PointLight[] {
+  return boatFrameAt(seed, tMs, W, H, horizon)?.lights ?? [];
 }

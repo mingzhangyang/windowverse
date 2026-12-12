@@ -124,7 +124,14 @@ export default defineConfig(({ mode }) => {
   // One origin for canonical, og:url/og:image, robots.txt and sitemap.xml.
   const site = resolveSiteUrl(loadEnv(mode, ".", "SITE_"));
   return {
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    // Shader sources are needed only by the lazy WebGL backend. Let Vite
+    // preload them alongside the driver and cache them independently.
+    rollupOptions: { output: { manualChunks(id) {
+      if (id.endsWith("/engine/renderer/gl/glShaders.ts")) return "glShaders";
+    } } },
+  },
   plugins: [bundledFonts(), themeCovers(), {
     name: "skyletter-social-meta",
     transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),

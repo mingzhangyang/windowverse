@@ -30,3 +30,18 @@ export function planFacades(buildings: readonly Building[], theme: ThemeId, seed
   }
   return result;
 }
+
+/** Mirror only immediate neighbours. Never turn a message tower into a
+ * second, reversed letter, or reflect a building across a message tower. */
+export function reflectionSources(buildings: readonly Building[]) {
+  const street = [...buildings].sort((a, b) => a.x - b.x);
+  const sources = new Map<string, string>();
+  for (const [i, b] of street.entries()) {
+    if (b.isDisplay) continue;
+    const left = street[i - 1], right = street[i + 1];
+    const source = !left || left.isDisplay ? right
+      : !right || right.isDisplay || left.height >= right.height ? left : right;
+    if (source && !source.isDisplay) sources.set(b.id, source.id);
+  }
+  return sources;
+}

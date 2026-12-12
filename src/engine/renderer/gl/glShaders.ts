@@ -105,18 +105,38 @@ uniform float uMoonHalo;
 uniform vec2 uStars;       // count, max alpha
 uniform vec4 uCloud;       // alpha, drift, 0, 0
 uniform vec3 uCloudTint;
+uniform vec4 uWest, uEast;   // lit area by district
+uniform float uFarK;
+float district(int i) { return i < 4 ? uWest[i] : uEast[i - 4]; }
 uniform float uSeed;
 void main(){
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uRes;
   vec3 c = skyAt(p.y);
   if (p.y > uHorizon + 1.0) { oColor = vec4(c, 1.0); return; }
   float v = p.y / uHorizon;
+  // Upward spill from the distant skyline. Overlap the domes of nearby
+  // districts and let a denser cluster light a higher column of air.
+  float strip = clamp(vUv.x * 8.0 - 0.5, 0.0, 6.999);
+  int j = int(strip);
+  float density = mix(district(j), district(j + 1), smoothstep(0.0, 1.0, fract(strip)));
+  float energy = smoothstep(0.0, 0.105, density * uFarK);
+  float alt = max(0.0, (uHorizon - p.y) / uRes.y);
+  vec3 dome = uHaze * 1.55 * energy * exp(-alt / (0.13 + 0.13 * energy));
+  c += dome;
   // Cloud density first (U19d): the clouds are drawn over the stars and
   // the moon, so they must be known before either.
-  float cd = 0.0;
+  float cd = 0.0, veil = 0.0;
   if (uCloud.x > 0.0) {
     vec2 q = vec2(p.x / uRes.y * 1.4 + uTime * 0.007 * uCloud.y, p.y / uRes.y * 5.5 + uTime * 0.002);
     float n = fbm(q + uSeed);
+    // Wind-sheared wisps in front of the moon. Uneven strands move across
+    // the whole upper sky, independent of the moon phase or disc radius.
+    if (uMoon.w > 0.5 && v < 0.49) {
+      vec2 wind = vec2(p.x / uRes.y * 4.2 + uTime * 0.068, p.y / uRes.y * 28.0);
+      wind.y += n * 1.8 + wind.x * 0.21 + 0.33 * vnoise(wind * vec2(5.2, 1.6));
+      float wisp = fbm(wind + uSeed * 0.73);
+      veil = smoothstep(0.47, 0.78, wisp) * (1.0 - smoothstep(0.22, 0.49, v));
+    }
     cd = smoothstep(0.52, 0.86, n) * smoothstep(0.05, 0.35, v) * (1.0 - smoothstep(0.7, 1.0, v) * 0.6);
   }
   // Stars: one candidate per cell, sub-pixel sharp, fading into the glow.
@@ -158,14 +178,15 @@ void main(){
   // Clouds: thin layers lit by the moon from above (brightest around it,
   // with a silver rim where they thin out) and by the city from below.
   // U19d: they used to be lit at the sky's own level and vanished.
-  if (cd > 0.0) {
+  if (cd + veil > 0.0) {
     float moonLit = uMoon.w > 0.5 ? 1.0 : 0.6;
-    vec3 lit = uCloudTint * (0.045 + 0.16 * moonNear) * moonLit + uHaze * (0.8 + 2.2 * v);
+    vec3 lit = uCloudTint * (0.045 + 0.16 * moonNear) * moonLit + uHaze * (0.8 + 2.2 * v) + dome * 1.6;
     lit += uMoonColor * 0.05 * moonNear * cd * (1.0 - cd) * 4.0;
-    // the moon still shows through a thin veil
-    float onMoon = uMoon.w > 0.5 ? 1.0 - smoothstep(0.9, 1.8, length(p - uMoon.xy) / uMoon.z) : 0.0;
-    float a = clamp(cd * uCloud.x * 9.0, 0.0, 0.85) * (1.0 - 0.45 * onMoon);
-    c = mix(c, lit, a);
+    c = mix(c, lit, clamp(cd * uCloud.x * 9.0, 0.0, 0.85));
+    // Backscatter peaks at the thin edge. A thick core absorbs the disc.
+    float tau = veil * min(1.0, uCloud.x * 16.0);
+    vec3 silver = uMoonColor * pow(moonNear, 3.0) * (1.0 - veil) * 0.13;
+    c = mix(c, lit * 0.34 + silver, 1.0 - exp(-3.0 * tau));
   }
   oColor = vec4(c, 1.0);
 }
@@ -566,13 +587,14 @@ void main(){
 // One instance per window cell. vRect: pane x, y, w, h (px).
 // vA: rgb (linear light colour), energy: 0 off, > 0 a lit room, < 0 a
 // letter pane (the only per-frame data). vB: facade, seed, isDisplay, material.
-// vC: frame px, haze, pier, balcony. vD: normalised column, row, floor from ground, z. vE.x: tower variation.
+// vC: frame px, haze, pier, balcony. vD: normalised column, row, floor from ground, z. vE: tower variation, adjacent face x, width and top.
 export const WINDOW_FS = COMMON + /* glsl */ `
 in vec2 vPx;
 in vec2 vScr;
 flat in vec4 vRect, vA, vB, vC, vD, vE;
 out vec4 oColor;
-uniform sampler2D uIrr;
+uniform sampler2D uIrr, uNeighbour;
+uniform vec3 uLayer;
 uniform int uMode;       // 0 shade, 1 emission only
 uniform float uSpill, uFog, uDetail;
 uniform vec3 uLateRoom;  // U19i: a room switched on late (warm × the lit rooms' mean)
@@ -790,6 +812,20 @@ void main(){
       col *= 1.0 - detail * cover(cell.y, h * 0.6, h) * (0.6 + 0.34 * post);
       col += detail * ((trim + uStreet * 0.36) * (rail + 0.52 * slab) + 0.14 * slab * emit * lit);
     }
+    // Fold the adjacent tower's unblurred light buffer across the glass.
+    // Project the source point through the same camera as the receiving
+    // pane. Slightly different panel angles break up repeated bright rows.
+    if (vE.z > 0.0 && level > 1.0 && lit < 1.0) {
+      float x = vE.y + (1.0 - vD.x) * vE.z - (cell.x - 0.5 * w);
+      float y = p.y + (vD.x - 0.5) * 0.09 * vE.z + (variation - 0.5) * h;
+      vec2 q = vScr + (vec2(x, y) - p) * uLayer.x;
+      if (y > vE.w && x > vE.y && x < vE.y + vE.z && q.x > 0.0 && q.x < uRes.x && q.y > 0.0 && q.y < uRes.y) {
+        vec3 neighbour = texture(uNeighbour, uvOf(q)).rgb;
+        float gloss = facade == 3.0 ? 0.44 : 0.12;
+        col += min(neighbour, vec3(0.62)) * vec3(0.77, 0.9, 1.0)
+             * gloss * detail * inPane * (1.0 - lit);
+      }
+    }
     // A two-storey shopfront. Share one awning across the bays, with
     // a shadowed entrance between the warm display cases.
     if (level < 2.0 && facade != 3.0 && variation > 0.3 && abs(vD.x - 0.5) < 0.24 + 0.15 * variation) {
@@ -882,6 +918,7 @@ out vec4 oColor;
 uniform sampler2D uScene;
 uniform vec3 uWaterTop, uWaterBottom;
 uniform float uSquash, uReflect, uRough;
+uniform vec4 uBoat; // screen x, waterline y, signed scale, crossing fade
 uniform int uTaps;    // facet samples per pixel (quality)
 uniform sampler2D uLampRow;  // street lamps and traffic, emission along x
 uniform float uLampDot;
@@ -919,6 +956,35 @@ void main(){
   float a1 = smoothstep(2.0, 4.0, bh), a2 = smoothstep(2.0, 4.0, bh / 1.73), a3 = smoothstep(2.0, 4.0, bh / 0.47);
   float sy = 0.55 * a1 * cos(ph1) + 0.3 * a2 * cos(ph2) + 0.25 * a3 * cos(ph3);
   float sx = (vnoise(vec2(X * 0.8 + 3.0, phi * 0.45 + t * 0.25)) - 0.5) * 1.2 + 0.2 * a2 * sin(ph2);
+  // A foreshortened Kelvin wake. Warp the sampled city reflection with
+  // the slopes of both arms, then catch the light along breaking crests.
+  float foam = 0.0, hull = 0.0;
+  if (uBoat.w > 0.0) {
+    vec2 trail = (p - uBoat.xy) / abs(uBoat.z);
+    float bow = sign(uBoat.z) * trail.x;
+    // A dark waterline under the cabin lights, with a raised bow and mast.
+    if (abs(bow) < 13.0 && abs(trail.y) < 14.0) {
+      gPx = 1.0 / abs(uBoat.z);
+      float keel = cover(trail.y, -2.8, 0.3) * cover(bow, -10.0, 4.0 - trail.y * 1.1);
+      float cabin = cover(trail.y, -6.2, -2.1) * cover(bow, -8.0, 0.9);
+      float mast = cover(trail.y, -11.5, -3.0) * cover(bow, -0.36, 0.36);
+      hull = max(keel, max(cabin, mast)) * uBoat.w;
+    }
+    float aft = -bow - 8.0;
+    if (aft > 0.0 && aft < 138.0 && abs(trail.y) < 22.0) {
+      float reach = smoothstep(0.0, 6.0, aft) * (1.0 - smoothstep(28.0, 138.0, aft)) * uBoat.w;
+      float side = abs(trail.y) - 0.105 * aft - 0.6;
+      float crest = side + (w2 - 0.5) * (0.7 + 0.018 * aft);
+      float width = max(0.75 + aft * 0.012, 0.7 / abs(uBoat.z));
+      float ridge = exp(-crest * crest / (width * width)) * reach;
+      float train = smoothstep(0.0, 3.0, -side) * reach;
+      float chop = vnoise(vec2(aft * 0.28 + t, trail.y * 1.4));
+      float curl = sin(aft * 0.48 - t * 3.4 + 0.036 * trail.y * trail.y + 2.5 * chop);
+      sy += sign(trail.y) * ridge * 0.75 + train * curl * 0.36;
+      sx += sign(uBoat.z) * (ridge * 0.8 + train * curl * 0.4);
+      foam = (ridge + train * max(0.0, curl) * 0.25) * (0.17 + 0.83 * chop * chop);
+    }
+  }
   // sideways sway, vertical tilt, and the vertical smear of a rough surface
   float tear = sx * uRes.y * (0.0012 + 0.012 * z) * uRough;
   float spread = uRes.y * (0.003 + 0.07 * z) * uRough;
@@ -958,6 +1024,8 @@ void main(){
   float dash = mix(1.0, smoothstep(0.1, 0.7, facet), smoothstep(0.0, uRes.y * 0.008, d));
   float fall = exp(-d / (uRes.y * 0.05 * uRough));
   col += row * dash * fall * 0.3 * uReflect;
+  col += foam * (vec3(0.085, 0.13, 0.17) + min(refl, vec3(0.4)) * 0.58);
+  col = mix(col, vec3(0.001, 0.003, 0.008), hull);
   oColor = vec4(col, 1.0);
 }
 `;

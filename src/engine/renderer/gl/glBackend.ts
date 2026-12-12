@@ -37,12 +37,12 @@ import {
   weatherParticlesAt, weatherWaveForce, type WeatherField,
 } from "../weather";
 import type { CanvasLike } from "../canvasFactory";
-import { Facade, planFacades } from "./glFacades";
+import { Facade, planFacades, reflectionSources } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
 import { promenade, transit, type Stroke } from "./glStreet";
-import { aircraftAt, blurRow, boatAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
+import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
 const STRIDE = 24; // floats per instance: aRect + aA..aE
 const ATTRS = ["aCorner", "aRect", "aA", "aB", "aC", "aD", "aE"] as const;
@@ -337,6 +337,7 @@ export class GlScene {
   private theme!: Theme;
   private buildings: Batch | null = null;
   private windows: Batch | null = null;
+  private districts = new Float32Array(8);
   private far: Batch | null = null;
   private lights: Batch | null = null;
   private fx: Batch | null = null;
@@ -544,6 +545,7 @@ export class GlScene {
     // Far to near: the alpha-blended roof edges composite in order; the
     // depth buffer keeps each tower's windows behind the towers in front.
     const order = [...city.buildings].sort((a, b) => a.depth - b.depth);
+    const neighbours = reflectionSources(order);
     const facades = planFacades(order, theme.id, city.seed);
     const n = order.length;
     const zOf = new Map<string, number>();
@@ -592,6 +594,8 @@ export class GlScene {
     for (const b of order) {
       const mat = (b.isDisplay ? fd.displayMaterial : fd.cityMaterial) ?? b.material;
       const facade = facades.get(b.id)!;
+      const source = neighbours.get(b.id);
+      const mirror = source ? geom.buildingRects.get(source) : undefined;
       const variation = mulberry32(city.seed + "|front|" + b.id)();
       const gx = b.windowGapX * geom.scaleX, gy = b.windowGapY * geom.scaleY;
       const fr = Math.max(0.5, Math.min(gx, gy) * 0.4);
@@ -610,7 +614,7 @@ export class GlScene {
         const balcony = facade === Facade.balcony && bay < Math.ceil(b.windowCols / 3) && floor % 3 !== 0;
         d.set([fr, geom.haze.get(b.id) ?? 0, pier ? 1 : 0, balcony ? 1 : 0], o + 12);
         d.set([(w.col + 0.5) / b.windowCols, (w.row + 0.5) / b.windowRows, floor, z], o + 16);
-        d[o + 20] = variation;
+        d.set([variation, mirror?.x ?? 0, mirror?.w ?? 0, mirror?.top ?? 0], o + 20);
         keys.push(key);
         meta.push({ display: b.isDisplay, fade: sw.fade });
         i++;
@@ -636,6 +640,7 @@ export class GlScene {
     // The far towers stand a little below the horizon: a camera that rises
     // lowers the waterline, and the water covers their feet either way.
     const foot = H * 0.03;
+    this.districts.fill(0);
     plan.forEach((b, k) => {
       const x = b.x * W, w = b.width * W;
       const base = distantHeight(b, DEPTH_PROFILES[theme.id], W / H) * H;
@@ -648,7 +653,15 @@ export class GlScene {
       const d = far.data, o = k * STRIDE;
       const inset = w * peak * 0.18;
       d.set([x + inset, horizon - h, w - 2 * inset, h + foot], o);
-      d.set([b.tier, (k * 13.7) % 101, b.tier === 0 ? 0.55 : 0.25, (b.tier === 0 ? 0.22 : 0.34) * restrained], o + 4);
+      const occupancy = (b.tier === 0 ? 0.22 : 0.34) * restrained;
+      d.set([b.tier, (k * 13.7) % 101, b.tier === 0 ? 0.55 : 0.25, occupancy], o + 4);
+      // Integrate expected lit facade area in eight strips of the far skyline.
+      if (theme.id !== "minimal-noir") {
+        for (let i = 0; i < 8; i++) {
+          const overlap = Math.min(i + 1, 8 * (x + w - inset) / W) - Math.max(i, 8 * (x + inset) / W);
+          this.districts[i]! += Math.max(0, overlap) * h / H * occupancy;
+        }
+      }
       d.set([sil[0], sil[1], sil[2], silA * (b.tier === 0 ? 0.75 : 1)], o + 8);
       d.set([warm[0] * 1.3, warm[1] * 1.3, warm[2] * 1.3, 0], o + 12);
       d.set([cool[0], cool[1], cool[2], 0.99], o + 16);
@@ -1060,7 +1073,8 @@ export class GlScene {
     // U19i: what passes through the night (none in Minimal Noir, no traffic)
     const passing = look.traffic > 0 && life.traffic > 0;
     this.air = this.pointBatch(this.air, passing ? aircraftAt(city.seed, timeMs, W, H) : []);
-    this.boat = this.pointBatch(this.boat, passing ? boatAt(city.seed, timeMs, W, H, horizon) : []);
+    const boat = passing ? boatFrameAt(city.seed, timeMs, W, H, horizon) : null;
+    this.boat = this.pointBatch(this.boat, boat?.lights ?? []);
     // Limit the street scale by width in portrait shots.
     if (passing) {
       const scaleH = Math.min(H, W * 0.8);
@@ -1072,6 +1086,8 @@ export class GlScene {
     // 1. light field: emitters, occluded by the towers in front of them
     let set: Setter;
     if (lightField) {
+      // Never sample the emission target while writing it.
+      this.tex(2, this.t("irr"));
       this.bind(this.t("E"));
       gl.clearColor(0, 0, 0, 1); gl.clearDepth(1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1115,6 +1131,9 @@ export class GlScene {
     set("uStars", theme.stars.count, theme.stars.maxAlpha);
     set("uCloud", theme.clouds.alpha, 1, 0, 0);
     set("uCloudTint", ...hexLinear(theme.clouds.tint));
+    set("uWest", ...this.districts.subarray(0, 4));
+    set("uEast", ...this.districts.subarray(4));
+    set("uFarK", farK);
     set("uSeed", (city.seed % 997) * 0.173);
     this.fullscreen();
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -1162,6 +1181,10 @@ export class GlScene {
     gl.disable(gl.BLEND);
     set = this.use("win"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.int("win", "uMode", 0); this.int("win", "uIrr", 0);
+    // At low quality the emission pass is skipped. Use the cleared light
+    // field there so last frame's reflections cannot survive a quality drop.
+    this.tex(2, this.t(lightField ? "E" : "irr"));
+    this.int("win", "uNeighbour", 2);
     set("uSpill", look.spill); set("uFog", look.fog * (1 + 1.5 * fogW)); set("uDetail", quality === 2 ? 0.6 : 1);
     set("uLateRoom", ...this.lateRoom);
     this.draw(this.windows);
@@ -1187,6 +1210,12 @@ export class GlScene {
     this.tex(0, S);
     set = this.use("water"); this.common(set, W, H, timeMs, horizonScr, hazeK); this.int("water", "uScene", 0);
     set("uWaterTop", ...hexLinear(theme.water.top)); set("uWaterBottom", ...hexLinear(theme.water.bottom));
+    // The water shader runs in screen pixels, the boat in the city layer.
+    if (boat) {
+      const x = W / 2 + (boat.x - W / 2) * disp.s + disp.tx;
+      const y = horizonScr + (boat.y - horizon) * disp.s;
+      set("uBoat", x, y, boat.dir * boat.scale * disp.s * H / 720, boat.fade);
+    } else set("uBoat", 0, 0, 0, 0);
     set("uSquash", Math.max(0.35, theme.water.squash));
     set("uReflect", look.reflect * theme.water.reflectionAlpha / 0.45);
     set("uRough", look.rough * (1 + 0.6 * waves));
