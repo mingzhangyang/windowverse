@@ -112,8 +112,8 @@ test("hash navigation switches between editor and play view", async ({ page }) =
   // Another play link in the same tab replaces the show.
   await page.goto("/" + (await linkHash("另一封播放的信", {}, true)));
   await expect(page.locator("#playTitle")).toHaveText("另一封播放的信");
-  // The CTA reopens the same show in the editor.
-  await page.locator("#playCta").click();
+  // Editing a copy reopens the same show.
+  await page.locator("#playEdit").click();
   await expect(page.locator("#panel")).toBeVisible();
   await expect(page.locator("#text")).toHaveValue("另一封播放的信");
 });
@@ -143,10 +143,10 @@ test("editor controls are labelled, landmarked and keyboard operable", async ({ 
   await expect(page.locator('#themeGrid .theme-card[aria-pressed="true"]')).toHaveCount(1);
   await expect(page.locator('#aspectSeg button[aria-pressed="true"]')).toHaveCount(1);
   await page.locator("#btnShare").click();
-  await expect(page.locator("#shareVariantPlay")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#shareVariantLetter")).toHaveAttribute("aria-pressed", "true");
   await page.locator("#shareVariantEdit").click();
   await expect(page.locator("#shareVariantEdit")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#shareVariantPlay")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#shareVariantLetter")).toHaveAttribute("aria-pressed", "false");
 });
 
 test("mobile sheet handle and the corrupt-link warning work from the keyboard", async ({ page }) => {
@@ -174,7 +174,8 @@ test("play view has a page heading and a named stage", async ({ page }) => {
   expect(mark.width).toBeGreaterThan(10);
   await expect(page.locator("#playBrand .mark")).toHaveAttribute("aria-hidden", "true");
   await expect(page.getByRole("main")).toHaveCount(1);
-  await expect(page.getByRole("img", { name: /给你的信/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: "天际来信灯光秀" })).toBeVisible();
+  await expect(page.locator("#playToggle")).toHaveAttribute("data-playing", "true");
 });
 
 test("no console errors or warnings across editor, share sheet and play view", async ({ page }) => {
@@ -198,6 +199,7 @@ test("no console errors or warnings across editor, share sheet and play view", a
   await page.locator("#shareClose").click();
   await page.goto("about:blank");
   await page.goto(play);
+  await page.locator("#openSilent").click();
   await expect(page.locator("#playChrome")).toBeVisible();
   await page.waitForTimeout(1000);
   expect(messages).toEqual([]);

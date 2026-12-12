@@ -2,6 +2,7 @@
 // while the header and transport sit outside the picture.
 import { Player } from "./player";
 import { aspectValue, initialQualityLevel, readQualityEnv, stageBox } from "./editorState";
+import { shareUrls } from "../sharing/share";
 import { decodeShowConfig } from "../sharing/codec/codec";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { t } from "./i18n";
@@ -9,6 +10,8 @@ import { enlargedPixelBudget, fullBleedLayout, StageBleed } from "./fullBleed";
 import { getTheme } from "../engine/themes/themes";
 import { loadLetterFont } from "./letterFont";
 import { applyChromeTheme } from "./chromeTheme";
+import { letterChapter, revealCues, saveLetterPoster } from "./letterReveal";
+import { openLetterDraft } from "./letterReply";
 import { LetterSound } from "./sound";
 
 /** U9: phones, tablets and short landscape screens get the full-bleed letter;
@@ -18,8 +21,7 @@ export const FULL_BLEED_QUERY = "(max-width: 760px), (max-height: 500px), (point
 const $ = (id: string) => document.getElementById(id)!;
 export interface PlayViewHandle { destroy(): void }
 
-export async function bootPlayView(encoded: string | null): Promise<PlayViewHandle> {
-  document.body.classList.add("play-mode");
+export async function bootPlayView(encoded: string | null, letter = false): Promise<PlayViewHandle> {
   document.title = t("brand");
   const canvas = $("stage") as HTMLCanvasElement;
   const stageWrap = $("stageWrap");
@@ -34,7 +36,15 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   skipBtn.textContent = t("skipOpening");
   const fullscreenBtn = $("playFs") as HTMLButtonElement;
   const soundBtn = $("playSound") as HTMLButtonElement;
-  const cta = $("playCta") as HTMLAnchorElement;
+  const cta = $("playCta");
+  const editBtn = $("playEdit");
+  const seek = $("playSeek") as HTMLInputElement;
+  const saveBtn = $("playSave") as HTMLButtonElement;
+  const chapter = $("playChapter");
+  const sender = $("playSender");
+  let cues: ReturnType<typeof revealCues> | undefined;
+  let dragging = false;
+  let resumeAfterDrag = false;
   let ready = false;
   // U6: the header names the letter only once the city has told it.
   const title = $("playTitle");
@@ -43,6 +53,10 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     if (revealed) return;
     revealed = true;
     document.title = t("showTitle", { title: cfg.title });
+    title.textContent = cfg.title;
+    if (letter || cfg.sender) sender.textContent = signature;
+    title.removeAttribute("aria-hidden");
+    canvas.setAttribute("aria-label", t("stageLabel", { text: body }));
     title.classList.remove("concealed");
     cta.classList.remove("quiet");
     cta.classList.add("revealed");
@@ -67,14 +81,66 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   }
 
   document.title = t("showTitle", { title: t("posterKicker") });
-  cta.href = `#c=${encoded}`;
-  title.textContent = cfg.title;
   applyChromeTheme(cfg.theme);
+  const urls = shareUrls(location.origin, location.pathname, decodeURIComponent(encoded));
+  const body = cfg.scenes.map(s => s.text).join("");
+  const reply = () => openLetterDraft("reply", cfg);
+  const edit = () => openLetterDraft("copy", cfg);
+  $("readerReply").addEventListener("click", reply);
+  $("readerEdit").addEventListener("click", edit);
+  $("envelope").classList.toggle("east", cfg.replyWindow === "east");
+  const signature = "— " + (cfg.sender || t("anonymous"));
+  const reader = $("letterReader") as HTMLDialogElement;
+  let readingDuringLoad = false;
+  const read = (): void => {
+    if (!ready && !header.hidden) readingDuringLoad = true;
+    if (ready) player.pause();
+    $("readerTitle").textContent = cfg.title === body ? "" : cfg.title;
+    $("readerText").textContent = body;
+    $("readerSender").textContent = letter || cfg.sender ? signature : "";
+    reader.showModal();
+  };
+  reader.addEventListener("close", () => {
+    $("readerTitle").textContent = $("readerText").textContent = $("readerSender").textContent = "";
+  });
+  for (const id of ["openRead", "playRead", "errorRead"]) $(id).addEventListener("click", read);
+  $("errorRead").hidden = false;
+
+  const sound = LetterSound.supported
+    ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
+    : null;
+  sound?.setTheme(cfg.theme);
+  if (!sound) soundBtn.hidden = $("openSound").hidden = true;
+  if (letter) {
+    // Do not request message-specific font slices or mount the stage until
+    // the recipient chooses playback. Reading alone needs neither.
+    $("loadingOverlay").classList.add("hidden");
+    stageWrap.classList.add("letter-mode");
+    stageWrap.dataset.chapter = "waiting";
+    $("envelope").hidden = false;
+    $("envelopeTitle").focus();
+    await new Promise<void>(resolve => {
+      $("openSilent").onclick = () => resolve();
+      $("openSound").onclick = () => {
+        try { sound?.enable(); } catch { soundBtn.hidden = true; }
+        resolve();
+      };
+    });
+    $("openSilent").onclick = $("openSound").onclick = null;
+    $("envelope").hidden = true;
+  }
+  seek.hidden = !letter;
+  $("playProgress").hidden = letter;
+  if (letter) {
+    cta.hidden = replayBtn.hidden = true;
+  } else {
+    title.textContent = cfg.title;
+  }
+  title.setAttribute("aria-hidden", "true");
   // U10: fetch only the serif slices the title uses, while the city plays.
-  void loadLetterFont(cfg.title);
+  void loadLetterFont(cfg.title + (cfg.sender ?? ""));
   title.classList.add("concealed");
   cta.classList.add("quiet");
-  canvas.setAttribute("aria-label", t("stageLabel", { text: cfg.scenes.map(s => s.text).join("") }));
   slot.prepend(canvas);
   header.hidden = chrome.hidden = slot.hidden = false;
   toggleBtn.disabled = replayBtn.disabled = fullscreenBtn.disabled = soundBtn.disabled = true;
@@ -82,8 +148,23 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   const player = new Player(canvas, {
     onStatus: s => {
       const percent = s.durationMs > 0 ? Math.max(0, Math.min(100, s.timeMs / s.durationMs * 100)) : 0;
-      $("playProgressFill").style.width = `${percent}%`;
-      $("playProgress").setAttribute("aria-valuenow", String(Math.round(percent)));
+      if (letter && ready && cues) {
+        const current = letterChapter(s.elapsedMs, s.durationMs, cues);
+        // Crossing the end during a drag is a preview, not a committed seek.
+        const phase = dragging && current === "signed" && !revealed ? "afterglow" : current;
+        if (stageWrap.dataset.chapter !== phase) {
+          stageWrap.dataset.chapter = phase;
+          chapter.textContent = t(phase);
+        }
+        if (!dragging) seek.value = String(Math.round(percent * 10));
+        seek.style.setProperty("--progress", `${percent}%`);
+        seek.setAttribute("aria-valuetext", `${t(phase)} · ${Math.round(percent)}%`);
+      } else if (!letter) {
+        $("playProgressFill").style.width = `${percent}%`;
+        $("playProgress").setAttribute("aria-valuenow", String(Math.round(percent)));
+      }
+      if (ready && !dragging && s.durationMs > 0 && s.elapsedMs >= s.durationMs) reveal();
+      const ended = letter && revealed && !player.engine.looping && s.timeMs >= s.durationMs;
       const playing = player.isPlayingIntent;
       const value = String(playing);
       const symbol = playing ? "⏸" : "▶";
@@ -91,17 +172,21 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
       if (toggleBtn.dataset.playing !== value) toggleBtn.dataset.playing = value;
       if (toggleBtn.textContent !== symbol) toggleBtn.textContent = symbol;
       if (toggleBtn.getAttribute("aria-label") !== label) toggleBtn.setAttribute("aria-label", label);
-      bigPlay.hidden = !ready || playing;
-      // The two actions share one transport slot. Manual/paused recipients
-      // must be able to reply without first playing through the opening.
-      const showSkip = ready && playing && player.engine.elapsedMs < player.engine.openingMs;
+      bigPlay.hidden = !ready || playing || dragging || ended;
+      const showSkip = ready && (letter || playing) && s.elapsedMs < player.engine.openingMs;
       if ((!showSkip && document.activeElement === skipBtn) ||
-          (showSkip && document.activeElement === cta)) toggleBtn.focus();
+          (!letter && showSkip && document.activeElement === cta)) toggleBtn.focus();
       skipBtn.hidden = !showSkip;
-      cta.hidden = showSkip;
-      if (ready && s.durationMs > 0 && player.engine.elapsedMs >= s.durationMs - 1) reveal();
+      cta.hidden = letter ? !revealed : showSkip;
+      editBtn.hidden = letter && !revealed;
+      if (letter) {
+        replayBtn.hidden = saveBtn.hidden = !revealed;
+        if (ended && document.activeElement === toggleBtn) replayBtn.focus({ preventScroll: true });
+        toggleBtn.hidden = ended;
+      }
     },
   });
+  if (letter) player.statusEveryFrames = 3;
   player.aspectRatio = aspectValue(cfg.aspectRatio);
   const hint = initialQualityLevel("auto", readQualityEnv());
   if (hint !== null) {
@@ -109,6 +194,7 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     player.engine.quality.level = hint;
   }
   player.engine.lowMotion = motion.matches;
+  stageWrap.classList.toggle("low-motion", !!cfg.playback.lowMotion);
   const bleedCanvas = $("playBleed") as HTMLCanvasElement;
   const theme = getTheme(cfg.theme);
   const bleed = new StageBleed(bleedCanvas, { seed: cfg.seed, starCount: theme.stars.count, starAlpha: theme.stars.maxAlpha });
@@ -183,29 +269,65 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   bleedMq.addEventListener("change", applyLayout);
   applyLayout();
 
+  const replay = (): void => {
+    if (!ready) return;
+    if (letter) {
+      revealed = false;
+      document.title = t("showTitle", { title: t("posterKicker") });
+      title.textContent = sender.textContent = $("playSaveStatus").textContent = "";
+      title.setAttribute("aria-hidden", "true");
+      title.classList.add("concealed");
+      canvas.setAttribute("aria-label", t("recipientStage"));
+      cta.classList.remove("revealed");
+    }
+    player.replay();
+    if (letter) toggleBtn.focus({ preventScroll: true });
+  };
   const toggle = (): void => {
     if (!ready) return;
     if (player.isPlayingIntent) player.pause();
+    else if (letter && !player.engine.looping && player.engine.elapsedMs >= player.engine.durationMs) replay();
     else { player.play(); player.emitStatus(); }
   };
-  const replay = (): void => { if (ready) player.replay(); };
+  const beginDrag = (event: PointerEvent): void => {
+    if (!ready || !event.isPrimary || event.button !== 0) return;
+    dragging = true;
+    resumeAfterDrag = player.isPlayingIntent;
+    player.pause();
+    seek.setPointerCapture(event.pointerId);
+  };
+  const scrub = (): void => {
+    if (!ready) return;
+    const target = seek.valueAsNumber / 1000 * player.engine.durationMs;
+    if (!dragging && !player.engine.looping && target >= player.engine.durationMs) player.pause();
+    player.seek(target);
+  };
+  const endDrag = (): void => {
+    if (!dragging) return;
+    dragging = false;
+    if (resumeAfterDrag && !reader.open && (player.engine.looping || player.engine.elapsedMs < player.engine.durationMs)) player.play();
+    player.emitStatus();
+  };
+  const save = async (): Promise<void> => {
+    if (!ready || !revealed || !cues || saveBtn.disabled) return;
+    saveBtn.disabled = true;
+    const status = $("playSaveStatus");
+    status.textContent = t("savingPoster");
+    try {
+      await saveLetterPoster(cfg, cues.peak, player.engine.reducedMotion, urls.letterUrl);
+      status.textContent = revealed ? t("posterSaved") : "";
+    } catch {
+      status.textContent = revealed ? t("posterFailed") : "";
+    } finally {
+      saveBtn.disabled = false;
+    }
+  };
   const skip = (): void => { if (ready) player.skipOpening(); };
-  // U10: the recipient hears nothing until they ask for sound.
-  const sound = LetterSound.supported
-    ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
-    : null;
-  sound?.setTheme(cfg.theme);
-  if (!sound) soundBtn.hidden = true;
   const toggleSound = (): void => { if (ready) sound?.toggle(); };
   const fullscreen = (): void => {
     if (!ready) return;
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     else void stageWrap.requestFullscreen?.().catch(() => {});
-  };
-  const edit = (ev: MouseEvent): void => {
-    ev.preventDefault();
-    location.hash = `#c=${encoded}`;
-    location.reload();
   };
   const motionChange = (): void => {
     player.engine.lowMotion = motion.matches;
@@ -219,11 +341,17 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
   bigPlay.addEventListener("click", toggle);
   toggleBtn.addEventListener("click", toggle);
   replayBtn.addEventListener("click", replay);
+  saveBtn.addEventListener("click", save);
+  seek.addEventListener("pointerdown", beginDrag);
+  seek.addEventListener("input", scrub);
+  seek.addEventListener("lostpointercapture", endDrag);
+  window.addEventListener("blur", endDrag);
   skipBtn.addEventListener("click", skip);
   fullscreenBtn.addEventListener("click", fullscreen);
   soundBtn.addEventListener("click", toggleSound);
   document.addEventListener("fullscreenchange", applyLayout);
-  cta.addEventListener("click", edit);
+  cta.addEventListener("click", reply);
+  editBtn.addEventListener("click", edit);
   motion.addEventListener("change", motionChange);
 
   function destroy(): void {
@@ -240,25 +368,35 @@ export async function bootPlayView(encoded: string | null): Promise<PlayViewHand
     bigPlay.removeEventListener("click", toggle);
     toggleBtn.removeEventListener("click", toggle);
     replayBtn.removeEventListener("click", replay);
+    saveBtn.removeEventListener("click", save);
+    seek.removeEventListener("pointerdown", beginDrag);
+    seek.removeEventListener("input", scrub);
+    seek.removeEventListener("lostpointercapture", endDrag);
+    window.removeEventListener("blur", endDrag);
     skipBtn.removeEventListener("click", skip);
     fullscreenBtn.removeEventListener("click", fullscreen);
     soundBtn.removeEventListener("click", toggleSound);
     sound?.destroy();
-    cta.removeEventListener("click", edit);
+    cta.removeEventListener("click", reply);
+    editBtn.removeEventListener("click", edit);
     player.destroy();
   }
   $("loadingOverlay").classList.remove("hidden");
   try {
     await player.load(cfg);
+    if (letter && player.engine.schedule) cues = revealCues(player.engine.schedule);
+    seek.disabled = false;
     ready = true;
     // The text band is known now: settle the stage against the chrome.
     applyLayout();
     toggleBtn.disabled = replayBtn.disabled = soundBtn.disabled = false;
     fullscreenBtn.disabled = typeof stageWrap.requestFullscreen !== "function";
-    if (!(motion.matches || cfg.playback.lowMotion)) player.play();
-    // Without autoplay the city waits for a tap; name the letter at once.
-    else reveal();
+    // Reading during font loading is also a pause request. Direct links
+    // retain the old reduced-motion startup policy.
+    if (!letter && (motion.matches || cfg.playback.lowMotion)) reveal();
+    else if (!readingDuringLoad) player.play();
     player.emitStatus();
+    if (letter && !readingDuringLoad) toggleBtn.focus({ preventScroll: true });
   } catch (e) {
     console.warn("SkyLetter: recipient render failed:", e);
     destroy();

@@ -3,7 +3,8 @@
 ## Link format
 Everything travels in the URL fragment (nothing is sent to a server):
 - **Editor link**: `<origin><path>#c=<codec>` — opens the show in the editor (M4 behavior, unchanged).
-- **Play link**: `<origin><path>#p=<codec>` — opens the recipient play view.
+- **Letter link** (default): `<origin><path>#p=<codec>&letter=1` — waits for the recipient to open or read the letter.
+- **Direct play**: `<origin><path>#p=<codec>` — keeps the original playback policy. Both variants use the same payload. Pre-U22 clients ignore the extra flag and open the letter in direct play mode.
 - Older forms are still accepted on read: `#c=<codec>&play=1` (play view) and the legacy `#s=<codec>` fragment.
 
 ### Codec (`src/sharing/codec/codec.ts`, `src/sharing/codec/binary.ts`)
@@ -26,13 +27,30 @@ Links are kept short so they don't look suspicious. The encoder builds every can
 Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
 ## Recipient play view
-Boots when the route carries the play flag (`src/app/playView.ts`):
-- No editor panel; the show autoplays immediately. Sound (U10) is off on every load and starts only from the Sound button, so no autoplay-audio constraint applies.
-- `prefers-reduced-motion` (or the config's own `lowMotion`) starts it **paused** behind a big play button.
+The recipient view (`src/app/playView.ts`) leaves the editor and its draft untouched.
+
+- **U22a** — A letter opens on a static city with a single lit window. Focus starts on 「有一封信寄给你」. The recipient can start the show silently or with sound (when Web Audio is available). Only that explicit sound choice or the playback sound button starts audio. The player and message-specific font requests wait for playback.
+- 「直接阅读」 opens a static, keyboard-accessible dialog containing the title, full text and signature. It works before playback, during the show (pauses it), and after a rendering failure. Escape or the close button returns to the previous view. Reading alone never starts the player.
+- Direct play and legacy `&play=1` links autoplay silently. Either `prefers-reduced-motion` or the config's `lowMotion` starts these links paused. On a letter, both preferences still allow explicit playback with reduced motion or reading without animation.
 - U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot (desktop; phones and fullscreen use the U9 full bleed below); tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
-- CTA 「回一封信 ✦」 ("Write one back ✦") reopens the **same** config in the editor (strips the play flag, keeps the payload — including its glyph snapshots). It stays quiet during the show and becomes the primary button once the message is revealed.
-- No spoiler (U6): during the show the header carries only the brand and 「一封来自城市的信」; the message title is kept in the accessible tree but visually concealed until the first full pass ends (`engine.elapsedMs ≥ durationMs`), then fades in and stays for later loops and replays. Without autoplay (reduced motion / low-motion show) it is revealed at once.
-- A corrupt/incomplete payload lands on a friendly full-screen error with a button into a fresh editor — never a blank page.
+- Direct links keep the existing early edit shortcut and retain the title after replay. Paused direct links reveal the title immediately. A corrupt link shows a full-screen recovery action.
+
+### U22b · First pass and signature
+
+Letter links use the U18a clock. The prologue wakes the city. The first entrance lights the letter, followed by the body. The climax starts halfway through the last hold, then the last exit and return form the afterglow. A scrolling strip uses the midpoint of its travel for the climax and up to one second at each edge for entrance and exit. These cues use actual schedule times, including per-scene overrides. No separate timer runs while paused or hidden.
+
+- Skip works during the opening, including while paused. The range control supports pointer and keyboard seeking. During a drag, playback pauses and a preview at the end keeps the signature hidden until release. A paused show stays paused.
+- At the first completed pass, the page title, accessible canvas label, sender (anonymous when omitted), replay, save and reply become available. Direct reading is always an explicit alternative. Anyone with the URL can decode it.
+- New letters stop at the signature. Explicit loops keep playing without repeating the opening and retain the signature. Replay starts from the prologue, conceals the signature again and skips the waiting screen.
+- Save renders a 1080 × 1350 PNG using the climax frame, headline, optional signature and a QR code for the letter when it fits. This leaves the playback position untouched. The QR code grants access to the entire letter.
+
+### U22c · Reply and edit a copy
+
+After the first reveal, 「回一封信 ✦」 opens an empty reply. 「编辑同款」 starts with the received show, including its text and signature. The static reader offers both choices without starting playback. Direct play links keep early access to both.
+
+A reply starts from a fresh one-pass show. It keeps the seed, recognized city layout, building count, theme, lighting, weather, optional text color and supported aspect ratio. The waiting window and its reflection move to the other pane of the tower. The reply has no original title, sender, scenes, glyph snapshots, custom separator or other playback settings. Its first message supplies its own title. Send is disabled while the reply is blank.
+
+Each received history entry has a separate reply and copy. The editor uses a random tab-local draft address. Use Send to share a normal letter, direct play or editor URL. These URLs contain only the current show. 「返回原信」 goes back to the source, and 「我的草稿」 opens the main editor. See [editor storage](EDITOR.md) for the lifetime of each draft.
 
 ## Cross-device glyph determinism
 ### Bundled font (primary)
@@ -48,7 +66,7 @@ The site ships its own glyph font — **Noto Sans SC Bold** (SIL OFL 1.1, from `
 The letter's title — recipient header, send sheet, poster headline — is set in **Noto Serif SC 500** (SIL OFL 1.1, from `@fontsource/noto-serif-sc`), registered as `"SkyLetter Serif"` (`src/app/letterFont.ts`), so it reads the same on every platform instead of Times / SimSun / Songti.
 - Same machinery as the stage font: `scripts/gen-bundled-font.mjs` also writes `src/app/letterFontData.ts`; `vite.config.ts` ships the slices to `dist/fonts/noto-serif-sc-500-<version>/` with the OFL text and checks the version.
 - A subset, on demand: all faces are registered with their unicode ranges, and the browser downloads only the slices holding characters the title uses — typically 2–4 slices (~20–50 KB each) for a Chinese title, the one Latin slice for an English one. `letterFontFiles(text)` predicts exactly those files (overlapping slices resolve to the face registered last, as browsers do); the e2e test compares it with the real requests.
-- Emoji are cut out of the serif's ranges, so they keep the platform's colour emoji. `font-display: swap`: the local serifs show only while slices load (the recipient title is concealed during the show anyway). The poster awaits the slices (`loadLetterFont`, ≤3 s) before drawing.
+- Emoji are cut out of the serif's ranges, so they keep the platform's colour emoji. `font-display: swap`: local serifs display while slices load. A page opened offline uses the system serif stack until an online font request registers the faces. This affects titles and signatures only. The stage uses its own glyphs. The poster awaits the slices (`loadLetterFont`, ≤3 s) before drawing.
 
 ### Glyph snapshots (fallback)
 Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice did not load — travel as **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts. Snapshots an incoming link already carries are kept when re-sharing.
@@ -56,7 +74,7 @@ Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice d
 Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
 ### Length guard (never silent)
-`buildShareLinks` measures the **play URL**: if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
+`buildShareLinks` measures the **letter URL** (the play URL plus `&letter=1`): if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
 
 | show | v1 `gz.` + `&play=1` | v2 `z.` | v3 `b.`/`d.` |
 | --- | --- | --- | --- |
@@ -88,10 +106,10 @@ With the bundled font (browser, Chromium), links carry snapshots only for uncove
 
 ## U4 — send a letter
 
-The Send button opens the existing share dialog, with the recipient link
-as default, an editable-copy alternative, a link-access note (anyone with
-the link can open it), and an exact recipient preview in a new tab. The
-preview always targets the play link regardless of selected copy variant.
+The Send dialog defaults to a letter. Copy and system share use the selected
+letter, direct play or editor URL. Recipient preview follows the selected
+recipient mode and uses the letter for editable copies. The on-screen and
+poster QR codes always open a letter.
 No account, delivery receipt, server posting or access restriction is added.
 The original link/snapshot length warning and QR fallback remain.
 
@@ -103,7 +121,7 @@ message in the footer. Maximum-version QR has room for two physical pixels
 per module including the quiet zone; if no QR is encodable the text uses
 the full available width and no empty QR card is printed.
 
-Recipient autoplay and reduced-motion paused startup remain. A dedicated
+Direct links retain autoplay and reduced-motion paused startup. A dedicated
 measured stage slot keeps header/footer outside the artwork, including
 portrait screens and fullscreen. The edit CTA retains the exact payload;
 a render failure shows a friendly error. All original routes and codecs

@@ -86,9 +86,9 @@ test("U4 recipient: portrait canvas is clear of chrome, reduced motion starts pa
   await page.screenshot({ path: info.outputPath("u4-recipient-portrait.png") });
   await page.locator("#playToggle").click();
   await expect(page.locator("#bigPlay")).toBeVisible();
-  const href = (await page.locator("#playCta").getAttribute("href"))!;
-  expect(await decodeLink(new URL(href, page.url()).href)).toEqual(cfg);
-  await page.locator("#playCta").click();
+  await page.locator("#playEdit").click();
+  await expect(page.locator("#text")).toHaveValue("A");
+  expect(await page.evaluate(() => history.state.letterDraft.base)).toEqual(cfg);
   await editorReady(page);
   await openEditorPane(page, "scene");
   await expect(page.locator('[data-aspect="9:16"]')).toHaveAttribute("aria-pressed", "true");

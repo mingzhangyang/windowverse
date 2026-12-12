@@ -81,6 +81,9 @@ export function registerLetterFont(): boolean {
   const doc = (globalThis as { document?: Document }).document;
   if (!doc?.fonts?.add || typeof FontFace === "undefined") return false;
   if (registered) return true;
+  // The shell precaches the player, but serif slices are fetched on demand.
+  // On an offline launch, keep the system stack instead of requesting them.
+  if (globalThis.navigator?.onLine === false) return false;
   for (const s of parsed()) {
     const url = new URL(`fonts/${LETTER_FONT_DIR}/${s.file}`, doc.baseURI).href;
     doc.fonts.add(new FontFace(LETTER_FAMILY, `url("${url}") format("woff2")`, {

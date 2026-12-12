@@ -67,6 +67,7 @@ export interface PosterOptions {
   qr: QrCode | null;
   /** Public site host, never the encoded letter payload. */
   siteLabel?: string;
+  sender?: string;
 }
 
 /** Cover-crop source rect for drawing `src` into `dst` (exported for tests). */
@@ -121,9 +122,9 @@ export function drawPoster(ctx: any, opts: PosterOptions): void {
   ctx.fillStyle = "#f5efdd";
   ctx.font = `500 60px ${SERIF}`;
   ctx.fillText(opts.text, layout.text.x, layout.text.y + layout.text.h / 2, layout.text.w);
-  ctx.font = `27px ${SANS}`;
+  ctx.font = opts.sender ? `500 30px ${SERIF}` : `27px ${SANS}`;
   ctx.fillStyle = "rgba(245,239,221,0.78)";
-  ctx.fillText(t("posterTagline"), layout.tagline.x, layout.tagline.y + layout.tagline.h / 2, layout.tagline.w);
+  ctx.fillText(opts.sender ? `— ${opts.sender}` : t("posterTagline"), layout.tagline.x, layout.tagline.y + layout.tagline.h / 2, layout.tagline.w);
   ctx.font = `600 30px ${SANS}`;
   ctx.fillStyle = "rgba(245,239,221,0.95)";
   ctx.fillText(t("brand"), layout.brand.x, layout.brand.y + layout.brand.h / 2, layout.brand.w);

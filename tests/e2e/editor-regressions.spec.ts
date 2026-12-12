@@ -2,7 +2,7 @@ import { openEditorPane } from "./helpers";
 import { test, expect, type Page } from "@playwright/test";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
-import { DRAFT_KEY } from "../../src/app/editorState";
+import { DRAFT_KEY, starterShowConfig } from "../../src/app/editorState";
 
 async function sharedConfig(page: Page) {
   const hash = new URL(page.url()).hash;
@@ -78,7 +78,7 @@ test("quality survives autosynced URL reload without overriding shared content",
 test("restore defaults discards hidden fields and scene overrides", async ({ page }) => {
   const base = createDefaultShowConfig();
   const cfg = {
-    ...base, title: "custom title",
+    ...base, title: "custom title", sender: "A previous sender",
     typography: { ...base.typography, matrixSize: 24 },
     lighting: { ...base.lighting, brightness: 0.5 },
     scenes: base.scenes.map((s, i) => i === 0 ? { ...s, durationMs: 2000 } : s),
@@ -87,13 +87,13 @@ test("restore defaults discards hidden fields and scene overrides", async ({ pag
   await ready(page);
   await page.locator("#editorOptions > summary").click();
   await page.locator("#btnReset").click();
-  await expect.poll(() => sharedConfig(page)).toEqual(base);
+  await expect.poll(() => sharedConfig(page)).toEqual(starterShowConfig("zh"));
 });
 
 test("restore defaults resets the live clock after a speed-only edit", async ({ page }) => {
   await page.goto("/");
   await ready(page);
-  expect(await sharedConfig(page)).toEqual(createDefaultShowConfig());
+  expect(await sharedConfig(page)).toEqual(starterShowConfig("zh"));
 
   // Observe the real engine through the existing Player API. Do not stub
   // playback or replace its clock; also count unwanted scene rebuilds.
@@ -130,7 +130,7 @@ test("restore defaults resets the live clock after a speed-only edit", async ({ 
   await page.locator("#btnReset").click();
   await expect(page.locator("#speed")).toHaveValue("1");
   await expect.poll(probe).toEqual({ speed: 1, rebuilds: 0 });
-  await expect.poll(() => sharedConfig(page)).toEqual(createDefaultShowConfig());
+  await expect.poll(() => sharedConfig(page)).toEqual(starterShowConfig("zh"));
 });
 
 for (const mode of ["denied", "unavailable", "success"] as const) {

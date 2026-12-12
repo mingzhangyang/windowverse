@@ -110,8 +110,11 @@ test("recipient controls fit narrow viewports on a valid play route", async ({ p
     await page.setViewportSize({ width, height: 640 });
     await page.goto("about:blank");
     await page.goto(url);
-    await expect(page.locator("#playCta")).toHaveAttribute("href", /#c=/);
-    for (const id of ["playToggle", "playReplay", "playFs", "playCta"]) {
+    await page.locator("#openSilent").click();
+    await expect(page.locator("#playToggle")).toBeEnabled();
+    await expect(page.locator("#playCta")).toBeHidden();
+    await page.locator("#playSeek").press("End");
+    for (const id of ["playSave", "playReplay", "playFs", "playCta", "playEdit"]) {
       const control = page.locator("#" + id);
       await expect(control).toBeVisible();
       const box = (await control.boundingBox())!;
@@ -220,10 +223,10 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   const fallback = page.locator("#shareUrlFallback");
   const status = page.locator("#shareStatus");
   const edit = page.locator("#shareVariantEdit");
-  const play = page.locator("#shareVariantPlay");
+  const play = page.locator("#shareVariantLetter");
   await expect(copy).toBeEnabled();
   const playUrl = await link.inputValue();
-  expect(playUrl).toMatch(/#p=/);
+  expect(playUrl).toMatch(/&letter=1$/);
 
   const write = async (index: number, expectedUrl: string) => {
     await copy.click();
@@ -248,7 +251,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   await expect(fallback).toHaveValue(playUrl);
   await edit.click();
   const editUrl = await link.inputValue();
-  expect(editUrl).toBe(playUrl.replace("#p=", "#c="));
+  expect(editUrl).toBe(playUrl.replace("#p=", "#c=").replace("&letter=1", ""));
   await expectCleared();
 
   // Switching away and back still invalidates the old write (not just URL equality).

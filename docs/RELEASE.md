@@ -36,7 +36,7 @@
 - [ ] 中端 Android（Chrome）：默认演出、「海港灯火」+ 大雨，开 DevTools 远程调试看 Performance，帧率 ≥30 fps（§14 移动端目标），画质自动降档后不再掉帧。
 - [ ] iPhone（Safari，近两个大版本）：同上；竖屏 9:16 画幅完整显示在底部抽屉上方；旋转屏幕后舞台重新排版。
 - [ ] 桌面 Chrome / Safari / Firefox：1080p 及 4K 外接屏全屏 60 fps；`F` 全屏、`H` 沉浸模式、空闲隐藏光标。
-- [ ] 开启系统「减少动态效果」：编辑器自动降低动态，播放页停在大播放按钮后。
+- [ ] 开启系统「减少动态效果」：编辑器自动降低动态，直接播放链接停在大播放按钮后，拆信链接可直接静态阅读。
 - [ ] 真机触控：抽屉把手、滑块、复选框好点中，无误触；横竖屏切换不出现横向滚动。
 
 ### 2.2 录制成片
@@ -63,7 +63,7 @@
 - [ ] `curl -sI https://skyletter.orangely.xyz/assets/<任一文件>`：`cache-control: public, max-age=31536000, immutable`。
 - [ ] 页面源代码里 `og:image` 是 `https://skyletter.orangely.xyz/og-image.jpg`，并有 `<link rel="canonical" href="https://skyletter.orangely.xyz/">`。
 - [ ] 控制台 CSP 报错只允许一类：Bot Fight Mode 注入的 `/cdn-cgi/challenge-platform` 内联脚本被拦截（预期，见 [DEPLOY.md](DEPLOY.md#cloudflare-区域设置orangelyxyz)）；`static.cloudflareinsights.com` 的统计脚本能加载，Web Analytics 面板有访问数据。不要为消除该报错放宽 `script-src`。
-- [ ] 部署后对正式域名运行 `node scripts/check-analytics-privacy.mjs`，以退出码 0 结束并输出 `RESULT: PASS`：统计脚本在线上 CSP 下能加载，编辑器、粘贴分享链接、播放页三个场景各有上报，且所有上报都不含信件内容。`--bypass-csp` 是诊断模式，不算验收。
+- [ ] 部署后对正式域名运行 `node scripts/check-analytics-privacy.mjs`，以退出码 0 结束并输出 `RESULT: PASS`：统计脚本在线上 CSP 下能加载，编辑器、粘贴分享链接、拆信等待页和直接播放页四个场景各有上报，且所有上报都不含信件内容。`--bypass-csp` 是诊断模式，不算验收。
 - [ ] `curl -sI https://skyletter-7pq.pages.dev/` 返回 `301` 跳到 `https://skyletter.orangely.xyz/`（若暂未配置跳转，至少应带 `x-robots-tag: noindex`）；`curl -sI https://skyletter.orangely.xyz/` 不带 `x-robots-tag`；`/robots.txt` 与 `/sitemap.xml` 返回文本而不是首页 HTML。
 - [ ] `curl -sI https://skyletter.orangely.xyz/sw.js` 应为 `cache-control: no-cache`；若是 `max-age=14400`，把区域的浏览器缓存 TTL 改为遵循现有标头。
 - [ ] 用各平台的分享调试工具（Facebook Sharing Debugger、X Card Validator）及微信内发送链接，预览图与标题正确。
@@ -72,7 +72,11 @@
 
 - [ ] 在 A 设备生成播放链接，B 设备（不同系统、未装相同字体）打开：字形与 A 一致（字形快照生效）。
 - [ ] 长文本（接近 500 字）：分享面板提示「链接过长，已省略字形快照」，二维码不可用时有说明。
-- [ ] 扫描海报上的二维码能打开播放页。
+- [ ] 扫描海报上的二维码能打开拆信等待页。
+- [ ] 复查署名与匿名信件。暂停后跳过序章，多次切后台、拖到结尾再拖回，确认进度保留且没有提前落款。播完检查重播、海报二维码和回信入口，循环播放不重复序章。
+- [ ] 保留一份本地草稿，分别从落款和直接阅读进入回信。检查另一扇窗、空正文和空署名。输入后立即返回、前进、刷新、重置和撤销，再切换到编辑同款。确认原信、本地草稿、回信与同款副本互不覆盖。
+- [ ] 重新分享回信并在另一台设备打开。核对城市和亮窗，解码确认标题、正文、署名、字形快照只来自新信。检查标签页草稿地址未进入分享链接。
+- [ ] 在手机和桌面用键盘与读屏操作拆信。确认标题、焦点和画布名称不提前透露正文，静音开启和直接阅读没有声音，有声开启后可静音。
 
 ## 3. 发布步骤
 

@@ -25,7 +25,7 @@ async function waitForTextLink(page: Page, text: string) {
 /** Seek the paused stage to a content fraction (0..1000), on the presentation axis. */
 async function seekTo(page: Page, contentMs: number, fraction: number): Promise<void> {
   const value = Math.round(1000 * (OPENING_MS + contentMs * fraction / 1000) /
-    presentationDuration(contentMs, true, true));
+    presentationDuration(contentMs, false, true));
   await page.locator("#seek").evaluate((el: HTMLInputElement, v) => {
     el.value = String(v);
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -64,7 +64,7 @@ test.describe("English browser", () => {
     await expect(page.locator("#text")).toHaveAttribute("aria-describedby", "textError");
     await page.locator("#pbMode").selectOption("per-char");
     const contentMs = 3 * 3000; // three whole units, 3s each
-    await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(contentMs, true, true) / 1000).toFixed(1)}s`);
+    await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(contentMs, false, true) / 1000).toFixed(1)}s`);
     await pause(page);
     const seen: string[] = [];
     for (const v of [150, 480, 820]) {
@@ -85,7 +85,7 @@ test.describe("English browser", () => {
     await page.locator("#pbMode").selectOption("per-char");
     await page.locator("#text").fill("wonderful");
     const contentMs = 3000; // one firework unit
-    await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(contentMs, true, true) / 1000).toFixed(1)}s`);
+    await expect(page.locator("#clock")).toContainText(`/ ${(presentationDuration(contentMs, false, true) / 1000).toFixed(1)}s`);
     await waitForTextLink(page, "wonderful");
     await pause(page);
     await seekTo(page, contentMs, 5);
@@ -122,7 +122,8 @@ test("scrolling English is proportional: close letters, a narrow word space", as
   // Square glyphs would take 11 × 16 + 10 × 2 = 196 columns (≈ 26 s with
   // this city); proportional letters need far fewer.
   const total = Number(/\/ ([\d.]+)s/.exec((await page.locator("#clock").textContent()) ?? "")![1]);
-  expect(total).toBeLessThan(21);
+  // Keep the original 18.6 s content limit independent of the opening and closing.
+  expect(total).toBeLessThan(presentationDuration(18600, config.playback.loop, true) / 1000);
   await expect(page.locator("#noteLine")).toHaveText("");
 });
 

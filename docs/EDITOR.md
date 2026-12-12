@@ -25,6 +25,14 @@ state layer `src/app/editorState.ts`.
   reparenting and ARIA state, without mutating EditorState or ShowConfig.
 - Safe-area bottom padding and at least 44px touch targets remain requirements.
 
+The Write pane includes an optional signature. Changing only the signature preserves the preview clock. It is included in autosaved drafts and shared configurations. New letters stop at the signature unless the author enables looping in Motion.
+
+## Reply and copy drafts
+
+The two recipient actions create separate history entries, each with its own random identifier. The tab stores input in `sessionStorage` under `skyletter.letter.v1.#reply=<id>` or `skyletter.letter.v1.#copy=<id>`. The entry holds the starting configuration. A reply entry has only the filtered scenery and an empty message. Keystrokes are saved before the preview debounce. Reload, Back followed by Forward, and reopening the action on the same letter entry recover the input. If session storage is unavailable, the current history entry holds the input for reload and Back/Forward.
+
+Reset returns to the starting reply or copy and supports Undo. Both operations leave the ordinary editor draft and its legacy key alone. These private draft addresses work only within their history entries. Use Send before closing the tab to keep a portable link. The normal editor rules below apply outside these drafts.
+
 ## State flow
 
 ```
@@ -92,7 +100,7 @@ after, it spans ~91px with correct proportions.
   stale debounce can never rewrite the hash back), then the new show is
   decoded and applied in place, keeping the local quality choice. A
   corrupt pasted link warns and leaves the current show alone. Switching
-  to or between play links (`#p=`, legacy `&play=1`) reloads the page, since the
+  to or between recipient links (`#p=` with or without `&letter=1`, legacy `&play=1`) reloads the page, since the
   recipient view is a separate boot path. Our own URL mirroring uses
   `replaceState`, which never fires `hashchange`, and it only commits while
   the address bar still shows the fragment the editor last wrote or

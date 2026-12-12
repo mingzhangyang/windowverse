@@ -10,6 +10,7 @@ export interface PlayerStatus {
   skyWords?: string[];
   unit: string;
   layout: string;
+  elapsedMs: number;
   timeMs: number;
   durationMs: number;
   phase: string;
@@ -34,6 +35,8 @@ export class Player {
   private loadRevision = 0;
   private destroyed = false;
   private frameCount = 0;
+  /** Short recipient cues need more frequent updates than the editor. */
+  statusEveryFrames = 30;
   private onStatus: ((s: PlayerStatus) => void) | undefined;
   private boundResize = (): void => this.fit();
   private boundVisibility = (): void => this.handleVisibility();
@@ -90,16 +93,17 @@ export class Player {
       this.raf = null;
       if (!this.engine.isPlaying) return;
       const t0 = performance.now();
-      this.engine.renderAt(this.engine.elapsedMs);
+      const elapsed = this.engine.elapsedMs;
+      this.engine.renderAt(elapsed);
       this.engine.noteFrameDuration(performance.now() - t0);
       if (this.qualityOverride !== null) this.engine.quality.level = this.qualityOverride;
-      if (!this.engine.looping && this.engine.elapsedMs >= this.engine.durationMs) {
+      if (!this.engine.looping && elapsed >= this.engine.durationMs) {
         this.wantsPlayback = false;
         this.stopLoop();
         this.emitStatus();
         return;
       }
-      if (++this.frameCount % 30 === 0) this.emitStatus();
+      if (++this.frameCount % this.statusEveryFrames === 0) this.emitStatus(elapsed);
       if (this.engine.isPlaying && this.raf === null) this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -158,18 +162,23 @@ export class Player {
   }
 
   private handleVisibility(): void {
-    if (document.hidden) this.stopLoop();
-    else this.startIfReady();
+    if (document.hidden) {
+      this.stopLoop();
+      // The clock can hit the exact end between the last rAF and hiding.
+      // Never let engine.play() rewind a completed letter on visibility.
+      if (!this.loading && !this.engine.looping && this.engine.durationMs > 0 &&
+          this.engine.elapsedMs >= this.engine.durationMs) this.wantsPlayback = false;
+      if (!this.loading && this.engine.city) this.emitStatus();
+    } else this.startIfReady();
   }
 
   /** Push the current status to onStatus now (e.g. after a UI language switch). */
-  emitStatus(): void {
+  emitStatus(t = this.engine.elapsedMs): void {
     const e = this.engine;
     // U19c: the stage says which renderer draws it (for support and tests).
     const ds = this.canvas.dataset as DOMStringMap | undefined;
     if (ds && ds.renderer !== e.rendererBackend) ds.renderer = e.rendererBackend;
     if (!this.onStatus) return;
-    const t = e.elapsedMs;
     const at = e.transportAt(t);
     this.onStatus({
       quality: e.quality.level,
@@ -178,7 +187,8 @@ export class Player {
       skyWords: e.skyFallbackWords,
       unit: at?.unit?.text ?? "",
       layout: e.layout,
-      timeMs: e.positionMs,
+      elapsedMs: t,
+      timeMs: e.momentAt(t).positionMs,
       durationMs: e.durationMs,
       phase: at?.phase ?? "",
       renderer: e.rendererBackend,

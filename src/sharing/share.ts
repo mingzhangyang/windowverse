@@ -3,11 +3,12 @@
 //
 // Link format (documented in docs/SHARING.md):
 //   editor link:  <origin><path>#c=<codec>
+//   letter link:  <origin><path>#p=<codec>&letter=1 (wait for the recipient)
 //   play link:    <origin><path>#p=<codec>
 // Older forms are still accepted on read: #c=<codec>&play=1 (play) and the
 // legacy #s= fragment. The codec payload may
 // carry serialized glyph snapshots so recipients render identical glyphs
-// on any device; when the play URL would exceed SHARE_URL_LIMIT the
+// on any device; when the letter URL would exceed SHARE_URL_LIMIT the
 // snapshot is omitted instead and the caller MUST surface that (the share
 // sheet shows a notice) — the fallback is never silent.
 
@@ -20,7 +21,7 @@ import {
 } from "../engine/glyph/glyph";
 import { encodeShowConfig } from "./codec/codec";
 
-/** Full play URLs longer than this drop their glyph snapshot (see header). */
+/** Full letter URLs longer than this drop their glyph snapshot (see header). */
 export const SHARE_URL_LIMIT = 2000;
 
 export interface ShareRoute {
@@ -28,6 +29,8 @@ export interface ShareRoute {
   encoded: string | null;
   /** true when the link asks for the recipient play view (#p= or &play=1) */
   play: boolean;
+  /** Only a letter waits for an explicit opening gesture. */
+  letter?: boolean;
   /** true when the payload came from the legacy #s= key */
   legacy: boolean;
 }
@@ -42,7 +45,9 @@ export function parseShareRoute(hash: string): ShareRoute {
     if (eq < 0) continue;
     const key = part.slice(0, eq);
     const value = part.slice(eq + 1);
-    if (key === "c" && value) out.encoded = value;
+    // Older clients ignore this flag and play the same #p= payload.
+    if (key === "letter" && value === "1") { out.letter = true; out.play = true; }
+    else if (key === "c" && value) out.encoded = value;
     else if (key === "p" && value) { out.encoded = value; out.play = true; }
     else if (key === "s" && value && !out.encoded) { out.encoded = value; out.legacy = true; }
     else if (key === "play" && value === "1") out.play = true;
@@ -50,10 +55,16 @@ export function parseShareRoute(hash: string): ShareRoute {
   return out;
 }
 
-/** Build the two URL variants for an encoded payload. */
-export function shareUrls(origin: string, pathname: string, encoded: string): { editorUrl: string; playUrl: string } {
+/** Build the URL variants for an encoded payload. */
+export function shareUrls(origin: string, pathname: string, encoded: string) {
   const payload = encodeURIComponent(encoded);
-  return { editorUrl: `${origin}${pathname}#c=${payload}`, playUrl: `${origin}${pathname}#p=${payload}` };
+  const base = origin + pathname;
+  const playUrl = `${base}#p=${payload}`;
+  return {
+    editorUrl: `${base}#c=${payload}`,
+    letterUrl: `${playUrl}&letter=1`,
+    playUrl,
+  };
 }
 
 /** A glyph the loaded show actually drew, and whether every device draws
@@ -101,9 +112,7 @@ export function collectSnapshots(
   return out;
 }
 
-export interface ShareLinks {
-  editorUrl: string;
-  playUrl: string;
+export interface ShareLinks extends ReturnType<typeof shareUrls> {
   /** the config actually encoded (with snapshots unless omitted) */
   config: ShowConfig;
   snapshotIncluded: boolean;
@@ -113,7 +122,7 @@ export interface ShareLinks {
 
 /**
  * Build share links for a config: try with glyph snapshots first; if the
- * resulting play URL exceeds SHARE_URL_LIMIT (or encoding fails, e.g. the
+ * resulting letter URL exceeds SHARE_URL_LIMIT (or encoding fails, e.g. the
  * decoded-size cap), fall back to the plain config and report the omission.
  */
 export async function buildShareLinks(
@@ -129,7 +138,7 @@ export async function buildShareLinks(
       const withSnap: ShowConfig = { ...cfg, glyphSnapshots: snapshots };
       const encoded = await encodeShowConfig(withSnap);
       const urls = shareUrls(origin, pathname, encoded);
-      if (urls.playUrl.length <= SHARE_URL_LIMIT) {
+      if (urls.letterUrl.length <= SHARE_URL_LIMIT) {
         return { ...urls, config: withSnap, snapshotIncluded: true, snapshotOmitted: false };
       }
     } catch {

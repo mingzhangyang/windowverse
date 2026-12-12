@@ -53,7 +53,8 @@ import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
 import { encodeShowConfig, decodeShowConfig } from "./sharing/codec/codec";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
-import { bootPlayView } from "./app/playView";
+import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
+import "./app/envelope.css"; // also used by the empty reply editor
 import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
 import { LetterSound } from "./app/sound";
@@ -84,6 +85,7 @@ const PHASE_KEYS: Record<string, MessageKey> = { enter: "phaseEnter", hold: "pha
 const ASPECT_KEYS: Record<string, MessageKey> = { "16:9": "aspect169", "9:16": "aspect916", "1:1": "aspect11", "4:5": "aspect45" };
 const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"];
 
+const letterDraft = currentLetterDraft();
 let state: EditorState = starterEditorState();
 let cfg: ShowConfig = starterShowConfig();
 let loaded = false;
@@ -225,7 +227,8 @@ function syncCreativeChoices(): void {
   // default), whole and per-line keep the text as written.
   const words = state.mode === "per-char" || state.mode === "per-word";
   $("wordHint").hidden = !words;
-  $("text").setAttribute("aria-describedby", words ? "textError wordHint" : "textError");
+  const hints = words ? "textError wordHint" : "textError";
+  $("text").setAttribute("aria-describedby", letterDraft ? "draftKind " + hints : hints);
   motionPreview?.sync(state);
 }
 
@@ -275,6 +278,7 @@ function readDomIntoState(): void {
   state = {
     ...state,
     text: ($("text") as HTMLTextAreaElement).value,
+    sender: input("sender").value,
     theme: (activeTheme as ThemeId | undefined) ?? state.theme,
     preset: select("preset").value,
     enter: select("enterFx").value,
@@ -324,6 +328,7 @@ function updateCharCount(): void {
 
 function syncDomFromState(): void {
   ($("text") as HTMLTextAreaElement).value = state.text;
+  input("sender").value = state.sender;
   document.querySelectorAll<HTMLElement>("#themeGrid .theme-card").forEach((el) => {
     const on = el.dataset.theme === state.theme;
     el.classList.toggle("active", on);
@@ -423,8 +428,37 @@ function validatedEditorConfig(base: ShowConfig): ShowConfig | null {
   return r.config;
 }
 
+// Leave an unwritten reply on its lit window. No placeholder show is
+// loaded, announced, or made available for sharing.
+function blankReply(): boolean {
+  return letterDraft?.kind === "reply" && !state.text.trim();
+}
+
+function syncLetterDraft(): void {
+  if (!letterDraft) return;
+  const blank = blankReply();
+  $("envelope").hidden = !blank;
+  $("envelope").classList.toggle("east", letterDraft.base.replyWindow === "east");
+  $("transport").hidden = blank;
+  ($("btnShare") as HTMLButtonElement).disabled = blank;
+  if (blank) {
+    canvas.setAttribute("aria-hidden", "true");
+    player.pause();
+    clearTextError();
+    showStatus("");
+    $("noteLine").textContent = "";
+    endLoadingVisual();
+  } else canvas.removeAttribute("aria-hidden");
+}
+
 async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
+  if (blankReply()) return;
+  if (letterDraft && !hasLoadedOnce) intent ??= "play";
   const next = validatedEditorConfig(base);
+  if (next && letterDraft && !$("envelope").hidden) {
+    syncLetterDraft();
+    intent ??= "play";
+  }
   if (next) await loadAppliedConfig(next, intent);
 }
 
@@ -432,7 +466,8 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
 async function loadAppliedConfig(next: ShowConfig, intent?: "play" | "replay", persist = true): Promise<void> {
   // Speed is a live clock setting, not a structural scene change. Compare
   // with the requested speed so a speed-only reset does not rebuild the city.
-  const comparable = { ...cfg, playback: { ...cfg.playback, speed: next.playback.speed } };
+  // The signature is metadata and must not restart a running preview.
+  const comparable = { ...cfg, sender: next.sender, playback: { ...cfg.playback, speed: next.playback.speed } };
   if (loaded && JSON.stringify(next) === JSON.stringify(comparable)) {
     const speed = next.playback.speed ?? 1;
     if (player.engine.playbackSpeed !== speed) player.setSpeed(speed);
@@ -473,6 +508,12 @@ let applyTimer: number | undefined;
 // switch must then never swap its text for the other language's starter.
 let showFromLink = false;
 function scheduleApply(delayMs: number): void {
+  if (letterDraft) {
+    // Save the input before any debounce, including a deliberately blank
+    // reply. Back can arrive before validation or font loading completes.
+    saveLetterDraft(letterDraft, state);
+    if (blankReply()) syncLetterDraft();
+  }
   hideUndo();
   window.clearTimeout(applyTimer);
   applyTimer = window.setTimeout(() => void applyConfig(), delayMs);
@@ -485,6 +526,10 @@ let urlSeq = 0;
 // handler has not processed yet, and no stale state may overwrite it.
 let knownHash = location.hash;
 function persistSoon(): void {
+  if (letterDraft) {
+    saveLetterDraft(letterDraft, state);
+    return; // never mirror into the main draft or expose a private draft URL
+  }
   window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
     try {
@@ -609,7 +654,7 @@ function isCurrentShare(revision: number): boolean {
 }
 
 function setShareActionsReady(ready: boolean): void {
-  for (const id of ["shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame"]) {
+  for (const id of ["shareVariantLetter", "shareVariantPlay", "shareVariantEdit", "shareLinkText", "shareCopy", "shareNative", "posterSize", "sharePoster", "exportScale", "exportFormat", "shareFrame"]) {
     ($(id) as HTMLButtonElement | HTMLInputElement | HTMLSelectElement).disabled = !ready;
   }
   if (ready && $("shareArtwork").hidden) ($("sharePoster") as HTMLButtonElement).disabled = true;
@@ -633,7 +678,6 @@ function captureShareArtwork(links: ShareLinks): void {
   $("shareLetterTitle").textContent = posterHeadline(links.config.scenes.map(s => s.text).join(""));
   void loadLetterFont($("shareLetterTitle").textContent ?? "");
   const preview = $("sharePreview") as HTMLAnchorElement;
-  preview.href = links.playUrl;
   preview.hidden = false;
   $("shareLetter").hidden = false;
   try {
@@ -656,7 +700,7 @@ function clearShareData(): void {
   shareLinks = null;
   clearShareArtwork();
   setShareActionsReady(false);
-  setShareVariant("play");
+  setShareVariant("letter");
   $("shareSnapshotNote").hidden = true;
   $("qrBlock").hidden = true;
   $("qrToggle").hidden = true;
@@ -667,11 +711,16 @@ function clearShareData(): void {
   qr.width = qr.height = 1;
   $("shareStatus").textContent = "";
 }
-let shareVariant: "play" | "edit" = "play";
+const shareVariants = {
+  letter: { id: "shareVariantLetter", hint: "shareLetterHint", url: "letterUrl" },
+  play: { id: "shareVariantPlay", hint: "sharePlayHint", url: "playUrl" },
+  edit: { id: "shareVariantEdit", hint: "shareEditHint", url: "editorUrl" },
+} as const;
+type ShareVariant = keyof typeof shareVariants;
+let shareVariant: ShareVariant = "letter";
 
 function currentShareUrl(): string {
-  if (!shareLinks) return "";
-  return shareVariant === "play" ? shareLinks.playUrl : shareLinks.editorUrl;
+  return shareLinks?.[shareVariants[shareVariant].url] ?? "";
 }
 
 // Copy feedback belongs to one variant and one copy attempt, not merely
@@ -686,15 +735,19 @@ function resetShareCopyFeedback(): number {
   return revision;
 }
 
-function setShareVariant(v: "play" | "edit"): void {
+function setShareVariant(v: ShareVariant): void {
   resetShareCopyFeedback();
   shareVariant = v;
-  $("shareVariantPlay").classList.toggle("active", v === "play");
-  $("shareVariantEdit").classList.toggle("active", v === "edit");
-  $("shareVariantPlay").setAttribute("aria-pressed", String(v === "play"));
-  $("shareVariantEdit").setAttribute("aria-pressed", String(v === "edit"));
+  for (const [key, { id }] of Object.entries(shareVariants)) {
+    $(id).classList.toggle("active", key === v);
+    $(id).setAttribute("aria-pressed", String(key === v));
+  }
   input("shareLinkText").value = currentShareUrl();
-  $("shareVariantHint").textContent = t(v === "play" ? "sharePlayHint" : "shareEditHint");
+  $("shareVariantHint").textContent = t(shareVariants[v].hint);
+  if (shareLinks) {
+    const preview = $("sharePreview") as HTMLAnchorElement;
+    preview.href = v === "play" ? shareLinks.playUrl : shareLinks.letterUrl;
+  }
 }
 
 async function openShareSheet(): Promise<void> {
@@ -734,12 +787,12 @@ async function openShareSheet(): Promise<void> {
   $("shareStatus").textContent = "";
   $("shareSnapshotNote").hidden = !shareLinks.snapshotOmitted;
   input("shareUrlFallback").hidden = true;
-  setShareVariant("play");
+  setShareVariant("letter");
   captureShareArtwork(shareLinks);
-  // QR for the play link (the recipient experience).
+  // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
-    const qr = encodeQr(shareLinks.playUrl);
+    const qr = encodeQr(shareLinks.letterUrl);
     // Fit whole CSS pixels per module (including the quiet zone) at DPR 1.
     // A 2x backing store also preserves sharp modules on high-DPR displays.
     const modules = qr.size + 8;
@@ -850,16 +903,16 @@ async function savePoster(): Promise<void> {
     if (!ctx) throw new Error("No canvas context");
     const theme = getTheme(shareConfig.theme);
     const headline = posterHeadline(shareConfig.scenes.map(s => s.text).join(""));
-    await loadLetterFont(headline);
+    await loadLetterFont(headline + (shareConfig.sender ?? ""));
     if (!isCurrentShare(revision)) return;
     let qr = null;
-    try { qr = encodeQr(shareLinks.playUrl); } catch { /* oversized URL */ }
+    try { qr = encodeQr(shareLinks.letterUrl); } catch { /* oversized URL */ }
     drawPoster(ctx, {
       frame: artwork, width: size.width, height: size.height,
-      text: headline,
+      text: headline, sender: shareConfig.sender,
       bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
       accent: shareConfig.textColor ?? theme.textColor, qr,
-      siteLabel: new URL(shareLinks.playUrl).host,
+      siteLabel: new URL(shareLinks.letterUrl).host,
     });
     const blob = await canvasToBlob(poster, "png");
     if (!isCurrentShare(revision)) return;
@@ -1045,6 +1098,7 @@ function wireControls(): void {
       scheduleApply(220);
     });
   }
+  input("sender").addEventListener("input", structural);
   input("separator").addEventListener("change", structural);
   input("seed").addEventListener("change", structural);
   input("loop").addEventListener("change", structural);
@@ -1139,6 +1193,7 @@ function wireControls(): void {
   $("shareSheet").addEventListener("click", (e) => {
     if (e.target === $("shareSheet")) closeShareSheet();
   });
+  $("shareVariantLetter").addEventListener("click", () => setShareVariant("letter"));
   $("shareVariantPlay").addEventListener("click", () => setShareVariant("play"));
   $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
   $("shareCopy").addEventListener("click", () => void copyShareLink());
@@ -1161,21 +1216,31 @@ function wireControls(): void {
     window.clearTimeout(persistTimer);
     ++urlSeq;
     let draft: string | null = null;
-    try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
+    if (!letterDraft) {
+      try { draft = localStorage.getItem(DRAFT_KEY); } catch { /* ignore */ }
+    }
     undoSnapshot = { state: { ...state }, cfg, hash: location.hash, historyState: history.state, draft, fromLink: showFromLink };
-    showFromLink = false;
+    showFromLink = !!letterDraft;
     input("shareUrlFallback").hidden = true;
-    try {
-      localStorage.removeItem(DRAFT_KEY);
-      localStorage.removeItem(LEGACY_DRAFT_KEY);
-    } catch { /* ignore */ }
-    state = starterEditorState();
+    if (!letterDraft) {
+      try {
+        localStorage.removeItem(DRAFT_KEY);
+        localStorage.removeItem(LEGACY_DRAFT_KEY);
+      } catch { /* ignore */ }
+    }
+    const resetBase = letterDraft?.base ?? starterShowConfig();
+    state = stateFromConfig(resetBase);
     syncDomFromState();
     player.setQualityOverride(null);
     applyLayout();
-    history.replaceState(null, "", location.pathname);
-    knownHash = location.hash;
-    void applyConfig("play", starterShowConfig());
+    if (letterDraft) {
+      saveLetterDraft(letterDraft, state);
+      syncLetterDraft();
+    } else {
+      history.replaceState(null, "", location.pathname);
+      knownHash = location.hash;
+    }
+    void applyConfig("play", resetBase);
     $("undoToastText").textContent = t("resetDone");
     $("btnUndoReset").hidden = false;
     $("undoToast").hidden = false;
@@ -1193,22 +1258,31 @@ function wireControls(): void {
     window.clearTimeout(applyTimer);
     window.clearTimeout(persistTimer);
     ++urlSeq;
-    try {
-      if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
-      else localStorage.removeItem(DRAFT_KEY);
-    } catch { /* ignore */ }
+    if (!letterDraft) {
+      try {
+        if (snap.draft !== null) localStorage.setItem(DRAFT_KEY, snap.draft);
+        else localStorage.removeItem(DRAFT_KEY);
+      } catch { /* ignore */ }
+    }
     state = { ...snap.state };
     showFromLink = snap.fromLink;
     syncDomFromState();
     player.setQualityOverride(qualityLevel(state.quality));
     applyLayout();
-    history.replaceState(snap.historyState, "", location.pathname + snap.hash);
-    knownHash = location.hash;
+    if (letterDraft) {
+      saveLetterDraft(letterDraft, state);
+      syncLetterDraft();
+    } else {
+      history.replaceState(snap.historyState, "", location.pathname + snap.hash);
+      knownHash = location.hash;
+    }
     // Resume valid edits that Reset canceled before their debounce/load/save.
     // Invalid input instead restores the last applied show and saved draft/hash.
-    const restored = validatedEditorConfig(snap.cfg);
-    if (restored) void loadAppliedConfig(restored, "play");
-    else void loadAppliedConfig(snap.cfg, "play", false);
+    if (!blankReply()) {
+      const restored = validatedEditorConfig(snap.cfg);
+      if (restored) void loadAppliedConfig(restored, "play");
+      else if (snap.cfg.scenes.length) void loadAppliedConfig(snap.cfg, "play", false);
+    }
     undoSnapshot = null;
     $("undoToastText").textContent = t("resetUndone");
     $("btnUndoReset").hidden = true;
@@ -1335,8 +1409,8 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   knownHash = destination;
   decodingNav = 0;
   const route = parseShareRoute(destination);
-  if (route.play) {
-    location.reload(); // the recipient view is a separate boot path
+  if (route.play || letterDraft || isLetterDraftHash(destination)) {
+    location.reload(); // recipient and isolated drafts each have their own boot path
     return;
   }
   if (!route.encoded) return; // bare URL / unrelated fragment: keep the show
@@ -1374,6 +1448,10 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
 
 /** Re-render every piece of copy the editor built in TypeScript. */
 function relocalizeEditor(): void {
+  if (letterDraft) {
+    $("draftKind").textContent = t(letterDraft.kind === "reply" ? "replyDraft" : "copyDraft");
+    $("envelopeTitle").textContent = t("replyPrompt");
+  }
   // The language switch speaks the other language: its label and its
   // accessible name both, so the button itself carries that lang.
   const toggle = $("langToggle");
@@ -1401,14 +1479,25 @@ async function init(): Promise<void> {
     await runBench(bench);
     return;
   }
-  // Recipient play links (#p=..., or legacy #c=...&play=1) boot the minimal play view and
+  // Recipient links (#p=... with or without &letter=1, or legacy #c=...&play=1) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {
     window.addEventListener("hashchange", () => location.reload());
     // Only the recipient Player should own resize/visibility listeners.
     player.destroy();
-    await bootPlayView(bootRoute.encoded);
+    document.body.classList.add("play-mode");
+    const view = await import("./app/playView").catch(() => null);
+    if (!view) {
+      // A stale shell can request a retired chunk after a deployment.
+      endLoadingVisual();
+      $("playErrorMsg").textContent = t("recipientRenderFailed");
+      $("playError").hidden = false;
+      $("playErrorBtn").onclick = () => { location.href = location.pathname; };
+      $("playErrorBtn").focus();
+      return;
+    }
+    await view.bootPlayView(bootRoute.encoded, bootRoute.letter);
     return;
   }
   relocalizeEditor();
@@ -1430,27 +1519,38 @@ async function init(): Promise<void> {
     showStatus("");
     // Re-validate so the text error shows in the new language.
     const r = configFromState(state, cfg);
-    if (!r.ok) showTextError(r.errors[0] ?? "");
+    if (!r.ok && !blankReply()) showTextError(r.errors[0] ?? "");
   });
 
   let draft: EditorState | null = null;
-  try {
-    draft = parseDraft(localStorage.getItem(DRAFT_KEY));
-    // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
-    const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
-    if (legacy !== null) {
-      if (!draft) {
-        draft = parseDraft(legacy);
-        if (draft) localStorage.setItem(DRAFT_KEY, legacy);
+  if (!letterDraft) {
+    try {
+      draft = parseDraft(localStorage.getItem(DRAFT_KEY));
+      // One-time move of a draft saved before the WindowVerse → SkyLetter rename.
+      const legacy = localStorage.getItem(LEGACY_DRAFT_KEY);
+      if (legacy !== null) {
+        if (!draft) {
+          draft = parseDraft(legacy);
+          if (draft) localStorage.setItem(DRAFT_KEY, legacy);
+        }
+        localStorage.removeItem(LEGACY_DRAFT_KEY);
       }
-      localStorage.removeItem(LEGACY_DRAFT_KEY);
-    }
-  } catch { /* storage unavailable */ }
+    } catch { /* storage unavailable */ }
+  }
 
   const route = parseShareRoute(location.hash);
   const shared = route.encoded ? await decodeSharedHash(route.encoded) : null;
   const shareError = !!route.encoded && !shared;
-  if (shared) {
+  if (letterDraft) {
+    showFromLink = true;
+    cfg = letterDraft.base;
+    state = restoreLetterDraft(letterDraft);
+    $("draftContext").hidden = false;
+    $("deviceHint").hidden = true;
+    $("tabHint").hidden = false;
+    $("backToLetter").addEventListener("click", () => history.back());
+    $("myDraft").addEventListener("click", () => location.assign(location.pathname));
+  } else if (shared) {
     // A fragment this tab mirrored itself (then reloaded) keeps the show's
     // provenance: an untouched starter is still the starter. Any other
     // fragment came from a link.
@@ -1490,6 +1590,11 @@ async function init(): Promise<void> {
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   applyLayout();
   if (shareError) showStageError(corruptLinkMsg());
+  if (letterDraft) {
+    syncLetterDraft();
+    if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();
+    $("text").focus({ preventScroll: true });
+  } else if (isLetterDraftHash(location.hash)) showStageError(t("draftExpired"));
   await applyConfig("play");
 }
 

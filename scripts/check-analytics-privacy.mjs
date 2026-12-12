@@ -3,12 +3,12 @@
 // Release acceptance (default): load the deployed site with its real CSP and
 //   1. require the edge-injected beacon (static.cloudflareinsights.com) to
 //      load and run under that CSP (no violation for it);
-//   2. exercise three scenarios with unique marker letters, each a valid share
+//   2. exercise four scenarios with unique marker letters, each a valid share
 //      link: the editor, a hash-only paste of another share link into an open
-//      editor (flushed only after the paste), and the recipient play view;
+//      editor (flushed only after the paste), the unopened letter and direct playback;
 //   3. capture every analytics report (never forwarded) per scenario, require
 //      at least one report from each, and fail if any report's URL, body or
-//      headers contain a marker, an encoded share payload, "#c=", "#p=" or
+//      headers contain a marker, an encoded share payload, "#c=", "#p=", "letter=1" or
 //      "play=1".
 // --bypass-csp: diagnostic only (e.g. before the CSP allows the beacon);
 //   strips the CSP in this browser and can never count as release acceptance.
@@ -126,15 +126,19 @@ await p2.waitForTimeout(2500);
 await hide(p2);
 await p2.close({ runBeforeUnload: true });
 
-// Scenario 3: the recipient play view for link A (#p=, the play link the
-// share sheet hands out).
-const p3 = await ctx.newPage();
-scenarioOf.set(p3, "play");
-await p3.goto(B + "/#p=" + hashA.slice(3));
-await p3.waitForSelector("#playChrome:not([hidden])", { timeout: 30000 });
-await p3.waitForTimeout(2500);
-await hide(p3);
-await p3.close({ runBeforeUnload: true });
+// Check the default unopened letter independently of direct playback.
+for (const [name, suffix, selector] of [
+  ["letter", "&letter=1", "#envelope"],
+  ["play", "", "#playChrome"],
+]) {
+  const page = await ctx.newPage();
+  scenarioOf.set(page, name);
+  await page.goto(B + "/#p=" + hashA.slice(3) + suffix);
+  await page.waitForSelector(selector, { timeout: 30000 });
+  await page.waitForTimeout(2500);
+  await hide(page);
+  await page.close({ runBeforeUnload: true });
+}
 await new Promise((r) => setTimeout(r, 1500));
 await browser.close();
 
@@ -146,6 +150,8 @@ const needles = {
   payloadB: decodeURIComponent(hashB.slice(3)).slice(3, 40),
   "#c=": "#c=",
   "%23c%3D": "%23c%3D",
+  "letter=1": "letter=1",
+  "letter%3D1": "letter%3D1",
   "#p=": "#p=",
   "%23p%3D": "%23p%3D",
   "play=1": "play=1",
@@ -161,7 +167,7 @@ if (!beaconLoaded) fail("the analytics beacon script never loaded");
 if (beaconBlocked.length) fail(`CSP blocks the analytics beacon: ${beaconBlocked[0]}`);
 if (otherViolations.length) fail(`unexpected CSP violations: ${otherViolations.join(" | ")}`);
 
-for (const scenario of ["editor", "hash-paste", "play"]) {
+for (const scenario of ["editor", "hash-paste", "letter", "play"]) {
   const mine = reports.filter((r) => r.scenario === scenario);
   if (!mine.length) fail(`no analytics report observed for scenario "${scenario}"`);
   console.log(`scenario ${scenario}: ${mine.length} report(s)`);
