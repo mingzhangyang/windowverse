@@ -166,3 +166,49 @@ it.each([0, 2])("keeps exact running seek attacks in cycle %i without replaying 
     sound.destroy();
   }
 });
+
+it("preserves the opening cue when Play restarts a completed show without replaying it on resume", async () => {
+  const ctx = new ContextStub();
+  vi.stubGlobal("AudioContext", class { constructor() { return ctx; } });
+  vi.stubGlobal("document", new EventTarget());
+  vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  let now = 1000;
+  // Every running-clock sample is strictly later than the start stamp.
+  vi.spyOn(performance, "now").mockImplementation(() => (now += 5));
+  const show = directLetter({ ...createLetter(["夜"], 1), loop: false });
+  const engine = new CityLightEngineImpl(undefined, true);
+  engine.config = show.config;
+  engine.schedule = show.schedule;
+  engine.city = {} as NonNullable<CityLightEngineImpl["city"]>;
+  vi.spyOn(engine, "renderAt").mockImplementation(() => {});
+  engine.seek(engine.durationMs);
+  const sound = new LetterSound(() => engine);
+  sound.setShow(show);
+  const onClock = vi.fn(sound.sync);
+  const player = Object.assign(Object.create(Player.prototype) as Player, { engine, onClock, raf: null });
+  vi.spyOn(player, "emitStatus").mockImplementation(() => {});
+  try {
+    await sound.enable();
+    expect(ctx.sources).toHaveLength(0);
+    player.play();
+    expect(engine.elapsedMs).toBeGreaterThan(0);
+    expect(onClock).toHaveBeenLastCalledWith(true, 0);
+    expect(ctx.sources).toHaveLength(4); // three ambient sources and the opening city cue
+    expect(ctx.sources[3]!.start).toHaveBeenCalledWith(10);
+    sound.sync();
+    expect(ctx.sources).toHaveLength(4); // no duplicate opening cue
+
+    player.pause();
+    const paused = engine.elapsedMs;
+    expect(paused).toBeGreaterThan(0);
+    expect(paused).toBeLessThan(engine.openingMs);
+    const beforeResume = ctx.sources.length;
+    player.play();
+    expect(onClock).toHaveBeenLastCalledWith(true, paused);
+    expect(ctx.sources.slice(beforeResume)).toHaveLength(3); // ambient only
+  } finally {
+    player.pause();
+    sound.destroy();
+  }
+});

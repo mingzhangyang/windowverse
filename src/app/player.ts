@@ -90,9 +90,11 @@ export class Player {
 
   private startIfReady(): void {
     if (this.destroyed || this.loading || !this.wantsPlayback || document.hidden || !this.engine.city || this.raf !== null) return;
-    const from = this.engine.elapsedMs;
+    const elapsed = this.engine.elapsedMs;
+    // play() rewinds a completed non-looping show before starting its clock.
+    const from = this.engine.schedule && !this.engine.looping && elapsed >= this.engine.durationMs ? 0 : elapsed;
     this.engine.play();
-    this.onClock?.(true, Math.min(from, this.engine.elapsedMs));
+    this.onClock?.(true, from);
     const loop = (): void => {
       this.raf = null;
       if (!this.engine.isPlaying) return;
