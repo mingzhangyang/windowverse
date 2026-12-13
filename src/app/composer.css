@@ -1,0 +1,69 @@
+body.composing #app { display:block; position:fixed; inset:0; height:var(--visible-height,100dvh); top:var(--visible-top,0); }
+body.composing #editorHeader, body.composing #panel, body.composing #transport,
+body.composing #noteLine { display:none !important; }
+body.composing:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) {
+  position:absolute; inset:0; padding:0; overflow:hidden;
+}
+body.composing #stage { max-width:none; max-height:none; border-radius:0; box-shadow:none; }
+body.composing #editorFeedback { top:64px; }
+#composer { --glass:rgba(12,20,35,.94); color:#f6f1e8; }
+#composer [hidden] { display:none !important; }
+#composer button { min-height:44px; padding:7px 12px; border-radius:12px; background:#ffffff08; color:inherit; border:1px solid #ffffff20; }
+#composer button:not(:disabled):hover, #composer button[aria-pressed=true] { color:#ffde9a; border-color:#f4c97999; background:#ffcd7214; }
+#composer .primary { color:#221809; background:#ffda92; font-weight:650; }
+#composer .primary:not(:disabled):hover { background:#ffe6b9; color:#221809; }
+#composer a { color:inherit; text-underline-offset:4px; }
+#composer .mast { position:absolute; inset:0 0 auto; z-index:4; display:flex; align-items:center; gap:14px; padding: max(12px,env(safe-area-inset-top)) 4vw 20px; background:linear-gradient(#030819aa,transparent); font-size:13px; text-shadow:0 1px 4px #060917; }
+#composer .mast strong { margin-right:auto; font:500 18px var(--letter-serif); letter-spacing:.08em; }
+#composer .mast button { background:#11192daa; }
+#letterDesk { position:absolute; z-index:5; bottom:max(5vh,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(620px,94%); max-height:calc(100% - 78px); overflow:auto; overscroll-behavior:contain; background:var(--glass); border:1px solid #ffebbc35; border-radius:22px; box-shadow:0 18px 60px #0006; padding:14px; }
+#composer .line, #composer nav { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#composer .line { margin-top:10px; }
+#composer nav { flex-wrap:nowrap; margin-bottom:12px; }
+#composer nav button { flex:1; white-space:nowrap; }
+#composer .end { margin-left:auto; }
+#composer textarea { display:block; font:19px/1.55 var(--letter-serif); color:#fff5df; background:#0002; padding:10px 12px; resize:none; }
+#composer textarea::placeholder { color:#bcc6d9; }
+#composer label, #composer summary, #composer small { font-size:13px; color:#c0cde2; }
+#composer summary { padding:12px 0 4px; cursor:pointer; }
+#composer label { display:flex; align-items:center; gap:6px; min-height:44px; }
+#composer input, #composer select { font-size:16px; min-width:0; }
+#composer input[type=number] { width:6em; }
+#composer .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 14px; margin-top:10px; }
+#composer .fields label { flex-direction:column; align-items:stretch; }
+#composer .tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+#composer .tiles button { padding:4px; font-size:13px; }
+#composer .tiles img { display:block; width:100%; height:auto; margin-bottom:5px; border-radius:8px; }
+#composer .moods { grid-template-columns:repeat(3,minmax(0,1fr)); }
+#composer .moods button { padding:12px 2px; font-size:16px; }
+#composer .moods small { display:block; margin-top:4px; }
+#composer [role=alert] { color:#ffd1b8; font-size:14px; }
+#composer [role=alert]:not(:empty) { margin-top:8px; }
+#composer #paragraphIndex { width:auto; max-width:42%; flex:1; }
+#composer .tools button { min-width:44px; padding-inline:8px; }
+body.composing.editing #letterDesk { bottom:16px; }
+@media (max-width:760px), (max-height:540px) {
+  #composer .mast { gap:8px; }
+  #composer .mast strong { font-size:16px; }
+  #composer #letterDesk { width:100%; bottom:0; padding:12px 14px max(12px,env(safe-area-inset-bottom)); border-radius:20px 20px 0 0; max-height:min(64%,calc(100% - 56px)); }
+  #composer nav, #composer .line { gap:5px; }
+  #composer nav button, #composer .line button { padding-inline:7px; }
+  #composer .tiles button { font-size:12px; }
+  #composer input[type=number] { width:5em; }
+}
+@media (max-height:460px) {
+  #composer #letterDesk { max-height:calc(100% - 52px); }
+  #composer .mast { padding-block:4px; }
+}
+#composer.folded #letterDesk { width:max-content; padding:5px; bottom:12px; border-radius:14px; }
+@media (min-width:960px) and (min-height:541px) {
+  body.editing #composer:not(.folded) #letterDesk {
+    left:auto; right:20px; bottom:50%; transform:translateY(calc(50% + 24px));
+    width:clamp(390px,34vw,480px); max-height:calc(100% - 98px);
+  }
+}
+#composer #paragraphTools { margin:0 0 8px; }
+#composer .mast strong a { text-decoration:none; }
+#composer .mast a { display:inline-flex; align-items:center; min-height:44px; }
+#composer input:not([type=checkbox]), #composer select { min-height:44px; }
+#composer .tools { row-gap:6px; }

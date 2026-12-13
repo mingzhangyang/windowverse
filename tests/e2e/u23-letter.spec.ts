@@ -25,7 +25,7 @@ test("U23 reader and playback share the same document", async ({ page }) => {
 
 test("opening and resharing in the classic editor preserves the author document", async ({ page }) => {
   const encoded = await encodeShowConfig(letterConfig(letter));
-  await page.goto("/#c=" + encoded);
+  await page.goto("/?classic#c=" + encoded);
   await expect(page.locator("#text")).toHaveValue("Hi 🌙我想你了♡");
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();

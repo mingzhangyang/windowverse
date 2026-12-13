@@ -59,7 +59,7 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
   };
   try {
     const page = await context.newPage();
-    const res = await page.goto(`${origin}/`);
+    const res = await page.goto(`${origin}/?classic`);
     const h = res.headers();
     expect(h["content-security-policy"]).toContain("script-src 'self' https://static.cloudflareinsights.com;");
     const scriptSrc = h["content-security-policy"].split(";").find((d) => d.trim().startsWith("script-src"));
@@ -100,9 +100,16 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await page.reload();
     await editorReady(page);
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    // Glyph slices are fetched on demand. Write online, then resume the same
+    // draft offline with its previously loaded font and the precached UI.
+    await page.goto(origin + "/");
+    await page.locator("#letterText").fill("Good night");
+    await page.locator("#lightCity").click();
+    await page.locator("#sendLetter").click();
+    await expect(page.locator("#shareCopy")).toBeEnabled();
     await context.setOffline(true);
     const offline = await context.newPage();
-    const nav = await offline.goto(`${origin}/`);
+    const nav = await offline.goto(`${origin}/?classic`);
     expect(nav?.fromServiceWorker()).toBe(true);
     await editorReady(offline);
     // U2 covers belong to the installed, fingerprinted asset graph.
@@ -117,6 +124,13 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
       await cover.scrollIntoViewIfNeeded();
       await expect.poll(() => cover.evaluate(el => el.complete && el.naturalWidth === 384 && el.naturalHeight === 216)).toBe(true);
     }
+    // The default authoring UI and the director must also boot from the precache.
+    await offline.goto(origin + "/");
+    await offline.locator("#resumeLetter").click();
+    await expect(offline.locator("#letterText")).toHaveValue("Good night");
+    await offline.locator("#sendLetter").click();
+    await expect(offline.locator("#shareCopy")).toBeEnabled();
+    await expect(offline.locator("#shareLinkText")).toHaveValue(/#p=.*&letter=1/);
     const play = await context.newPage();
     await play.goto(playUrl.replace(/^https?:\/\/[^/]+/, origin));
     await play.locator("#openSilent").click();

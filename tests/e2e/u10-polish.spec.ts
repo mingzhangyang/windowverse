@@ -46,7 +46,7 @@ test("the letter title is set in the shipped serif, downloading only the slices 
 
 test("the chrome accent follows the theme, in the editor and for the recipient", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const share = page.locator("#headerActions #btnShare");
   await expect(share).toHaveCSS("background-color", rgb(CHROME_ACCENTS["midnight-gold"].accent));
@@ -66,7 +66,7 @@ test("the chrome accent follows the theme, in the editor and for the recipient",
 
 test("desktop: editor and recipient share one stage frame, and it is never clipped", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const frame = (id = "stage") => page.locator(`#${id}`).evaluate((el) => {
     const cs = getComputedStyle(el);

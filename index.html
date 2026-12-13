@@ -59,6 +59,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-appl
 body.play-mode #stageAmbient,#stageWrap:fullscreen #stageAmbient,body.immersive #stageAmbient{display:none}
 body.idle #stageWrap{cursor:none}
 #stage{display:block;background:var(--stage-sky);max-width:100%;max-height:100%;border-radius:var(--stage-radius);box-shadow:var(--stage-frame)}
+body.editor-pending :is(#editorHeader,#panel,#transport){visibility:hidden}
 #loadingOverlay{position:absolute;inset:0;display:grid;place-items:center;background:#080b12b3;z-index:5;transition:opacity var(--enter) var(--ease-out)}
 #loadingOverlay.hidden{opacity:0;pointer-events:none;visibility:hidden;transition:opacity var(--enter) var(--ease-out),visibility 0s var(--enter)}
 #loadingOverlay .box{text-align:center;max-width:100%;padding:12px}
@@ -574,7 +575,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
 </style>
 <link rel="stylesheet" href="/src/app/immersiveStudio.css"/>
 </head>
-<body>
+<body class="editor-pending">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <!-- brand mark: the lit heart of windows (same geometry as public/favicon.svg) -->
   <symbol id="slMark" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#0a1834" stroke="#f3ecd9" stroke-opacity=".16"/><rect x="3" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="8.4" y="3" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="19.2" y="3" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="3" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="3" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="8.4" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="8.4" width="4.2" height="4.2" fill="#ffd98a"/><rect x="3" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="8.4" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="13.8" width="4.2" height="4.2" fill="#ffd98a"/><rect x="3" y="19.2" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="8.4" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/><rect x="13.8" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="19.2" width="4.2" height="4.2" fill="#ffd98a"/><rect x="24.6" y="19.2" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="3" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="8.4" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="13.8" y="24.6" width="4.2" height="4.2" fill="#ffd98a"/><rect x="19.2" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/><rect x="24.6" y="24.6" width="4.2" height="4.2" fill="#96b4e6" fill-opacity=".22"/></symbol>

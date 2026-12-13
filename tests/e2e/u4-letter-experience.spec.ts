@@ -15,7 +15,7 @@ function pngSize(path: string): [number, number] {
 
 test("U4 send panel: frozen artwork, exact recipient preview, both poster sizes and cleanup", async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#btnPlayPause").click();
   await page.locator("#seek").evaluate((el: HTMLInputElement) => {

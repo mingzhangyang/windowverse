@@ -7,7 +7,7 @@ for (const [device, viewport] of [
 ] as const) {
   test(`U1 ${device}: Pause remains usable during a slow rebuild`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await expect(page).toHaveURL(/#c=/);
     const play = page.locator("#btnPlayPause");
@@ -45,7 +45,7 @@ for (const [device, viewport] of [
 
   test(`U1 ${device}: invalid text stays visible outside Write and blocks Replay/Play`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     const play = page.locator("#btnPlayPause");
     await expect(play).toHaveAttribute("data-playing", "true");

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("unsupported recorder remains disabled after share generation", async ({ page }) => {
   await page.addInitScript(() => { Object.defineProperty(window, "MediaRecorder", { value: undefined, configurable: true }); });
-  await page.goto("/");
+  await page.goto("/?classic");
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   await expect(page.locator("#recordNote")).toBeVisible();
@@ -43,7 +43,7 @@ test("closing during deferred stop cannot download or finish a new share session
     await expect(page.locator("#shareRecord")).toBeEnabled();
     await page.locator("#shareRecord").click();
   };
-  await page.goto("/");
+  await page.goto("/?classic");
   await open(); await count(1);
   await page.clock.fastForward(120_000);
   await page.waitForFunction(() => (window as unknown as { fakeRecordings: Fake[] }).fakeRecordings[0]?.state === "inactive");

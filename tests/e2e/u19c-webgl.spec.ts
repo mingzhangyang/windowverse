@@ -34,7 +34,7 @@ async function stageMean(page: Page): Promise<number> {
 }
 
 test("?renderer=webgl draws the city with WebGL2, painted themes stay 2D", async ({ page }) => {
-  await page.goto("/?renderer=webgl");
+  await page.goto("/?classic&renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
   await gpuStageReady(page);
   const stage = page.locator("#stage");
@@ -52,7 +52,7 @@ test("?renderer=webgl draws the city with WebGL2, painted themes stay 2D", async
 });
 
 test("?renderer=2d keeps Canvas 2D", async ({ page }) => {
-  await page.goto("/?renderer=2d");
+  await page.goto("/?classic&renderer=2d");
   await editorReady(page);
   await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "canvas2d");
   expect(await stageMean(page)).toBeGreaterThan(4);
@@ -63,7 +63,7 @@ test("frame export renders through the GPU path too", async ({ page }) => {
   // takes many seconds there, so 30 s left no margin (it already waits up
   // to 60 s for the download below).
   test.setTimeout(90_000);
-  await page.goto("/?renderer=webgl");
+  await page.goto("/?classic&renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
   await gpuStageReady(page);
   await page.locator("#btnShare").click();
@@ -114,7 +114,7 @@ test("a ×2 export on a GPU with a small texture limit keeps every upload within
   }, LIMIT);
   const off: string[] = [];
   page.on("console", (m) => { if (m.text().includes("WebGL2 renderer off")) off.push(m.text()); });
-  await page.goto("/?renderer=webgl");
+  await page.goto("/?classic&renderer=webgl");
   test.skip(!(await hasWebGl2(page)), "no WebGL2 in this browser");
   await gpuStageReady(page);
   const stageWidth = await page.locator("#stage").evaluate((c: HTMLCanvasElement) => c.width);

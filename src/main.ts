@@ -1,19 +1,13 @@
-// Editor entry (M4, spec §10/§13). Thin DOM wiring over the pure state
-// layer in ./editorState: controls -> EditorState -> configFromState ->
-// Player/engine, and back via stateFromConfig for the initial config
-// (share link > local draft > defaults). Structural edits rebuild the show
-// (debounced); speed / quality / aspect apply instantly where the engine
-// allows. Every applied state is autosaved as a local draft and mirrored
-// into the URL hash (#c=..., M0 codec) so a refresh or a copied link
-// restores exactly what is on stage. Full share page is M5.
+// The default composer directs a Letter. Classic controls map EditorState
+// to ShowConfig and mirror their own URL. Both editors use the same stage,
+// share sheet and export pipeline.
 
 import { mountStageAmbient, type StageAmbient } from "./app/stageAmbient";
 import { Player } from "./app/player";
-import { wireEditorChrome } from "./app/editorChrome";
 import covers from "virtual:skyletter-theme-covers";
 import { THEME_MOODS, PRESET_MOODS } from "./app/creativeCopy";
 import { isCustomTriple } from "./app/creativeSamples";
-import { wireMotionPreview } from "./app/motionPreview";
+import type { wireMotionPreview } from "./app/motionPreview";
 import {
   ASPECT_PRESETS,
   DRAFT_KEY,
@@ -86,6 +80,8 @@ const PHASE_KEYS: Record<string, MessageKey> = { enter: "phaseEnter", hold: "pha
 const ASPECT_KEYS: Record<string, MessageKey> = { "16:9": "aspect169", "9:16": "aspect916", "1:1": "aspect11", "4:5": "aspect45" };
 const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"];
 
+let composer: ReturnType<typeof import("./app/composer").mountComposer> | undefined;
+const classic = new URLSearchParams(location.search).has("classic");
 const letterDraft = currentLetterDraft();
 let state: EditorState = starterEditorState();
 let cfg: ShowConfig = starterShowConfig();
@@ -592,7 +588,16 @@ function applyLayout(): void {
   const cs = getComputedStyle(stageWrap);
   const availW = stageWrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const availH = stageWrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-  const box = stageBox(availW, availH, state.aspectRatio);
+  const editing = document.body.classList.contains("editing") && !document.fullscreenElement;
+  const { bottom, right } = editing && composer ? composer.insets() : { bottom: 0, right: 0 };
+  const box = stageBox(availW - right, availH - bottom, state.aspectRatio);
+  if (composer) {
+    canvas.style.marginBottom = bottom + "px";
+    canvas.style.marginRight = right + "px";
+    // Fill the landing backdrop only. Keep the entire authored frame in view while editing.
+    const scale = editing || !composer.blank ? 1 : Math.max(availW / box.width, availH / box.height);
+    canvas.style.transform = `scale(${scale})`;
+  }
   canvas.style.width = `${box.width}px`;
   canvas.style.height = `${box.height}px`;
   player.aspectRatio = aspectValue(state.aspectRatio);
@@ -764,13 +769,18 @@ function setShareVariant(v: ShareVariant): void {
   }
 }
 
+function classicShareConfig() {
+  const result = configFromState(state, cfg);
+  if (result.ok) return result.config;
+  showStatus(result.errors[0]!);
+  return null;
+}
+
 async function openShareSheet(): Promise<void> {
   if (!$("shareSheet").hidden) return;
-  const r = configFromState(state, cfg);
-  if (!r.ok) {
-    showStatus(r.errors[0]!);
-    return;
-  }
+  const sourceLetter = composer?.letter ?? unchangedSource()?.letter;
+  const config = composer ? composer.config() : classicShareConfig();
+  if (!config) return;
   const revision = ++shareRevision;
   clearShareData();
   shareReturnFocus = document.activeElement instanceof HTMLElement && $("app").contains(document.activeElement)
@@ -783,15 +793,17 @@ async function openShareSheet(): Promise<void> {
   // Flush debounced edits so the poster frame and the link describe the same show.
   window.clearTimeout(applyTimer);
   try {
-    if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) await applyConfig();
+    if (!loaded || JSON.stringify(config) !== JSON.stringify(cfg)) {
+      if (composer) await previewComposition(config, false);
+      else await applyConfig();
+    }
     if (!isCurrentShare(revision)) return;
-    if (!loaded || JSON.stringify(r.config) !== JSON.stringify(cfg)) throw new Error(t("shareNotLoaded"));
+    if (!loaded || JSON.stringify(config) !== JSON.stringify(cfg)) throw new Error(t("shareNotLoaded"));
     // The link carries the glyphs the stage actually drew (so recipients,
     // the poster and frame exports match it), minus those drawn from the
     // loaded bundled font, which every device draws the same way.
-    const sourceLetter = unchangedSource()?.letter;
     const args = [location.origin, location.pathname, new CanvasGlyphSource({}), (g: string) => player.engine.drawnGlyph(g)] as const;
-    const links = sourceLetter ? await buildLetterLinks(sourceLetter, ...args) : await buildShareLinks(r.config, ...args);
+    const links = sourceLetter ? await buildLetterLinks(sourceLetter, ...args) : await buildShareLinks(config, ...args);
     if (!isCurrentShare(revision)) return;
     shareLinks = links;
   } catch (e) {
@@ -1212,26 +1224,6 @@ function wireControls(): void {
     if (dur > 0) player.seek((Number(seek.value) / 1000) * dur);
   });
 
-  $("btnShare").addEventListener("click", () => void openShareSheet());
-  $("shareClose").addEventListener("click", closeShareSheet);
-  $("shareSheet").addEventListener("click", (e) => {
-    if (e.target === $("shareSheet")) closeShareSheet();
-  });
-  $("shareVariantLetter").addEventListener("click", () => setShareVariant("letter"));
-  $("shareVariantPlay").addEventListener("click", () => setShareVariant("play"));
-  $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
-  $("shareCopy").addEventListener("click", () => void copyShareLink());
-  $("shareNative").addEventListener("click", () => void nativeShare());
-  $("qrToggle").addEventListener("click", () => {
-    const open = $("qrBlock").hidden;
-    $("qrBlock").hidden = !open;
-    setQrToggle(open);
-  });
-  $("sharePoster").addEventListener("click", () => void savePoster());
-  $("shareFrame").addEventListener("click", () => void saveFrameImage());
-  $("shareRecord").addEventListener("click", () => void startRecording());
-  $("recordCancel").addEventListener("click", cancelRecording);
-
   // U6: Reset is undoable until a subsequent edit/navigation or timeout.
   $("btnReset").addEventListener("click", () => {
     if (decodingNav || location.hash !== knownHash) return;
@@ -1314,6 +1306,31 @@ function wireControls(): void {
     $("editorOptions").querySelector("summary")?.focus();
   });
 
+  wireShareControls();
+  wireStageResize();
+}
+
+function wireShareControls(): void {
+  $("btnShare").addEventListener("click", () => void openShareSheet());
+  $("shareClose").addEventListener("click", closeShareSheet);
+  $("shareSheet").addEventListener("click", (e) => {
+    if (e.target === $("shareSheet")) closeShareSheet();
+  });
+  $("shareVariantLetter").addEventListener("click", () => setShareVariant("letter"));
+  $("shareVariantPlay").addEventListener("click", () => setShareVariant("play"));
+  $("shareVariantEdit").addEventListener("click", () => setShareVariant("edit"));
+  $("shareCopy").addEventListener("click", () => void copyShareLink());
+  $("shareNative").addEventListener("click", () => void nativeShare());
+  $("qrToggle").addEventListener("click", () => {
+    const open = $("qrBlock").hidden;
+    $("qrBlock").hidden = !open;
+    setQrToggle(open);
+  });
+  $("sharePoster").addEventListener("click", () => void savePoster());
+  $("shareFrame").addEventListener("click", () => void saveFrameImage());
+  $("shareRecord").addEventListener("click", () => void startRecording());
+  $("recordCancel").addEventListener("click", cancelRecording);
+
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return; // focused control or IME handled it
     const sheet = $("shareSheet");
@@ -1334,6 +1351,7 @@ function wireControls(): void {
       }
       return; // no editor transport/layout shortcuts while modal
     }
+    if (composer) return;
     if (e.key === "Escape" && document.body.classList.contains("immersive") && !document.fullscreenElement) {
       e.preventDefault();
       toggleImmersive();
@@ -1383,7 +1401,9 @@ function wireControls(): void {
     applyLayout();
     armIdle();
   });
+}
 
+function wireStageResize(): void {
   let rafPending = false;
   const ro = new ResizeObserver(() => {
     if (rafPending) return;
@@ -1393,6 +1413,7 @@ function wireControls(): void {
       applyLayout();
     });
   });
+  if (composer) ro.observe($("letterDesk"));
   ro.observe(stageWrap);
   if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap, () => player.engine.lastFrame !== null && player.engine.city !== null);
 }
@@ -1434,7 +1455,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   knownHash = destination;
   decodingNav = 0;
   const route = parseShareRoute(destination);
-  if (route.play || letterDraft || isLetterDraftHash(destination)) {
+  if (composer || route.play || letterDraft || isLetterDraftHash(destination)) {
     location.reload(); // recipient and isolated drafts each have their own boot path
     return;
   }
@@ -1446,6 +1467,10 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   // Superseded by a later navigation, or the URL no longer names this link.
   if (nav !== hashNavSeq || location.hash !== destination) return;
   decodingNav = 0;
+  if (!classic && decoded && decoded !== "unsupported" && decoded.letter) {
+    location.reload();
+    return;
+  }
   original = undefined;
   if (decoded === "unsupported") {
     hideUndo();
@@ -1504,38 +1529,24 @@ function relocalizeEditor(): void {
   buildAspectSeg();
 }
 
-async function init(): Promise<void> {
-  applyLanguage();
-  // U19e: `?bench` (or `?bench=quick`) measures this device's frame costs
-  // instead of opening the editor (src/app/bench.ts, its own chunk).
-  const bench = new URLSearchParams(location.search).get("bench");
-  if (bench !== null) {
-    player.destroy();
-    const { runBench } = await import("./app/bench");
-    await runBench(bench);
-    return;
+async function previewComposition(next: ShowConfig, blank: boolean): Promise<void> {
+  state = stateFromConfig(next);
+  applyChromeTheme(state.theme);
+  applyLayout();
+  showStatus("");
+  player.pause();
+  await loadAppliedConfig(next, undefined, false);
+  if (!loaded || cfg !== next) return;
+  if (blank) {
+    canvas.setAttribute("aria-label", getLang() === "en" ? "Night skyline" : "城市夜景");
+    player.seek(0);
+  } else {
+    player.seek(player.engine.openingMs);
+    player.play();
   }
-  // Recipient links (#p=... with or without &letter=1, or legacy #c=...&play=1) boot the minimal play view and
-  // never touch the editor (M5, §11).
-  const bootRoute = parseShareRoute(location.hash);
-  if (bootRoute.play) {
-    window.addEventListener("hashchange", () => location.reload());
-    // Only the recipient Player should own resize/visibility listeners.
-    player.destroy();
-    document.body.classList.add("play-mode");
-    const view = await import("./app/playView").catch(() => null);
-    if (!view) {
-      // A stale shell can request a retired chunk after a deployment.
-      endLoadingVisual();
-      $("playErrorMsg").textContent = t("recipientRenderFailed");
-      $("playError").hidden = false;
-      $("playErrorBtn").onclick = () => { location.href = location.pathname; };
-      $("playErrorBtn").focus();
-      return;
-    }
-    await view.bootPlayView(bootRoute.encoded, bootRoute.letter);
-    return;
-  }
+}
+
+function wireClassicLanguage(): void {
   relocalizeEditor();
   $("langToggle").addEventListener("click", () => {
     // An untouched starter show follows the language (我想你了♡ <-> Miss you ♡);
@@ -1557,7 +1568,42 @@ async function init(): Promise<void> {
     const r = configFromState(state, cfg);
     if (!r.ok && !blankReply()) showTextError(r.errors[0] ?? "");
   });
+}
 
+async function init(): Promise<void> {
+  applyLanguage();
+  // U19e: `?bench` (or `?bench=quick`) measures this device's frame costs
+  // instead of opening the editor (src/app/bench.ts, its own chunk).
+  const bench = new URLSearchParams(location.search).get("bench");
+  if (bench !== null) {
+    document.body.classList.remove("editor-pending");
+    player.destroy();
+    const { runBench } = await import("./app/bench");
+    await runBench(bench);
+    return;
+  }
+  // Recipient links (#p=... with or without &letter=1, or legacy #c=...&play=1) boot the minimal play view and
+  // never touch the editor (M5, §11).
+  const bootRoute = parseShareRoute(location.hash);
+  if (bootRoute.play) {
+    document.body.classList.remove("editor-pending");
+    window.addEventListener("hashchange", () => location.reload());
+    // Only the recipient Player should own resize/visibility listeners.
+    player.destroy();
+    document.body.classList.add("play-mode");
+    const view = await import("./app/playView").catch(() => null);
+    if (!view) {
+      // A stale shell can request a retired chunk after a deployment.
+      endLoadingVisual();
+      $("playErrorMsg").textContent = t("recipientRenderFailed");
+      $("playError").hidden = false;
+      $("playErrorBtn").onclick = () => { location.href = location.pathname; };
+      $("playErrorBtn").focus();
+      return;
+    }
+    await view.bootPlayView(bootRoute.encoded, bootRoute.letter);
+    return;
+  }
   let draft: EditorState | null = null;
   let protectedDraft = false;
   if (!letterDraft) {
@@ -1569,11 +1615,23 @@ async function init(): Promise<void> {
     } catch { canSaveDraft = false; }
   }
 
-  const route = parseShareRoute(location.hash);
+  const route = bootRoute;
   const decoded = route.encoded ? await decodeSharedHash(route.encoded) : null;
   const shared = decoded === "unsupported" ? null : decoded?.config;
   const shareError = !!route.encoded && !shared;
-  if (letterDraft) {
+  const source = decoded && decoded !== "unsupported" ? decoded.letter : null;
+  if (!classic && ((!location.hash && !protectedDraft) || source)) {
+    const { mountComposer } = await import("./app/composer");
+    fillOptions(select("enterFx"), ENTER_IDS);
+    fillOptions(select("holdFx"), HOLD_IDS);
+    fillOptions(select("exitFx"), EXIT_IDS);
+    composer = mountComposer({
+      source: source ?? undefined,
+      classicDraft: !!draft,
+      preview: previewComposition,
+      share: () => void openShareSheet(),
+    });
+  } else if (letterDraft) {
     showFromLink = true;
     cfg = letterDraft.base;
     state = restoreLetterDraft(letterDraft);
@@ -1581,7 +1639,7 @@ async function init(): Promise<void> {
     $("deviceHint").hidden = true;
     $("tabHint").hidden = false;
     $("backToLetter").addEventListener("click", () => history.back());
-    $("myDraft").addEventListener("click", () => location.assign(location.pathname));
+    $("myDraft").addEventListener("click", () => location.assign(location.pathname + "?classic"));
   } else if (shared) {
     // A fragment this tab mirrored itself (then reloaded) keeps the show's
     // provenance: an untouched starter is still the starter. Any other
@@ -1596,13 +1654,19 @@ async function init(): Promise<void> {
     state = draft;
   }
 
-  if (decoded === "unsupported" || decoded?.letter) {
+  if (!composer && (decoded === "unsupported" || decoded?.letter)) {
     if (decoded === "unsupported") showFromLink = true;
     original = { hash: location.hash, state: { ...state }, letter: decoded === "unsupported" ? null : decoded.letter };
   }
-  motionPreview = wireMotionPreview(covers);
-  syncDomFromState();
-  wireEditorChrome();
+  if (!composer) {
+    const [{ wireEditorChrome }, { wireMotionPreview }] = await Promise.all([
+      import("./app/editorChrome"), import("./app/motionPreview"),
+    ]);
+    wireClassicLanguage();
+    motionPreview = wireMotionPreview(covers);
+    syncDomFromState();
+    wireEditorChrome();
+  }
 
   // OS-level reduced motion is OR-ed with the config flag by the engine.
   const motionMq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -1622,8 +1686,16 @@ async function init(): Promise<void> {
       player.engine.quality.level = hint;
     }
   }
-  wireControls();
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
+  if (composer) {
+    wireShareControls();
+    wireStageResize();
+    document.body.classList.remove("editor-pending");
+    composer.play();
+    return;
+  }
+  wireControls();
+  document.body.classList.remove("editor-pending");
   applyLayout();
   if (decoded === "unsupported") showStageError(t("letterVersion"));
   else if (shareError) showStageError(corruptLinkMsg());
@@ -1636,7 +1708,12 @@ async function init(): Promise<void> {
   await applyConfig("play");
 }
 
-void init();
+void init().catch(error => {
+  console.error(error);
+  document.body.classList.remove("editor-pending");
+  endLoadingVisual();
+  showStageError(t("recipientRenderFailed"));
+});
 
 // PWA (M6): register the service worker in production builds only — the
 // dev server must never be shadowed by a stale shell. Registration is

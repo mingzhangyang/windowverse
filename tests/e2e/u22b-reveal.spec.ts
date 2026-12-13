@@ -105,7 +105,7 @@ test("explicit loop keeps playing with the first signature and replay restarts t
 });
 
 test("a new signed share defaults to one pass and can be read statically", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await expect(page.locator("#loop")).not.toBeChecked();
   await page.locator("#sender").fill(sender);

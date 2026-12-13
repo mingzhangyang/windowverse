@@ -12,7 +12,7 @@ for (const locale of ["zh-CN", "en-US"]) {
     for (const viewport of [...phones, ...desktops]) {
       test(`artwork and controls remain disjoint at ${viewport.width}x${viewport.height}`, async ({ page }, info) => {
         await page.setViewportSize(viewport);
-        await page.goto("/");
+        await page.goto("/?classic");
         await editorReady(page);
         const mobile = phones.includes(viewport);
         const geometry = async () => page.locator("#stage").evaluate(stage => {
@@ -49,7 +49,7 @@ for (const locale of ["zh-CN", "en-US"]) {
 }
 
 test("secondary Reset menu is keyboard operable, closes and retains undo", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const menu = page.locator("#editorOptions > summary");
   const reset = page.locator("#btnReset");
@@ -73,7 +73,7 @@ test("secondary Reset menu is keyboard operable, closes and retains undo", async
 });
 
 test("one settings button holds the language switch and Reset", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const menu = page.locator("#editorOptions > summary");
   const lang = page.locator("#langToggle");
@@ -94,7 +94,7 @@ test("one settings button holds the language switch and Reset", async ({ page })
 for (const [width, height] of [[1280, 800], [844, 390]] as const) {
   test(`the settings icon is centred on the Send button at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     const mid = async (selector: string) => {
       const box = (await page.locator(selector).boundingBox())!;
@@ -108,7 +108,7 @@ for (const [width, height] of [[1280, 800], [844, 390]] as const) {
 
 test("desktop and Dock presentation do not change the shared artwork", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const original = await decodeLink(await editorShareLink(page));
   await page.setViewportSize({ width: 390, height: 844 });

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { editorReady, editorShareLink, openFresh, openEditorPane } from "./helpers";
 
 test("theme switches preserve automatic and explicit camera/weather controls through sharing", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const camera = page.locator("#camera");
   const weather = page.locator("#weatherKind");
@@ -34,7 +34,7 @@ test("theme switches preserve automatic and explicit camera/weather controls thr
 
 test("every accepted shared camera mode has a valid control and can be shared again", async ({ page }) => {
   test.setTimeout(120000);
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const cases = await page.evaluate(async () => {
     const configPath = "/src/engine/config/showConfig.ts";

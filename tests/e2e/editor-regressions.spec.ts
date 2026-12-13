@@ -19,7 +19,7 @@ test("touch-only immersive mode always has a visible exit", async ({ browser, ba
   const context = await browser.newContext({ baseURL, viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
   try {
     const page = await context.newPage();
-    await page.goto("/");
+    await page.goto("/?classic");
     await ready(page);
     await page.locator("#btnImmersive").tap();
     await expect(page.locator("#panel")).toBeHidden();
@@ -35,7 +35,7 @@ test("touch-only immersive mode always has a visible exit", async ({ browser, ba
 });
 
 test("weather intensity accepts zero and survives unrelated edits", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await ready(page);
   const slider = page.locator("#weatherIntensity");
   await slider.evaluate((el: HTMLInputElement) => {
@@ -57,7 +57,7 @@ test("weather intensity accepts zero and survives unrelated edits", async ({ pag
 });
 
 test("quality survives autosynced URL reload without overriding shared content", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await ready(page);
   await openEditorPane(page, "scene", true);
   await page.locator("#quality").selectOption("low");
@@ -91,7 +91,7 @@ test("restore defaults discards hidden fields and scene overrides", async ({ pag
 });
 
 test("restore defaults resets the live clock after a speed-only edit", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await ready(page);
   expect(await sharedConfig(page)).toEqual(starterShowConfig("zh"));
 
@@ -145,7 +145,7 @@ for (const mode of ["denied", "unavailable", "success"] as const) {
         },
       });
     }, mode);
-    await page.goto("/");
+    await page.goto("/?classic");
     await ready(page);
     await page.locator("#btnShare").click();
     await expect(page.locator("#shareCopy")).toBeEnabled();
@@ -170,7 +170,7 @@ for (const mode of ["denied", "unavailable", "success"] as const) {
 }
 
 test("subsequent fast rebuilds skip the mask; slow rebuilds show it and clear it", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await ready(page);
   const overlay = page.locator("#loadingOverlay");
   // Control the subsequent load promise, not the browser clock. The initial
