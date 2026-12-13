@@ -42,6 +42,7 @@ import { Facade, planFacades, reflectionSources } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
+import { fitGlDrawingBuffer } from "./glDrawingBuffer";
 import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
@@ -203,13 +204,16 @@ class GlContext {
     }
   }
 
-  /** Make the drawing buffer at least w×h (it only grows). */
-  fit(w: number, h: number): void {
-    if (w <= this.width && h <= this.height) return;
-    this.width = Math.max(this.width, w);
-    this.height = Math.max(this.height, h);
-    this.canvas.width = this.width;
-    this.canvas.height = this.height;
+  /** Grow for any frame; trim only on a substantial reduction of its own scene. */
+  fit(w: number, h: number, scenePeak: number): number {
+    const next = fitGlDrawingBuffer(w, h, this.width, this.height, scenePeak);
+    if (next.w !== this.width || next.h !== this.height) {
+      this.width = next.w;
+      this.height = next.h;
+      if (this.canvas.width !== this.width) this.canvas.width = this.width;
+      if (this.canvas.height !== this.height) this.canvas.height = this.height;
+    }
+    return next.scenePeak;
   }
   get drawingHeight(): number { return this.canvas.height; }
 }
@@ -331,6 +335,7 @@ export interface GlSceneStats { windows: number; buildings: number; lights: numb
 
 export class GlScene {
   private readonly gl: WebGL2RenderingContext;
+  private bufferPeak = 0;
   private targets = new Map<string, Target>();
   private clearTopRows?: ReadonlyMap<string, number>;
   private city: City | null = null;
@@ -1282,7 +1287,7 @@ export class GlScene {
     }
 
     // 6. final, into the bottom-left W×H of the shared drawing buffer
-    this.ctx.fit(W, H);
+    this.bufferPeak = this.ctx.fit(W, H, this.bufferPeak);
     this.bind(null, W, H);
     this.tex(0, C); this.tex(1, this.t("ub1"));
     set = this.use("final"); this.common(set, W, H, timeMs, horizon, hazeK);

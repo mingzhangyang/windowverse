@@ -48,3 +48,46 @@ for (const dpr of [1, 2, 3]) {
     });
   });
 }
+
+// Use a real WebGL2 context (including SwiftShader in CI), not the visible
+// 2D stage size alone: the old grow-only shared buffer survived the resize.
+test("a WebGL landing releases its shared drawing buffer on first input", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    const proto = window.WebGL2RenderingContext?.prototype;
+    if (!proto) return;
+    const draw = proto.drawArrays;
+    proto.drawArrays = function (this: WebGL2RenderingContext, mode: number, first: number, count: number) {
+      (window as Window & { __landingGl?: WebGL2RenderingContext }).__landingGl = this;
+      draw.call(this, mode, first, count);
+    };
+  });
+  await page.goto("/?renderer=webgl");
+  test.skip(!(await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"))), "no WebGL2 in this browser");
+  const stage = page.locator("#stage");
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/, { timeout: 30_000 });
+  await expect(stage).toHaveAttribute("data-renderer", "webgl2", { timeout: 30_000 });
+  const buffer = () => page.evaluate(() => {
+    const gl = (window as Window & { __landingGl?: WebGL2RenderingContext }).__landingGl;
+    return { w: gl?.drawingBufferWidth ?? 0, h: gl?.drawingBufferHeight ?? 0 };
+  });
+  const l = await landing(page);
+  expect(l.scale).toBeGreaterThan(3);
+  await expect.poll(buffer, { timeout: 30_000 }).toEqual({ w: l.backingW, h: l.backingH });
+
+  await page.locator("#letterText").fill("晚安");
+  await expect.poll(async () => (await landing(page)).scale, { timeout: 30_000 }).toBe(1);
+  const e = await landing(page);
+  expect(e.backingW * e.backingH * 2).toBeLessThan(l.backingW * l.backingH);
+  await expect.poll(buffer, { timeout: 30_000 }).toEqual({ w: e.backingW, h: e.backingH });
+  await expect(stage).toHaveAttribute("data-renderer", "webgl2");
+  // The final pass still copies the correct bottom-left region onto the stage.
+  const mean = await stage.evaluate((c: HTMLCanvasElement) => {
+    const data = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += data[i]! + data[i + 1]! + data[i + 2]!;
+    return sum / (data.length / 4) / 3;
+  });
+  expect(mean).toBeGreaterThan(4);
+});
