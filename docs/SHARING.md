@@ -18,6 +18,8 @@ Links are kept short so they don't look suspicious. The encoder builds every can
 - The encoder decodes its own output and compares it with the expected config; anything it cannot represent exactly (e.g. a non-integer seed, an unknown key) makes it fall back to v2.
 - Base64url is used rather than hex: it carries 6 bits per character, hex only 4 (hex would make links 1.5× longer).
 
+**v4 letter byte stream — `n.` (plain) / `m.` (deflate-raw)** — `binary.ts`. Uses the default letter as its baseline, adds the letter fields (metadata, sender, paragraph ids, emphasis) and stores Chinese text as UTF-16. The `#l=<codec>` route opens a letter link the same way as `#p=<codec>&letter=1`. **Decode only in this release:** the encoder still ships v3/v2. The next release switches the encoder, so a rollback to this release can still open every link sent after it.
+
 **v2 JSON diff — `z.`**: JSON diff against the frozen base (`null` removes a key), bare-string scenes, glyph cells in a binary tail after a NUL byte, deflate-raw.
 
 **v1 — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced if nothing newer works; still decoded.
