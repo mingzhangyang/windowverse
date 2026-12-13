@@ -1369,6 +1369,13 @@ export class GlScene {
       gl.deleteSync(this.fence);
       this.fence = null;
     }
+    this.pollTimingValidity();
+  }
+
+  /** Also used after the final benchmark draw/readback, without consuming a fence. */
+  pollTimingValidity(): void {
+    if (this.destroyed || this.ctx.lost) return;
+    const gl = this.gl;
     const t = this.ctx.timer;
     if (!t) return;
     // The context is shared: another scene may already have consumed the flag.

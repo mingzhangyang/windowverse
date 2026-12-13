@@ -151,15 +151,19 @@ class GpuClock {
       gl.deleteSync(this.fence);
       this.fence = null;
     }
-    if (this.timer) {
-      const result = pollTimerQueries(gl, this.timer, this.queries, this.timed);
-      this.timed = result.ms;
-      if (result.disjoint) {
-        this.epoch++;
-        busy = 0;
-      }
-    }
+    if (this.pollTimingValidity()) busy = 0;
     this.ms = Math.max(this.timed ?? 0, busy);
+  }
+  /** Poll timer validity without consuming the frame pacing fence. */
+  pollTimingValidity(): boolean {
+    if (!this.timer) return false;
+    const result = pollTimerQueries(this.gl, this.timer, this.queries, this.timed);
+    this.timed = result.ms;
+    if (result.disjoint) {
+      this.epoch++;
+      this.ms = 0;
+    }
+    return result.disjoint;
   }
   dispose(): void {
     for (const q of this.queries) this.gl.deleteQuery(q);
@@ -270,6 +274,7 @@ interface Subject {
   still(t: number): void;
   gpuMs(): number;
   gpuEpoch?(): number;
+  pollGpuTiming?(): void;
   contextLost?(): boolean;
   backend(): string;
   estimatedBytes?(): number;
@@ -297,6 +302,7 @@ async function production(kind: "canvas" | "webgl", shot: Shot, w: number, h: nu
     canvas, draw: (u) => render(showAt(u)), still: render,
     gpuMs: () => engine.gpuFrameMs, backend: () => engine.rendererBackend,
     gpuEpoch: () => kind === "webgl" ? (glBackendModule()?.gpuTimingEpoch() ?? 0) : 0,
+    pollGpuTiming: () => engine.pollGpuTimingValidity(),
     contextLost: () => kind === "webgl" && (glBackendModule()?.gpuContextLost() ?? false),
     destroy: () => { engine.destroy(); canvas.remove(); },
   };
@@ -322,6 +328,7 @@ function layers(shot: Shot, w: number, h: number): Subject {
   return {
     canvas, gl, draw: (u) => render(showAt(u)), still: render,
     gpuMs: () => clock.ms, gpuEpoch: () => clock.epoch, backend: () => "webgl2",
+    pollGpuTiming: () => clock.pollTimingValidity(),
     estimatedBytes: () => layersBytes(w, h, scene?.bufferBytes ?? 0),
     release: () => { scene?.destroy(); scene = null; },
     rebuild: () => { scene = createCity(gl, city, geom, clear); clock = new GpuClock(gl); },
@@ -361,6 +368,7 @@ function three(shot: Shot, w: number, h: number, costs: Partial<Costs> = {}): Su
   return {
     canvas, gl, draw: shot === "fixed" ? (u) => still(showAt(u)) : fly, still,
     gpuMs: () => clock.ms, gpuEpoch: () => clock.epoch,
+    pollGpuTiming: () => clock.pollTimingValidity(),
     backend: () => `webgl2 · three.js${world?.stats.hdr ? " · HDR" : ""}`,
     estimatedBytes: () => world ? threeBytes(w, h, world.stats.hdr, world.samples, costs.mips !== false) : 0,
     release: () => { world?.destroy(); world = null; },
@@ -573,10 +581,11 @@ async function run(): Promise<Report> {
             row.luma = round(sum / (d.length / 4));
           } else if (sizeId === "720p" && shot === "fixed") {
             guard.draw(() => s!.still(STILL_MS));
-            before = readFrame(s.canvas, path, guard.check);
+            // Validate after pixel readback, before queuing the downloadable PNG.
+            before = readFrame(s.canvas, path, guard.finish);
           }
-          // Do not publish comparison data until timing and the still are valid.
-          guard.check();
+          // Cost-mode readback and no-still cells also need a final raw timer poll.
+          if (!before) guard.finish();
           report.runs.push(row);
           guard.dispose();
           guard = null;

@@ -95,3 +95,58 @@ test("the production offscreen context can report a loss independently of the st
   try { assert.throws(() => guard.draw(() => assert.fail("must not draw")), /context lost/); }
   finally { guard.dispose(); }
 });
+
+// A timer flag can become true after the last frame's initial timer poll.
+// The guard must actively poll again, even when no further draw is planned.
+function lateDisjointSubject() {
+  const s = fakeSubject(), gl = fakeGl();
+  const pending = { ready: false, ns: 50000000 }, queue = [pending];
+  let ms = 12, polls = 0;
+  s.pollGpuTiming = () => {
+    polls++;
+    const result = pollTimerQueries(gl, timer, queue, ms);
+    ms = result.ms;
+    if (result.disjoint) s.epoch++;
+  };
+  return { s, gl, queue, pending, ms: () => ms, polls: () => polls };
+}
+
+test("final validity poll rejects a disjoint raised after the last no-still draw", () => {
+  const { s, gl, queue, pending, ms, polls } = lateDisjointSubject();
+  const guard = guardRun(s, null);
+  try {
+    guard.draw(() => { s.pollGpuTiming(); gl.disjoint = true; });
+    assert.equal(s.epoch, 0); // The per-draw check has not observed the raw flag.
+    assert.equal(polls(), 1);
+    assert.throws(() => guard.finish(), /GPU timer disjoint/);
+    assert.equal(polls(), 2);
+    assert.equal(ms(), null);
+    assert.deepEqual(queue, []);
+    assert.deepEqual(gl.deleted, [pending]);
+  } finally { guard.dispose(); }
+});
+
+test("final validity poll rejects disjoint during still readback before publication", () => {
+  const { s, gl, queue, ms } = lateDisjointSubject();
+  const guard = guardRun(s, "webgl2");
+  let published = false;
+  try {
+    guard.draw(() => s.pollGpuTiming());
+    gl.disjoint = true; // Simulate GPU work during canvas pixel readback.
+    assert.throws(() => { guard.finish(); published = true; }, /GPU timer disjoint/);
+    assert.equal(published, false);
+    assert.equal(ms(), null);
+    assert.deepEqual(queue, []);
+  } finally { guard.dispose(); }
+});
+
+test("a clean final poll accepts a cell without waiting for pending queries", () => {
+  const { s, queue, polls } = lateDisjointSubject();
+  const guard = guardRun(s, "webgl2");
+  try {
+    guard.draw(() => s.pollGpuTiming());
+    assert.doesNotThrow(() => guard.finish());
+    assert.equal(polls(), 2);
+    assert.equal(queue.length, 1);
+  } finally { guard.dispose(); }
+});

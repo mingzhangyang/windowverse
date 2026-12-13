@@ -569,6 +569,11 @@ export class CanvasRenderer {
     return Math.max(g.gpuMs ?? 0, g.gpuBusyMs);
   }
 
+  /** Final benchmark validity poll, on the actual production scene. */
+  pollGpuTimingValidity(): void {
+    if (this.backend === "webgl2") this.glScene?.pollTimingValidity();
+  }
+
   /** U19c: draw the frame with the light-first backend and copy it onto
    *  this canvas. False when the GPU could not draw it (then Canvas 2D does). */
   private drawWithGl(

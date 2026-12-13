@@ -3,6 +3,7 @@ interface GuardedSubject {
   gl?: Pick<WebGL2RenderingContext, "isContextLost">;
   backend(): string;
   gpuEpoch?(): number;
+  pollGpuTiming?(): void;
   contextLost?(): boolean;
 }
 
@@ -21,6 +22,12 @@ export function guardRun(subject: GuardedSubject, expected: string | null) {
   };
   return {
     check,
+    /** Must run after the last draw/readback, before publishing any result. */
+    finish(): void {
+      check();
+      subject.pollGpuTiming?.();
+      check();
+    },
     draw(draw: () => void): void {
       check();
       draw();
