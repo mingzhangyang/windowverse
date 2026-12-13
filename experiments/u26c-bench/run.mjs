@@ -6,6 +6,9 @@
 // D3D12 driver (Mesa, ANGLE on OpenGL). Headless Chromium always falls
 // back to SwiftShader. CHROMIUM picks the executable, VIEWPORT the CSS size
 // (default 1920x1080), QUERY extra page parameters such as paths=three.
+// The run fails, with the page's errors and last status, when the bench has
+// not started after INIT_S seconds (default 30) or not finished after
+// TIMEOUT_MIN minutes (default 40).
 import { mkdir, writeFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
@@ -14,6 +17,8 @@ const dir = "test-results/u26c";
 const label = process.env.LABEL || (process.env.GPU ? `gpu-${process.env.GPU}` : process.env.SWIFTSHADER ? "swiftshader" : "default");
 const [width, height] = (process.env.VIEWPORT || "1920x1080").split("x").map(Number);
 const d3d12 = process.env.GPU === "d3d12";
+const initMs = Number(process.env.INIT_S || 30) * 1000;
+const timeoutMs = Number(process.env.TIMEOUT_MIN || 40) * 60000;
 const launch = d3d12
   ? {
     headless: false,
@@ -35,10 +40,15 @@ try {
   const query = new URLSearchParams(process.env.QUERY || "");
   query.set("auto", "1");
   await page.goto(`${server.resolvedUrls.local[0]}experiments/u26c-bench/?${query}`);
+  const started = Date.now();
+  const fail = (why, status) => Error(`${why} (last status: ${status || "none"})${errors.length ? `\npage errors:\n  ${errors.join("\n  ")}` : ""}`);
   let lastStatus = "";
   for (;;) {
-    const state = await page.evaluate(() => ({ ...window.__u26c, status: document.querySelector("[role=status]")?.textContent }));
-    if (state.error) throw Error(state.error);
+    const state = await page.evaluate(() => ({ started: !!window.__u26c, ...window.__u26c, status: document.querySelector("[role=status]")?.textContent }));
+    if (state.error) throw fail(`bench failed: ${state.error}`, state.status);
+    const waited = Date.now() - started;
+    if (!state.started && waited > initMs) throw fail(`bench did not start within ${initMs / 1000} s`, state.status);
+    if (!state.done && waited > timeoutMs) throw fail(`bench did not finish within ${timeoutMs / 60000} min`, state.status);
     if (state.done) {
       if (state.report.font !== "loaded") throw Error(`bundled font not loaded: ${state.report.font}`);
       const report = { ...state.report, label, browser: browser.version(), consoleErrors: errors };

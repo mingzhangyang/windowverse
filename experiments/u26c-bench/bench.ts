@@ -21,6 +21,7 @@ import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
 import { messagePanePairs, paneContrast, type RgbaFrame } from "../../tests/e2e/paneContrast";
 import { createCity, defaults } from "../u26-cinematic-city/city";
 import { makeRenderer } from "../u26d-city-3d/renderer";
+import { loseAndRestore, trackGlObjects, type GlObjectCounts } from "./guards";
 
 type PathId = "canvas" | "webgl" | "layers" | "three";
 type Shot = "fixed" | "motion";
@@ -31,6 +32,9 @@ const PATHS: readonly PathId[] = ["canvas", "webgl", "layers", "three"];
 const SHOTS: readonly Shot[] = ["fixed", "motion"];
 const SIZES: readonly SizeId[] = ["720p", "native"];
 const LABEL: Record<PathId, string> = { canvas: "Canvas 2D", webgl: "生产 WebGL2", layers: "U26 · 2.5D", three: "U26d · 3D" };
+/** The backend each production path must draw with for its numbers and
+ *  still to count; the two experiments have no fallback. */
+const EXPECTED: Record<PathId, string | null> = { canvas: "canvas2d", webgl: "webgl2", layers: null, three: null };
 const THEME = "midnight-gold";
 const WARM_MS = 600;
 const STILL_MS = 4000;
@@ -50,8 +54,17 @@ export interface Run {
   estimatedMiB: number | null;
   /** The page was hidden at some point, so the run is not valid. */
   interrupted: boolean;
+  /** A production path drew a frame with another backend (see EXPECTED):
+   *  `backend` lists them in order; no still, pane or context check. */
+  fallback?: true;
 }
-export interface Cycle { cycle: number; scene: "A" | "B"; buildMs: number; glError: number; heapMiB: number | null; resources: unknown }
+export interface Cycle {
+  cycle: number; scene: "A" | "B"; buildMs: number; glError: number; heapMiB: number | null;
+  /** This scene's own footprint (three.js counters of a fresh renderer, or buffer bytes). */
+  resources: unknown;
+  /** GL objects alive on the shared context while the scene is up, and after it was disposed. */
+  live: GlObjectCounts; leftover: GlObjectCounts;
+}
 export interface Report {
   version: "u26c-bench/1";
   url: string; userAgent: string; gpu: string; timerQuery: boolean;
@@ -247,7 +260,7 @@ interface Subject {
 async function production(kind: "canvas" | "webgl", shot: Shot, w: number, h: number): Promise<Subject> {
   const preference = kind === "webgl" ? "webgl" : "canvas2d";
   setRendererPreference(preference);
-  if (kind === "webgl") await prepareGl(THEME);
+  if (kind === "webgl" && !(await prepareGl(THEME))) throw Error(`生产 WebGL2 不可用（${glDisabledReason() ?? "原因未知"}），本轮跳过`);
   const canvas = stage(w, h);
   const engine = new CityLightEngineImpl(canvas, true);
   await engine.load(showConfig(shot === "fixed" ? "fixed" : "pan"));
@@ -343,8 +356,10 @@ function subject(path: PathId, shot: Shot, w: number, h: number): Promise<Subjec
 }
 
 // ---------------------------------------------------------- measurements
-async function measure(s: Subject): Promise<Pick<Run, "frames" | "fps" | "interval" | "cpu" | "gpu" | "interrupted">> {
+async function measure(s: Subject): Promise<Pick<Run, "frames" | "fps" | "interval" | "cpu" | "gpu" | "interrupted"> & { backends: string[] }> {
   const cpu: number[] = [], gpu: number[] = [], interval: number[] = [];
+  /** Every backend that drew a frame, in order: production can fall back mid-run. */
+  const backends: string[] = [];
   let interrupted = document.hidden;
   const hidden = (): void => { if (document.hidden) interrupted = true; };
   document.addEventListener("visibilitychange", hidden);
@@ -356,6 +371,8 @@ async function measure(s: Subject): Promise<Pick<Run, "frames" | "fps" | "interv
     const t0 = performance.now();
     s.draw(Math.min(1, Math.max(0, (elapsed - WARM_MS) / RUN_MS)));
     const ms = performance.now() - t0;
+    const backend = s.backend();
+    if (backends[backends.length - 1] !== backend) backends.push(backend);
     if (elapsed > WARM_MS) {
       cpu.push(ms);
       interval.push(t - last);
@@ -369,36 +386,35 @@ async function measure(s: Subject): Promise<Pick<Run, "frames" | "fps" | "interv
   const seconds = interval.reduce((a, b) => a + b, 0) / 1000;
   return {
     frames: interval.length, fps: round(interval.length / seconds),
-    interval: stats(interval), cpu: stats(cpu), gpu: gpu.length ? stats(gpu) : null, interrupted,
+    interval: stats(interval), cpu: stats(cpu), gpu: gpu.length ? stats(gpu) : null, interrupted, backends,
   };
 }
 
 /** Lose and restore the context. The subject frees and rebuilds its own
  *  resources; null when the browser cannot simulate a loss. */
-function loseAndRestore(s: Subject): Promise<boolean> | null {
+function contextRoundTrip(s: Subject): Promise<void> | null {
   const ext = s.gl?.getExtension("WEBGL_lose_context");
   if (!ext || !s.release || !s.rebuild) return null;
-  return new Promise((resolve, reject) => {
-    const id = setTimeout(() => reject(Error("context restore timed out")), 15000);
-    s.canvas.addEventListener("webglcontextlost", (e) => {
-      e.preventDefault();
-      s.release!();
-      setTimeout(() => ext.restoreContext(), 100);
-    }, { once: true });
-    s.canvas.addEventListener("webglcontextrestored", () => {
-      clearTimeout(id);
-      s.rebuild!();
-      resolve(true);
-    }, { once: true });
-    ext.loseContext();
-  });
+  return loseAndRestore(s.canvas, ext, () => s.release!(), () => s.rebuild!());
 }
 
 /** Five rounds of loading scene A then scene B (seed + 1) into one context,
  *  as a viewer switching letters would. Build time, GL errors, the JS heap
- *  and three.js's resource counts should stay flat. */
+ *  and the GL objects left on the context after each dispose should stay
+ *  flat. The objects are counted on the context itself: three.js's own
+ *  counters start from zero with every new renderer and cannot show what a
+ *  disposed scene left behind. */
 async function switching(kind: "layers" | "three"): Promise<Cycle[]> {
   const canvas = stage(1280, 720);
+  const objects = trackGlObjects(WebGL2RenderingContext.prototype, (c) => (c as WebGL2RenderingContext).canvas === canvas);
+  try {
+    return await switchScenes(kind, canvas, objects);
+  } finally {
+    objects.restore();
+    canvas.remove();
+  }
+}
+async function switchScenes(kind: "layers" | "three", canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
   let gl: WebGL2RenderingContext | null = kind === "layers"
     ? canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true })
     : null;
@@ -430,12 +446,14 @@ async function switching(kind: "layers" | "three"): Promise<Cycle[]> {
         await nextFrame();
         draw(STILL_MS + 16 * f);
       }
-      cycles.push({ cycle: i, scene: label, buildMs, glError: gl!.getError(), heapMiB: heapMiB(), resources: resources() });
+      const live = objects.live();
+      if (objects.total() === 0) throw Error("GL 对象计数没有生效");
+      const glError = gl!.getError(), heap = heapMiB(), footprint = resources();
       dispose();
+      cycles.push({ cycle: i, scene: label, buildMs, glError, heapMiB: heap, resources: footprint, live, leftover: objects.live() });
     }
   }
   gl?.getExtension("WEBGL_lose_context")?.loseContext();
-  canvas.remove();
   return cycles;
 }
 
@@ -448,7 +466,7 @@ function table(report: Report): string {
   const rows = report.runs.map((r) =>
     `${pad(LABEL[r.path], 12)} ${pad(r.shot === "fixed" ? "正面" : "运动", 5)} ${`${r.canvas[0]}×${r.canvas[1]}`.padEnd(10)}`
     + ` ${String(r.fps).padStart(5)} fps  帧间隔${fmt(r.interval)}  CPU${fmt(r.cpu)}  GPU${fmt(r.gpu)}`
-    + `${r.estimatedMiB === null ? "" : `  ≈${r.estimatedMiB} MiB`}${r.interrupted ? "  （页面曾被切走，作废）" : ""}  ${r.backend}`);
+    + `${r.estimatedMiB === null ? "" : `  ≈${r.estimatedMiB} MiB`}${r.interrupted ? "  （页面曾被切走，作废）" : ""}${r.fallback ? "  （回退，作废）" : ""}  ${r.backend}`);
   const panes = Object.entries(report.panes).map(([p, v]) =>
     `${pad(LABEL[p as PathId], 12)} 窗格对比 ${v!.mean.toFixed(3)} · 可读率 ${(v!.coverage * 100).toFixed(2)}%`);
   const loss = Object.entries(report.contextLoss).map(([p, v]) =>
@@ -457,8 +475,10 @@ function table(report: Report): string {
     const builds = cycles!.map((c) => c.buildMs);
     const heaps = cycles!.map((c) => c.heapMiB).filter((v): v is number => v !== null);
     const errors = cycles!.filter((c) => c.glError).length;
+    const left = cycles!.map((c) => Object.values(c.leftover).reduce((a, b) => a + b, 0));
     return `${pad(LABEL[p as PathId], 12)} 切场景 ×${cycles!.length} 建场景 ${Math.min(...builds)}–${Math.max(...builds)} ms`
-      + `${heaps.length ? ` · JS 堆 ${heaps[0]}→${heaps[heaps.length - 1]} MiB` : ""} · GL 错误 ${errors}`;
+      + `${heaps.length ? ` · JS 堆 ${heaps[0]}→${heaps[heaps.length - 1]} MiB` : ""} · GL 错误 ${errors}`
+      + ` · 释放后残留 GL 对象 ${left[0]}→${left[left.length - 1]}`;
   });
   return [`${pad("路径", 12)} ${pad("镜头", 5)} 尺寸       帧率       p50/p95 (ms)`, ...rows, "", ...panes, ...loss, ...switches, ...report.errors.map((e) => `错误：${e}`)].join("\n");
 }
@@ -499,16 +519,25 @@ async function run(): Promise<Report> {
         let s: Subject | null = null;
         try {
           s = await subject(path, shot, w, h);
-          const timing = await measure(s);
+          const { backends, ...timing } = await measure(s);
+          const expected = EXPECTED[path];
+          const fallback = expected !== null && backends.some((b) => b !== expected);
           report.runs.push({
-            path, shot, size: sizeId, canvas: [w, h], backend: s.backend(), ...timing,
+            path, shot, size: sizeId, canvas: [w, h], backend: backends.join(" → "), ...timing,
             estimatedMiB: s.estimatedBytes ? round(s.estimatedBytes() / 2 ** 20) : null,
+            ...(fallback ? { fallback: true as const } : {}),
           });
-          if (sizeId === "720p" && shot === "fixed") {
+          if (fallback) {
+            report.errors.push(`${LABEL[path]} ${shot} ${w}×${h}：实际由 ${backends.join(" → ")} 绘制，本轮不计入对照，也不留静帧`);
+          } else if (sizeId === "720p" && shot === "fixed") {
             s.still(STILL_MS);
+            if (expected !== null && s.backend() !== expected) {
+              report.runs[report.runs.length - 1]!.fallback = true;
+              throw Error(`静帧由 ${s.backend()} 绘制，本轮不计入对照`);
+            }
             const before = readFrame(s.canvas, path);
             report.panes[path] = paneContrast(before, pairs);
-            const restored = loseAndRestore(s);
+            const restored = contextRoundTrip(s);
             if (restored) {
               await restored;
               s.still(STILL_MS);
