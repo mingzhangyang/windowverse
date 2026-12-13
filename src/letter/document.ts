@@ -1,4 +1,4 @@
-import { createDefaultShowConfig, LIMITS, validateShowConfig, type Scene, type ShowConfig } from "../engine/config/showConfig";
+import { createDefaultShowConfig, LIMITS, validateShowConfig, validateShowConfigStructure, type Scene, type ShowConfig } from "../engine/config/showConfig";
 import { isLayoutMode } from "../engine/city/city";
 import { segmentGraphemes } from "../engine/glyph/glyph";
 
@@ -70,7 +70,7 @@ function checkDirection(letter: Letter): Direction {
 
 /** A v1-compatible projection. The old reader scrolls each paragraph. No
  * derived shots, generated pages or second copy of the message on the wire. */
-export function letterConfig(letter: Letter): ShowConfig & { skyLetter: Direction } {
+function projectLetter(letter: Letter, validate: typeof validateShowConfig): ShowConfig & { skyLetter: Direction } {
   const skyLetter = checkDirection(letter);
   const ids = new Set<string>();
   if (!Array.isArray(letter.paragraphs) || !letter.paragraphs.length || letter.paragraphs.length > LIMITS.scenes) {
@@ -97,9 +97,18 @@ export function letterConfig(letter: Letter): ShowConfig & { skyLetter: Directio
     glyphSnapshots: letter.glyphSnapshots, replyWindow: letter.replyWindow,
     playback: { ...base.playback, mode: "scroll" as const, loop: letter.loop, lowMotion: letter.lowMotion },
   };
-  const valid = validateShowConfig(config);
+  const valid = validate(config);
   if (!valid.ok) throw new Error(valid.errors.join("; "));
   return config;
+}
+
+export function letterConfig(letter: Letter): ShowConfig & { skyLetter: Direction } {
+  return projectLetter(letter, validateShowConfig);
+}
+
+/** Authoring only: validate structure with placeholder text, not playback. */
+export function validateLetterDraft(letter: Letter): void {
+  projectLetter(letter, validateShowConfigStructure);
 }
 
 /** Called after the normal bounded ShowConfig decoder. Never infer mood

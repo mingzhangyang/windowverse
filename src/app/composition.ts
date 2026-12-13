@@ -1,0 +1,55 @@
+import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
+import { createLetter, validateLetterDraft, reorderParagraphs, type Letter } from "../letter/document";
+import { directLetter } from "../letter/director";
+import { starterShowConfig } from "./editorState";
+
+export const COMPOSITION_KEY = "skyletter.composition.v1";
+export const panes = ["write", "city", "mood"] as const;
+export interface Composition {
+  letter: Letter;
+  active: number;
+  pane: typeof panes[number];
+  expanded: boolean;
+}
+
+export function compose(source?: Letter): Composition {
+  const seed = starterShowConfig().seed;
+  return { letter: source ?? createLetter([""], seed), active: 0, pane: "write", expanded: !!source };
+}
+
+// Empty paragraphs and unfinished text are valid drafts. Check the structure
+// against the wire schema without requiring the draft itself to be playable.
+export function restoreComposition(raw: string): Composition {
+  const draft: Composition = JSON.parse(raw);
+  const { letter, active, pane, expanded } = draft;
+  if (!Number.isInteger(active) || !letter.paragraphs[active] ||
+      !panes.includes(pane) || typeof expanded !== "boolean" ||
+      typeof letter.lowMotion !== "boolean") throw new Error("invalid draft");
+  validateLetterDraft({ ...letter, paragraphs: letter.paragraphs.map(p => {
+    if (typeof p.text !== "string") throw new Error("invalid paragraph");
+    return { ...p, text: "A" };
+  }) });
+  return draft;
+}
+
+export function moveParagraph(draft: Composition, by: -1 | 1): void {
+  const ids = draft.letter.paragraphs.map(p => p.id);
+  const to = draft.active + by;
+  if (!ids[to]) return;
+  ids.splice(to, 0, ...ids.splice(draft.active, 1));
+  draft.letter = reorderParagraphs(draft.letter, ids);
+  draft.active = to;
+}
+
+export function addParagraph(draft: Composition): void {
+  const list = draft.letter.paragraphs;
+  if (list.length >= LIMITS.scenes) return;
+  let n = 1;
+  while (list.some(p => p.id === "p" + n)) n++;
+  list.splice(++draft.active, 0, { id: "p" + n, text: "" });
+}
+
+export function directedConfig(letter: Letter): ShowConfig | null {
+  try { return directLetter(letter).config; }
+  catch { return null; }
+}

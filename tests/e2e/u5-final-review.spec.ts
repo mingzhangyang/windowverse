@@ -62,7 +62,7 @@ for (const locale of ["zh-CN", "en-US"]) {
       test("geometry, panes and send " + viewport.width + "x" + viewport.height, async ({ page }, info) => {
         test.setTimeout(60_000);
         await page.setViewportSize(viewport);
-        await page.goto("/");
+        await page.goto("/?classic");
         await editorReady(page);
         await pauseAndSeek(page);
         const mobile = viewport.width < 600 || viewport.width <= 760 && viewport.height > viewport.width;
@@ -118,7 +118,7 @@ test("actual city frames for every existing theme", async ({ page }, info) => {
 test("four aspect ratios, immersive and short editing viewport", async ({ page }, info) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await pauseAndSeek(page);
   for (const aspect of ["16:9", "9:16", "1:1", "4:5"]) {
@@ -185,7 +185,7 @@ test("recipient title, artwork and controls are separated in portrait and landsc
 
 test("reduced motion covers loading, pane and send transitions", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "motion");
   expect(await page.locator("#pane-motion").evaluate(el => getComputedStyle(el).animationDuration)).toBe("0s");

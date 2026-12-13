@@ -18,7 +18,7 @@ for (const failure of ["strip", "destination"] as const) {
         return Reflect.apply(native, this, [type, ...args]);
       } as typeof native;
     }, failure);
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await expect(page.locator("html")).toHaveAttribute("data-u15-context-failure", failure);
     await expect(page.locator("#stageWrap")).not.toHaveClass(/\beditor-environment\b/);
@@ -34,7 +34,7 @@ for (const failure of ["strip", "destination"] as const) {
 
 test("Dock and viewport resize never expose a cleared backdrop", async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 932 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await expect(page.locator("#editorEnvironment")).toBeVisible();
   await page.evaluate(() => {
@@ -79,7 +79,7 @@ test("a fine primary pointer plus a coarse secondary pointer retains Exit after 
       return result;
     };
   });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   expect(await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)).toBe(true);
   await page.locator("#btnImmersive").click();

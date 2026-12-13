@@ -3,7 +3,7 @@ import { decodeLink, editorReady, editorShareLink, expectThemeInventory, openEdi
 
 test("U2: every theme has a real decoded cover and existing theme selection stays authoritative", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "scene");
   const cards = page.locator("#themeGrid .theme-card");
@@ -31,7 +31,7 @@ test("U2: every theme has a real decoded cover and existing theme selection stay
 
 test("U2: preset cards apply the existing triple; preview does not change the saved show", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "motion");
   await page.locator('[data-preset="future-pulse"]').click();
@@ -57,7 +57,7 @@ test("U2: preset cards apply the existing triple; preview does not change the sa
 
 test("U2: mobile preview is cancelled on pane change and reduced motion draws only a still", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "motion");
   await page.locator("#previewMotion").click();
@@ -73,7 +73,7 @@ test("U2: mobile preview is cancelled on pane change and reduced motion draws on
 });
 
 test("U2: mode-specific advanced settings preserve values when hidden", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   // Scroll is the default mode: its direction setting is shown.
   await expect(page.locator("#pbMode")).toHaveValue("scroll");

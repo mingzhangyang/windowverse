@@ -49,7 +49,7 @@ async function undersizedTargets(page: Page, root: string): Promise<string[]> {
 
 test("phone viewport: every visible editor and share control is a 44px touch target", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   expect(await undersizedTargets(page, "#app")).toEqual([]);
   await expect(page.locator("#panelScroll")).toBeHidden();
@@ -119,7 +119,7 @@ test("hash navigation switches between editor and play view", async ({ page }) =
 });
 
 test("editor controls are labelled, landmarked and keyboard operable", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await expect(page.getByRole("main")).toHaveCount(1);
   await expect(page.getByRole("img", { name: /我想你了/ })).toBeVisible();
@@ -184,7 +184,7 @@ test("no console errors or warnings across editor, share sheet and play view", a
     if (m.type() === "error" || m.type() === "warning") messages.push(`${m.type()}: ${m.text()}`);
   });
   page.on("pageerror", (e) => messages.push(`pageerror: ${e.message}`));
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#text").fill("天际来信 Hello 123");
   await expect(page.locator("#unitLine")).toContainText("天");
@@ -207,7 +207,7 @@ test("no console errors or warnings across editor, share sheet and play view", a
 
 for (const aspect of ["9:16", "4:5"]) test(`phone ${aspect} stage sits fully above the collapsed sheet`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "scene");
   await page.locator(`#aspectSeg button[data-aspect="${aspect}"]`).click();
@@ -262,7 +262,7 @@ for (const loop of [false, true]) test(`recorded WebM carries one full presentat
 });
 
 test("a draft saved under the pre-rename key is restored and migrated", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#text").fill("改名前的草稿");
   await expect.poll(() => page.evaluate(() => localStorage.getItem("skyletter.draft.v1"))).toContain("改名前的草稿");
@@ -271,7 +271,7 @@ test("a draft saved under the pre-rename key is restored and migrated", async ({
     localStorage.removeItem("skyletter.draft.v1");
   });
   await page.goto("about:blank");
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await expect(page.locator("#text")).toHaveValue("改名前的草稿");
   expect(await page.evaluate(() => localStorage.getItem("windowverse.draft.v1"))).toBeNull();
@@ -282,7 +282,7 @@ test("a draft saved under the pre-rename key is restored and migrated", async ({
 
 test("phone fullscreen drops the bottom-sheet padding and restores it on exit", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "scene");
   await page.locator('#aspectSeg button[data-aspect="9:16"]').click();

@@ -54,7 +54,7 @@ test.describe("English browser", () => {
   test.use({ locale: "en-US" });
 
   test("the starter scrolls; per character it lights Miss, you and ♡ as three whole units", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue("Miss you ♡");
     // Scroll is the default; the hint about word units shows only where they apply.
@@ -79,7 +79,7 @@ test.describe("English browser", () => {
   });
 
   test("a word over eight letters blooms as a firework in the sky", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await openEditorPane(page, "write");
     await page.locator("#pbMode").selectOption("per-char");
@@ -99,7 +99,7 @@ test.describe("English browser", () => {
 });
 
 test("Chinese editor explains English words under the message field", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "write");
   await page.locator("#pbMode").selectOption("per-char");
@@ -111,7 +111,7 @@ test("Chinese editor explains English words under the message field", async ({ p
 });
 
 test("scrolling English is proportional: close letters, a narrow word space", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "write");
   await expect(page.locator("#pbMode")).toHaveValue("scroll");

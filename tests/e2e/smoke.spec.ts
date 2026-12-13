@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 import { decodeShowConfig } from "../../src/sharing/codec/codec";
 
 test("editor loads with stage, transport and all control groups", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect(page.locator("#stage")).toBeVisible();
   await expect(page.locator("#text")).toBeVisible();
   await expect(page.locator("#btnPlayPause")).toBeVisible();
@@ -21,7 +21,7 @@ test("editor loads with stage, transport and all control groups", async ({ page 
 
 test("mobile viewport collapses the panel into a bottom sheet", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect(page.locator("#stage")).toBeVisible();
   await expect(page.locator("#btnPlayPause")).toBeVisible();
   await expect(page.locator("#panelScroll")).toBeHidden();
@@ -32,7 +32,7 @@ test("mobile viewport collapses the panel into a bottom sheet", async ({ page })
 });
 
 test("share sheet offers link variants, QR and poster export", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareSheet")).toBeVisible();
   await expect(page.locator("#shareLinkText")).not.toHaveValue("");
@@ -83,7 +83,7 @@ test("editor with a corrupt link explains it without decoder internals", async (
 
 test("share sheet export controls keep their labels on one line", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   for (const id of ["#sharePoster", "#shareFrame", "#shareCopy"]) {
@@ -102,7 +102,7 @@ test("share sheet export controls keep their labels on one line", async ({ page 
 
 
 test("recipient controls fit narrow viewports on a valid play route", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareLinkText")).toHaveValue(/#p=/);
   const url = await page.locator("#shareLinkText").inputValue();
@@ -128,7 +128,7 @@ test("recipient controls fit narrow viewports on a valid play route", async ({ p
 });
 
 test("share session rejects delayed results from a closed session", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect(page).toHaveURL(/#c=/);
   await page.evaluate(() => {
     const original = Response.prototype.arrayBuffer;
@@ -174,7 +174,7 @@ test("share session rejects delayed results from a closed session", async ({ pag
 });
 
 test("share dialog contains keyboard focus, blocks editor shortcuts and restores focus", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect(page).toHaveURL(/#c=/);
   await page.locator("#btnPlayPause").click();
   await page.locator("#seek").evaluate((el: HTMLInputElement) => {
@@ -216,7 +216,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/?classic");
   await page.locator("#btnShare").click();
   const copy = page.locator("#shareCopy");
   const link = page.locator("#shareLinkText");
@@ -287,7 +287,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
 test("bundled font: covered text shares without glyph snapshots, slices load from /fonts/", async ({ page }) => {
   const slices: number[] = [];
   page.on("response", (r) => { if (r.url().includes("/fonts/")) slices.push(r.status()); });
-  await page.goto("/");
+  await page.goto("/?classic");
   await page.locator("#text").fill("生日快乐");
   await page.waitForTimeout(1500);
   await page.locator("#btnShare").click();
@@ -311,7 +311,7 @@ test("bundled font arriving after the stage fell back: the link carries what the
     await new Promise((r) => setTimeout(r, 5500));
     await route.continue();
   });
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/, { timeout: 15_000 });
   await expect.poll(
     () => page.evaluate(() => document.fonts.check('700 32px "SkyLetter Sans"', "我想你了")),

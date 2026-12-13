@@ -3,7 +3,7 @@ import { editorReady, openEditorPane } from "./helpers";
 
 test("U1 desktop pane navigation preserves one editor state and exposes sharing", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await expect(page.locator("#pane-write")).toBeVisible();
   await page.locator("#text").fill("A quiet city");
@@ -22,7 +22,7 @@ test("U1 desktop pane navigation preserves one editor state and exposes sharing"
 
 test("U1 mobile dock exposes only the active pane, and Escape restores focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await expect(page.locator("#panelScroll")).toBeHidden();
   await expect(page.locator("#editorNav #btnShare")).toBeVisible();

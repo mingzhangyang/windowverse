@@ -59,7 +59,7 @@ test("keyboard and reduced motion: read without starting audio or the show", asy
 
 test("new shares wait, silent opening plays, reading pauses and direct links bypass the envelope", async ({ page }) => {
   await listenForAudio(page);
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();

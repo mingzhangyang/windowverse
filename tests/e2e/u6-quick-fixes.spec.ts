@@ -49,7 +49,7 @@ test("U6 recipient: without autoplay (reduced motion) the message is named at on
 });
 
 test("U6 editor: lighting status is for assistive tech only; char count appears near the limit", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   const unit = page.locator("#unitLine");
   await expect(unit).toHaveAttribute("role", "status");
@@ -66,7 +66,7 @@ test("U6 editor: lighting status is for assistive tech only; char count appears 
 });
 
 test("U6 editor: Reset can be undone — text, link and draft come back", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#text").fill("别弄丢这封信");
   await expect.poll(() => linkText(page)).toBe("别弄丢这封信");
@@ -78,14 +78,14 @@ test("U6 editor: Reset can be undone — text, link and draft come back", async 
   await expect(page.locator("#text")).toHaveValue("别弄丢这封信");
   await expect.poll(() => linkText(page)).toBe("别弄丢这封信");
   await expect(page.locator("#undoToast")).toBeHidden({ timeout: 5_000 });
-  await openFresh(page, "/");
+  await openFresh(page, "/?classic");
   await editorReady(page);
   await expect(page.locator("#text")).toHaveValue("别弄丢这封信");
 });
 
 for (const inFlight of [false, true]) {
   test(`U6 Reset undo restores the last valid show with invalid text (inFlight=${inFlight})`, async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     // Wait out startup persistence; a hash alone can get ahead of the applied show.
     await expect.poll(() => linkText(page)).toBe("我想你了♡");
@@ -115,7 +115,7 @@ for (const inFlight of [false, true]) {
     await page.waitForTimeout(800);
     await expect(page.locator("#stage")).toHaveAttribute("aria-label", new RegExp(original));
     expect(new URL(page.url()).hash).toBe(oldHash);
-    await openFresh(page, "/");
+    await openFresh(page, "/?classic");
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue(original);
   });
@@ -123,7 +123,7 @@ for (const inFlight of [false, true]) {
 
 for (const inFlight of [false, true]) {
   test(`U6 Reset undo resumes valid pending edits (inFlight=${inFlight})`, async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await expect.poll(() => linkText(page)).toBe("我想你了♡");
     await page.locator("#text").fill("Letter A");
@@ -146,7 +146,7 @@ for (const inFlight of [false, true]) {
     await expect(page.locator("#text")).not.toHaveAttribute("aria-invalid", "true");
     await expect(page.locator("#stage")).toHaveAttribute("aria-label", /Letter B/);
     await expect.poll(() => linkText(page)).toBe("Letter B");
-    await openFresh(page, "/");
+    await openFresh(page, "/?classic");
     await editorReady(page);
     await expect(page.locator("#text")).toHaveValue("Letter B");
     await expect(page.locator("#stage")).toHaveAttribute("aria-label", /Letter B/);
@@ -155,7 +155,7 @@ for (const inFlight of [false, true]) {
 
 for (const pending of [false, true]) {
   test(`U6 Reset undo cannot replace a newer editor link (pending=${pending})`, async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await page.locator("#text").fill("Letter A");
     await expect.poll(() => linkText(page)).toBe("Letter A");
@@ -177,7 +177,7 @@ for (const pending of [false, true]) {
 }
 
 test("U6 Reset undo cannot discard post-reset edits", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#text").fill("Old letter");
   await expect.poll(() => linkText(page)).toBe("Old letter");
@@ -191,7 +191,7 @@ test("U6 Reset undo cannot discard post-reset edits", async ({ page }) => {
 });
 
 test("U6 send sheet on desktop keeps the QR open and Copy primary", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
@@ -203,7 +203,7 @@ test("U6 send sheet on desktop keeps the QR open and Copy primary", async ({ pag
 test.describe("U6 send sheet on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("Undo toast stays centered and inside the stage after animation", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await page.locator("#editorOptions > summary").click();
     await page.locator("#btnReset").click();
@@ -221,7 +221,7 @@ test.describe("U6 send sheet on a phone", () => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "share", { configurable: true, value: async () => {} });
     });
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await page.locator("#btnShare").click();
     await expect(page.locator("#shareCopy")).toBeEnabled();

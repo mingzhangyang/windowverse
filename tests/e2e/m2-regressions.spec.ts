@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { editorReady, openEditorPane } from "./helpers";
 
 test("edited text is applied on Replay and Play; empty segmentation cannot share", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#text").fill("A");
   await page.locator("#btnReplay").click();
@@ -28,7 +28,7 @@ test("edited text is applied on Replay and Play; empty segmentation cannot share
 });
 
 test("failed loads stop partial playback and retry unchanged controls", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await page.locator("#btnPlayPause").click();
   await page.evaluate(async () => {
@@ -51,7 +51,7 @@ test("failed loads stop partial playback and retry unchanged controls", async ({
 });
 
 test("non-loop completion stops at 100 percent", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "motion");
   await page.locator("#loop").uncheck();
@@ -68,7 +68,7 @@ test("non-loop completion stops at 100 percent", async ({ page }) => {
 });
 
 test("renderer rebuilds both cached layers after destroy with the same city", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   const stats = await page.evaluate(async () => {
     const rendererPath = "/src/engine/renderer/renderer.ts";
     const cityPath = "/src/engine/city/city.ts";

@@ -15,7 +15,7 @@ test("QR loads on demand and a failed QR module does not disable link sharing", 
     await gate;
     await route.abort();
   });
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect.poll(() => new URL(page.url()).hash).toMatch(/^#c=/);
   expect(qrRequests).toBe(0);
   await page.locator("#btnShare").click();
@@ -40,7 +40,7 @@ async function futureHash() {
 
 test("unsupported startup link survives a language switch but permits a content edit", async ({ page }) => {
   const hash = await futureHash();
-  await page.goto("/" + hash);
+  await page.goto("/?classic" + hash);
   await expect(page.locator("#stageError")).toBeVisible();
   const text = await page.locator("#text").inputValue();
   const lang = await page.locator("html").getAttribute("lang");
@@ -57,7 +57,7 @@ test("unsupported startup link survives a language switch but permits a content 
 
 test("an in-flight URL encode cannot replace an accepted unsupported link", async ({ page }) => {
   const hash = await futureHash();
-  await page.goto("/");
+  await page.goto("/?classic");
   await expect.poll(() => new URL(page.url()).hash).toMatch(/^#c=/);
   await page.evaluate(() => {
     const Native = window.CompressionStream;
@@ -92,7 +92,7 @@ test("an in-flight URL encode cannot replace an accepted unsupported link", asyn
 test("classic hold-only edit changes the mirrored and reshared playback schedule", async ({ page }) => {
   const encoded = await encodeShowConfig(letterConfig(createLetter(["春"], 7, "longing")));
   const hash = "#c=" + encoded;
-  await page.goto("/" + hash);
+  await page.goto("/?classic" + hash);
   await expect(page.locator("#text")).toHaveValue("春");
   await expect(page.locator("#holdMs")).toHaveValue("2500");
   await page.locator("#holdMs").evaluate((el: HTMLInputElement) => {

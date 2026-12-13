@@ -7,7 +7,7 @@ for (const locale of ["zh-CN", "en-US"]) {
     for (const viewport of [{ width: 600, height: 550 }, { width: 640, height: 560 }]) {
       test(`landscape transport fits the stage at ${viewport.width}x${viewport.height}`, async ({ page }) => {
         await page.setViewportSize(viewport);
-        await page.goto("/");
+        await page.goto("/?classic");
         await editorReady(page);
         await expect(page.locator("#panelScroll")).toBeVisible();
         // U10 deliberately hides only the clock when the stage is too narrow.
@@ -31,7 +31,7 @@ for (const locale of ["zh-CN", "en-US"]) {
 for (const viewport of [{ width: 667, height: 375 }, { width: 844, height: 390 }]) {
   test(`visual-only keyboard contraction in ${viewport.width}x${viewport.height} side panel`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await openEditorPane(page, "scene", true);
     const field = page.locator("#seed");
@@ -67,7 +67,7 @@ for (const viewport of [{ width: 667, height: 375 }, { width: 844, height: 390 }
 
 test("layout viewport keyboard crosses the Dock breakpoint and preserves editing", async ({ page }) => {
   await page.setViewportSize({ width: 640, height: 800 });
-  await page.goto("/");
+  await page.goto("/?classic");
   await editorReady(page);
   await openEditorPane(page, "write");
   const field = page.locator("#text");

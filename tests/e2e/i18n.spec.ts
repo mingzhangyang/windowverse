@@ -16,7 +16,7 @@ test.describe("English browser", () => {
   test.use({ locale: "en-US" });
 
   test("the editor speaks English and can switch to Chinese and back", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page).toHaveTitle(/^SkyLetter/);
@@ -61,7 +61,7 @@ test.describe("English browser", () => {
   });
 
   test("text the user wrote, or a show from a link, survives a language switch; Reset uses the current language", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await page.locator("#text").fill("Happy birthday");
     await page.waitForTimeout(600);
@@ -87,7 +87,7 @@ test.describe("English browser", () => {
   });
 
   test("the starter still follows the language after the tab reloads its own mirrored link", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     // The editor mirrors even the untouched starter into the address bar.
     await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#c=/);
@@ -107,7 +107,7 @@ test.describe("English browser", () => {
   });
 
   test("Back/Forward between the starter and an opened link keeps each one's provenance", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#c=/);
     const starterHash = await page.evaluate(() => location.hash);
@@ -162,7 +162,7 @@ test.describe("English browser", () => {
     // The sender uses Chinese...
     const zh = await browser.newContext({ locale: "zh-CN" });
     const sender = await zh.newPage();
-    await sender.goto("/");
+    await sender.goto("/?classic");
     await editorReady(sender);
     await sender.locator("#btnShare").click();
     await expect(sender.locator("#shareCopy")).toBeEnabled();
@@ -185,7 +185,7 @@ test.describe("English browser", () => {
   });
 
   test("share sheet copy is English", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?classic");
     await editorReady(page);
     await page.locator("#btnShare").click();
     await expect(page.locator("#shareSheet h2")).toHaveText("Send this letter");

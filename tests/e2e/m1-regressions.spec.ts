@@ -3,7 +3,7 @@ import type { ShowConfig } from "../../src/engine/config/showConfig";
 import { decodeLink, editorReady, editorShareLink, openFresh, openEditorPane } from "./helpers";
 
 test("canvas glyph source renders arbitrary Latin glyphs; only the bundled font is registered", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   const result = await page.evaluate(async () => {
     const path = "/src/engine/glyph/glyph.ts";
     const { detectFont, CanvasGlyphSource, EmbeddedGlyphSource } = await import(path);
@@ -27,7 +27,7 @@ test("canvas glyph source renders arbitrary Latin glyphs; only the bundled font 
 });
 
 test("replay and city edits keep shared scenes and paused resize repaints", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?classic");
   const shared = await page.evaluate(async () => {
     const configPath = "/src/engine/config/showConfig.ts";
     const codecPath = "/src/sharing/codec/codec.ts";
