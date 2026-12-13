@@ -59,11 +59,12 @@ jobs:
       - run: npm test
       # Experiments import engine internals but sit outside the app tsconfig.
       # U26d pins three.js in its own lockfile.
-      - name: Typecheck U26 experiments
+      - name: Typecheck U26 experiments and the U26c bench
         run: |
           npx tsc -p experiments/u26-cinematic-city
           npm ci --prefix experiments/u26d-city-3d --no-audit --no-fund
           npx tsc -p experiments/u26d-city-3d
+          npx tsc -p experiments/u26c-bench
       - name: Render U3 art direction review frames
         run: node scripts/render-u3.mjs
       - uses: actions/upload-artifact@v4

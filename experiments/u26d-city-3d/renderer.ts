@@ -150,5 +150,7 @@ export function makeRenderer(canvas:HTMLCanvasElement, city:City, geom:SceneGeom
     for(const mesh of [sky,river,post,fireworks]) { mesh.geometry.dispose(); mesh.material.dispose(); }
     for(const resource of [mirrored,target,probe,renderer]) resource.dispose();
   }
-  return {draw,orbit,stats,destroy};
+  // The U26c bench reads three.js's resource counts and the MSAA sample
+  // count to estimate render-target memory.
+  return {draw,orbit,stats,destroy,info:renderer.info,samples:target.samples};
 }

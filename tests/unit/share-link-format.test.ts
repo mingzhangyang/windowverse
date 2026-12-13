@@ -1,7 +1,7 @@
 // Share-link wire formats: v3 numeric byte stream ("b."/"d."), v2 JSON diff
 // ("z.", decode only since v4), and the #p= play route. Old gz./raw. links
 // and #c=...&play=1 routes must keep working. v4 has share-link-v4.test.ts.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { packBinary, unpackBinary, expectedAfterWire, V4 } from "../../src/sharing/codec/binary";
@@ -111,6 +111,37 @@ describe("share link v3 numeric format", () => {
       const enc = await encodeShowConfig(cfg);
       expect(enc.startsWith("gz.")).toBe(true);
       expect(await decodeShowConfig(enc)).toEqual(cfg);
+    }
+  });
+
+  it("preserves the lit mask of snapshots in gzip and raw fallback links", async () => {
+    const base = createTextShowConfig(createDefaultShowConfig(), "A");
+    const snap = collectSnapshots(base, gray)[0]!;
+    const values = [0, 0.049, 0.0491, 0.05, 0.05001, 0.051, 0.5, 1];
+    const data = Array.from({ length: snap.width * snap.height }, (_, i) => values[i % values.length]!);
+    const snapshot = { ...snap, data };
+    const cfg = { ...base, seed: 1.5, glyphSnapshots: [snapshot] };
+    expect(packBinary(cfg)).toBeNull();
+    expect(packBinary(cfg, V4)).toBeNull();
+    const check = async (encoded: string, prefix: string) => {
+      expect(encoded.startsWith(prefix)).toBe(true);
+      const decoded = await decodeShowConfig(encoded);
+      expect(decoded.seed).toBe(1.5);
+      expect(decoded.glyphSnapshots![0]!.data.map(v => v > 0.05)).toEqual(data.map(v => v > 0.05));
+    };
+    await check(await encodeShowConfig(cfg), "gz.");
+    try {
+      vi.stubGlobal("CompressionStream", undefined);
+      await check(await encodeShowConfig(cfg), "raw.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // Historical byte 13 must still decode to 0.051 in both old wire forms.
+    const { data: _omit, ...metadata } = snapshot;
+    const oldBytes = Uint8Array.from(data, v => Math.round(v * 255));
+    const json = new TextEncoder().encode(JSON.stringify({ ...cfg, glyphSnapshots: [{ ...metadata, data64: b64url(oldBytes) }] }));
+    for (const old of ["raw." + b64url(json), "gz." + b64url(await compress(json, "gzip"))]) {
+      expect((await decodeShowConfig(old)).glyphSnapshots![0]!.data).toEqual(Array.from(oldBytes, b => Math.round(b / 255 * 1000) / 1000));
     }
   });
 
