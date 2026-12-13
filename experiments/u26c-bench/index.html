@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- Glyph fonts load from fonts/ against the document base. The static
+     build moves this page to the site root and drops the tag (the site CSP
+     sets base-uri 'none'). -->
+<base href="/">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>U26c · 午夜鎏金设备测速</title>
+<style>
+  html,body {margin:0;height:100%;background:#000;color:#e8e8e8;font:13px/1.5 system-ui,sans-serif}
+  main {position:fixed;inset:0;display:grid;place-items:center}
+  main canvas {display:block;width:min(100vw,calc(100dvh * 16 / 9));height:auto;aspect-ratio:16/9}
+  aside {position:fixed;left:8px;top:8px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;
+    background:rgba(0,0,0,.72);padding:8px 10px;border-radius:6px;z-index:1}
+  h1 {font-size:14px;margin:0;color:#ffdfa0}
+  p {margin:4px 0}
+  pre {margin:6px 0 0;font:12px/1.45 ui-monospace,monospace;white-space:pre-wrap;user-select:all}
+  pre:empty {display:none}
+  button {font:inherit;padding:6px 14px;margin:6px 6px 0 0;border-radius:4px;border:0;background:#f9d8a3;color:#0e1626}
+</style>
+</head>
+<body>
+<main></main>
+<aside><h1>U26c · 午夜鎏金设备测速</h1><p role="status">正在加载…</p><nav></nav><pre></pre></aside>
+<script type="module" src="/experiments/u26c-bench/bench.ts"></script>
+</body>
+</html>
