@@ -5,8 +5,8 @@
 //   editor link:  <origin><path>#c=<codec>
 //   letter link:  <origin><path>#p=<codec>&letter=1 (wait for the recipient)
 //   play link:    <origin><path>#p=<codec>
-// Older forms are still accepted on read: #c=<codec>&play=1 (play) and the
-// legacy #s= fragment. The codec payload may
+// Also accepted on read: #l=<codec> (letter, written by share-link v4),
+// #c=<codec>&play=1 (play) and the legacy #s= fragment. The codec payload may
 // carry serialized glyph snapshots so recipients render identical glyphs
 // on any device; when the letter URL would exceed SHARE_URL_LIMIT the
 // snapshot is omitted instead and the caller MUST surface that (the share
@@ -25,9 +25,9 @@ import { encodeShowConfig } from "./codec/codec";
 export const SHARE_URL_LIMIT = 2000;
 
 export interface ShareRoute {
-  /** encoded codec payload from #c= / #p= (or legacy #s=), still URI-escaped */
+  /** encoded codec payload from #c= / #p= / #l= (or legacy #s=), still URI-escaped */
   encoded: string | null;
-  /** true when the link asks for the recipient play view (#p= or &play=1) */
+  /** true when the link asks for the recipient play view (#p=, #l= or &play=1) */
   play: boolean;
   /** Only a letter waits for an explicit opening gesture. */
   letter?: boolean;
@@ -48,7 +48,7 @@ export function parseShareRoute(hash: string): ShareRoute {
     // Older clients ignore this flag and play the same #p= payload.
     if (key === "letter" && value === "1") { out.letter = true; out.play = true; }
     else if (key === "c" && value) out.encoded = value;
-    else if (key === "p" && value) { out.encoded = value; out.play = true; }
+    else if ((key === "p" || key === "l") && value) { out.encoded = value; out.play = true; if (key === "l") out.letter = true; }
     else if (key === "s" && value && !out.encoded) { out.encoded = value; out.legacy = true; }
     else if (key === "play" && value === "1") out.play = true;
   }
