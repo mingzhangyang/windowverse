@@ -145,8 +145,8 @@ export class Player {
   /** Scrub within the current cycle; Replay alone resets to cycle zero. */
   seek(timeMs: number): void {
     if (this.loading || !this.engine.city) return;
-    this.engine.seekInCycle(timeMs);
-    this.onClock?.(true);
+    const target = this.engine.seekInCycle(timeMs);
+    this.onClock?.(true, target);
     this.emitStatus();
   }
 

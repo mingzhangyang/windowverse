@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { Player } from "../../src/app/player";
 import { LetterSound } from "../../src/app/sound";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { createLetter } from "../../src/letter/document";
@@ -122,4 +123,46 @@ it("applies Opus lead only during capture and releases the tap without stopping 
   sound.sync(true);
   expect(ctx.sources.at(-1)!.start).toHaveBeenCalledWith(10.1);
   sound.destroy();
+});
+
+it.each([0, 2])("keeps exact running seek attacks in cycle %i without replaying mid-note attacks", async cycle => {
+  const ctx = new ContextStub();
+  vi.stubGlobal("AudioContext", class { constructor() { return ctx; } });
+  vi.stubGlobal("document", new EventTarget());
+  let now = 1000;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const show = directLetter({ ...createLetter(["夜"], 1), loop: true });
+  const engine = new CityLightEngineImpl(undefined, true);
+  engine.config = show.config;
+  engine.schedule = show.schedule;
+  // Player requires a loaded city; rendering itself is mocked with a real clock cost.
+  engine.city = {} as NonNullable<CityLightEngineImpl["city"]>;
+  vi.spyOn(engine, "renderAt").mockImplementation(() => { now += 12; });
+  const target = show.body.startMs + cycle * show.schedule.totalMs;
+  engine.seek(cycle === 0 ? target - 500 : target + 500);
+  engine.play();
+  const sound = new LetterSound(() => engine);
+  sound.setShow(show);
+  // Exercise the actual Player transport without constructing a canvas renderer.
+  const player = Object.assign(Object.create(Player.prototype) as Player, { engine, onClock: sound.sync });
+  vi.spyOn(player, "emitStatus").mockImplementation(() => {});
+  try {
+    await sound.enable();
+    const before = ctx.sources.length;
+    if (cycle === 0) player.skipOpening();
+    else player.seek(show.body.startMs);
+    expect(engine.elapsedMs).toBe(target + 12);
+    const attacks = ctx.sources.slice(before + 3); // skip the new ambient bed
+    expect(attacks).toHaveLength(2); // first body light and city cue
+    for (const attack of attacks) expect(attack.start).toHaveBeenCalledWith(10);
+    sound.sync();
+    expect(ctx.sources).toHaveLength(before + 5); // no duplicate attacks
+
+    const mid = ctx.sources.length;
+    player.seek(show.body.startMs + 100);
+    expect(engine.elapsedMs).toBe(target + 112);
+    expect(ctx.sources.slice(mid)).toHaveLength(3); // ambient only, no earlier attacks
+  } finally {
+    sound.destroy();
+  }
 });

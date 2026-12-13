@@ -200,8 +200,11 @@ export class CityLightEngineImpl implements CityLightEngine {
   momentAt(timeMs: number): PresentationMoment {
     return presentationAt(timeMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation, this.reducedMotion);
   }
-  seekInCycle(position: number): void {
-    this.seek(presentationSeek(position, this.elapsedMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation));
+  /** Return the exact cumulative seek target, before synchronous rendering advances the clock. */
+  seekInCycle(position: number): number {
+    const target = presentationSeek(position, this.elapsedMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation);
+    this.seek(target);
+    return target;
   }
   get playbackSpeed(): number {
     return this.speed;
