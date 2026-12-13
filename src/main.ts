@@ -598,6 +598,8 @@ function applyLayout(): void {
     // Fill the landing backdrop only. Keep the entire authored frame in view while editing.
     const scale = editing || !composer.blank ? 1 : Math.max(availW / box.width, availH / box.height);
     canvas.style.transform = `scale(${scale})`;
+    // Draw the landing for its displayed size, not the untransformed box.
+    player.cover = scale > 1 ? { scale, viewW: availW, viewH: availH } : null;
   }
   canvas.style.width = `${box.width}px`;
   canvas.style.height = `${box.height}px`;
