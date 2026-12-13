@@ -103,6 +103,26 @@ try {
     });
     report.samples=samples;
     console.log(report.gpu,report.stats,samples.p50,samples.p95);
+    // Lose the 2.5D panel while 四方对照 is open. The page rebuilds it on
+    // restore, and the next comparison must match the first one exactly.
+    await page.locator('[data-mode="compare"]').click();
+    await page.waitForFunction(()=>document.querySelector("main").classList.contains("grid"));
+    const layered=await page.evaluate(()=>{
+      const canvas=document.querySelectorAll("canvas")[2];
+      const extension=canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+      if(!extension) return null;
+      return new Promise((resolve,reject)=>{
+        const id=setTimeout(()=>reject(Error("2.5D restore timed out")),30000);
+        canvas.addEventListener("webglcontextlost",()=>setTimeout(()=>extension.restoreContext(),150),{once:true});
+        canvas.addEventListener("webglcontextrestored",()=>{
+          clearTimeout(id);
+          window.u26d.compare().then(result=>resolve(result.images[2]),reject);
+        },{once:true});
+        extension.loseContext();
+      });
+    });
+    if(layered) assert(layered===images[2],"2.5D frame after restore differs");
+    report.layeredRestored=layered?true:null;
     await writeFile(dir+"/report.json",JSON.stringify(report,null,2)+"\n");
   }
   assert.deepEqual(errors,[]);

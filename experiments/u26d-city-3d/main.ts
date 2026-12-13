@@ -39,6 +39,7 @@ async function init(){
   const clear=messageClearance(city,engine.units);
   let world=makeRenderer(canvas,city,geom,clear);
   let proto:ReturnType<typeof createCity>|undefined;
+  let layered:WebGL2RenderingContext|null=null;
   const refs=stages.slice(0,2).map(c=>new CanvasRenderer(c));
   let mode:Mode="film";
   let playing=false,last=0,animation=0;
@@ -48,9 +49,12 @@ async function init(){
     if(proto) return;
     setRendererPreference("webgl");
     await prepareGl(config.theme);
-    const gl=stages[2]!.getContext("webgl2",{alpha:false, antialias:false,preserveDrawingBuffer:true});
-    if(!gl) throw Error("无法启动 2.5D 对照");
-    proto=createCity(gl,city,geom,clear);
+    // A restore and a click on 对照 can both be waiting here.
+    if(proto) return;
+    layered=stages[2]!.getContext("webgl2",{alpha:false, antialias:false,preserveDrawingBuffer:true});
+    if(!layered) throw Error("无法启动 2.5D 对照");
+    if(layered.isContextLost()) throw Error("2.5D 上下文丢失，等待恢复");
+    proto=createCity(layered,city,geom,clear);
   }
   function draw(ms:number,selection:Mode=mode){
     if(unavailable) throw Error("3D 上下文丢失");
@@ -64,7 +68,8 @@ async function init(){
           weather:engine.effectiveWeather,clearTopRows:clear,bloom:engine.theme.post.bloom*(.35+.65*config.lighting.glow)});
         stages[i]!.nextElementSibling!.textContent=i && ref.backend!=="webgl2" ? "生产 · 回退 Canvas 2D" : names[i]!;
       });
-      proto!.draw(frame,{s:1,tx:0,ty:0},ms,defaults);
+      // While the 2.5D context is lost its panel keeps the last frame.
+      if(proto && !layered?.isContextLost()) proto.draw(frame,{s:1,tx:0,ty:0},ms,defaults);
     }
     world.draw(frame,ms,selection==="compare"?"fixed":selection);
     output.value=(ms/1000).toFixed(2)+" s";
@@ -142,6 +147,19 @@ async function init(){
     Object.assign(world.orbit,pose);
     unavailable=false;
     describe();redraw();
+  });
+  // The 2.5D panel of 四方对照 has its own context. Same rule as above:
+  // free its handles while lost, rebuild after restore.
+  stages[2]!.addEventListener("webglcontextlost",e=>{
+    e.preventDefault();
+    proto?.destroy();
+    proto=undefined;
+    if(mode==="compare"){stop();status.textContent="2.5D 上下文丢失，等待恢复";}
+  });
+  stages[2]!.addEventListener("webglcontextrestored",()=>{
+    // Outside 四方对照, prepare() rebuilds it on the next visit.
+    if(mode!=="compare") return;
+    prepare().then(()=>{describe();redraw();},e=>{status.textContent=String(e);});
   });
   describe();
   redraw();
