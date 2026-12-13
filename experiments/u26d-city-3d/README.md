@@ -1,6 +1,6 @@
 # U26d · 午夜鎏金全三维实验
 
-[15 秒航拍短片](flight.mp4) · [四方同帧对照](comparison.jpg) · [测试数据](swiftshader.json) · [2.5D 实验](../u26-cinematic-city/README.md) · [路线图](../../docs/ROADMAP.md#u26)
+[15 秒航拍短片](https://github.com/mingzhangyang/windowverse/releases/download/media-u26/flight.mp4) · [四方同帧对照](comparison.jpg) · [测试数据](swiftshader.json) · [2.5D 实验](../u26-cinematic-city/README.md) · [路线图](../../docs/ROADMAP.md#u26)
 
 ![穿行、转向和亮字](flight.jpg)
 
