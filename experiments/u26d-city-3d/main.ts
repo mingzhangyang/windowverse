@@ -45,16 +45,19 @@ async function init(){
   let playing=false,last=0,animation=0;
   let unavailable=false;
   const output=document.querySelector("output")!;
-  async function prepare(){
-    if(proto) return;
-    setRendererPreference("webgl");
-    await prepareGl(config.theme);
-    // A restore and a click on 对照 can both be waiting here.
-    if(proto) return;
-    layered=stages[2]!.getContext("webgl2",{alpha:false, antialias:false,preserveDrawingBuffer:true});
-    if(!layered) throw Error("无法启动 2.5D 对照");
-    if(layered.isContextLost()) throw Error("2.5D 上下文丢失，等待恢复");
-    proto=createCity(layered,city,geom,clear);
+  // Callers share one in-flight setup, so a restore and a click on 对照
+  // cannot build the 2.5D scene twice. Waiters resume in call order.
+  let preparing:Promise<void>|undefined;
+  function prepare(){
+    if(proto) return Promise.resolve();
+    return preparing??=(async()=>{
+      setRendererPreference("webgl");
+      await prepareGl(config.theme);
+      layered=stages[2]!.getContext("webgl2",{alpha:false, antialias:false,preserveDrawingBuffer:true});
+      if(!layered) throw Error("无法启动 2.5D 对照");
+      if(layered.isContextLost()) throw Error("2.5D 上下文丢失，等待恢复");
+      proto=createCity(layered,city,geom,clear);
+    })().finally(()=>{preparing=undefined;});
   }
   function draw(ms:number,selection:Mode=mode){
     if(unavailable) throw Error("3D 上下文丢失");
@@ -100,12 +103,17 @@ async function init(){
     const text={film:"15 秒航拍 · 穿过街区，抵达河岸",orbit:"拖动旋转或俯仰，滚轮缩放",fixed:"正面机位 · 字形与窗格对齐",compare:"同一城市与时间 · 左上至右下依次为 2D、生产 WebGL2、2.5D、3D"};
     status.textContent=text[mode]+"　/　"+(world.stats.hdr?"HDR":"RGBA8")+"　/　"+world.stats.windows+" 扇映射窗格";
   };
+  // 四方对照 waits for the production renderer to load. A click made in the
+  // meantime wins: the older request may neither switch views nor report.
+  let request=0;
   for(const button of modes) button.onclick=async()=>{
     stop();
     const next=button.dataset.mode as Mode;
+    const id=++request;
     if(next==="compare") {
       status.textContent="正在准备四方对照…";
-      try {await prepare();} catch(e){status.textContent=String(e);return;}
+      try {await prepare();} catch(e){if(id===request) status.textContent=String(e);return;}
+      if(id!==request) return;
     }
     mode=next;
     firstPlay=mode==="film";
@@ -159,7 +167,9 @@ async function init(){
   stages[2]!.addEventListener("webglcontextrestored",()=>{
     // Outside 四方对照, prepare() rebuilds it on the next visit.
     if(mode!=="compare") return;
-    prepare().then(()=>{describe();redraw();},e=>{status.textContent=String(e);});
+    // The view may have changed while it rebuilt; only 四方对照 shows the result.
+    prepare().then(()=>{if(mode==="compare"){describe();redraw();}},
+      e=>{if(mode==="compare") status.textContent=String(e);});
   });
   describe();
   redraw();

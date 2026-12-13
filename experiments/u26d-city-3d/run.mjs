@@ -32,6 +32,29 @@ try {
       if(i%24===0) console.log("Rendered",i,"of 360");
     }
   } else {
+    // Hold the production GL chunk that 四方对照 waits for, then click 对照
+    // and 正面. When the chunk arrives, the later choice must still stand.
+    let release,held=false;
+    const gate=new Promise(resolve=>{release=resolve;});
+    const chunk=/\/src\/engine\/renderer\/gl\/glBackend\.ts/;
+    await page.route(chunk,async route=>{held=true;await gate;await route.continue();});
+    await page.locator('[data-mode="compare"]').click();
+    for(let waited=0;!held;waited+=20) {
+      assert(waited<10000,"四方对照 did not request the GL chunk");
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    await page.locator('[data-mode="fixed"]').click();
+    release();
+    // compare() joins the pending setup and resumes after the stale click.
+    await page.evaluate(()=>window.u26d.compare());
+    await page.unroute(chunk);
+    const view=await page.evaluate(()=>({
+      pressed:[...document.querySelectorAll("[data-mode]")].filter(b=>b.getAttribute("aria-pressed")==="true").map(b=>b.dataset.mode),
+      grid:document.querySelector("main").classList.contains("grid"),
+      status:document.querySelector("p[role=status]").textContent,
+    }));
+    assert.deepEqual(view.pressed,["fixed"],"A stale 四方对照 request replaced 正面");
+    assert(!view.grid && view.status.startsWith("正面机位"),"A stale request changed the view: "+view.status);
     const {images,...report}=await page.evaluate(async()=>{
       const api=window.u26d;
       const gl=api.canvas.getContext("webgl2");
@@ -43,6 +66,7 @@ try {
     assert.deepEqual(report.backends,["canvas2d","webgl2"]);
     assert.equal(report.error,0);
     report.browser=browser.version();
+    report.staleCompareIgnored=true;
     for(const [i,img] of images.entries()){
       await writeFile(dir+"/"+["canvas","production","layers","three"][i]+".png",Buffer.from(img.split(",")[1],"base64"));
     }
@@ -103,25 +127,41 @@ try {
     });
     report.samples=samples;
     console.log(report.gpu,report.stats,samples.p50,samples.p95);
-    // Lose the 2.5D panel while 四方对照 is open. The page rebuilds it on
-    // restore, and the next comparison must match the first one exactly.
+    // Lose the 2.5D panel while 四方对照 is open. Only the page's own handlers
+    // may rebuild and redraw it: wait for its status to leave the lost state,
+    // then read the displayed canvas without calling compare(), prepare() or draw().
     await page.locator('[data-mode="compare"]').click();
     await page.waitForFunction(()=>document.querySelector("main").classList.contains("grid"));
     const layered=await page.evaluate(()=>{
       const canvas=document.querySelectorAll("canvas")[2];
-      const extension=canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+      const status=document.querySelector("p[role=status]");
+      const gl=canvas.getContext("webgl2");
+      const extension=gl.getExtension("WEBGL_lose_context");
       if(!extension) return null;
+      const lost="2.5D 上下文丢失，等待恢复";
       return new Promise((resolve,reject)=>{
-        const id=setTimeout(()=>reject(Error("2.5D restore timed out")),30000);
-        canvas.addEventListener("webglcontextlost",()=>setTimeout(()=>extension.restoreContext(),150),{once:true});
+        const id=setTimeout(()=>reject(Error("2.5D panel not rebuilt: "+status.textContent)),30000);
+        canvas.addEventListener("webglcontextlost",()=>{
+          // The page's listener ran first and must have reported the loss.
+          if(status.textContent!==lost) reject(Error("Loss not reported: "+status.textContent));
+          setTimeout(()=>extension.restoreContext(),150);
+        },{once:true});
         canvas.addEventListener("webglcontextrestored",()=>{
-          clearTimeout(id);
-          window.u26d.compare().then(result=>resolve(result.images[2]),reject);
+          const poll=()=>{
+            if(status.textContent===lost) {requestAnimationFrame(poll);return;}
+            clearTimeout(id);
+            resolve({image:canvas.toDataURL(),error:gl.getError(),status:status.textContent});
+          };
+          poll();
         },{once:true});
         extension.loseContext();
       });
     });
-    if(layered) assert(layered===images[2],"2.5D frame after restore differs");
+    if(layered) {
+      assert(layered.status.startsWith("同一城市与时间"),"Status after restore: "+layered.status);
+      assert.equal(layered.error,0);
+      assert(layered.image===images[2],"2.5D frame after restore differs");
+    }
     report.layeredRestored=layered?true:null;
     await writeFile(dir+"/report.json",JSON.stringify(report,null,2)+"\n");
   }
