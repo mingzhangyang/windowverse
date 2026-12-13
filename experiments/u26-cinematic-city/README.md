@@ -1,6 +1,6 @@
 # U26 · 午夜鎏金 2.5D 实验
 
-[观看 7 秒短片](midnight.mp4) · [计划与退出条件](../../docs/ROADMAP.md#u26) · [原始数据](swiftshader.json) · [横移短片](pan.mp4)
+[观看 7 秒短片](midnight.mp4) · [U26d 全三维实验](../u26d-city-3d/README.md) · [计划与退出条件](../../docs/ROADMAP.md#u26) · [原始数据](swiftshader.json) · [横移短片](pan.mp4)
 
 ![午夜鎏金，沿河夜景](midnight.jpg)
 

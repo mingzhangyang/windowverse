@@ -1,0 +1,9 @@
+{
+  "name": "windowverse-u26d",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/three": "0.180.0",
+    "three": "0.180.0"
+  }
+}

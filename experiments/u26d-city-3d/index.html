@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>午夜鎏金 · 3D 城市</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0; background:#060912; color:#c0c9db; font:14px system-ui,sans-serif}
+  article {max-width:1510px; margin:auto; padding:2vw 3vw}
+  header,nav,footer {display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+  h1 {font:normal 26px serif; letter-spacing:.16em; color:#ffdfa0; margin:8px 0}
+  header {justify-content:space-between;margin:0 0 1.2em}
+  small {color:#8b95b2; letter-spacing:.18em; font-size:11px}
+  main {display:grid;grid-template-columns:1fr;gap:10px;background:#060912}
+  main.grid {grid-template-columns:repeat(2,1fr)}
+  figure {margin:0;position:relative}
+  figcaption {position:absolute;left:12px;top:10px;color:#ffdfa0;background:#071221c9;padding:5px 10px}
+  main:not(.grid) figcaption {display:none}
+  canvas {width:100%;aspect-ratio:16/9;display:block;touch-action:none;object-fit:contain}
+  main:fullscreen {align-content:center}
+  main:fullscreen:not(.grid) canvas {height:100vh}
+  button {cursor:pointer;border:1px solid #27334b;background:#0e1626;color:#dce4f6;font:inherit;border-radius:5px;padding:8px 16px}
+  button[aria-pressed=true],#play {background:#f9d8a3;color:#0e1626}
+  button:hover {border-color:#f9d8a3}
+  footer {margin:1.2em 0 .8em}
+  input {flex:1;min-width:100px;accent-color:#f3ca8a}
+  output {font-variant-numeric:tabular-nums}
+  p {color:#a4aec4}
+  @media(max-width:680px){main.grid {grid-template-columns:1fr} button {padding:6px 9px} nav{gap:6px}}
+</style>
+</head>
+<body><article>
+<header><div><small>WINDOWVERSE　/　U26D</small><h1>午夜鎏金</h1></div>
+<nav><button data-mode="film" aria-pressed="true">电影镜头</button><button data-mode="orbit">自由环视</button><button data-mode="fixed">正面</button><button data-mode="compare">四方对照</button></nav></header>
+<main></main>
+<footer><button id="play">播放</button><input type="range" min="0" max="15000" value="10500" aria-label="时间"><output></output><button id="full">全屏</button></footer>
+<p role="status">正在构建三维街区…</p>
+</article><script type="module" src="/experiments/u26d-city-3d/main.ts"></script></body>
+</html>
