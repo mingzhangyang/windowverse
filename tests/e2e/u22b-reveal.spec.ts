@@ -12,7 +12,7 @@ async function openLetter(page: Page, loop = false, speed = 1) {
     ...base, sender, title, scenes: [{ text: body }],
     playback: { ...base.playback, mode: "whole", loop, speed },
   });
-  await page.goto("/#p=" + payload + "&letter=1");
+  await page.goto("/#l=" + payload);
   await expect(page.locator("#stageWrap")).toHaveAttribute("data-chapter", "waiting");
   await page.locator("#openSilent").click();
   await expect(page.locator("#playSeek")).toBeEnabled();

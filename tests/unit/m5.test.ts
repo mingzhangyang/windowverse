@@ -70,31 +70,29 @@ describe("codec: back-compat + snapshot wire packing (M5 §11)", () => {
 });
 
 describe("share route parsing (M5 §11)", () => {
-  it("parses editor and play links in any order", () => {
-    expect(parseShareRoute("#c=abc")).toEqual({ encoded: "abc", play: false, legacy: false });
-    expect(parseShareRoute("#c=abc&play=1")).toEqual({ encoded: "abc", play: true, legacy: false });
-    expect(parseShareRoute("#play=1&c=abc")).toEqual({ encoded: "abc", play: true, legacy: false });
-    expect(parseShareRoute("#s=xyz")).toEqual({ encoded: "xyz", play: false, legacy: true });
-    expect(parseShareRoute("")).toEqual({ encoded: null, play: false, legacy: false });
-    expect(parseShareRoute("#c=")).toEqual({ encoded: null, play: false, legacy: false });
-    expect(parseShareRoute("#play=1")).toEqual({ encoded: null, play: true, legacy: false });
+  it("parses editor, play and letter links", () => {
+    expect(parseShareRoute("#c=abc")).toEqual({ encoded: "abc", play: false });
+    expect(parseShareRoute("#p=abc")).toEqual({ encoded: "abc", play: true });
+    expect(parseShareRoute("#l=abc")).toEqual({ encoded: "abc", play: true, letter: true });
+    expect(parseShareRoute("")).toEqual({ encoded: null, play: false });
+    expect(parseShareRoute("#c=")).toEqual({ encoded: null, play: false });
+    expect(parseShareRoute("#l=")).toEqual({ encoded: null, play: false });
   });
 
-  it("builds #l= letters and still accepts the U22 letter flag in either order", () => {
-    const urls = shareUrls(ORIGIN, "/", "b.AAA");
-    expect(urls.letterUrl).toBe(`${ORIGIN}/#l=b.AAA`);
-    for (const hash of [new URL(urls.letterUrl).hash, "#p=b.AAA&letter=1", "#letter=1&p=b.AAA"]) {
-      expect(parseShareRoute(hash)).toEqual({ encoded: "b.AAA", play: true, letter: true, legacy: false });
-    }
-    expect(parseShareRoute("#p=&letter=1")).toMatchObject({ encoded: null, play: true, letter: true });
-    expect(parseShareRoute("#l=")).toEqual({ encoded: null, play: false, legacy: false });
+  it("no longer reads the routes from before share-link v4", () => {
+    // The app had no users before v4: #s=, &play=1 and &letter=1 were dropped.
+    expect(parseShareRoute("#s=xyz")).toEqual({ encoded: null, play: false });
+    expect(parseShareRoute("#c=abc&play=1")).toEqual({ encoded: "abc", play: false });
+    expect(parseShareRoute("#p=b.AAA&letter=1")).toEqual({ encoded: "b.AAA", play: true });
   });
 
-  it("shareUrls builds the short #p= play variant", () => {
-    const u = shareUrls(ORIGIN, "/", "z.abc");
-    expect(u.editorUrl).toBe(`${ORIGIN}/#c=z.abc`);
-    expect(u.playUrl).toBe(`${ORIGIN}/#p=z.abc`);
-    expect(parseShareRoute(new URL(u.playUrl).hash)).toEqual({ encoded: "z.abc", play: true, legacy: false });
+  it("shareUrls builds the editor, letter and play variants", () => {
+    const u = shareUrls(ORIGIN, "/", "b.AAA");
+    expect(u.editorUrl).toBe(`${ORIGIN}/#c=b.AAA`);
+    expect(u.letterUrl).toBe(`${ORIGIN}/#l=b.AAA`);
+    expect(u.playUrl).toBe(`${ORIGIN}/#p=b.AAA`);
+    expect(parseShareRoute(new URL(u.letterUrl).hash)).toEqual({ encoded: "b.AAA", play: true, letter: true });
+    expect(parseShareRoute(new URL(u.playUrl).hash)).toEqual({ encoded: "b.AAA", play: true });
   });
 });
 
@@ -212,7 +210,7 @@ describe("QR encoder (M5 §11)", () => {
     expect(a.size).toBe(21);
     const b = encodeQr("HELLO");
     expect(b.modules).toEqual(a.modules);
-    const url = "https://skyletter.orangely.xyz/#c=gz.abc&play=1";
+    const url = "https://skyletter.orangely.xyz/#p=gz.abc";
     const q = encodeQr(url);
     expect(q.size).toBe(q.version * 4 + 17);
     expect(new TextEncoder().encode(url).length).toBeLessThanOrEqual(byteCapacity(q.version));
@@ -220,7 +218,7 @@ describe("QR encoder (M5 §11)", () => {
   });
 
   it("every RS block has zero syndromes", () => {
-    for (const sample of ["HELLO", "https://skyletter.orangely.xyz/#c=gz.H4sIAAAAAAAAAw&play=1", "x".repeat(500), "天际来信".repeat(30)]) {
+    for (const sample of ["HELLO", "https://skyletter.orangely.xyz/#p=gz.H4sIAAAAAAAAAw", "x".repeat(500), "天际来信".repeat(30)]) {
       const { blocks } = buildBlocks(sample);
       for (const b of blocks) expect(rsCheck([...b.data, ...b.ecc], b.ecc.length)).toBe(true);
     }

@@ -9,8 +9,8 @@
 //      the deployed encoder);
 //   3. capture every analytics report (never forwarded) per scenario, require
 //      at least one report from each, and fail if any report's URL, body or
-//      headers contain a marker, an encoded share payload, "#c=", "#p=", "#l=",
-//      "letter=1" or "play=1" (including escaped fragments).
+//      headers contain a marker, an encoded share payload, "#c=", "#p=" or "#l="
+//      (including escaped fragments).
 // --bypass-csp: diagnostic only (e.g. before the CSP allows the beacon);
 //   strips the CSP in this browser and can never count as release acceptance.
 //
@@ -187,14 +187,10 @@ const needles = {
   payloadB: decodeURIComponent(hashB.slice(3)).slice(3, 40),
   "#c=": "#c=",
   "%23c%3D": "%23c%3D",
-  "letter=1": "letter=1",
-  "letter%3D1": "letter%3D1",
   "#p=": "#p=",
   "%23p%3D": "%23p%3D",
   "#l=": "#l=",
   "%23l%3D": "%23l%3D",
-  "play=1": "play=1",
-  "play%3D1": "play%3D1",
 };
 for (const { encoded, title, marker } of v4Links) {
   const prefix = encoded[0];

@@ -1,6 +1,4 @@
-// Share-link v4 ("n." / "m.", #l= letter route). Links made before v4 must
-// open exactly as before: the fixture holds real links from the old encoder.
-// The decoder landed one commit before the encoder (rollback safety).
+// Share-link v4 ("n." / "m.", #l= letter route).
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
@@ -18,8 +16,6 @@ const embedded = new EmbeddedGlyphSource();
 /** The share sheet in a browser: the bundled font draws everything but astral emoji. */
 const browser = (g: string) => g.codePointAt(0)! > 0xffff ? undefined
   : { snapshot: { char: g, size: 24, fontId: "x", glyphVersion: "x", width: 24, height: 24, data: [] }, portable: true };
-const fixture = JSON.parse(readFileSync(new URL("../fixtures/share-links-pre-v4.json", import.meta.url), "utf8")) as
-  { links: { name: string; hash: string; config: ShowConfig }[] };
 const b64url = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const wire = (cfg: ShowConfig): ShowConfig => JSON.parse(JSON.stringify(cfg));
 const v4 = (bin: Uint8Array) => "n." + b64url(bin);
@@ -45,25 +41,6 @@ const golden = (): [Letter, string][] => [
   [createLetter(["今晚月色很美，想你了。"], 20261129), "n.AwAEARdOymZaZwiCcl-If47_DGDzT2BOhjACAAA"],
   [fullLetter(), "n.v__3gLACAAQDEVMXTqxOylkpTguW6k6GMAIPuBcGBAgTeoFxNmDzjXeQo150UaxZKTACIAtiEWDzT2BOhjACEAED5Y2XAQEBAjWYEdwLA1MXwvk6BKiv_wcCBZADAwMWhAesArwFIAEBAgQB"],
 ];
-
-describe("links made before share-link v4", () => {
-  it("open exactly as before (fixture from the old encoder)", async () => {
-    expect(fixture.links.length).toBeGreaterThan(10);
-    const prefixes = new Set<string>();
-    for (const { name, hash, config } of fixture.links) {
-      const route = parseShareRoute(hash);
-      expect(route.encoded, name).toBeTruthy();
-      expect(route.play, name).toBe(/[#&](p=|play=1)/.test(hash));
-      expect(!!route.letter, name).toBe(hash.includes("letter=1"));
-      const encoded = decodeURIComponent(route.encoded!);
-      prefixes.add(encoded.slice(0, encoded.indexOf(".")));
-      expect(await decodeShowConfig(encoded), name).toEqual(config);
-      const shared = await decodeSharedShow(encoded);
-      expect(!!shared.letter, name).toBe("skyLetter" in config);
-    }
-    expect([...prefixes].sort()).toEqual(["b", "d", "gz", "raw", "z"]);
-  });
-});
 
 describe("share-link v4", () => {
   it("keeps a frozen base and field order: the default letter is n.AAA", async () => {
@@ -148,7 +125,7 @@ describe("share-link v4", () => {
     expect(links.map(({ encoded }) => encoded.slice(0, 2))).toEqual(["n.", "m."]);
     for (const { encoded, title, text } of links) {
       const route = parseShareRoute("#l=" + encoded);
-      expect(route).toEqual({ encoded, play: true, letter: true, legacy: false });
+      expect(route).toEqual({ encoded, play: true, letter: true });
       const shared = await decodeSharedShow(encoded);
       expect(shared.letter?.recipient).toBe(title);
       expect(shared.letter?.paragraphs.map((p) => p.text).join("\n")).toBe(text);

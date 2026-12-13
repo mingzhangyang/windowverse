@@ -28,18 +28,13 @@ describe("U23a author document", () => {
     expect(() => letterConfig({ ...createLetter(["春"], 1), overrides: { holdMs: 0 } })).toThrow();
   });
 
-  it("reads frozen original routes and snapshots without inventing a mood", async () => {
+  it("reads the original routes without inventing a mood", async () => {
     for (const [i, hash] of history.routes.entries()) {
       const route = parseShareRoute(hash);
-      expect(route.play).toBe([0, 3, 4].includes(i));
+      expect(route.play).toBe(i === 0);
       const cfg = await decodeShowConfig(route.encoded!);
       expect(readLetter(cfg)).toBeNull();
       expect(cfg.scenes.map(s => s.text).join("")).toBe("我想你了♡");
-      if (route.letter) {
-        expect(cfg.sender).toBe("北");
-        expect(cfg.glyphSnapshots?.[0]?.char).toBe("♡");
-        expect(cfg.glyphSnapshots?.[0]?.data).toHaveLength(576);
-      }
     }
     for (const hash of history.broken) await expect(decodeShowConfig(parseShareRoute(hash).encoded!)).rejects.toThrow();
   });

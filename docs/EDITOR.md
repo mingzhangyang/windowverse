@@ -111,7 +111,7 @@ after, it spans ~91px with correct proportions.
 - URL: the applied config is encoded with the M0 codec and written with
   `history.replaceState` as `#c=...` (a sequence guard drops stale
   encodes). Refreshing or copying the address bar restores the exact show.
-- Load priority: share link (`#c=`, legacy `#s=` also accepted) > draft >
+- Load priority: share link (`#c=`) > draft >
   defaults. A link that fails to decode shows a dismissible warning
   (`role="alert"`, click or Enter/Space/Escape) over the stage and falls
   back to draft/defaults.
@@ -121,7 +121,7 @@ after, it spans ~91px with correct proportions.
   stale debounce can never rewrite the hash back), then the new show is
   decoded and applied in place, keeping the local quality choice. A
   corrupt pasted link warns and leaves the current show alone. Switching
-  to or between recipient links (`#p=`, `#l=`, the older `#p=…&letter=1`, legacy `&play=1`) reloads the page, since the
+  to or between recipient links (`#p=`, `#l=`) reloads the page, since the
   recipient view is a separate boot path. Our own URL mirroring uses
   `replaceState`, which never fires `hashchange`, and it only commits while
   the address bar still shows the fragment the editor last wrote or
