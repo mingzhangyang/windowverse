@@ -109,7 +109,7 @@ interface ShowPerformance {
 
 [U19b 原型](../experiments/u19b-light-first/README.md) 已在 U19c 接入生产，U20–U21 继续完善街景和楼体。新实验集中验证空间深度、近景材质与镜头运动。
 
-[U26 实验与三方初测](../experiments/u26-cinematic-city/README.md) 已覆盖午夜鎏金几何与七项材质开关。当前仅有 SwiftShader 数据，U26c 桌面和手机真机评测待完成。
+[U26 实验与三方初测](../experiments/u26-cinematic-city/README.md) 已覆盖午夜鎏金几何、七项材质开关和分层夜景，并提供 [1080p 短片](../experiments/u26-cinematic-city/midnight.mp4)。当前仅有 SwiftShader 数据，U26c 桌面和手机真机评测待完成。
 
 - **U26a 几何原型。** 在 `experiments/u26-cinematic-city/` 单独实现午夜鎏金。与现有 WebGL2、Canvas 2D 共用城市、字形和 FrameResult。尝试有限深度的建筑、侧立面、透视、遮挡、实例化窗户和雾。记录原生 WebGL2 与引入图形库的成本。
 - **U26b 光照材质。** 分别开关室内层次、玻璃反射、墙面溢光、水波、曝光、景深和多尺度光晕。检查笔画粘连及亮部细节，隔离每项成本。

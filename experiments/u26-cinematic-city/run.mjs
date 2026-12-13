@@ -9,9 +9,6 @@ const server = await createServer({ server: { host:"127.0.0.1", port: 5196 }, lo
 let browser;
 try {
   await server.listen();
-  const { decodeDataUrl, letterSaturation, laplacianRms, waterEdgeCoherence } =
-    await server.ssrLoadModule("/tests/e2e/glMetrics.ts");
-  const { paneContrast } = await server.ssrLoadModule("/tests/e2e/paneContrast.ts");
   await mkdir(dir, { recursive: true });
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM,
@@ -22,6 +19,32 @@ try {
   page.on("pageerror", e => errors.push(String(e)));
   page.on("console", m => { if (m.type() === "error") console.error(m.text()); });
   const url = server.resolvedUrls.local[0] + "experiments/u26-cinematic-city/";
+  if (process.env.FILM) {
+    await page.goto(url + "?hd=1");
+    await page.waitForFunction(() => window.u26);
+    for (let i = 0; i < 168; i++) {
+      const jpeg = await page.evaluate(ms => {
+        const { render, backends, font } = window.u26;
+        render(ms, "film");
+        if (font.status !== "loaded" || backends[2] !== "webgl2") throw Error("Fallback in film");
+        return document.querySelectorAll("canvas")[2].toDataURL("image/jpeg", .97);
+      }, i * 1000 / 24);
+      await writeFile(dir + "/film-" + i + ".jpg", Buffer.from(jpeg.split(",")[1], "base64"));
+      if (i%24===0) console.log("Film frame",i);
+    }
+    assert.deepEqual(errors, []);
+  } else {
+    await compare(page, url, errors);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function compare(page, url, errors) {
+  const { decodeDataUrl, letterSaturation, laplacianRms, skyCloudContrast, waterEdgeCoherence } =
+    await server.ssrLoadModule("/tests/e2e/glMetrics.ts");
+  const { paneContrast } = await server.ssrLoadModule("/tests/e2e/paneContrast.ts");
   await page.goto(url);
   await page.waitForFunction(() => window.u26);
   const report = await page.evaluate(() => {
@@ -43,12 +66,15 @@ try {
       ...paneContrast(image, pairs),
       saturation: letterSaturation(image, horizon),
       sharpness: laplacianRms(image, horizon),
+      clouds: skyCloudContrast(image),
       water: waterEdgeCoherence(image, horizon),
     };
     await writeFile(dir + "/" + name + ".png", Buffer.from(images[i].split(",")[1], "base64"));
   }
   console.log(data.gpu, data.stats, data.metrics);
   const m = data.metrics.u26;
+  assert(m.clouds > 9, "Cloud structure in open sky");
+  assert(m.coverage >= data.metrics.production.coverage, "Lost pane separation relative to WebGL2");
   assert(m.count >= 20 && m.mean > .28 && m.coverage >= .8, "U19e pane contrast");
   assert(m.saturation > .72 * (255-176)/255 && m.sharpness > 7 && m.water < .64, "U19e colour, sharpness and water");
 
@@ -155,7 +181,4 @@ try {
   assert.deepEqual(errors, []);
   await writeFile(dir + "/report.json", JSON.stringify(data, null, 2));
   console.log(dir, "context restored:", data.restored);
-} finally {
-  await browser?.close();
-  await server.close();
 }

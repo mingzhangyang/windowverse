@@ -9,7 +9,8 @@ import { createCity, defaults, type Effects } from "./city";
 
 const status = document.querySelector("small")!;
 const params = new URLSearchParams(location.search);
-const width = 1280, height = 720;
+const height = params.get("hd") === "1" ? 1080 : 720;
+const width = height * 16 / 9;
 const engine = new CityLightEngineImpl(undefined, true);
 const config = createDefaultShowConfig();
 config.scenes = [{ text: "我想你了" }];
@@ -19,6 +20,7 @@ const fx = { ...defaults };
 const view = document.querySelector("select")!;
 const slider = document.querySelector<HTMLInputElement>("#time")!;
 const play = document.querySelector("button")!;
+document.querySelector<HTMLButtonElement>("#full")!.onclick = () => document.querySelector("main")!.requestFullscreen();
 const labels = ["Canvas 2D", "生产 WebGL2", "U26"];
 const stages = labels.map(label => {
   const figure = document.createElement("figure");
@@ -39,17 +41,25 @@ async function init() {
   const gl = canvas.getContext("webgl2", { alpha:false, antialias:false, preserveDrawingBuffer:true });
   const debug = gl?.getExtension("WEBGL_debug_renderer_info");
   const gpu = debug ? gl!.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "unknown";
-  const prototype = () => gl && !gl.isContextLost() ? createCity(gl, city, geom) : null;
+  const prototype = () => gl && !gl.isContextLost() ? createCity(gl, city, geom, clearTopRows) : null;
   let scene = prototype();
   const backends = ["", "", ""];
   let playing = false;
 
+  // Standalone seven-second take. The letter follows its own show clock
+  // while water, traffic and clouds keep real time. The reference run
+  // always uses the engine clock and production camera without retiming.
+  const shotLength = 7000;
   function render(ms: number, selection = view.value) {
-    const { frame, unit } = engine.frameAt(ms);
+    const film = selection === "film";
+    const t = Math.min(1, Math.max(0, ms / shotLength));
+    const travel = t*t*(3-2*t);
+    const showTime = film ? 1500 + 3840*t : ms;
+    const { frame, unit } = engine.frameAt(showTime);
     const camera = engine.cameraAtTime(ms);
     const opts = { camera, timeMs: ms, theme: config.theme, quality: 0 as const, clearTopRows,
       weather: engine.effectiveWeather, bloom: engine.theme.post.bloom * (.35 + .65 * config.lighting.glow) };
-    const show = (i: number) => selection === "all" || selection === String(i);
+    const show = (i: number) => selection === "all" || selection === String(i) || (film && i===2);
     references.forEach((ref, i) => {
       if (!show(i)) return;
       setRendererPreference(i ? "webgl" : "canvas2d");
@@ -58,11 +68,14 @@ async function init() {
     });
     const clamp = selection === "all" ? references[0]!.lastCameraClamp : null;
     if (show(2)) {
-      scene?.draw(frame, layerTransform(clamp?.effective ?? camera, PARALLAX.display, width, height), ms, fx);
+      const lens = film
+        ? { s: 1.083-.066*travel, tx: width*(.036-.05*travel), ty: 0 }
+        : layerTransform(clamp?.effective ?? camera, PARALLAX.display, width, height);
+      scene?.draw(frame, lens, ms, fx);
       backends[2] = scene ? "webgl2" : "不可用";
     }
     stages.forEach((c,i) => c.parentElement!.hidden = !show(i));
-    status.textContent = [config.camera.mode, ...labels.map((l,i) => show(i) ? l+" · "+backends[i] : ""),
+    status.textContent = [film ? "短片" : config.camera.mode, ...labels.map((l,i) => show(i) ? l+" · "+backends[i] : ""),
       glDisabledReason(), gpu].filter(Boolean).join("　/　");
     document.querySelector("output")!.value = ms+" ms";
     return { frame, unit, clamp };
@@ -88,8 +101,14 @@ async function init() {
     label.append(input, names[key]);
     document.querySelector("section")!.append(label);
   }
-  slider.max = String(Math.max(4000, engine.durationMs));
-  slider.oninput = view.onchange = redraw;
+  const duration = () => view.value === "film" ? shotLength : Math.max(4000, engine.durationMs);
+  slider.max = String(duration());
+  slider.oninput = redraw;
+  view.onchange = () => {
+    slider.max = String(duration());
+    slider.value = view.value === "film" ? "0" : "4000";
+    redraw();
+  };
   let last = 0, animation = 0;
   function tick(now: number) {
     if (!playing) return;
@@ -117,10 +136,10 @@ async function init() {
       const stats = [];
       for (let i = 0; i < 5; i++) {
         scene.destroy();
-        const temp = createCity(gl, other, geometry);
+        const temp = createCity(gl, other, geometry, messageClearance(other, alt.units));
         temp.draw(alt.frameAt(4000).frame, layerTransform(alt.cameraAtTime(4000), PARALLAX.display, width, height), 4000, fx);
         temp.destroy();
-        scene = createCity(gl, city, geom);
+        scene = createCity(gl, city, geom, clearTopRows);
         render(4000, "2");
         stats.push([temp.bufferBytes, scene.bufferBytes]);
       }

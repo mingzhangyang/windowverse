@@ -12,17 +12,21 @@
   input {accent-color:#eac383; vertical-align:middle}
   input[type=range] { flex:1; min-width:150px }
   canvas {width:100%; display:block}
+  main:fullscreen {background:#02040a; overflow:auto}
+  main:fullscreen figure {margin:0; font-size:0}
+  main:fullscreen canvas {height:100vh; object-fit:contain}
   figure { margin:1em 0 }
   small {color:#a8bad6}
 </style>
 <h1>U26　午夜鎏金 · 2.5D 实验</h1>
 <nav>
   <select aria-label="后端" id="view">
-    <option value="2">U26 · WebGL2</option><option value="1">现有 WebGL2</option>
+    <option value="2">U26 · WebGL2</option><option value="film">短片 · 7 秒</option><option value="1">现有 WebGL2</option>
     <option value="0">Canvas 2D</option><option value="all">三方对照</option>
   </select>
   <a href="/experiments/u26-cinematic-city/?camera=fixed">固定镜头</a><a href="/experiments/u26-cinematic-city/?camera=pan">横移</a>
-  <button id="play">播放</button>
+  <a href="/experiments/u26-cinematic-city/?hd=1">1080p</a>
+  <button id="play">播放</button><button id="full">全屏</button>
   <input aria-label="时间" id="time" type="range" value="4000" min="0" step="1" max="12000">
   <output></output>
 </nav>
