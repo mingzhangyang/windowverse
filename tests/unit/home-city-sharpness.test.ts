@@ -33,7 +33,8 @@ describe("landing stage backing store", () => {
   });
 
   it("never exceeds the global backing-store ceiling", () => {
-    for (const [w, h, vw, vh] of [[3840, 2160, 3840, 2400], [2560, 1440, 2560, 1600], [1024, 576, 1024, 1366]]) {
+    const cases: [number, number, number, number][] = [[3840, 2160, 3840, 2400], [2560, 1440, 2560, 1600], [1024, 576, 1024, 1366]];
+    for (const [w, h, vw, vh] of cases) {
       const scale = Math.max(vw / w, vh / h);
       const f = coverCanvasSize(w, h, scale, vw, vh, 3);
       expect(f.width * f.height).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.005);
