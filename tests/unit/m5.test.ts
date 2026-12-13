@@ -87,6 +87,9 @@ describe("share route parsing (M5 §11)", () => {
       expect(parseShareRoute(hash)).toEqual({ encoded: "b.AAA", play: true, letter: true, legacy: false });
     }
     expect(parseShareRoute("#p=&letter=1")).toMatchObject({ encoded: null, play: true, letter: true });
+    // share-link v4 letters
+    expect(parseShareRoute("#l=b.AAA")).toEqual({ encoded: "b.AAA", play: true, letter: true, legacy: false });
+    expect(parseShareRoute("#l=")).toEqual({ encoded: null, play: false, legacy: false });
   });
 
   it("shareUrls builds the short #p= play variant", () => {

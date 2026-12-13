@@ -1,6 +1,6 @@
 import {validateShowConfig,type ShowConfig} from "../../engine/config/showConfig";
 import type {GlyphSnapshot} from "../../engine/glyph/glyph";
-import {packBinary,unpackBinary} from "./binary";
+import {packBinary,unpackBinary,V4} from "./binary";
 const MAX_DECODED=20000;
 const MAX_ENCODED=30000;
 function b64urlEncode(bytes:Uint8Array){let s=""; bytes.forEach(b=>s+=String.fromCharCode(b)); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
@@ -142,8 +142,9 @@ function unpackV2(bytes:Uint8Array):unknown{
 async function pipeBytes(bytes:Uint8Array,stream:CompressionStream|DecompressionStream):Promise<Uint8Array>{
  return new Uint8Array(await new Response(new Blob([bytes as any]).stream().pipeThrough(stream)).arrayBuffer());
 }
-// Prefixes, newest first: "b." / "d." = v3 numeric byte stream (binary.ts),
-// raw or deflate-raw; "z." = v2 JSON diff; "gz." / "raw." = v1 JSON.
+// Prefixes, newest first: "n." / "m." = v4 byte stream against the letter
+// base (binary.ts), raw or deflate-raw, decode only for now; "b." / "d." =
+// v3 numeric byte stream; "z." = v2 JSON diff; "gz." / "raw." = v1 JSON.
 // The encoder builds every v3/v2 candidate and ships the shortest.
 export async function encodeShowConfig(cfg:ShowConfig):Promise<string>{
  const v=validateShowConfig(cfg); if(!v.ok)throw new Error(v.errors.join("; "));
@@ -165,10 +166,10 @@ export async function encodeShowConfig(cfg:ShowConfig):Promise<string>{
 export async function decodeShowConfig(str:string):Promise<ShowConfig>{
  if(str.length>MAX_ENCODED) throw new Error("encoded too large");
  const [prefix,payload]=str.includes(".")?[str.slice(0,str.indexOf(".")),str.slice(str.indexOf(".")+1)]:["raw",str];
- if(!["gz","raw","z","b","d"].includes(prefix!))throw new Error("unsupported encoding");
+ if(!["gz","raw","z","b","d","n","m"].includes(prefix!))throw new Error("unsupported encoding");
  let bytes=b64urlDecode(payload!);
- if(prefix==="gz"||prefix==="z"||prefix==="d"){ if(typeof DecompressionStream==="undefined") throw new Error("compression unsupported"); const ds=new DecompressionStream(prefix==="gz"?"gzip":"deflate-raw"); bytes=await readBounded(new Blob([bytes as any]).stream().pipeThrough(ds)); }
+ if(prefix==="gz"||prefix==="z"||prefix==="d"||prefix==="m"){ if(typeof DecompressionStream==="undefined") throw new Error("compression unsupported"); const ds=new DecompressionStream(prefix==="gz"?"gzip":"deflate-raw"); bytes=await readBounded(new Blob([bytes as any]).stream().pipeThrough(ds)); }
  if(bytes.length>MAX_DECODED) throw new Error("decoded too large");
- const obj=prefix==="b"||prefix==="d"?unpackBinary(bytes):prefix==="z"?unpackV2(bytes):unpackSnapshots(JSON.parse(new TextDecoder().decode(bytes)));
+ const obj=prefix==="b"||prefix==="d"?unpackBinary(bytes):prefix==="n"||prefix==="m"?unpackBinary(bytes,V4):prefix==="z"?unpackV2(bytes):unpackSnapshots(JSON.parse(new TextDecoder().decode(bytes)));
  const v=validateShowConfig(obj); if(!v.ok) throw new Error(v.errors.join("; ")); return v.config;
 }
