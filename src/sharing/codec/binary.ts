@@ -70,7 +70,7 @@ class Writer {
 }
 class Reader {
   i = 0;
-  constructor(private b: Uint8Array) {}
+  constructor(private b: Uint8Array, readonly v4 = false) {}
   u(): number { let n = 0, m = 1; for (;;) { if (this.i >= this.b.length || m > 2 ** 49) throw new Error("invalid payload"); const x = this.b[this.i++]!; n += (x & 127) * m; if (x < 128) return n; m *= 128; } }
   take(n: number) { if (this.i + n > this.b.length) throw new Error("invalid payload"); return this.b.subarray(this.i, this.i += n); }
   s(n = this.u()): string { return new TextDecoder("utf-8", { fatal: true }).decode(this.take(n)); }
@@ -135,7 +135,7 @@ function writeScenes(w: Writer, v: unknown) {
 function readScenes(r: Reader) {
   const form = r.u();
   if (form === 1) return Array.from(r.s(), (ch) => ({ text: ch }));
-  if (form < 2 || form > 4) throw new Error("invalid payload");
+  if (form !== 2 && form !== 3 && !(r.v4 && form === 4)) throw new Error("invalid payload");
   const n = r.u(); if (n > 64) throw new Error("invalid payload");
   return Array.from({ length: n }, (_, i) => {
     const s: Cfg = form === 4 ? { id: "", text: r.t() } : { text: r.s() };
@@ -162,7 +162,7 @@ const titleField = path("title", undefined,
     else if (w.v4 && v && text.startsWith(v)) { w.u(2); w.u(v.length); }
     else { w.u(1); w.s(v); }
   },
-  (r, c) => { const m = r.u(); return m === 0 ? sceneText(c) : m === 2 ? sceneText(c).slice(0, r.u()) : r.s(); });
+  (r, c) => { const m = r.u(); return m === 0 ? sceneText(c) : r.v4 && m === 2 ? sceneText(c).slice(0, r.u()) : r.s(); });
 
 // Glyph snapshots: metadata here, cells in the trailing section. A char is
 // a reference (code-unit offset+length) into the joined scene text when it
@@ -338,7 +338,7 @@ export function packBinary(cfg: ShowConfig, p = CLASSIC): Uint8Array | null {
 
 /** Decode a v3 byte stream to an (unvalidated) config object. */
 export function unpackBinary(bytes: Uint8Array, p = CLASSIC): unknown {
-  const r = new Reader(bytes);
+  const r = new Reader(bytes, p.v4);
   const present = r.u(), removed = r.u(), n = 2 ** p.order.length;
   if (present >= n || removed >= n) throw new Error("invalid payload");
   const c: Cfg = clone(p.base);

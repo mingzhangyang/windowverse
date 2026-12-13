@@ -114,6 +114,38 @@ describe("share-link v4", () => {
     await expect(decodeShowConfig("b." + b64url(new Uint8Array([128, 128, 128, 128, 64, 0, 0])))).rejects.toThrow();
   });
 
+  it("keeps classic scene and title reader semantics for b. and d.", async () => {
+    const encodings = async (bytes: number[]) => {
+      const bin = new Uint8Array(bytes);
+      return ["b." + b64url(bin), "d." + b64url(await compress(bin))];
+    };
+    // Form 4 is a valid v4 paragraph, but was never a classic scene form.
+    for (const enc of await encodings([1, 0, 4, 1, 4, 72, 105, 0])) {
+      await expect(decodeShowConfig(enc)).rejects.toThrow();
+    }
+    // Classic treated every nonzero title mode as a UTF-8 literal. Mode 2
+    // must keep that meaning, rather than consuming a v4 prefix length.
+    for (const enc of await encodings([2, 0, 2, 2, 72, 105])) {
+      expect((await decodeShowConfig(enc)).title).toBe("Hi");
+    }
+    const prefixTitle = [2, 0, 2, 2];
+    for (const enc of await encodings(prefixTitle)) await expect(decodeShowConfig(enc)).rejects.toThrow();
+    expect((await decodeShowConfig(v4(new Uint8Array(prefixTitle)))).title).toBe("我想");
+  });
+
+  it("decodes the independent recipient release fixtures", async () => {
+    const links = JSON.parse(readFileSync(new URL("../fixtures/share-links-v4-recipient.json", import.meta.url), "utf8")) as
+      { encoded: string; title: string; text: string }[];
+    expect(links.map(({ encoded }) => encoded.slice(0, 2))).toEqual(["n.", "m."]);
+    for (const { encoded, title, text } of links) {
+      const route = parseShareRoute("#l=" + encoded);
+      expect(route).toEqual({ encoded, play: true, letter: true, legacy: false });
+      const shared = await decodeSharedShow(encoded);
+      expect(shared.letter?.recipient).toBe(title);
+      expect(shared.letter?.paragraphs.map((p) => p.text).join("\n")).toBe(text);
+    }
+  });
+
   it("rejects truncated or tampered v4 streams", async () => {
     const bin = packBinary(letterConfig(fullLetter()), V4)!;
     const enc = v4;
