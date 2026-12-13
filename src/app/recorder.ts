@@ -58,6 +58,19 @@ export function fileExtensionForMime(mimeType: string): string {
   return mimeType.split(";")[0]!.trim().toLowerCase() === "video/mp4" ? "mp4" : "webm";
 }
 
+/** Duration metadata is needed only when saving a WebM, not on first paint.
+ *  If a lazy chunk cannot load, keep the recording instead of losing it. */
+export async function finalizeRecordingBlob(
+  blob: Blob, mimeType: string, recordedMs: number,
+  loadDuration = () => import("./webmDuration"),
+): Promise<Blob> {
+  if (fileExtensionForMime(mimeType) !== "webm" || !(recordedMs > 0)) return blob;
+  const duration = await loadDuration().catch(() => null);
+  if (!duration) return blob;
+  const fixed = duration.setWebmDuration(new Uint8Array(await blob.arrayBuffer()), recordedMs);
+  return new Blob([fixed as Uint8Array<ArrayBuffer>], { type: blob.type || mimeType });
+}
+
 export class ShowRecorder {
   state: RecorderState = "idle";
   private recorder: MediaRecorderLike | null = null;
