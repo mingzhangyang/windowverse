@@ -122,28 +122,35 @@ test("newer device draft wins after history.replaceState fails", async ({page}) 
   await expect(message).toHaveValue("AB");
 });
 
-test("history-only edit is recovered until a newer device save succeeds", async ({page}) => {
-  await page.goto("/");
-  const message = page.locator("#letterText");
-  await message.fill("A");
-  await page.evaluate(key => {
-    const set = Storage.prototype.setItem;
-    Storage.prototype.setItem = function(k, value) {
-      if (k === key) throw new DOMException("test quota", "QuotaExceededError");
-      set.call(this, k, value);
-    };
-  }, COMPOSITION_KEY);
-  await message.fill("AB");
-  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).letter.paragraphs[0].text, COMPOSITION_KEY)).toBe("A");
-  await page.reload();
-  await expect(message).toHaveValue("AB");
-  await page.evaluate(() => {
-    history.replaceState = () => { throw new DOMException("test throttling", "SecurityError"); };
+for (const latest of ["ABC", "A"]) {
+  test(`history-only edit yields to newer device save (${latest})`, async ({page}) => {
+    await page.goto("/");
+    const message = page.locator("#letterText");
+    await message.fill("A");
+    const baseline = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).saveRevision, COMPOSITION_KEY);
+    expect(baseline).toBeTruthy();
+    await page.evaluate(key => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(k, value) {
+        if (k === key) throw new DOMException("test quota", "QuotaExceededError");
+        set.call(this, k, value);
+      };
+    }, COMPOSITION_KEY);
+    await message.fill("AB");
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).letter.paragraphs[0].text, COMPOSITION_KEY)).toBe("A");
+    await page.reload();
+    await expect(message).toHaveValue("AB");
+    await page.evaluate(() => {
+      history.replaceState = () => { throw new DOMException("test throttling", "SecurityError"); };
+    });
+    await message.fill(latest);
+    const revision = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).saveRevision, COMPOSITION_KEY);
+    expect(revision).not.toBe(baseline);
+    expect(await page.evaluate(() => JSON.parse(history.state.composition.raw).letter.paragraphs[0].text)).toBe("AB");
+    await page.reload();
+    await expect(message).toHaveValue(latest);
   });
-  await message.fill("ABC");
-  await page.reload();
-  await expect(message).toHaveValue("ABC");
-});
+}
 
 test("English controls and advanced options survive a share round trip", async ({page}) => {
   await page.goto("/");

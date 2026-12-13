@@ -61,13 +61,17 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
 
   let draft = compose(source);
   let saved: Composition | undefined;
-  let localRaw: string | null = null;
+  let localRevision: string | null = null;
   let protect = false;
   const unavailable = tr("草稿未写入设备，请在离开前寄出。","Draft not saved on this device. Share before leaving.");
   const entry = history.state?.composition;
   try {
-    localRaw = source ? null : localStorage.getItem(COMPOSITION_KEY);
-    if (localRaw !== null) saved = restoreComposition(localRaw);
+    const raw = source ? null : localStorage.getItem(COMPOSITION_KEY);
+    if (raw !== null) {
+      const stored = restoreComposition(raw) as Composition & { saveRevision?: unknown };
+      saved = stored;
+      if (typeof stored.saveRevision === "string") localRevision = stored.saveRevision;
+    }
   } catch {
     protect = true;
     el("saveIssue").textContent = tr("无法读取草稿，保留原件。本次修改仅留在当前页面。","Draft unavailable. Original preserved. Changes stay on this page.");
@@ -76,7 +80,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     try {
       // A successful device save takes precedence over stale home history.
       // A history-only edit can win if the device still has its old baseline.
-      draft = saved && entry.localBase !== localRaw ? saved : restoreComposition(entry.raw);
+      draft = saved && entry.localBaseRevision !== localRevision ? saved : restoreComposition(entry.raw);
       saved = undefined;
     } catch { el("saveIssue").textContent = unavailable; }
   }
@@ -84,21 +88,24 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   let folded = false;
   let timer: number | undefined;
   function persist() {
-    const raw = JSON.stringify(draft);
-    let localBase: string | null | undefined;
+    // Store a fresh write identity atomically with the draft, including when
+    // the author returns to identical content after a history-only edit.
+    const saveRevision = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const raw = JSON.stringify({ ...draft, saveRevision });
+    let localBaseRevision: string | null | undefined;
     if (!source && !protect) {
       try {
         localStorage.setItem(COMPOSITION_KEY, raw);
-        localRaw = raw;
+        localRevision = saveRevision;
       } catch {
-        localBase = localRaw;
+        localBaseRevision = localRevision;
         el("saveIssue").textContent = unavailable;
       }
     }
     // The shared URL stays intact and edits belong to this history entry.
     // Record the device baseline only if this edit could not be saved there.
-    try { history.replaceState({ composition: { hash: location.hash, raw, localBase } }, ""); }
-    catch { if (source || protect || localBase !== undefined) el("saveIssue").textContent = unavailable; }
+    try { history.replaceState({ composition: { hash: location.hash, raw, localBaseRevision } }, ""); }
+    catch { if (source || protect || localBaseRevision !== undefined) el("saveIssue").textContent = unavailable; }
   }
 
   function config() {
