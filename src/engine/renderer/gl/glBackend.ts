@@ -42,6 +42,7 @@ import { Facade, planFacades, reflectionSources } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
+import { pollTimerQueries } from "./timerQueries";
 import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
@@ -215,6 +216,10 @@ class GlContext {
 }
 
 let shared: GlContext | null = null;
+let disjointEpoch = 0;
+/** The benchmark compares this generation before and after each draw. */
+export function gpuTimingEpoch(): number { return disjointEpoch; }
+export function gpuContextLost(): boolean { return !!shared && (shared.lost || shared.gl.isContextLost()); }
 let starting: Promise<GlContext | null> | null = null;
 
 function makeContext(force: boolean): { canvas: AnyCanvas; gl: WebGL2RenderingContext } | null {
@@ -376,6 +381,7 @@ export class GlScene {
   private fence: WebGLSync | null = null;
   private fenceAt = 0;
   private queries: WebGLQuery[] = [];
+  private timerEpoch = disjointEpoch;
   private fxBehind = true;
   /** GPU milliseconds of a recent frame (timer query), when the GPU says */
   gpuMs: number | null = null;
@@ -1365,14 +1371,15 @@ export class GlScene {
     }
     const t = this.ctx.timer;
     if (!t) return;
-    const disjoint = gl.getParameter(t.GPU_DISJOINT_EXT);
-    while (this.queries.length) {
-      const q = this.queries[0]!;
-      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-      const ns = gl.getQueryParameter(q, gl.QUERY_RESULT) as number;
-      if (!disjoint) this.gpuMs = ns / 1e6;
-      gl.deleteQuery(q);
-      this.queries.shift();
+    // The context is shared: another scene may already have consumed the flag.
+    const stale = this.timerEpoch !== disjointEpoch;
+    const result = pollTimerQueries(gl, t, this.queries, this.gpuMs, stale);
+    this.gpuMs = result.ms;
+    if (result.disjoint) disjointEpoch++;
+    this.timerEpoch = disjointEpoch;
+    if (stale || result.disjoint) {
+      this.gpuBusy = false;
+      this.gpuBusyMs = 0;
     }
   }
 
