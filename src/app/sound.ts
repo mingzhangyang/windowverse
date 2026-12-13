@@ -1,17 +1,8 @@
-// U10: optional sound — a quiet night-city bed and one soft note per lit unit.
-//
-// Muted by default, on every page load; only a click on a Sound button
-// starts it (the AudioContext is created inside that gesture, as browsers
-// require). Everything is synthesized with Web Audio, so there are no files
-// to download. Sound follows the stage clock rather than owning one: a
-// small rAF loop, alive only while sound is on, reads the engine's position,
-// so pause, seek, replay, speed and loops need no extra wiring. The bed
-// fades out while the show is paused or the tab is hidden. Sound is a
-// presentation layer: it never reaches the codec, posters, frame export or
-// recordings (which stay silent).
-
-import type { ThemeId } from "../engine/config/showConfig";
-import { getTheme } from "../engine/themes/themes";
+import type { CityLightEngineImpl } from "../engine/engine";
+import type { ShowPerformance } from "../letter/director";
+import type { Track } from "./score";
+import type { Passage } from "./synthesis";
+export { noteFrequency, THEME_TONES } from "./score";
 
 /** The part of the engine the sound reads. */
 export interface SoundClock {
@@ -21,32 +12,6 @@ export interface SoundClock {
   readonly cycleIndex?: number;
   readonly schedule: { loop: boolean } | null;
   transportAt(t: number): { phase: string; segment: { index: number }; unit?: { kind: string } | undefined; presentationPhase?: string } | null;
-}
-
-/** Root pitch (Hz) of each theme's pentatonic scale and the bed's character. */
-export const THEME_TONES: Record<ThemeId, { root: number; minor: boolean; bed: number; noise: number }> = {
-  "midnight-gold": { root: 293.66, minor: false, bed: 0.05, noise: 0.012 }, // D
-  "neon-future": { root: 220.0, minor: true, bed: 0.05, noise: 0.018 }, // A minor
-  "moonlit-city": { root: 329.63, minor: false, bed: 0.045, noise: 0.01 }, // E
-  "winter-letter": { root: 392.0, minor: false, bed: 0.04, noise: 0.014 }, // G
-  "harbor-lights": { root: 261.63, minor: false, bed: 0.05, noise: 0.02 }, // C, more water
-  "minimal-noir": { root: 246.94, minor: true, bed: 0.035, noise: 0.008 }, // B minor
-  "painted-night": { root: 349.23, minor: false, bed: 0.045, noise: 0.016 }, // F, soft rain bed
-  "starry-night": { root: 311.13, minor: false, bed: 0.05, noise: 0.012 }, // E-flat, a wider night
-};
-
-const MAJOR = [0, 2, 4, 7, 9];
-const MINOR = [0, 3, 5, 7, 10];
-/** A gentle, repeating contour over the scale (degree indices, 0..9). */
-const CONTOUR = [0, 2, 4, 3, 5, 4, 7, 6, 2, 4, 3, 1];
-
-/** Frequency (Hz) of the note for unit `index` in `themeId`. Deterministic. */
-export function noteFrequency(index: number, themeId: string | undefined, firework = false): number {
-  const tone = THEME_TONES[getTheme(themeId).id];
-  const scale = tone.minor ? MINOR : MAJOR;
-  const step = CONTOUR[((index % CONTOUR.length) + CONTOUR.length) % CONTOUR.length]!;
-  const semis = scale[step % 5]! + 12 * Math.floor(step / 5) - (firework ? 12 : 0);
-  return tone.root * Math.pow(2, semis / 12);
 }
 
 /** Which unit is lit right now, as a key that changes on every new unit,
@@ -68,220 +33,181 @@ export function cueFor(lastKey: string | null, key: string | null, playing: bool
   return playing && key !== null && key !== lastKey;
 }
 
-type Ctx = AudioContext;
+export type Engine = Pick<CityLightEngineImpl, "config" | "schedule" | "units" | "momentAt" | "elapsedMs" |
+  "playbackSpeed" | "looping" | "isPlaying" | "transportAt">;
+
+export class Mix {
+  captureLeadMs = 0;
+  readonly limiter: DynamicsCompressorNode;
+  readonly tracks: Record<Track, GainNode>;
+
+  constructor(readonly ctx: AudioContext, levels: Record<Track, number>, monitor: boolean) {
+    const bus = ctx.createGain();
+    const track = (level: number) => {
+      const gain = ctx.createGain();
+      gain.gain.value = level;
+      gain.connect(bus);
+      return gain;
+    };
+    this.tracks = { ambient: track(levels.ambient), city: track(levels.city),
+      lights: track(levels.lights), music: track(levels.music) };
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.threshold.value = -6;
+    this.limiter.knee.value = 0;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.003;
+    this.limiter.release.value = 0.12;
+    bus.connect(this.limiter);
+    if (monitor) this.limiter.connect(ctx.destination);
+  }
+}
 
 export class LetterSound {
-  private ctx: Ctx | null = null;
-  private master: GainNode | null = null;
-  private bed: GainNode | null = null;
-  private bedNodes: AudioScheduledSourceNode[] = [];
-  private echo: DelayNode | null = null;
-  private raf: number | null = null;
-  private lastKey: string | null = null;
-  private themeId: ThemeId = "midnight-gold";
-  private bedTheme: ThemeId | null = null;
+  private mix?: Mix;
+  private passage?: Passage;
+  private synth?: typeof import("./synthesis");
+  private tap?: MediaStreamAudioDestinationNode;
+  private show?: ShowPerformance;
+  private levels = { ambient: 1, city: 1, lights: 1, music: 1 };
   private on = false;
-  private bedPlaying: boolean | null = null;
-  private boundVisibility = (): void => this.visibility();
 
-  constructor(private clock: () => SoundClock | null, private onChange?: (on: boolean) => void) {}
+  constructor(private clock: () => Engine | null, private onChange?: (on: boolean) => void) {}
 
-  /** Web Audio exists in this browser. */
   static get supported(): boolean {
-    const w = globalThis as { AudioContext?: unknown; webkitAudioContext?: unknown };
-    return typeof (w.AudioContext ?? w.webkitAudioContext) === "function";
+    return typeof audioConstructor() === "function";
   }
 
-  get enabled(): boolean {
-    return this.on;
+  setShow(show?: ShowPerformance) {
+    if (this.show === show) return;
+    this.show = show;
+    this.sync(true);
   }
 
-  setTheme(themeId: string | undefined): void {
-    this.themeId = getTheme(themeId).id;
-    if (this.on && this.bedTheme !== this.themeId) this.startBed();
+  setGain(track: Track, value: number) {
+    if (!Number.isFinite(value)) return;
+    this.levels[track] = Math.min(1, Math.max(0, value));
+    const mix = this.mix;
+    if (mix) mix.tracks[track].gain.setTargetAtTime(this.levels[track], mix.ctx.currentTime, 0.012);
   }
 
-  /** Call from a click handler: creating/resuming audio needs the gesture. */
-  toggle(): boolean {
-    if (this.on) this.disable();
-    else this.enable();
-    return this.on;
-  }
-
-  enable(): void {
-    if (this.on || !LetterSound.supported) return;
-    if (!this.ctx) {
-      const w = globalThis as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
-      const Ctor = (w.AudioContext ?? w.webkitAudioContext)!;
-      this.ctx = new Ctor();
-      this.master = this.ctx.createGain();
-      this.master.gain.value = 0;
-      this.master.connect(this.ctx.destination);
-      // A soft echo gives the notes a night-air tail.
-      this.echo = this.ctx.createDelay(1);
-      this.echo.delayTime.value = 0.32;
-      const feedback = this.ctx.createGain();
-      feedback.gain.value = 0.28;
-      const wet = this.ctx.createGain();
-      wet.gain.value = 0.35;
-      this.echo.connect(feedback).connect(this.echo);
-      this.echo.connect(wet).connect(this.master);
-    }
-    void this.ctx.resume().catch(() => {});
-    this.on = true;
-    const now = this.ctx.currentTime;
-    this.master!.gain.cancelScheduledValues(now);
-    this.master!.gain.setTargetAtTime(0.9, now, 0.25);
-    this.startBed();
-    const c = this.clock();
-    this.lastKey = c ? litKey(c) : null;
-    document.addEventListener("visibilitychange", this.boundVisibility);
-    this.loop();
-    this.onChange?.(true);
-  }
-
-  disable(): void {
-    if (!this.on) return;
-    this.on = false;
-    if (this.raf !== null) cancelAnimationFrame(this.raf);
-    this.raf = null;
-    document.removeEventListener("visibilitychange", this.boundVisibility);
-    const ctx = this.ctx;
-    if (ctx && this.master) {
-      this.master.gain.cancelScheduledValues(ctx.currentTime);
-      this.master.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
-      const nodes = this.bedNodes;
-      this.bedNodes = [];
-      this.bedTheme = null;
-      setTimeout(() => {
-        for (const n of nodes) { try { n.stop(); } catch { /* already stopped */ } }
-        if (!this.on) void ctx.suspend().catch(() => {});
-      }, 700);
-    }
-    this.onChange?.(false);
-  }
-
-  destroy(): void {
-    this.disable();
-    const ctx = this.ctx;
-    this.ctx = null;
-    if (ctx) setTimeout(() => void ctx.close().catch(() => {}), 800);
-  }
-
-  private visibility(): void {
-    if (!this.ctx) return;
-    if (document.hidden) void this.ctx.suspend().catch(() => {});
-    else if (this.on) void this.ctx.resume().catch(() => {});
-  }
-
-  private loop = (): void => {
-    this.raf = null;
-    if (!this.on) return;
-    const c = this.clock();
-    if (c && this.ctx && this.bed) {
-      const playing = c.isPlaying;
-      // Let the city fall quiet before the first lit note; no audio is required.
-      const phase = c.transportAt(c.elapsedMs)?.presentationPhase;
-      const bedPlaying = playing && phase !== "hush" && phase !== "silence" && phase !== "done";
-      if (bedPlaying !== this.bedPlaying) {
-        this.bedPlaying = bedPlaying;
-        this.bed.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.bed.gain.setTargetAtTime(bedPlaying ? THEME_TONES[this.themeId].bed : 0, this.ctx.currentTime, bedPlaying ? 0.8 : 0.12);
+  // Player calls this on frames and immediately on transport changes.
+  sync = (reset = false, fromMs?: number): void => {
+    const mix = this.mix;
+    if (!mix || !this.synth) return;
+    try {
+      const engine = this.clock();
+      if (reset || !engine?.isPlaying || mix.ctx.state !== "running") {
+        this.passage?.stop();
+        this.passage = undefined;
       }
-      const key = litKey(c);
-      if (cueFor(this.lastKey, key, playing)) {
-        const at = c.transportAt(c.elapsedMs);
-        this.note(at!.segment.index, at!.unit?.kind === "firework");
-      }
-      this.lastKey = key;
+      if (!engine?.isPlaying || !engine.schedule?.totalMs || !engine.config || mix.ctx.state !== "running") return;
+      this.passage ??= new this.synth.Passage(mix, engine, fromMs ?? engine.elapsedMs, this.show);
+      this.passage.update(engine, this.show);
+    } catch {
+      this.disable();
     }
-    this.raf = requestAnimationFrame(this.loop);
   };
 
-  private startBed(): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master) return;
-    const old = this.bedNodes;
-    const oldBed = this.bed;
-    if (oldBed) {
-      oldBed.gain.setTargetAtTime(0, ctx.currentTime, 0.4);
-      setTimeout(() => { for (const n of old) { try { n.stop(); } catch { /* stopped */ } } oldBed.disconnect(); }, 2000);
-    }
-    const tone = THEME_TONES[this.themeId];
-    const bed = ctx.createGain();
-    bed.gain.value = 0;
-    const lowpass = ctx.createBiquadFilter();
-    lowpass.type = "lowpass";
-    lowpass.frequency.value = 520;
-    lowpass.Q.value = 0.4;
-    bed.connect(lowpass).connect(this.master);
-    const nodes: AudioScheduledSourceNode[] = [];
-    // A low open fifth, slightly detuned, with a slow swell.
-    const third = tone.minor ? 3 : 4;
-    for (const [semis, detune, level] of [[-24, -4, 0.5], [-17, 3, 0.32], [-12 + third, 5, 0.12]] as const) {
-      const osc = ctx.createOscillator();
-      osc.type = "triangle";
-      osc.frequency.value = tone.root * Math.pow(2, semis / 12);
-      osc.detune.value = detune;
-      const g = ctx.createGain();
-      g.gain.value = level;
-      const lfo = ctx.createOscillator();
-      lfo.frequency.value = 0.05 + nodes.length * 0.021;
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.value = level * 0.35;
-      lfo.connect(lfoGain).connect(g.gain);
-      osc.connect(g).connect(bed);
-      osc.start();
-      lfo.start();
-      nodes.push(osc, lfo);
-    }
-    // Distant city / water: brown noise, heavily filtered.
-    const seconds = 4;
-    const buf = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    let last = 0;
-    let seed = 0x2f6b1d;
-    for (let i = 0; i < data.length; i++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      last = (last + 0.02 * (seed / 0x80000000 - 1)) / 1.02;
-      data[i] = last * 3.5;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buf;
-    noise.loop = true;
-    const ng = ctx.createGain();
-    ng.gain.value = tone.noise / 0.05;
-    noise.connect(ng).connect(bed);
-    noise.start();
-    nodes.push(noise);
-    this.bed = bed;
-    this.bedPlaying = null;
-    this.bedNodes = nodes;
-    this.bedTheme = this.themeId;
+  toggle() {
+    if (this.on) this.disable();
+    else this.enable();
   }
 
-  /** One soft bell-like note: a sine with a quiet octave, a quick bloom and a long fall. */
-  private note(index: number, firework: boolean): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master || !this.echo) return;
-    const f = noteFrequency(index, this.themeId, firework);
-    const t0 = ctx.currentTime + 0.01;
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0, t0);
-    env.gain.linearRampToValueAtTime(firework ? 0.16 : 0.12, t0 + 0.04);
-    env.gain.exponentialRampToValueAtTime(0.0008, t0 + (firework ? 3.2 : 2.4));
-    env.connect(this.master);
-    env.connect(this.echo);
-    const partials: [number, number][] = firework ? [[1, 1], [2, 0.3], [3.01, 0.12], [4.2, 0.06]] : [[1, 1], [2, 0.22], [3, 0.06]];
-    for (const [mult, level] of partials) {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.value = f * mult;
-      const g = ctx.createGain();
-      g.gain.value = level;
-      osc.connect(g).connect(env);
-      osc.start(t0);
-      osc.stop(t0 + 3.4);
+  private open(monitor: boolean) {
+    if (this.mix) return this.mix;
+    const Ctor = audioConstructor()!;
+    const ctx = new Ctor();
+    try {
+      this.mix = new Mix(ctx, this.levels, monitor);
+      ctx.onstatechange = () => this.sync();
+      document.addEventListener("visibilitychange", this.visibility);
+      return this.mix;
+    } catch (error) {
+      void ctx.close().catch(() => {});
+      throw error;
     }
   }
+
+  private visibility = () => {
+    const ctx = this.mix?.ctx;
+    if (!ctx) return;
+    if (document.hidden) void ctx.suspend().catch(() => {});
+    else void ctx.resume().catch(() => { if (ctx === this.mix?.ctx) this.disable(); });
+  };
+
+  // Resume within the click, before waiting for the optional synthesis code.
+  private async activate(mix: Mix) {
+    const [, synth] = await Promise.all([mix.ctx.resume(), import("./synthesis")]);
+    if (this.mix === mix) {
+      this.synth = synth;
+      this.sync();
+    }
+  }
+
+  async enable() {
+    if (this.on || this.tap) return;
+    try {
+      const mix = this.open(true);
+      this.on = true;
+      this.onChange?.(true);
+      try { await this.activate(mix); }
+      catch { if (this.mix === mix) this.disable(); }
+    } catch { this.disable(); }
+  }
+
+  /** Capture the limited bus. A silent preview stays silent on speakers. */
+  async capture(mime: string): Promise<MediaStreamTrack | undefined> {
+    let tap: MediaStreamAudioDestinationNode | undefined;
+    try {
+      const mix = this.open(this.on);
+      tap = this.tap = mix.ctx.createMediaStreamDestination();
+      mix.limiter.connect(tap);
+      const ready = await Promise.race([
+        this.activate(mix).then(() => true),
+        new Promise<false>(resolve => setTimeout(() => resolve(false), 1500)),
+      ]);
+      if (tap !== this.tap) return;
+      const track = tap.stream.getAudioTracks()[0];
+      if (ready && mix.ctx.state === "running" && track?.readyState === "live") {
+        // Chromium WebM attacks lagged video by 33–42 ms (scripts/u25-sync.mjs).
+        // Advance by a conservative 20 ms only while capturing Opus.
+        mix.captureLeadMs = mime.includes("opus") ? 20 : 0;
+        return track;
+      }
+    } catch { /* caller falls back to canvas only */ }
+    // A rejected resume may arrive after cancellation and a new capture.
+    if (tap === this.tap) this.releaseCapture();
+  }
+
+  releaseCapture() {
+    if (this.mix) this.mix.captureLeadMs = 0;
+    if (this.tap) {
+      try { this.mix?.limiter.disconnect(this.tap); } catch { /* connection failed */ }
+      for (const track of this.tap.stream.getTracks()) track.stop();
+      this.tap = undefined;
+    }
+    if (!this.on && this.mix) this.disable();
+  }
+
+  disable() {
+    const mix = this.mix;
+    this.on = false;
+    this.onChange?.(false);
+    if (!mix) return;
+    document.removeEventListener("visibilitychange", this.visibility);
+    mix.ctx.onstatechange = null;
+    this.passage?.stop();
+    this.passage = undefined;
+    for (const track of this.tap?.stream.getTracks() ?? []) track.stop();
+    this.mix = undefined;
+    this.tap = undefined;
+    setTimeout(() => void mix.ctx.close().catch(() => {}), 25);
+  }
+
+  destroy() { this.disable(); }
+}
+
+function audioConstructor() {
+  const w = globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+  return w.AudioContext ?? w.webkitAudioContext;
 }

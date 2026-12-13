@@ -1,8 +1,9 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
 import { THEMES } from "../engine/themes/themes";
+import type { ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
 import { ASPECT_PRESETS, scaleSpacing, starterShowConfig } from "./editorState";
-import { addParagraph, compose, COMPOSITION_KEY, directedConfig, moveParagraph, panes, restoreComposition, type Composition } from "./composition";
+import { addParagraph, compose, COMPOSITION_KEY, directedPerformance, moveParagraph, panes, restoreComposition, type Composition } from "./composition";
 import { getLang, localName, setLang, t } from "./i18n";
 import covers from "virtual:skyletter-theme-covers";
 import { composerTemplate } from "./composerTemplate";
@@ -11,7 +12,7 @@ import "./composer.css";
 interface Options {
   source?: Letter;
   classicDraft: boolean;
-  preview(config: ShowConfig, blank: boolean): void;
+  preview(config: ShowConfig, blank: boolean, show?: ShowPerformance): void;
   share(): void;
 }
 
@@ -108,7 +109,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     catch { if (source || protect || localBaseRevision !== undefined) el("saveIssue").textContent = unavailable; }
   }
 
-  function config() {
+  function performanceForDraft() {
     const invalid = root.querySelector<HTMLInputElement>("input:invalid");
     if (invalid) {
       el("letterIssue").textContent = invalid.validationMessage;
@@ -117,7 +118,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     const { paragraphs } = draft.letter;
     const empty = paragraphs.findIndex(p => !p.text.trim());
     const message = paragraphs.map(p => p.text).join("");
-    const next = directedConfig(draft.letter);
+    const next = directedPerformance(draft.letter);
     el("letterIssue").textContent = next ? "" :
       empty !== -1 ? tr(`请填写第 ${empty+1} 段。`,`Complete paragraph ${empty+1}.`) :
       message.length > LIMITS.textLength ? t("textTooLong", { max: LIMITS.textLength, count: message.length }) :
@@ -134,10 +135,10 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
       preview(starterShowConfig(), true);
       return;
     }
-    const next = config();
+    const next = performanceForDraft();
     if (next) {
       hasStage = true;
-      preview(next, false);
+      preview(next.config, false, next);
     } else if (!hasStage) preview(starterShowConfig(), true);
   }
 
@@ -233,7 +234,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   el("replayLetter").onclick = play;
   el("sendLetter").onclick = () => { clearTimeout(timer); share(); };
   el("lightCity").onclick = () => {
-    if (!config()) return;
+    if (!performanceForDraft()) return;
     text.blur();
     draft.expanded = true;
     navigate();
@@ -357,7 +358,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
       : { right: 0, bottom: desk.offsetHeight + 16 };
   }
   return {
-    play, config, insets,
+    play, performanceForDraft, insets,
     get blank() { return !text.value.trim(); },
     get letter() { return draft.letter; },
   };

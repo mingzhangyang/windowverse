@@ -80,7 +80,8 @@ export function composerTemplate(en: boolean, tr: (zh: string, english: string) 
       <div class="line tools" id="editTools">
         <button id="undoLetter">${tr("撤销","Undo")}</button>
         <button id="redoLetter">${tr("恢复","Redo")}</button>
-        <button id="replayLetter" class="end">${tr("重播","Replay")}</button>
+        <button id="composeSound" class="end" aria-pressed="false">${tr("声音","Sound")}</button>
+        <button id="replayLetter">${tr("重播","Replay")}</button>
         <button id="foldDesk">${tr("收起","Hide")}</button>
       </div>
       <button id="unfoldDesk">${tr("继续编辑","Edit letter")}</button>

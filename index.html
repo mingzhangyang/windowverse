@@ -141,6 +141,10 @@ body.play-mode #btnExitImmersive{display:none}
 .segRow .seg{padding:9px 2px}
 .segRow .seg.active{border-color:var(--accent);color:var(--accent)}
 #shareLinkText{margin-bottom:8px}
+#mixControls{font-size:14px;margin:12px 0}
+#mixControls summary{cursor:pointer;min-height:44px;padding:8px 0}
+#mixControls label{display:flex;align-items:center;gap:12px;min-height:44px}
+#mixControls input{flex:1;min-width:0}
 .shareNote{color:var(--accent);font-size:12.5px;line-height:1.6;margin:6px 0}
 #shareStatus{color:var(--accent);font-size:13px;min-height:18px;margin-top:8px}
 .qrCaption{color:var(--muted);font-size:12.5px;margin:8px 0 10px}
@@ -920,6 +924,14 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
         </select>
         <button id="shareFrame">导出当前帧</button>
       </div>
+      <details id="mixControls">
+        <summary>预览与录像音量</summary>
+        <label>环境<input id="mix-ambient" type="range" value="100"></label>
+        <label>城市事件<input id="mix-city" type="range" value="100"></label>
+        <label>灯光音符<input id="mix-lights" type="range" value="100"></label>
+        <label>配乐<input id="mix-music" type="range" value="100"></label>
+      </details>
+      <label class="checkRow" id="recordAudioLabel"><input id="recordAudio" type="checkbox">录入演出声音</label>
       <div class="tRow">
         <button id="shareRecord" style="flex:1">录制演出</button>
         <button id="recordCancel" hidden>取消录制</button>

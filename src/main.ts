@@ -34,7 +34,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
-import { ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate } from "./app/recorder";
+import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate } from "./app/recorder";
 import { setWebmDuration } from "./app/webmDuration";
 import {
   type PlaybackMode,
@@ -52,6 +52,7 @@ import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDr
 import "./app/envelope.css"; // also used by the empty reply editor
 import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
+import type { ShowPerformance } from "./letter/director";
 import { LetterSound } from "./app/sound";
 import { CanvasGlyphSource } from "./engine/glyph/glyph";
 import { posterHeadline } from "./sharing/posterHeadline";
@@ -368,7 +369,6 @@ function syncDomFromState(): void {
   select("quality").value = state.quality;
   const theme = getTheme(state.theme);
   applyChromeTheme(theme.id);
-  sound?.setTheme(theme.id);
   input("textColor").value = state.textColor ?? theme.textColor;
   $("textColorNow").textContent = state.textColor
     ? t("colorCustom", { color: state.textColor })
@@ -461,6 +461,7 @@ async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): 
 
 // Restore an applied show independently of the current editor input.
 async function loadAppliedConfig(next: ShowConfig, intent?: "play" | "replay", persist = true): Promise<void> {
+  if (!composer) sound?.setShow(unchangedSource()?.performance ?? undefined);
   // Speed is a live clock setting, not a structural scene change. Compare
   // with the requested speed so a speed-only reset does not rebuild the city.
   // The signature is metadata and must not restart a running preview.
@@ -547,7 +548,7 @@ function isMirrorOf(st: unknown, hash: string): st is MirrorMark {
 
 // The classic editor can play directed pages. Keep the author document
 // until an actual edit, then use the edited ShowConfig as for a U22 copy.
-let original: { hash: string; state: EditorState; letter: Letter | null } | undefined;
+let original: { hash: string; state: EditorState; letter: Letter | null; performance?: ShowPerformance | null } | undefined;
 function unchangedSource() {
   if (!original || location.hash !== original.hash) return;
   const initial = original.state;
@@ -779,7 +780,8 @@ function classicShareConfig() {
 async function openShareSheet(): Promise<void> {
   if (!$("shareSheet").hidden) return;
   const sourceLetter = composer?.letter ?? unchangedSource()?.letter;
-  const config = composer ? composer.config() : classicShareConfig();
+  const show = composer?.performanceForDraft();
+  const config = composer ? show?.config : classicShareConfig();
   if (!config) return;
   const revision = ++shareRevision;
   clearShareData();
@@ -794,7 +796,7 @@ async function openShareSheet(): Promise<void> {
   window.clearTimeout(applyTimer);
   try {
     if (!loaded || JSON.stringify(config) !== JSON.stringify(cfg)) {
-      if (composer) await previewComposition(config, false);
+      if (composer) await previewComposition(config, false, show ?? undefined);
       else await applyConfig();
     }
     if (!isCurrentShare(revision)) return;
@@ -827,6 +829,7 @@ async function openShareSheet(): Promise<void> {
   // MediaRecorder/captureStream (older Safari) — note instead of a
   // dead button; image/poster export remains available there.
   $("recordNote").hidden = recordSupported;
+  input("recordAudio").checked = false;
   // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {
@@ -1002,6 +1005,7 @@ let recordTimer: number | undefined;
 function setRecordUi(): void {
   const active = recorder !== null; // includes replay preparation and finalization
   ($("shareRecord") as HTMLButtonElement).disabled = !recordSupported || active || !shareLinks;
+  input("recordAudio").disabled = !recordSupported || active;
   $("recordCancel").hidden = !active;
   if (!active) $("recordProgress").textContent = "";
 }
@@ -1016,6 +1020,7 @@ function isCurrentRecording(session: ShowRecorder, revision: number): boolean {
 }
 
 function restoreRecordingPlayback(): void {
+  sound?.releaseCapture();
   if (!player.engine.singlePass) return;
   player.pause();
   player.engine.singlePass = false;
@@ -1032,20 +1037,25 @@ function finishRecordingUi(session: ShowRecorder, revision: number, msg: string)
   $("shareStatus").textContent = msg;
 }
 
-async function startRecording(): Promise<void> {
+async function startRecording(fallback = false): Promise<void> {
   if (!recordSupported || !shareLinks || recorder || !isCurrentShare(shareRevision)) return;
   const revision = shareRevision;
   const shareConfig = shareLinks.config;
   const text = state.text;
   let startedAt = 0;
   let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
+  const requested = !fallback && input("recordAudio").checked;
+  const audioMime = requested ? pickMimeType(m => MediaRecorder.isTypeSupported(m), true) : undefined;
+  let audio: MediaStreamTrack | undefined;
   const session = new ShowRecorder({
-    getStream: () => (canvas as any).captureStream(RECORD_FPS),
-    createRecorder: (stream, mimeType) =>
-      new (globalThis as any).MediaRecorder(stream, {
-        ...(mimeType ? { mimeType } : {}),
+    getStream: () => canvas.captureStream(RECORD_FPS),
+    createRecorder: (stream, mimeType) => {
+      if (audio) (stream as MediaStream).addTrack(audio);
+      return new (globalThis as any).MediaRecorder(stream, {
+        mimeType: audio ? audioMime : mimeType,
         videoBitsPerSecond: recordingBitrate(canvas.width, canvas.height),
-      }),
+      });
+    },
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
     onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;
@@ -1060,21 +1070,27 @@ async function startRecording(): Promise<void> {
         }
         if (!isCurrentRecording(session, revision)) return;
         downloadBlob(file, name);
-        finishRecordingUi(session, revision, t("recordSaved"));
+        finishRecordingUi(session, revision, t(fallback ? "recordSilentSaved" : "recordSaved"));
       } catch {
         finishRecordingUi(session, revision, t("recordSaveFailed"));
       }
     })(),
-    onError: () => finishRecordingUi(session, revision, t("recordFailed")),
+    onError: () => {
+      if (!isCurrentRecording(session, revision)) return;
+      finishRecordingUi(session, revision, t("recordFailed"));
+      // A codec probe can succeed even when the encoder rejects this stream.
+      if (audio) void startRecording(true);
+    },
   });
   recorder = session;
   setRecordUi();
   $("recordProgress").textContent = t("recordPreparing");
-  // Record exactly one full presentation even if the authored show loops.
-  player.engine.singlePass = true;
-  await applyConfig("replay");
-  if (!isCurrentRecording(session, revision)) return;
+  // The sheet has already flushed and loaded the exact directed preview.
   player.pause();
+  player.engine.singlePass = true;
+  if (audioMime) audio = await sound?.capture(audioMime);
+  if (!isCurrentRecording(session, revision)) return;
+  fallback ||= requested && !audio;
   if (loaded) player.engine.seek(0);
   if (!loaded || !session.start()) {
     finishRecordingUi(session, revision, t("recordStartFailed"));
@@ -1083,7 +1099,7 @@ async function startRecording(): Promise<void> {
   startedAt = performance.now();
   if (!isCurrentRecording(session, revision)) return;
   player.play();
-  $("shareStatus").textContent = "";
+  $("shareStatus").textContent = fallback ? t("recordSilent") : "";
   const duration = player.engine.durationMs;
   recordTimer = window.setInterval(() => {
     if (!isCurrentRecording(session, revision)) return;
@@ -1195,15 +1211,6 @@ function wireControls(): void {
   $("btnReplay").addEventListener("click", () => void applyConfig("replay"));
   $("btnFullscreen").addEventListener("click", toggleFullscreen);
   $("btnImmersive").addEventListener("click", toggleImmersive);
-  const soundBtn = $("btnSound");
-  if (LetterSound.supported) {
-    sound = new LetterSound(() => (player.engine.city ? player.engine : null),
-      (on) => soundBtn.setAttribute("aria-pressed", String(on)));
-    sound.setTheme(state.theme);
-    soundBtn.addEventListener("click", () => sound!.toggle());
-  } else {
-    soundBtn.hidden = true;
-  }
   $("btnExitImmersive").addEventListener("click", toggleImmersive);
   canvas.addEventListener("dblclick", toggleFullscreen);
   $("stageError").addEventListener("click", hideStageError);
@@ -1496,7 +1503,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
   const quality = state.quality;
   const next = decoded.config;
   state = { ...stateFromConfig(next), quality };
-  if (decoded.letter) original = { hash: destination, state: { ...state }, letter: decoded.letter };
+  if (decoded.letter) original = { hash: destination, state: { ...state }, letter: decoded.letter, performance: decoded.performance };
   // Back/Forward onto a fragment this tab mirrored itself restores that
   // entry's provenance, exactly as a reload does (init); anything else is
   // an opened link.
@@ -1529,12 +1536,13 @@ function relocalizeEditor(): void {
   buildAspectSeg();
 }
 
-async function previewComposition(next: ShowConfig, blank: boolean): Promise<void> {
+async function previewComposition(next: ShowConfig, blank: boolean, show?: ShowPerformance): Promise<void> {
   state = stateFromConfig(next);
   applyChromeTheme(state.theme);
   applyLayout();
   showStatus("");
   player.pause();
+  sound?.setShow(show);
   await loadAppliedConfig(next, undefined, false);
   if (!loaded || cfg !== next) return;
   if (blank) {
@@ -1656,7 +1664,8 @@ async function init(): Promise<void> {
 
   if (!composer && (decoded === "unsupported" || decoded?.letter)) {
     if (decoded === "unsupported") showFromLink = true;
-    original = { hash: location.hash, state: { ...state }, letter: decoded === "unsupported" ? null : decoded.letter };
+    original = { hash: location.hash, state: { ...state }, letter: decoded === "unsupported" ? null : decoded.letter,
+      performance: decoded === "unsupported" ? null : decoded.performance };
   }
   if (!composer) {
     const [{ wireEditorChrome }, { wireMotionPreview }] = await Promise.all([
@@ -1685,6 +1694,19 @@ async function init(): Promise<void> {
       player.engine.quality.startLevel = hint;
       player.engine.quality.level = hint;
     }
+  }
+  const soundBtn = $(composer ? "composeSound" : "btnSound");
+  if (LetterSound.supported) {
+    sound = new LetterSound(() => player.engine,
+      (on) => soundBtn.setAttribute("aria-pressed", String(on)));
+    player.onClock = sound.sync;
+    soundBtn.addEventListener("click", () => sound!.toggle());
+    for (const track of ["ambient", "city", "lights", "music"] as const) {
+      const slider = input("mix-" + track);
+      slider.oninput = () => sound!.setGain(track, slider.valueAsNumber / 100);
+    }
+  } else {
+    soundBtn.hidden = $("mixControls").hidden = $("recordAudioLabel").hidden = true;
   }
   window.addEventListener("hashchange", (e) => void onEditorHashChange(e));
   if (composer) {

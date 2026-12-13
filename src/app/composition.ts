@@ -50,6 +50,10 @@ export function addParagraph(draft: Composition): void {
 }
 
 export function directedConfig(letter: Letter): ShowConfig | null {
-  try { return directLetter(letter).config; }
+  return directedPerformance(letter)?.config ?? null;
+}
+
+export function directedPerformance(letter: Letter) {
+  try { return directLetter(letter); }
   catch { return null; }
 }

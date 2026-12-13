@@ -37,6 +37,8 @@ export class Player {
   private frameCount = 0;
   /** Short recipient cues need more frequent updates than the editor. */
   statusEveryFrames = 30;
+  /** Update audio before drawing. Invalidate queued starts on discontinuities. */
+  onClock?: (reset: boolean, fromMs?: number) => void;
   private onStatus: ((s: PlayerStatus) => void) | undefined;
   private boundResize = (): void => this.fit();
   private boundVisibility = (): void => this.handleVisibility();
@@ -88,10 +90,13 @@ export class Player {
 
   private startIfReady(): void {
     if (this.destroyed || this.loading || !this.wantsPlayback || document.hidden || !this.engine.city || this.raf !== null) return;
+    const from = this.engine.elapsedMs;
     this.engine.play();
+    this.onClock?.(true, Math.min(from, this.engine.elapsedMs));
     const loop = (): void => {
       this.raf = null;
       if (!this.engine.isPlaying) return;
+      this.onClock?.(false);
       const t0 = performance.now();
       const elapsed = this.engine.elapsedMs;
       this.engine.renderAt(elapsed);
@@ -111,6 +116,7 @@ export class Player {
 
   private stopLoop(): void {
     this.engine.pause();
+    this.onClock?.(true);
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     this.raf = null;
   }
@@ -128,7 +134,10 @@ export class Player {
 
   replay(): void {
     this.wantsPlayback = true;
-    if (!this.loading && this.engine.city) this.engine.seek(0);
+    if (!this.loading && this.engine.city) {
+      this.engine.seek(0);
+      if (this.engine.isPlaying) this.onClock?.(true, 0);
+    }
     this.startIfReady();
     this.emitStatus();
   }
@@ -137,6 +146,7 @@ export class Player {
   seek(timeMs: number): void {
     if (this.loading || !this.engine.city) return;
     this.engine.seekInCycle(timeMs);
+    this.onClock?.(true);
     this.emitStatus();
   }
 
@@ -146,6 +156,7 @@ export class Player {
 
   setSpeed(speed: number): void {
     this.engine.setSpeed(speed);
+    this.onClock?.(true);
   }
 
   /** Pin rendering quality (null = adaptive). Applies to the next frame and
