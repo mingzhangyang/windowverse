@@ -21,7 +21,7 @@ const integer=(v:unknown,min:number,max:number):v is number=>typeof v==="number"
 const unit=(v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1;
 const label=(v:unknown)=>typeof v==="string"&&v.trim().length>0&&v.length<=80;
 const duration=(v:unknown):v is number=>integer(v,1,LIMITS.phaseMs);
-export function validateShowConfig(v:unknown):{ok:true;config:ShowConfig}|{ok:false;errors:string[]}{
+export function validateShowConfigStructure(v:unknown):{ok:true;config:ShowConfig}|{ok:false;errors:string[]}{
  if(!object(v))return{ok:false,errors:["config must be object"]};
  const c=v; const e:string[]=[];
  if(c.schemaVersion!==SCHEMA_VERSION)e.push("unsupported schemaVersion");
@@ -43,12 +43,15 @@ export function validateShowConfig(v:unknown):{ok:true;config:ShowConfig}|{ok:fa
  if(typeof c.seed!=="number"||!Number.isFinite(c.seed))e.push("seed must be finite number");
  if(c.textColor!==undefined&&!(typeof c.textColor==="string"&&/^#[0-9a-fA-F]{6}$/.test(c.textColor)))e.push("invalid text color");
  if(c.glyphSnapshots!==undefined){ const gs=c.glyphSnapshots; if(!Array.isArray(gs)||gs.length>64)e.push("invalid glyph snapshots"); else{let cells=0; for(const s of gs){ if(!object(s)||typeof s.char!=="string"||s.char.length===0||s.char.length>8||![8,16,24,32,48].includes(s.size as number)||!label(s.fontId)||!label(s.glyphVersion)||!integer(s.width,1,48)||!integer(s.height,1,48)||!Array.isArray(s.data)||s.data.length!==s.width*(s.height as number)||!s.data.every((v:unknown)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1)){e.push("invalid glyph snapshot entry");break;} cells+=s.data.length; } if(cells>32768)e.push("glyph snapshots too large"); } }
- if(!e.length){
-  const total=effectiveTimelineMs(c as unknown as ShowConfig);
-  if(total<=0)e.push("text produces no playback segments");
-  else if(total>LIMITS.timelineMs)e.push("timeline must be at most 10 minutes");
- }
  return e.length?{ok:false,errors:e}:{ok:true,config:c as unknown as ShowConfig};
+}
+export function validateShowConfig(v:unknown):ReturnType<typeof validateShowConfigStructure>{
+ const result=validateShowConfigStructure(v);
+ if(!result.ok)return result;
+ const total=effectiveTimelineMs(result.config);
+ if(total<=0)return{ok:false,errors:["text produces no playback segments"]};
+ if(total>LIMITS.timelineMs)return{ok:false,errors:["timeline must be at most 10 minutes"]};
+ return result;
 }
 /** Parse an "W:H" aspect-ratio label to a number; anything else (including
  * legacy/free-form labels from share links) falls back to 16:9. The result

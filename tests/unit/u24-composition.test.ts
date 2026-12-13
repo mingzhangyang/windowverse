@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addParagraph, compose, directedConfig, moveParagraph, restoreComposition } from "../../src/app/composition";
-import { createLetter } from "../../src/letter/document";
+import { createLetter, letterConfig } from "../../src/letter/document";
 import { LIMITS } from "../../src/engine/config/showConfig";
 
 describe("U24 authoring", () => {
@@ -27,6 +27,24 @@ describe("U24 authoring", () => {
     }
     draft.letter.paragraphs[1]!.text = "👩‍👧";
     expect(directedConfig(draft.letter)?.scenes[1]?.text).toBe("👩‍👧");
+  });
+
+  it("restores over-budget drafts without allowing playback or sharing", () => {
+    const draft = compose(createLetter(Array.from({ length: LIMITS.scenes }, () => "A"), 24));
+    draft.letter.cityId = "skyline";
+    draft.letter.buildingCount = LIMITS.buildingCount;
+    draft.expanded = true;
+    draft.active = LIMITS.scenes - 1;
+    expect(() => letterConfig(draft.letter)).toThrow(/timeline/);
+    const restored = restoreComposition(JSON.stringify(draft));
+    expect(restored).toEqual(draft);
+    expect(directedConfig(restored.letter)).toBeNull();
+    restored.letter.paragraphs.splice(1);
+    restored.letter.buildingCount = 18;
+    restored.active = 0;
+    expect(directedConfig(restored.letter)).not.toBeNull();
+    restored.letter.buildingCount = LIMITS.buildingCount + 1;
+    expect(() => restoreComposition(JSON.stringify(restored))).toThrow();
   });
 
   it("rejects unknown versions, invalid positions and duplicate IDs", () => {

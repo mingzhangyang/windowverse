@@ -1,5 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
-import { createLetter, letterConfig, reorderParagraphs, type Letter } from "../letter/document";
+import { createLetter, validateLetterDraft, reorderParagraphs, type Letter } from "../letter/document";
 import { directLetter } from "../letter/director";
 import { starterShowConfig } from "./editorState";
 
@@ -25,7 +25,7 @@ export function restoreComposition(raw: string): Composition {
   if (!Number.isInteger(active) || !letter.paragraphs[active] ||
       !panes.includes(pane) || typeof expanded !== "boolean" ||
       typeof letter.lowMotion !== "boolean") throw new Error("invalid draft");
-  letterConfig({ ...letter, paragraphs: letter.paragraphs.map(p => {
+  validateLetterDraft({ ...letter, paragraphs: letter.paragraphs.map(p => {
     if (typeof p.text !== "string") throw new Error("invalid paragraph");
     return { ...p, text: "A" };
   }) });
