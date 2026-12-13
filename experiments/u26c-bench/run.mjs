@@ -43,6 +43,9 @@ try {
       if (state.report.font !== "loaded") throw Error(`bundled font not loaded: ${state.report.font}`);
       const report = { ...state.report, label, browser: browser.version(), consoleErrors: errors };
       await writeFile(`${dir}/${label}.json`, JSON.stringify(report, null, 2) + "\n");
+      const stills = await page.evaluate(() => Promise.all(Object.entries(window.__u26c.stills).map(async ([path, blob]) =>
+        [path, [...new Uint8Array(await blob.arrayBuffer())].map((b) => String.fromCharCode(b)).join("")])));
+      for (const [path, bytes] of stills) await writeFile(`${dir}/${label}-${path}.png`, Buffer.from(bytes, "latin1"));
       console.log(await page.locator("pre").evaluate((pre) => pre.textContent.split("\n\n{")[0]));
       console.log(`${dir}/${label}.json`);
       break;

@@ -173,10 +173,19 @@ function stage(w: number, h: number): HTMLCanvasElement {
   main.replaceChildren(canvas);
   return canvas;
 }
-function readFrame(canvas: HTMLCanvasElement): RgbaFrame {
+/** The 720p front still of each path, 4 s in, as the pane check saw it. */
+const stills: Partial<Record<PathId, Blob>> = {};
+const stillJobs: Promise<void>[] = [];
+function readFrame(canvas: HTMLCanvasElement, keep?: PathId): RgbaFrame {
   const copy = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
   const ctx = copy.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(canvas, 0, 0);
+  if (keep) {
+    stillJobs.push(new Promise((resolve) => copy.toBlob((blob) => {
+      if (blob) stills[keep] = blob;
+      resolve();
+    }, "image/png")));
+  }
   return { w: copy.width, h: copy.height, d: ctx.getImageData(0, 0, copy.width, copy.height).data };
 }
 function hash(frame: RgbaFrame): string {
@@ -497,7 +506,7 @@ async function run(): Promise<Report> {
           });
           if (sizeId === "720p" && shot === "fixed") {
             s.still(STILL_MS);
-            const before = readFrame(s.canvas);
+            const before = readFrame(s.canvas, path);
             report.panes[path] = paneContrast(before, pairs);
             const restored = loseAndRestore(s);
             if (restored) {
@@ -526,6 +535,7 @@ async function run(): Promise<Report> {
   }
   report.glDisabled = glDisabledReason();
   main.replaceChildren();
+  await Promise.all(stillJobs);
   return report;
 }
 
@@ -545,11 +555,37 @@ function finish(report: Report): void {
     share.onclick = () => { void navigator.share({ title: "U26c 测速结果", text: json }).catch(() => {}); };
     actions.append(share);
   }
+  showStills();
   state.report = report;
   state.done = true;
 }
 
-const state: { done: boolean; report: Report | null; error: string | null } = { done: false, report: null, error: null };
+/** The stills under the results, with a button to share them as files
+ *  (iOS saves them to Photos) or links to download them. */
+function showStills(): void {
+  const entries = (Object.entries(stills) as [PathId, Blob][]);
+  if (!entries.length) return;
+  const files = entries.map(([path, blob]) => new File([blob], `u26c-${path}.png`, { type: "image/png" }));
+  const box = document.createElement("section");
+  const title = Object.assign(document.createElement("p"), { textContent: "静帧 · 720p 正面 4 秒，与窗格对比所用画面相同" });
+  box.append(title);
+  if (navigator.canShare?.({ files })) {
+    const share = Object.assign(document.createElement("button"), { textContent: "保存静帧" });
+    share.onclick = () => { void navigator.share({ files, title: "U26c 静帧" }).catch(() => {}); };
+    box.append(share);
+  }
+  for (const [i, [path]] of entries.entries()) {
+    const url = URL.createObjectURL(files[i]!);
+    const figure = document.createElement("figure");
+    const link = Object.assign(document.createElement("a"), { href: url, download: files[i]!.name });
+    link.append(Object.assign(document.createElement("img"), { src: url, alt: LABEL[path] }));
+    figure.append(link, Object.assign(document.createElement("figcaption"), { textContent: LABEL[path] }));
+    box.append(figure);
+  }
+  panel.append(box);
+}
+
+const state: { done: boolean; report: Report | null; error: string | null; stills: typeof stills } = { done: false, report: null, error: null, stills };
 Object.assign(window, { __u26c: state });
 
 function start(): void {
