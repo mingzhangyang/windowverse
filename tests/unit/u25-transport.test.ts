@@ -186,7 +186,7 @@ it("preserves the opening cue when Play restarts a completed show without replay
   const sound = new LetterSound(() => engine);
   sound.setShow(show);
   const onClock = vi.fn(sound.sync);
-  const player = Object.assign(Object.create(Player.prototype) as Player, { engine, onClock, raf: null });
+  const player = Object.assign(Object.create(Player.prototype), { engine, onClock, raf: null }) as Player;
   vi.spyOn(player, "emitStatus").mockImplementation(() => {});
   try {
     await sound.enable();
