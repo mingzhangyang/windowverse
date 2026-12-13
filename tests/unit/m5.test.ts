@@ -80,15 +80,13 @@ describe("share route parsing (M5 §11)", () => {
     expect(parseShareRoute("#play=1")).toEqual({ encoded: null, play: true, legacy: false });
   });
 
-  it("keeps the original play payload and accepts the letter flag in either order", () => {
+  it("builds #l= letters and still accepts the U22 letter flag in either order", () => {
     const urls = shareUrls(ORIGIN, "/", "b.AAA");
-    expect(urls.letterUrl).toBe(`${urls.playUrl}&letter=1`);
-    for (const hash of [new URL(urls.letterUrl).hash, "#letter=1&p=b.AAA"]) {
+    expect(urls.letterUrl).toBe(`${ORIGIN}/#l=b.AAA`);
+    for (const hash of [new URL(urls.letterUrl).hash, "#p=b.AAA&letter=1", "#letter=1&p=b.AAA"]) {
       expect(parseShareRoute(hash)).toEqual({ encoded: "b.AAA", play: true, letter: true, legacy: false });
     }
     expect(parseShareRoute("#p=&letter=1")).toMatchObject({ encoded: null, play: true, letter: true });
-    // share-link v4 letters
-    expect(parseShareRoute("#l=b.AAA")).toEqual({ encoded: "b.AAA", play: true, letter: true, legacy: false });
     expect(parseShareRoute("#l=")).toEqual({ encoded: null, play: false, legacy: false });
   });
 
@@ -109,10 +107,10 @@ describe("buildShareLinks length guard (M5 §11)", () => {
     expect(links.config.glyphSnapshots).toHaveLength(5);
   });
 
-  it("counts the opening flag against the snapshot budget", async () => {
+  it("measures the letter URL against the snapshot budget", async () => {
     const cfg = createDefaultShowConfig();
     const links = await buildShareLinks(cfg, ORIGIN, "/", embedded);
-    const padding = "a".repeat(SHARE_URL_LIMIT - links.playUrl.length);
+    const padding = "a".repeat(SHARE_URL_LIMIT - links.letterUrl.length + 1);
     const tight = await buildShareLinks(cfg, ORIGIN, "/" + padding, embedded);
     expect(tight.snapshotOmitted).toBe(true);
     expect(tight.letterUrl.length).toBeLessThanOrEqual(SHARE_URL_LIMIT);

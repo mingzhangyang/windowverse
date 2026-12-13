@@ -3,9 +3,10 @@
 // Release acceptance (default): load the deployed site with its real CSP and
 //   1. require the edge-injected beacon (static.cloudflareinsights.com) to
 //      load and run under that CSP (no violation for it);
-//   2. exercise legacy editor, hash-only paste, unopened letter and direct
-//      playback scenarios, plus unopened and direct-reader scenarios for fixed
-//      n./m. v4 links (independent of the deployed encoder);
+//   2. exercise the editor, hash-only paste, unopened letter (#l=) and direct
+//      playback scenarios with links from the deployed encoder, plus unopened
+//      and direct-reader scenarios for fixed n./m. v4 links (independent of
+//      the deployed encoder);
 //   3. capture every analytics report (never forwarded) per scenario, require
 //      at least one report from each, and fail if any report's URL, body or
 //      headers contain a marker, an encoded share payload, "#c=", "#p=", "#l=",
@@ -133,13 +134,13 @@ await hide(p2);
 await p2.close({ runBeforeUnload: true });
 
 // Check the default unopened letter independently of direct playback.
-for (const [name, suffix, selector] of [
-  ["letter", "&letter=1", "#envelope"],
-  ["play", "", "#playChrome"],
+for (const [name, route, selector] of [
+  ["letter", "#l=", "#envelope"],
+  ["play", "#p=", "#playChrome"],
 ]) {
   const page = await ctx.newPage();
   scenarioOf.set(page, name);
-  await page.goto(B + "/#p=" + hashA.slice(3) + suffix);
+  await page.goto(B + "/" + route + hashA.slice(3));
   await page.waitForSelector(selector, { timeout: 30000 });
   await page.waitForTimeout(2500);
   await hide(page);

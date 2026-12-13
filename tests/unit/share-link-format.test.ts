@@ -1,10 +1,10 @@
 // Share-link wire formats: v3 numeric byte stream ("b."/"d."), v2 JSON diff
-// ("z."), and the #p= play route. Old gz./raw. links and #c=...&play=1
-// routes must keep working.
+// ("z.", decode only since v4), and the #p= play route. Old gz./raw. links
+// and #c=...&play=1 routes must keep working. v4 has share-link-v4.test.ts.
 import { describe, it, expect } from "vitest";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
-import { packBinary, unpackBinary, expectedAfterWire } from "../../src/sharing/codec/binary";
+import { packBinary, unpackBinary, expectedAfterWire, V4 } from "../../src/sharing/codec/binary";
 import { buildShareLinks, collectSnapshots, parseShareRoute } from "../../src/sharing/share";
 import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { classicShowConfig } from "./classicShow";
@@ -63,11 +63,11 @@ describe("share link v3 numeric format", () => {
     expect(classic.length).toBeLessThan(13);
     expect(await decodeShowConfig(classic)).toEqual(currentClassic);
     const def = await encodeShowConfig(createDefaultShowConfig());
-    expect(def).toMatch(/^[bd]\./);
+    expect(def).toMatch(/^[bdnm]\./);
     expect(def.length).toBeLessThan(44); // U18d: the 24 default typography costs one or two characters
     expect(await decodeShowConfig(def)).toEqual(createDefaultShowConfig());
     const custom = await encodeShowConfig(customized());
-    expect(custom).toMatch(/^[bd]\./);
+    expect(custom).toMatch(/^[bdnm]\./);
     expect(custom.length).toBeLessThan(90);
     expect(await decodeShowConfig(custom)).toEqual(customized());
   });
@@ -98,7 +98,7 @@ describe("share link v3 numeric format", () => {
     expect(unpackBinary(bin!)).toEqual(expectedAfterWire(withSnap));
   });
 
-  it("falls back to the JSON form for what it cannot represent exactly", async () => {
+  it("falls back to the gzip JSON form for what it cannot represent exactly", async () => {
     const base = createDefaultShowConfig();
     for (const cfg of [
       { ...base, seed: 1.5 },
@@ -107,8 +107,9 @@ describe("share link v3 numeric format", () => {
       { ...base, extra: 1 } as unknown as ShowConfig,
     ]) {
       expect(packBinary(cfg)).toBeNull();
+      expect(packBinary(cfg, V4)).toBeNull();
       const enc = await encodeShowConfig(cfg);
-      expect(enc.startsWith("z.")).toBe(true);
+      expect(enc.startsWith("gz.")).toBe(true);
       expect(await decodeShowConfig(enc)).toEqual(cfg);
     }
   });
@@ -191,7 +192,7 @@ describe("share link v2 JSON-diff format", () => {
     // was 1715 characters before the compact formats
     const links = await buildShareLinks(createDefaultShowConfig(), ORIGIN, "/", gray);
     expect(links.snapshotIncluded).toBe(true);
-    expect(links.playUrl).toMatch(/^https:\/\/skyletter\.orangely\.xyz\/#p=[bdz]\./);
+    expect(links.playUrl).toMatch(/^https:\/\/skyletter\.orangely\.xyz\/#p=[bdnm]\./);
     expect(links.playUrl.length).toBeLessThan(700);
     const route = parseShareRoute(new URL(links.playUrl).hash);
     expect(route.play).toBe(true);
