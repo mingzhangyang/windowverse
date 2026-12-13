@@ -34,8 +34,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
-import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate } from "./app/recorder";
-import { setWebmDuration } from "./app/webmDuration";
+import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate, finalizeRecordingBlob } from "./app/recorder";
 import {
   type PlaybackMode,
   type ShowConfig,
@@ -1064,12 +1063,7 @@ async function startRecording(fallback = false): Promise<void> {
       const ext = fileExtensionForMime(mimeType);
       const name = exportFileName(text, shareConfig.theme, "png").replace(/\.png$/, `.${ext}`);
       try {
-        let file = blob;
-        if (ext === "webm" && recordedMs > 0) {
-          // Live WebM carries no duration; stamp the recorded length in.
-          const fixed = setWebmDuration(new Uint8Array(await blob.arrayBuffer()), recordedMs);
-          file = new Blob([fixed as Uint8Array<ArrayBuffer>], { type: blob.type || mimeType });
-        }
+        const file = await finalizeRecordingBlob(blob, mimeType, recordedMs);
         if (!isCurrentRecording(session, revision)) return;
         downloadBlob(file, name);
         finishRecordingUi(session, revision, t(fallback ? "recordSilentSaved" : "recordSaved"));
