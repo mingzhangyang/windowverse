@@ -1,0 +1,125 @@
+{
+  "metrics": [
+    {
+      "mean": 0.10787229707525459,
+      "coverage": 0.04748603351955307,
+      "count": 358
+    },
+    {
+      "mean": 0.4128482352941175,
+      "coverage": 0.9720670391061452,
+      "count": 358
+    },
+    {
+      "mean": 0.4538960148975791,
+      "coverage": 1,
+      "count": 358
+    },
+    {
+      "mean": 0.3947318326213164,
+      "coverage": 0.9497206703910615,
+      "count": 358
+    }
+  ],
+  "backends": [
+    "canvas2d",
+    "webgl2"
+  ],
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "stats": {
+    "hdr": true,
+    "windows": 5598,
+    "draws": 14,
+    "triangles": 274628
+  },
+  "config": {
+    "schemaVersion": 1,
+    "rendererVersion": "0.5.1",
+    "glyphVersion": "embedded-16-v1",
+    "seed": 20261129,
+    "title": "我想你了",
+    "scenes": [
+      {
+        "text": "我想你了"
+      }
+    ],
+    "theme": "midnight-gold",
+    "city": {
+      "layout": "skyline",
+      "buildingCount": 18
+    },
+    "typography": {
+      "matrixSize": 24,
+      "letterSpacing": 3,
+      "lineSpacing": 3
+    },
+    "lighting": {
+      "brightness": 1,
+      "glow": 0.8,
+      "ambient": 0.35
+    },
+    "weather": {
+      "kind": "auto",
+      "intensity": 0
+    },
+    "camera": {
+      "mode": "fixed"
+    },
+    "playback": {
+      "mode": "whole",
+      "loop": true,
+      "enterMs": 900,
+      "holdMs": 1400,
+      "exitMs": 700,
+      "speed": 1,
+      "preset": "romantic-letter",
+      "enter": "fade-in",
+      "hold": "static",
+      "exit": "fade",
+      "segmentSeparator": "",
+      "scrollDirection": "rtl",
+      "lowMotion": false
+    },
+    "aspectRatio": "16:9"
+  },
+  "error": 0,
+  "browser": "156.0.8078.79",
+  "seek": true,
+  "restored": true,
+  "samples": {
+    "p50": 423.79999999981374,
+    "p95": 469.39999999990687,
+    "raw": [
+      408.39999999990687,
+      415.5,
+      439.8000000002794,
+      428.10000000009313,
+      411.70000000018626,
+      407.6999999997206,
+      424.3000000002794,
+      469.39999999990687,
+      477.5,
+      409.89999999990687,
+      409.59999999962747,
+      411.20000000018626,
+      408.29999999981374,
+      425.29999999981374,
+      423.5,
+      416.70000000018626,
+      418.5,
+      445,
+      445.79999999981374,
+      423.79999999981374,
+      447.70000000018626,
+      426.20000000018626,
+      427.39999999990687,
+      420.70000000018626,
+      427.79999999981374,
+      433.10000000009313,
+      420,
+      441.6999999997206,
+      424.39999999990687,
+      409.10000000009313
+    ]
+  }
+}

@@ -109,9 +109,12 @@ interface ShowPerformance {
 
 [U19b 原型](../experiments/u19b-light-first/README.md) 已在 U19c 接入生产，U20–U21 继续完善街景和楼体。新实验集中验证空间深度、近景材质与镜头运动。
 
+[U26 实验与三方初测](../experiments/u26-cinematic-city/README.md) 已覆盖午夜鎏金几何、七项材质开关和分层夜景，并提供 [1080p 短片](https://github.com/mingzhangyang/windowverse/releases/download/media-u26/midnight.mp4)。当前仅有 SwiftShader 数据，七项材质的单项成本还没有分辨出来，U26c 桌面和手机真机评测待完成。
+
 - **U26a 几何原型。** 在 `experiments/u26-cinematic-city/` 单独实现午夜鎏金。与现有 WebGL2、Canvas 2D 共用城市、字形和 FrameResult。尝试有限深度的建筑、侧立面、透视、遮挡、实例化窗户和雾。记录原生 WebGL2 与引入图形库的成本。
 - **U26b 光照材质。** 分别开关室内层次、玻璃反射、墙面溢光、水波、曝光、景深和多尺度光晕。检查笔画粘连及亮部细节，隔离每项成本。
 - **U26c 决策。** 同设备、分辨率、质量档、种子、时间点和镜头做三方对照。提交静帧、连续片段、设备与浏览器、实际后端、帧耗时 p50/p95、资源占用和反复切场景结果。用 [U19e 设备测试](RENDERING.md#measuring-the-gpu-path-device-bench-and-visual-gates-u19e) 对照，单列 SwiftShader 数据。
+- **U26d 全三维对照。** [午夜鎏金 3D 实验](../experiments/u26d-city-3d/README.md) 在独立目录用 Three.js 和自定义着色器实现完整街区、航拍穿行、自由环视和水面反射。复用 U26 的城市与字形，在同一正面机位比较四种路径。分别评审三维运镜收益、文字窗格、加载成本及设备性能。
 
 **验收与退出条件**　桌面 60 FPS、手机 30 FPS 为目标。对照文字窗格对比度、首屏体积、显存趋势、上下文丢失与导出一致性。若画面和性能均达标，可分步接入。若仅局部改善，移植该部分。若收益不足，保留现有 WebGL2 和 Canvas 2D，U27–U28 在其镜头能力内继续。实验代码不进入默认加载路径。 新 GPU 方案的帧率单独报告。U26c 还需保留可比的 Canvas 2D 对照，按 [U27 累计性能验收](#累计性能验收)记录两项历史成本。
 

@@ -57,6 +57,13 @@ jobs:
       # Same command Cloudflare Pages runs; fails the PR before it can break a deploy.
       - run: npm run build
       - run: npm test
+      # Experiments import engine internals but sit outside the app tsconfig.
+      # U26d pins three.js in its own lockfile.
+      - name: Typecheck U26 experiments
+        run: |
+          npx tsc -p experiments/u26-cinematic-city
+          npm ci --prefix experiments/u26d-city-3d --no-audit --no-fund
+          npx tsc -p experiments/u26d-city-3d
       - name: Render U3 art direction review frames
         run: node scripts/render-u3.mjs
       - uses: actions/upload-artifact@v4

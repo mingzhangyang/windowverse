@@ -11,6 +11,7 @@
 | 范围 | 怎么验证的 |
 | --- | --- |
 | 类型检查、单元测试 | `npm run build` 先执行 TypeScript 检查，`npm test` 运行单元和回归测试 |
+| U26 实验的类型检查 | 用各自的 `tsconfig.json` 检查 `experiments/u26-cinematic-city` 和 `experiments/u26d-city-3d`，后者先安装实验自己锁定的 three.js |
 | 生产构建与产物清单 | `npm run build`；检查 `dist/` 里 index / sw / sw-build / `_headers` / manifest / 全部图标 / `og-image.jpg` |
 | 包体预算 | 首屏 HTML + JS + CSS gzip ≤150 KiB，单个懒加载块 ≤32 KiB |
 | 社交预览图 | `og-image.jpg` ≤200 KiB（当前 76 KB）且被 `og:image` 引用；构建默认以正式域名生成绝对地址与 canonical，非法的 `SITE_URL` 让构建失败，均有单测 |

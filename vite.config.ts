@@ -124,6 +124,10 @@ export default defineConfig(({ mode }) => {
   // One origin for canonical, og:url/og:image, robots.txt and sitemap.xml.
   const site = resolveSiteUrl(loadEnv(mode, ".", "SITE_"));
   return {
+  // Scan only the app for dependencies. Experiments under experiments/ may
+  // keep their own node_modules (U26d installs three.js there); without them
+  // the default scan of every .html file prints an error on each dev start.
+  optimizeDeps: { entries: ["index.html"] },
   build: {
     target: "es2022",
     // Shader sources are needed only by the lazy WebGL backend. Let Vite
