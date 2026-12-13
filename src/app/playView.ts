@@ -71,6 +71,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     $("playErrorBtn").focus();
   }
   $("playErrorBtn").addEventListener("click", () => { location.href = location.pathname; });
+  let show: Awaited<ReturnType<typeof decodeSharedShow>>["performance"];
   let cfg: ShowConfig;
   let body: string;
   let readerTitle: string;
@@ -78,6 +79,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     if (!encoded) throw new Error(t("playNoConfig"));
     const shared = await decodeSharedShow(decodeURIComponent(encoded));
     cfg = shared.config;
+    show = shared.performance;
     body = shared.letter?.paragraphs.map(p => p.text).join("\n") ?? cfg.scenes.map(s => s.text).join("");
     readerTitle = shared.letter ? shared.letter.recipient ?? "" : cfg.title === body ? "" : cfg.title;
   } catch (e) {
@@ -114,7 +116,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   const sound = LetterSound.supported
     ? new LetterSound(() => (ready ? player.engine : null), (on) => soundBtn.setAttribute("aria-pressed", String(on)))
     : null;
-  sound?.setTheme(cfg.theme);
+  sound?.setShow(show ?? undefined);
   if (!sound) soundBtn.hidden = $("openSound").hidden = true;
   if (letter) {
     // Do not request message-specific font slices or mount the stage until
@@ -191,6 +193,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
       }
     },
   });
+  player.onClock = sound?.sync;
   if (letter) player.statusEveryFrames = 3;
   player.aspectRatio = aspectValue(cfg.aspectRatio);
   const hint = initialQualityLevel("auto", readQualityEnv());

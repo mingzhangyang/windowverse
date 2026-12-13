@@ -39,8 +39,14 @@ export const MIME_CANDIDATES: readonly string[] = [
   "video/webm",
 ];
 
-export function pickMimeType(isTypeSupported: (mimeType: string) => boolean): string | undefined {
-  for (const candidate of MIME_CANDIDATES) {
+const AUDIO_MIME_CANDIDATES = [
+  "video/webm;codecs=vp9,opus",
+  "video/webm;codecs=vp8,opus",
+  "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+];
+
+export function pickMimeType(isTypeSupported: (mimeType: string) => boolean, audio = false): string | undefined {
+  for (const candidate of audio ? AUDIO_MIME_CANDIDATES : MIME_CANDIDATES) {
     try {
       if (isTypeSupported(candidate)) return candidate;
     } catch { /* a throwing probe counts as unsupported */ }

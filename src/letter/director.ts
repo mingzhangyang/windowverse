@@ -28,6 +28,7 @@ export interface Shot extends Span {
 }
 
 export interface ShowPerformance {
+  mood: Mood;
   config: ShowConfig;
   schedule: Schedule;
   durationMs: number;
@@ -116,7 +117,7 @@ export function directLetter(letter: Letter): ShowPerformance {
     })),
     audio,
   };
-  return { config, schedule, body, durationMs, shots, tracks };
+  return { mood: letter.mood, config, schedule, body, durationMs, shots, tracks };
 }
 
 /** Track positions use first-pass coordinates. Only the body repeats. */
