@@ -10,7 +10,8 @@ type Shoulders = [number, number, number, number];
  * its conservative firework bounds remain shared with the Canvas fallback. */
 export function sculptSkyline(city: City, theme: ThemeId, geom: SceneGeom, clearTopRows?: ReadonlyMap<string, number>) {
   const shapes = new Map<string, Shoulders>();
-  if (theme === "minimal-noir") return shapes;
+  // The authored skyline already fixes the setbacks and text-bearing rows.
+  if (city.blueprint || theme === "minimal-noir") return shapes;
   const towers = city.buildings.filter(b => b.isDisplay);
   if (!towers.length) return shapes;
   const anchor = Math.min(...towers.map(b => b.height));

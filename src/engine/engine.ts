@@ -8,7 +8,8 @@ import {
   LIMITS,
   type ShowConfig,
 } from "./config/showConfig";
-import { CityGenerator, resolveLayout, type City, type LayoutMode } from "./city/city";
+import { limitCityCamera } from "./city/cityBlueprint";
+import { GOLD_LAYOUT, type City, type LayoutMode } from "./city/city";
 import {
   CanvasGlyphSource,
   EmbeddedGlyphSource,
@@ -40,8 +41,7 @@ import {
 import {
   buildSchedule,
   hasCityResponse,
-  layoutContext,
-  displayDemand,
+  cityForShow,
   selectGlyphSnapshots,
   latinWordTiming,
   resolveTriple,
@@ -147,7 +147,7 @@ const EMPTY_MAP: MapResult = { placements: [], fallback: "none", reason: "empty"
 export class CityLightEngineImpl implements CityLightEngine {
   config: ShowConfig | null = null;
   city: City | null = null;
-  layout: LayoutMode = "skyline";
+  layout: LayoutMode | typeof GOLD_LAYOUT = "skyline";
   units: PlaybackUnit[] = [];
   schedule: Schedule | null = null;
   /** U9: called after every rendered frame (the recipient's sky/water bleed) */
@@ -234,7 +234,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   /** the resolved visual theme (§9) for the loaded config */
   get theme(): Theme {
-    return getTheme(this.config?.theme);
+    return this.city?.blueprint?.theme ?? getTheme(this.config?.theme);
   }
   /** effective weather (§8.4/§9): explicit config weather wins; only
    *  "auto" defers to the theme default */
@@ -265,7 +265,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       : theme.camera.mode;
     const total = this.schedule?.totalMs ?? 0;
     const progress = total > 0 ? Math.min(1, Math.max(0, this.momentAt(timeMs).contentMs / total)) : 0;
-    return cameraAt(mode, progress, theme.camera.amount);
+    const requested = cameraAt(mode, progress, theme.camera.amount);
+    return this.city?.blueprint ? limitCityCamera(this.city.blueprint.composition, requested) : requested;
   }
 
   /** The glyph the loaded show drew for `grapheme` (undefined if it drew
@@ -305,19 +306,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     const source = useCanvas ? new CanvasGlyphSource({ fontId: DEFAULT_FONT_ID }) : new EmbeddedGlyphSource();
     const fontIdForCache = useCanvas ? DEFAULT_FONT_ID : "embedded";
 
-    this.layout = resolveLayout(cfg.city.layout, layoutContext(cfg));
-    const gen = new CityGenerator();
-    // Compose the city for the config's stage aspect (M4): portrait stages
-    // get a narrower skyline so window proportions survive the renderer's
-    // anisotropic scaling; 16:9 keeps the established composition.
-    this.city = gen.generate(
-      cfg.seed, cfg.city.buildingCount, this.layout, cfg.typography.matrixSize,
-      aspectRatioValue(cfg.aspectRatio), {
-        minDisplayCols: layoutContext(cfg).minDisplayCols, theme: cfg.theme,
-        displayDemand: displayDemand(cfg), letterSpacing: cfg.typography.letterSpacing,
-        skyWords: layoutContext(cfg).skyWords,
-      },
-    );
+    this.city = cityForShow(cfg);
+    this.layout = this.city.blueprint ? GOLD_LAYOUT : this.city.layout;
     this.stats.cityGenerations++;
 
     const mapper = new FacadeMapper();
@@ -355,7 +345,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     const items: Parameters<typeof buildSchedule>[0] = [];
     const notes: string[] = [];
     const skyWords: string[] = [];
-    const theme = getTheme(cfg.theme);
+    const theme = this.theme;
     const aspect = aspectRatioValue(cfg.aspectRatio);
     const pushFirework = (text: string, sceneIndex: number, scene: ShowConfig["scenes"][number]) => {
       const graphemes = segmentGraphemes(text);

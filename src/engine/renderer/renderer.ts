@@ -637,7 +637,7 @@ export class CanvasRenderer {
   }
 
   get theme(): Theme {
-    return getTheme(this.themeId);
+    return this.cityRef?.blueprint?.theme ?? getTheme(this.themeId);
   }
 
   resize(w: number, h: number): void {
@@ -661,17 +661,18 @@ export class CanvasRenderer {
     const W = this.canvas.width;
     const H = this.canvas.height;
     if (!W || !H) return;
-    const th = this.theme;
+    const th = city.blueprint?.theme ?? getTheme(theme);
+    const cacheTheme = city.blueprint?.key ?? theme;
     // U19c: the GPU draws this theme itself; the 2D layers are only built
     // if it ever hands the show back to Canvas 2D.
     const gpu = this.gpuScene(theme) !== null;
-    const sKey = staticCacheKey(city.seed, W, H, theme);
+    const sKey = staticCacheKey(city.seed, W, H, cacheTheme);
     if (!gpu && this.staticKey !== sKey) {
       this.staticCache = this.buildStaticLayer(city, W, H, th);
       this.staticKey = sKey;
       this.stats.staticBuilds++;
     }
-    const gKey = structureCacheKey(city, W, H, theme);
+    const gKey = structureCacheKey(city, W, H, cacheTheme);
     const changed = this.structureKey !== gKey ||
         (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)));
     if (changed) {
@@ -865,8 +866,7 @@ export class CanvasRenderer {
   renderFrame(city: City, frame: FrameResult, opts: RenderFrameOpts = {}): void {
     const timeMs = opts.reducedMotion ? 0 : (opts.timeMs ?? 0);
     const quality = opts.quality ?? 0;
-    const theme = opts.theme ? getTheme(opts.theme) : this.theme;
-    if (opts.theme) this.themeId = opts.theme;
+    const theme = city.blueprint?.theme ?? getTheme(opts.theme ?? this.themeId);
     const ctx = this.canvas.getContext("2d");
     if (!ctx) return;
     const W = this.canvas.width;

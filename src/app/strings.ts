@@ -89,6 +89,7 @@ export const HTML_EN: Record<string, string> = {
   "双子塔": "Twin towers",
   "连续楼群": "Continuous block",
   "天际线": "Skyline",
+  "鎏金水岸": "Golden Quay",
   "城市编号": "City number",
   "换一座城": "Try another city",
   "建筑数量": "Buildings",
@@ -326,6 +327,8 @@ export const MESSAGES = {
   "layout.single-tower": { zh: "单栋", en: "single tower" },
   "layout.twin-towers": { zh: "双子塔", en: "twin towers" },
   "layout.continuous-group": { zh: "连续楼群", en: "continuous block" },
+  "layout.midnight-gold-v1": { zh: "鎏金水岸", en: "Golden Quay" },
+  fixedSkyline: { zh: "随画幅固定", en: "Fixed by aspect" },
   "layout.skyline": { zh: "天际线", en: "skyline" },
 
   // U6

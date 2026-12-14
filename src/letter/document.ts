@@ -1,5 +1,5 @@
 import { createDefaultShowConfig, LIMITS, validateShowConfig, validateShowConfigStructure, type Scene, type ShowConfig } from "../engine/config/showConfig";
-import { isLayoutMode } from "../engine/city/city";
+import { isCityLayout } from "../engine/city/city";
 import { segmentGraphemes } from "../engine/glyph/glyph";
 
 export const MOODS = ["longing", "love", "birthday", "goodnight", "gratitude", "memorial"] as const;
@@ -55,7 +55,7 @@ function checkDirection(letter: Letter): Direction {
   if (version !== 1 || directorVersion !== "1" || cityVersion !== "1") {
     throw new UnsupportedLetterVersion("unsupported letter, director or city version");
   }
-  if (!MOODS.includes(mood) || (!isLayoutMode(letter.cityId) && letter.cityId !== "auto") ||
+  if (!MOODS.includes(mood) || (!isCityLayout(letter.cityId, letter.theme) && letter.cityId !== "auto") ||
       !Number.isSafeInteger(letter.seed) || !["16:9", "9:16", "4:5", "1:1"].includes(letter.aspectRatio)) {
     throw new Error("invalid letter direction");
   }

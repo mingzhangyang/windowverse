@@ -20,17 +20,14 @@ ctx.fillStyle = "#080c16";
 ctx.fillRect(0, 0, sheet.width, sheet.height);
 let x = gap;
 for (const width of widths) {
-  const { city, theme } = cityFromBlueprint(MIDNIGHT_GOLD_V1, {
+  const { city } = cityFromBlueprint(MIDNIGHT_GOLD_V1, {
     seed: 20261129, aspect: width / height, matrixSize: 16,
   });
   const text = [glyphs.rasterize("♡")];
   const mapped = new FacadeMapper().map(city, text);
   if (mapped.fallback !== "none") throw new Error(mapped.reason);
   const canvas = createCanvas(width, height);
-  class ReviewRenderer extends CanvasRenderer {
-    override get theme() { return theme; }
-  }
-  const renderer = new ReviewRenderer(canvas);
+  const renderer = new CanvasRenderer(canvas);
   renderer.render(city, mapped, 1, 4000);
   ctx.drawImage(canvas, x, gap);
   renderer.destroy();

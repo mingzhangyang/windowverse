@@ -11,7 +11,8 @@ export function cityFromBlueprint(
   { seed, aspect, matrixSize }: { seed: number; aspect: number; matrixSize: number },
 ) {
   const framing = framingForAspect(aspect);
-  const composition = blueprint.compositions[framing];
+  const poster = framing === "portrait" && aspect >= 0.75 && blueprint.poster;
+  const composition = poster || blueprint.compositions[framing];
   const { worldWidth, horizon, skyline } = composition;
   const { worldHeight, atmosphere, revision } = blueprint;
   if (![8, 16, 24, 32, 48].includes(matrixSize)) throw new RangeError("Invalid glyph matrix");
@@ -51,6 +52,10 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
+    if (plot.decoRoof) {
+      fixed.decoRoof = { ...plot.decoRoof };
+      fixed.fireworkRoofEnvelope = height + plot.decoRoof.rise;
+    }
     if (roofEnvelope(fixed) > worldHeight) {
       throw new RangeError(`Roof exceeds the stage: ${id}`);
     }
@@ -68,6 +73,10 @@ export function cityFromBlueprint(
     water: { ...base.water, band: 1 - horizon },
     haze: { rgb: atmosphere.hazeRgb, alpha: atmosphere.hazeAlpha },
     ambientScale: atmosphere.ambientScale,
+  };
+  city.blueprint = {
+    theme, composition,
+    key: `${blueprint.theme}:${revision}:${poster ? "poster" : framing}`,
   };
   return { city, theme, framing, composition, revision };
 }

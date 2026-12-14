@@ -40,6 +40,7 @@ import {
   type ShowConfig,
   type ThemeId,
 } from "./engine/config/showConfig";
+import { GOLD_LAYOUT } from "./engine/city/city";
 import { THEMES, getTheme } from "./engine/themes/themes";
 import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
@@ -172,7 +173,8 @@ function buildThemeCards(): void {
     b.onclick = () => {
       // A theme carries a default animation preset (§9): adopt it and its
       // effect triple, like the M3 harness did.
-      state = { ...state, theme: t.id };
+      state = { ...state, theme: t.id,
+        layout: state.layout === GOLD_LAYOUT && t.id !== "midnight-gold" ? "skyline" : state.layout };
       const preset = getPreset(t.preset);
       state = { ...state, preset: preset.id, enter: preset.enter, hold: preset.hold, exit: preset.exit };
       syncDomFromState();
@@ -313,7 +315,11 @@ function updateRangeLabels(): void {
   $("enterMsVal").textContent = fmtMs(Number(input("enterMs").value) || 0);
   $("holdMsVal").textContent = fmtMs(Number(input("holdMs").value) || 0);
   $("exitMsVal").textContent = fmtMs(Number(input("exitMs").value) || 0);
-  $("buildingCountVal").textContent = t("buildings", { n: input("buildingCount").value });
+  const option = select("layout").querySelector<HTMLOptionElement>(`[value="${GOLD_LAYOUT}"]`)!;
+  option.hidden = option.disabled = state.theme !== "midnight-gold";
+  const fixed = state.layout === GOLD_LAYOUT;
+  input("buildingCount").disabled = fixed;
+  $("buildingCountVal").textContent = fixed ? t("fixedSkyline") : t("buildings", { n: input("buildingCount").value });
   $("weatherIntensityVal").textContent = `${Math.round((Number(input("weatherIntensity").value) || 0) * 100)}%`;
 }
 

@@ -5,7 +5,9 @@
 import { segmentGraphemes } from "../glyph/glyph";
 import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
-import { CityGenerator, resolveLayout } from "../city/city";
+import { CityGenerator, GOLD_LAYOUT, resolveLayout } from "../city/city";
+import { cityFromBlueprint } from "../city/cityFromBlueprint";
+import { MIDNIGHT_GOLD_V1 } from "../city/midnightGoldBlueprint";
 import { windowScale } from "../city/windowGrid";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
 import { staticGlyphsFit } from "../mapping/staticCapacity";
@@ -292,6 +294,20 @@ export function displayDemand(cfg: ShowConfig): number[] | undefined {
   return counts.length ? counts : undefined;
 }
 
+/** Preview, export, director and validation must agree on the available panes. */
+export function cityForShow(cfg: ShowConfig) {
+  const aspect = aspectRatioValue(cfg.aspectRatio);
+  const { matrixSize, letterSpacing } = cfg.typography;
+  if (cfg.city.layout === GOLD_LAYOUT && cfg.theme === MIDNIGHT_GOLD_V1.theme) {
+    return cityFromBlueprint(MIDNIGHT_GOLD_V1, { seed: cfg.seed, aspect, matrixSize }).city;
+  }
+  const ctx = layoutContext(cfg);
+  return new CityGenerator().generate(
+    cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, ctx), matrixSize, aspect,
+    { minDisplayCols: ctx.minDisplayCols, theme: cfg.theme, displayDemand: displayDemand(cfg), letterSpacing, skyWords: ctx.skyWords },
+  );
+}
+
 /** Exact schedule duration without glyph rasterization (both glyph sources
  * produce square matrices of the configured size). */
 export function effectiveTimelineMs(cfg: ShowConfig): number {
@@ -304,11 +320,7 @@ export function planSchedule(cfg: ShowConfig): Schedule {
   const mode = cfg.playback.mode;
   const size = cfg.typography.matrixSize;
   const spacing = cfg.typography.letterSpacing;
-  const ctx = layoutContext(cfg);
-  const city = mode === "per-char" ? null : new CityGenerator().generate(
-    cfg.seed, cfg.city.buildingCount, resolveLayout(cfg.city.layout, ctx), size,
-    aspectRatioValue(cfg.aspectRatio), { minDisplayCols: ctx.minDisplayCols, theme: cfg.theme, displayDemand: displayDemand(cfg), letterSpacing: spacing, skyWords: ctx.skyWords },
-  );
+  const city = mode === "per-char" ? null : cityForShow(cfg);
   const facade = city ? facadeColumns(city) : undefined;
   const wide = city ? widestDisplayBuilding(city) : undefined;
   const display = facade?.buildings ?? [];
