@@ -1,4 +1,4 @@
-import { lampSpacing, lampZ, waterY } from "./district";
+import { lampSpacing, lampZ, roomScale, waterY } from "./district";
 
 // Scene storage is sqrt(linear / 4) in RGBA8. Keep extra
 // range above middle grey without float colour attachments or MSAA.
@@ -185,7 +185,6 @@ void main(){
     vec4 data=texelFetch(lamps,ivec2(index&255,index>>8),0);
     float power=valid?round(data.a*255.):0.;
     bool text=power>=128.;
-    float light=(power-(text?128.:0.))/127.;
     vec3 ink=data.rgb*data.rgb;
     // Approximate a neighbouring skyline in the glazing. Columns share a
     // reflected elevation but each pane has a slightly different tilt.
@@ -193,7 +192,7 @@ void main(){
     float u=ray.x*19.;
     vec2 key=vec2(floor(u),shape.z);
     float column=mix(hash(key),hash(key+vec2(1,0)),smoothstep(.37,.63,fract(u)));
-    float panel=hash(id+shape.x);
+    float panel=hash(id+pane.w);
     float openSky=smoothstep(-.045,.08,-ray.y+.115-.21*column+.026*panel);
     float sheen=sq(sin(9.*ray.x+ray.y*1.2+.09*panel));
     vec3 glass=vec3(.003,.009,.018)+vec3(.017,.052,.098)*openSky*(.24+.76*sheen);
@@ -216,20 +215,37 @@ void main(){
       // Confine the coverage filter to the luminous pane. A one-pixel
       // street between strokes must stay dark even at an oblique angle.
       inside=1.-smoothstep(-min(1.5*aa,.44*size.x),0.,sd);
-      glass+=ink*vec3(3.8,2.19,1.09)*light;
-    } else if(light>0.){
-      // Intersect the ray through the glass with a unit room's back and
-      // side walls. Only occupied rooms need this work.
+      float light=(power-128.)/127.;
+      // Warm edges and a pearl centre. Keep the brightest part of every
+      // pane in the middle, including on thin, diagonal strokes.
+      vec2 entry=q/size;
+      float core=1.-smoothstep(.10,.54,length(entry*vec2(.71,1.)));
+      vec3 source=mix(vec3(3.45,1.24,.31),vec3(4.,2.72,1.63),core);
+      glass+=ink*source*light*(.87+.23*panel);
+      c*=1.-.38*light;
+      float sill=1.-smoothstep(.04,.24,abs(entry.y-.55));
+      c+=gold*.102*light*sill*step(abs(entry.x),.5);
+    } else if(power>0.){
+      // Three adjacent bays share their exposure. Their curtains, lamps
+      // and furniture stay tied to the pane as the camera moves.
+      float suite=hash(vec2(floor(id.x/3.),id.y)+pane.w);
+      float level=power/${roomScale.toFixed(1)};
+      float intensity=level*(.36+1.06*suite)*(.64+.66*panel);
       vec2 entry=q/size;
       vec2 limit=(.5-sign(ray)*entry)/max(abs(ray),vec2(.001));
       float t=clamp(min(limit.x,limit.y),0.,.86);
       vec2 hit=entry+ray*t;
-      float shade=.45+.46*step(.85,t)+.28*step(hit.y,-.24);
-      shade*=1.-.57*step(.18,hit.y)*step(hit.x,.19);
-      float blind=smoothstep(.09,.27,abs(hit.x+.25-panel*.5));
-      shade*=.38+.62*blind+.29*step(hit.y,-.33);
-      glass+=ink*sqrt(light)*shade*(kind==1?.23+.29*bustle:.56);
-      c+=ink*light*(.086*exp(-max(0.,sd)*1.4)+.1*step(.0,q.y)*step(abs(dist.y),.68));
+      float back=smoothstep(.64,.86,t);
+      float ceiling=1.-smoothstep(-.37,.02+.18*panel,hit.y);
+      float blind=smoothstep(.04,.28,abs(entry.x+.36-panel*.72));
+      float desk=smoothstep(.04,.28,hit.y)*step(hit.x,panel-.28);
+      float shade=(.41+.45*back+.93*ceiling)*(.38+.62*blind)*(1.-.73*desk);
+      // Keep office whites cooler than homes without flattening their
+      // highlights into a continuous stripe across the whole floor.
+      vec3 glow=ink*mix(vec3(1.15,.69,.43),vec3(1.,.97,.91),suite)*intensity;
+      glass+=glow*shade*(kind==1?.18+.34*bustle:.72);
+      float sill=smoothstep(.26,.52,entry.y)*step(abs(entry.x),.56);
+      c+=glow*(.049+.13*sill)/(1.+sq(2.*max(0.,sd)));
     }
     c=mix(c,glass,inside);
     c+=gold*(.15*exp(-edge*.5)+.12*exp(-p.y*.15));

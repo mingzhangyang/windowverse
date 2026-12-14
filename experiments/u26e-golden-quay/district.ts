@@ -10,6 +10,9 @@ export const quayZ = 58;
 export const waterY = -7;
 export const lampSpacing = 40;
 export const lampZ = 50;
+// Room light uses sqrt(brightness) in the low seven bits. At 100 steps
+// per unit, the prologue's 1.38 peak fits with extra precision near black.
+export const roomScale = 100;
 
 // Only visit this frame's lit panes and last frame's survivors. Alpha bit 7
 // distinguishes text from rooms. Unlit panes need no scatter or GL call.
@@ -34,11 +37,12 @@ export class Lights {
     const data = this.bytes;
     for (const [key, lamp] of frame.lit) {
       const i = this.indices.get(key);
-      if (i === undefined) continue;
+      if (i === undefined || lamp.brightness <= 0) continue;
       let rgb = this.colors.get(lamp.color);
       if (!rgb) this.colors.set(lamp.color, rgb = hexToRgb(lamp.color));
       const j = i * 4;
-      const a = (lamp.isText ? 128 : 0) + Math.max(1, Math.min(127, Math.round(lamp.brightness * 127)));
+      const level = lamp.isText ? lamp.brightness * 127 : Math.sqrt(lamp.brightness) * roomScale;
+      const a = (lamp.isText ? 128 : 0) + Math.max(1, Math.min(127, Math.round(level)));
       if (!data[j+3]) this.active[this.count++] = i;
       this.seen[i] = 1;
       if (data[j] === rgb[0] && data[j+1] === rgb[1] && data[j+2] === rgb[2] && data[j+3] === a) continue;

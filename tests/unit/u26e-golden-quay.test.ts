@@ -22,7 +22,7 @@ it("tracks sparse lamp changes, including blackouts across atlas row boundaries"
   frame.lit.set("512",{...lamp,isText:false});
   frame.lit.set("255",lamp);
   expect(update()).toEqual([0,3]);
-  expect(lights.bytes[2051]).toBe(127);
+  expect(lights.bytes[2051]).toBe(100);
   frame.lit.delete("255");
   expect(update()).toEqual([0,1]);
   expect(lights.bytes[1023]).toBe(0);
@@ -30,6 +30,23 @@ it("tracks sparse lamp changes, including blackouts across atlas row boundaries"
   expect(update()).toEqual([2,3]);
   expect(update()).toEqual([0,0]);
   expect(lights.bytes.length).toBe(atlasWidth*3*4);
+});
+
+it("preserves dim rooms and prologue highlights without changing the text range",()=>{
+  const lights=new Lights(new Map([["pane",0]]));
+  const frame:FrameResult={lit:new Map(),ambientCount:0,textCount:0,totalWindows:1,maxTextBrightness:1,maxAmbientBrightness:1.38};
+  function encode(brightness:number,isText=false){
+    frame.lit.set("pane",{brightness,isText,color:"#fff0c8"});
+    lights.update(frame);
+    return lights.bytes[3]!;
+  }
+  expect([.01,.25,1,1.21,1.38,2].map(b=>encode(b))).toEqual([10,50,100,110,117,127]);
+  expect(encode(.5,true)).toBe(192);
+  expect(encode(1,true)).toBe(255);
+  expect(encode(0)).toBe(0);
+  expect(lights.end).toBe(1);
+  expect(encode(0)).toBe(0);
+  expect(lights.end).toBe(0);
 });
 
 it("keeps geometry independent of window resolution and matches the fixed gate",()=>{
