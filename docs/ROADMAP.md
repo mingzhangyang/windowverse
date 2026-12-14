@@ -21,7 +21,7 @@
 | [U28](#u28) | 镜头与标志性演出 | P1 | U22、U25、U27 | 2 |
 | [U29](#u29) | 真机、兼容与端到端验收 | P0 | U24、U28 | 2 |
 
-**建议顺序**　先交付 U22a。U23a 可以同时冻结历史样本和书信字段，U26a 在实验目录独立验证。U24 和 U25 共享 U23 的编排结果。U27 的参考板可以提前画，生产接入等待 U26c 选定技术路径。
+**建议顺序**　先交付 U22a。U23a 可以同时冻结历史样本和书信字段，U26a 在实验目录独立验证。U24 和 U25 共享 U23 的编排结果。U27 的参考板可以提前画。U26c 决定保留现有 WebGL2，U27 生产接入沿用它；三维方案在 U26e 继续实验。
 
 | 阶段 | 范围 | 发布前演示 |
 | --- | --- | --- |
@@ -111,12 +111,13 @@ interface ShowPerformance {
 
 [U19b 原型](../experiments/u19b-light-first/README.md) 已在 U19c 接入生产，U20–U21 继续完善街景和楼体。新实验集中验证空间深度、近景材质与镜头运动。
 
-[U26 实验与三方初测](../experiments/u26-cinematic-city/README.md) 已覆盖午夜鎏金几何、七项材质开关和分层夜景，并提供 [1080p 短片](https://github.com/mingzhangyang/windowverse/releases/download/media-u26/midnight.mp4)。当前仅有 SwiftShader 数据，七项材质的单项成本还没有分辨出来，U26c 桌面和手机真机评测待完成。
+[U26 实验与三方初测](../experiments/u26-cinematic-city/README.md) 已覆盖午夜鎏金几何、七项材质开关和分层夜景，并提供 [1080p 短片](https://github.com/mingzhangyang/windowverse/releases/download/media-u26/midnight.mp4)。[U26c 设备评测](archive/milestones/U26C-DECISION.md)已在 Radeon 核显笔记本和 iPhone 13 上完成。负责人决定：生产 WebGL2 保留，2.5D 停止投入，3D 继续实验。
 
 - **U26a 几何原型。** 在 `experiments/u26-cinematic-city/` 单独实现午夜鎏金。与现有 WebGL2、Canvas 2D 共用城市、字形和 FrameResult。尝试有限深度的建筑、侧立面、透视、遮挡、实例化窗户和雾。记录原生 WebGL2 与引入图形库的成本。
 - **U26b 光照材质。** 分别开关室内层次、玻璃反射、墙面溢光、水波、曝光、景深和多尺度光晕。检查笔画粘连及亮部细节，隔离每项成本。
-- **U26c 决策。** 同设备、分辨率、质量档、种子、时间点和镜头做三方对照。提交静帧、连续片段、设备与浏览器、实际后端、帧耗时 p50/p95、资源占用和反复切场景结果。用 [U19e 设备测试](RENDERING.md#measuring-the-gpu-path-device-bench-and-visual-gates-u19e) 对照，单列 SwiftShader 数据。
+- **U26c 决策。** 同设备、分辨率、质量档、种子、时间点和镜头做三方对照。提交静帧、连续片段、设备与浏览器、实际后端、帧耗时 p50/p95、资源占用和反复切场景结果。用 [U19e 设备测试](RENDERING.md#measuring-the-gpu-path-device-bench-and-visual-gates-u19e) 对照，单列 SwiftShader 数据。[评测与决定](archive/milestones/U26C-DECISION.md)：生产 WebGL2 画面可以接受，保留为现行方案。2.5D 数据最好，但画面提升有限，停止投入。3D 有潜力，但目前画面与 WebGL2 持平，核显上 GPU 耗时约为生产版两倍，加载体积超出预算 4 倍。生产 WebGL2 在 iPhone 13 上的窗格可读率只有 65%，另行排查。
 - **U26d 全三维对照。** [午夜鎏金 3D 实验](../experiments/u26d-city-3d/README.md) 在独立目录用 Three.js 和自定义着色器实现完整街区、航拍穿行、自由环视和水面反射。复用 U26 的城市与字形，在同一正面机位比较四种路径。分别评审三维运镜收益、文字窗格、加载成本及设备性能。
+- **U26e 三维第二轮。** 先用测速页的开关在核显上拆分多重采样、HDR、倒影、天空和缩略图层的成本。再按[第二轮计划](archive/milestones/U26C-DECISION.md#7-下一步)补斜看文字的镜头、光与体积的互动、窗户进深和新的后期。通过标准：负责人评审画面明显超过生产 WebGL2，同一台核显原生画幅下帧率不低于生产版，手机不低于 30 FPS，窗格对比不低于生产版。进入生产前去掉 three.js，加载块不超过 32 KiB。
 
 **验收与退出条件**　桌面 60 FPS、手机 30 FPS 为目标。对照文字窗格对比度、首屏体积、显存趋势、上下文丢失与导出一致性。若画面和性能均达标，可分步接入。若仅局部改善，移植该部分。若收益不足，保留现有 WebGL2 和 Canvas 2D，U27–U28 在其镜头能力内继续。实验代码不进入默认加载路径。 新 GPU 方案的帧率单独报告。U26c 还需保留可比的 Canvas 2D 对照，按 [U27 累计性能验收](#累计性能验收)记录两项历史成本。
 

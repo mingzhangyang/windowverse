@@ -22,6 +22,7 @@
 - **U15–U18**　[沉浸编辑](milestones/U15-IMMERSION.md) · [灯光排版验收](milestones/U16-ACCEPTANCE.md) · [建筑清晰度](milestones/FACADE-CLARITY.md) · [开场与收尾](milestones/U18A-CITY-HOLDS-ITS-BREATH.md)
 - **U19–U21**　[独立 GPU 实验](../../experiments/u19b-light-first/README.md) · [生产渲染与测试](../RENDERING.md) · [U20](https://github.com/mingzhangyang/windowverse/pull/62) · [U21](https://github.com/mingzhangyang/windowverse/pull/63)
 - **U25**　[四轨声音同步实测](milestones/U25-SYNC.md)，仍需真机听检和跨浏览器复测。
+- **U26**　[2.5D 实验](../../experiments/u26-cinematic-city/README.md) · [全三维实验](../../experiments/u26d-city-3d/README.md) · [设备评测与决策](milestones/U26C-DECISION.md)：保留 WebGL2，2.5D 停止投入，3D 继续实验。
 
 ## 已结束的实验
 

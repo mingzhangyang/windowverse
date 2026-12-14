@@ -24,15 +24,10 @@ import { createCity, defaults } from "../u26-cinematic-city/city";
 import { makeRenderer, type Costs } from "../u26d-city-3d/renderer";
 import { loseAndRestore, trackGlObjects, type GlObjectCounts } from "./guards";
 import { guardRun } from "./runValidity";
+import { createBenchPlan, VARIANTS, type PathId, type Shot, type SizeId } from "./plan";
 
-type PathId = "canvas" | "webgl" | "layers" | "three";
-type Shot = "fixed" | "motion";
-type SizeId = "720p" | "native";
 type Stat = { p50: number; p95: number };
 
-const PATHS: readonly PathId[] = ["canvas", "webgl", "layers", "three"];
-const SHOTS: readonly Shot[] = ["fixed", "motion"];
-const SIZES: readonly SizeId[] = ["720p", "native"];
 const LABEL: Record<PathId, string> = { canvas: "Canvas 2D", webgl: "生产 WebGL2", layers: "U26 · 2.5D", three: "U26d · 3D" };
 /** The backend each production path must draw with for its numbers and
  *  still to count; the two experiments have no fallback. */
@@ -43,24 +38,8 @@ const STILL_MS = 4000;
 
 const params = new URLSearchParams(location.search);
 const RUN_MS = Number(params.get("run")) || 6000;
-/** ?cost=1 measures U26d with parts of its pipeline switched off, against
- *  production WebGL2, at the player's own size unless ?sizes says so. */
-const COST_MODE = params.get("cost") === "1";
-const VARIANTS: readonly { id: string; label: string; costs: Partial<Costs> }[] = [
-  { id: "full", label: "完整", costs: {} },
-  { id: "no-msaa", label: "无多重采样", costs: { msaa: false } },
-  { id: "no-hdr", label: "无 HDR", costs: { hdr: false } },
-  { id: "no-mirror", label: "无倒影", costs: { mirror: false } },
-  { id: "no-sky", label: "无天空", costs: { sky: false } },
-  { id: "no-mips", label: "无缩略图层", costs: { mips: false } },
-  { id: "floor", label: "全部关闭", costs: { msaa: false, hdr: false, mirror: false, sky: false, mips: false } },
-  // The full pipeline again, to see whether the device drifted (heat, power).
-  { id: "full-again", label: "完整（复测）", costs: {} },
-];
-const pick = <T extends string>(key: string, all: readonly T[]): T[] => {
-  const want = params.get(key)?.split(",");
-  return want ? all.filter((x) => want.includes(x)) : [...all];
-};
+const plan = createBenchPlan(params);
+const COST_MODE = plan.mode === "cost";
 
 export interface Run {
   path: PathId; shot: Shot; size: SizeId; canvas: [number, number];
@@ -534,12 +513,12 @@ async function run(): Promise<Report> {
   const { gpu, timerQuery } = probeGpu();
   const native = nativeSize();
   const sizes: Partial<Record<SizeId, [number, number]>> = {};
-  for (const id of COST_MODE && !params.has("sizes") ? ["native" as const] : pick("sizes", SIZES)) {
+  for (const id of plan.sizes) {
     const size: [number, number] = id === "720p" ? [1280, 720] : native;
     if (!Object.values(sizes).some((s) => s![0] === size[0] && s![1] === size[1])) sizes[id] = size;
   }
   const report: Report = {
-    version: "u26c-bench/1", mode: COST_MODE ? "cost" : "devices", url: location.href, userAgent: navigator.userAgent, gpu, timerQuery,
+    version: "u26c-bench/1", mode: plan.mode, url: location.href, userAgent: navigator.userAgent, gpu, timerQuery,
     dpr: devicePixelRatio || 1, css: [innerWidth, innerHeight], screen: [screen.width, screen.height],
     sizes, runMs: RUN_MS, font: engines.fixed.fontStatus.status, glDisabled: null,
     runs: [], panes: {}, contextLoss: {}, switching: {}, errors: [],
@@ -549,11 +528,7 @@ async function run(): Promise<Report> {
   if (unit?.kind !== "unit") throw Error("Expected the letter at 4 s");
   const pairs = messagePanePairs(unit.map.placements, computeSceneGeometry(engines.fixed.city!, 1280, 720, engines.fixed.theme).winGeom);
 
-  const paths = COST_MODE ? [] : pick("paths", PATHS), shots = pick("shots", SHOTS);
-  // Cost mode: production WebGL2 as the reference, then each U26d variant.
-  const cells: { path: PathId; variant?: (typeof VARIANTS)[number] }[] = COST_MODE
-    ? [{ path: "webgl" }, ...VARIANTS.map((variant) => ({ path: "three" as const, variant }))]
-    : paths.map((path) => ({ path }));
+  const { paths, shots, cells } = plan;
   const total = Object.keys(sizes).length * shots.length * cells.length;
   let n = 0;
   for (const [sizeId, [w, h]] of Object.entries(sizes) as [SizeId, [number, number]][]) {

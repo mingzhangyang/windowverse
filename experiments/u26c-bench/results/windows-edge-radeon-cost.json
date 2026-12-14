@@ -1,0 +1,536 @@
+{
+  "version": "u26c-bench/1",
+  "mode": "cost",
+  "url": "https://u26c-device-bench.skyletter-7pq.pages.dev/?cost=1",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "gpu": "ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001636) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "timerQuery": true,
+  "dpr": 1,
+  "css": [
+    1912,
+    948
+  ],
+  "screen": [
+    1920,
+    1080
+  ],
+  "sizes": {
+    "native": [
+      1685,
+      948
+    ]
+  },
+  "runMs": 6000,
+  "font": "loaded",
+  "glDisabled": null,
+  "runs": [
+    {
+      "path": "webgl",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 16.9
+      },
+      "cpu": {
+        "p50": 7.4,
+        "p95": 8.9
+      },
+      "gpu": {
+        "p50": 14.8,
+        "p95": 16.6
+      },
+      "interrupted": false,
+      "estimatedMiB": null,
+      "luma": 43.7
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 241,
+      "fps": 40.1,
+      "interval": {
+        "p50": 17,
+        "p95": 33.4
+      },
+      "cpu": {
+        "p50": 6.1,
+        "p95": 6.7
+      },
+      "gpu": {
+        "p50": 24.6,
+        "p95": 25.5
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "full",
+      "luma": 65.2
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 5.4,
+        "p95": 6.3
+      },
+      "gpu": {
+        "p50": 15.2,
+        "p95": 16.8
+      },
+      "interrupted": false,
+      "estimatedMiB": 31.2,
+      "variant": "no-msaa",
+      "luma": 65.1
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js",
+      "frames": 358,
+      "fps": 59.5,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 5.8,
+        "p95": 6.4
+      },
+      "gpu": {
+        "p50": 15.4,
+        "p95": 17.1
+      },
+      "interrupted": false,
+      "estimatedMiB": 62.2,
+      "variant": "no-hdr",
+      "luma": 64.6
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 264,
+      "fps": 44,
+      "interval": {
+        "p50": 16.9,
+        "p95": 33.4
+      },
+      "cpu": {
+        "p50": 5.7,
+        "p95": 6.1
+      },
+      "gpu": {
+        "p50": 21.7,
+        "p95": 22.6
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "no-mirror",
+      "luma": 58
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 16.9
+      },
+      "cpu": {
+        "p50": 5.9,
+        "p95": 6.5
+      },
+      "gpu": {
+        "p50": 15.2,
+        "p95": 16.4
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "no-sky",
+      "luma": 36.8
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 338,
+      "fps": 56.2,
+      "interval": {
+        "p50": 16.7,
+        "p95": 33.2
+      },
+      "cpu": {
+        "p50": 6,
+        "p95": 6.8
+      },
+      "gpu": {
+        "p50": 15.8,
+        "p95": 19.7
+      },
+      "interrupted": false,
+      "estimatedMiB": 94.1,
+      "variant": "no-mips",
+      "luma": 62.9
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 4.2,
+        "p95": 4.9
+      },
+      "gpu": {
+        "p50": 16.1,
+        "p95": 17.6
+      },
+      "interrupted": false,
+      "estimatedMiB": 17.5,
+      "variant": "floor",
+      "luma": 27.4
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 359,
+      "fps": 59.7,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 5.9,
+        "p95": 6.3
+      },
+      "gpu": {
+        "p50": 15.3,
+        "p95": 16.8
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "full-again",
+      "luma": 65.2
+    },
+    {
+      "path": "webgl",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2",
+      "frames": 360,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 6.9,
+        "p95": 7.3
+      },
+      "gpu": {
+        "p50": 14.7,
+        "p95": 16
+      },
+      "interrupted": false,
+      "estimatedMiB": null,
+      "luma": 44.2
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 359,
+      "fps": 59.7,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 6,
+        "p95": 6.6
+      },
+      "gpu": {
+        "p50": 15.2,
+        "p95": 16.4
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "full",
+      "luma": 65.2
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 5.2,
+        "p95": 6.2
+      },
+      "gpu": {
+        "p50": 15.3,
+        "p95": 16.8
+      },
+      "interrupted": false,
+      "estimatedMiB": 31.2,
+      "variant": "no-msaa",
+      "luma": 65.1
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 16.9
+      },
+      "cpu": {
+        "p50": 5.7,
+        "p95": 6.3
+      },
+      "gpu": {
+        "p50": 15.4,
+        "p95": 16.5
+      },
+      "interrupted": false,
+      "estimatedMiB": 62.2,
+      "variant": "no-hdr",
+      "luma": 64.6
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 5.9,
+        "p95": 6.5
+      },
+      "gpu": {
+        "p50": 15.4,
+        "p95": 16.7
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "no-mirror",
+      "luma": 58
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 6.1,
+        "p95": 6.6
+      },
+      "gpu": {
+        "p50": 15.2,
+        "p95": 16.6
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "no-sky",
+      "luma": 36.8
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 5.8,
+        "p95": 6.3
+      },
+      "gpu": {
+        "p50": 15.4,
+        "p95": 16.3
+      },
+      "interrupted": false,
+      "estimatedMiB": 94.1,
+      "variant": "no-mips",
+      "luma": 62.9
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 16.7,
+        "p95": 16.9
+      },
+      "cpu": {
+        "p50": 4.2,
+        "p95": 4.9
+      },
+      "gpu": {
+        "p50": 15.5,
+        "p95": 16.8
+      },
+      "interrupted": false,
+      "estimatedMiB": 17.5,
+      "variant": "floor",
+      "luma": 27.4
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1685,
+        948
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 284,
+      "fps": 47.1,
+      "interval": {
+        "p50": 16.8,
+        "p95": 33.4
+      },
+      "cpu": {
+        "p50": 5.9,
+        "p95": 6.5
+      },
+      "gpu": {
+        "p50": 20.1,
+        "p95": 21.3
+      },
+      "interrupted": false,
+      "estimatedMiB": 98.2,
+      "variant": "full-again",
+      "luma": 65.2
+    }
+  ],
+  "panes": {},
+  "contextLoss": {},
+  "switching": {},
+  "errors": [],
+  "label": "windows-edge-radeon-cost",
+  "source": "负责人实测：Ryzen 7 4700U 笔记本（Radeon 核显），Windows 原生 Edge 159，窗口最大化，3D 成本拆分（?cost=1，测速页 03aac67）"
+}

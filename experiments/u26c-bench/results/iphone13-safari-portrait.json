@@ -1,0 +1,660 @@
+{
+  "version": "u26c-bench/1",
+  "url": "https://u26c-device-bench.skyletter-7pq.pages.dev/",
+  "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1",
+  "gpu": "Apple GPU",
+  "timerQuery": false,
+  "dpr": 3,
+  "css": [
+    390,
+    699
+  ],
+  "screen": [
+    390,
+    844
+  ],
+  "sizes": {
+    "720p": [
+      1280,
+      720
+    ],
+    "native": [
+      1170,
+      658
+    ]
+  },
+  "runMs": 6000,
+  "font": "loaded",
+  "glDisabled": null,
+  "runs": [
+    {
+      "path": "canvas",
+      "shot": "fixed",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "canvas2d",
+      "frames": 362,
+      "fps": 60,
+      "interval": {
+        "p50": 17,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 5
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "webgl",
+      "shot": "fixed",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "webgl2",
+      "frames": 319,
+      "fps": 53,
+      "interval": {
+        "p50": 19,
+        "p95": 21
+      },
+      "cpu": {
+        "p50": 3,
+        "p95": 4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "layers",
+      "shot": "fixed",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "webgl2",
+      "frames": 342,
+      "fps": 56.8,
+      "interval": {
+        "p50": 18,
+        "p95": 19
+      },
+      "cpu": {
+        "p50": 3,
+        "p95": 4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 32
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 326,
+      "fps": 54.1,
+      "interval": {
+        "p50": 19,
+        "p95": 21
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 5
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 58.4
+    },
+    {
+      "path": "canvas",
+      "shot": "motion",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "canvas2d",
+      "frames": 361,
+      "fps": 60.1,
+      "interval": {
+        "p50": 17,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 5
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "webgl",
+      "shot": "motion",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "webgl2",
+      "frames": 307,
+      "fps": 51,
+      "interval": {
+        "p50": 20,
+        "p95": 21
+      },
+      "cpu": {
+        "p50": 3,
+        "p95": 4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "layers",
+      "shot": "motion",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "webgl2",
+      "frames": 341,
+      "fps": 56.7,
+      "interval": {
+        "p50": 18,
+        "p95": 19
+      },
+      "cpu": {
+        "p50": 3,
+        "p95": 4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 32
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "720p",
+      "canvas": [
+        1280,
+        720
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 336,
+      "fps": 55.7,
+      "interval": {
+        "p50": 17,
+        "p95": 22
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 5
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 58.4
+    },
+    {
+      "path": "canvas",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "canvas2d",
+      "frames": 82,
+      "fps": 4.1,
+      "interval": {
+        "p50": 17,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 5
+      },
+      "gpu": null,
+      "interrupted": true,
+      "estimatedMiB": null
+    },
+    {
+      "path": "webgl",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "webgl2",
+      "frames": 359,
+      "fps": 59.5,
+      "interval": {
+        "p50": 17,
+        "p95": 18
+      },
+      "cpu": {
+        "p50": 2,
+        "p95": 3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "layers",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "webgl2",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 17,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 3,
+        "p95": 4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 27.8
+    },
+    {
+      "path": "three",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 324,
+      "fps": 53.8,
+      "interval": {
+        "p50": 19,
+        "p95": 20
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 5
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 49.5
+    },
+    {
+      "path": "canvas",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "canvas2d",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 17,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 6
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "webgl",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "webgl2",
+      "frames": 356,
+      "fps": 59.2,
+      "interval": {
+        "p50": 17,
+        "p95": 19
+      },
+      "cpu": {
+        "p50": 2,
+        "p95": 3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": null
+    },
+    {
+      "path": "layers",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "webgl2",
+      "frames": 361,
+      "fps": 60,
+      "interval": {
+        "p50": 17,
+        "p95": 17
+      },
+      "cpu": {
+        "p50": 3,
+        "p95": 4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 27.8
+    },
+    {
+      "path": "three",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1170,
+        658
+      ],
+      "backend": "webgl2 · three.js · HDR",
+      "frames": 322,
+      "fps": 53.5,
+      "interval": {
+        "p50": 19,
+        "p95": 21
+      },
+      "cpu": {
+        "p50": 4,
+        "p95": 6
+      },
+      "gpu": null,
+      "interrupted": false,
+      "estimatedMiB": 49.5
+    }
+  ],
+  "panes": {
+    "canvas": {
+      "mean": 0.1560030488159654,
+      "coverage": 0.21364985163204747,
+      "count": 337
+    },
+    "webgl": {
+      "mean": 0.27943062547274095,
+      "coverage": 0.6498516320474778,
+      "count": 337
+    },
+    "layers": {
+      "mean": 0.4599063385116655,
+      "coverage": 1,
+      "count": 337
+    },
+    "three": {
+      "mean": 0.4018428696107522,
+      "coverage": 1,
+      "count": 337
+    }
+  },
+  "contextLoss": {
+    "layers": {
+      "identical": true,
+      "glError": 0
+    },
+    "three": {
+      "identical": true,
+      "glError": 0
+    }
+  },
+  "switching": {
+    "layers": [
+      {
+        "cycle": 1,
+        "scene": "A",
+        "buildMs": 72,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 272256
+        }
+      },
+      {
+        "cycle": 1,
+        "scene": "B",
+        "buildMs": 58,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 236576
+        }
+      },
+      {
+        "cycle": 2,
+        "scene": "A",
+        "buildMs": 58,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 272256
+        }
+      },
+      {
+        "cycle": 2,
+        "scene": "B",
+        "buildMs": 48,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 236576
+        }
+      },
+      {
+        "cycle": 3,
+        "scene": "A",
+        "buildMs": 53,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 272256
+        }
+      },
+      {
+        "cycle": 3,
+        "scene": "B",
+        "buildMs": 59,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 236576
+        }
+      },
+      {
+        "cycle": 4,
+        "scene": "A",
+        "buildMs": 53,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 272256
+        }
+      },
+      {
+        "cycle": 4,
+        "scene": "B",
+        "buildMs": 56,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 236576
+        }
+      },
+      {
+        "cycle": 5,
+        "scene": "A",
+        "buildMs": 54,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 272256
+        }
+      },
+      {
+        "cycle": 5,
+        "scene": "B",
+        "buildMs": 56,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "bufferBytes": 236576
+        }
+      }
+    ],
+    "three": [
+      {
+        "cycle": 1,
+        "scene": "A",
+        "buildMs": 78,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 1,
+        "scene": "B",
+        "buildMs": 57,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 2,
+        "scene": "A",
+        "buildMs": 61,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 2,
+        "scene": "B",
+        "buildMs": 71,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 3,
+        "scene": "A",
+        "buildMs": 62,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 3,
+        "scene": "B",
+        "buildMs": 70,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 4,
+        "scene": "A",
+        "buildMs": 63,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 4,
+        "scene": "B",
+        "buildMs": 72,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 5,
+        "scene": "A",
+        "buildMs": 74,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      },
+      {
+        "cycle": 5,
+        "scene": "B",
+        "buildMs": 72,
+        "glError": 0,
+        "heapMiB": null,
+        "resources": {
+          "geometries": 9,
+          "textures": 3,
+          "programs": 6
+        }
+      }
+    ]
+  },
+  "errors": [],
+  "label": "iphone13-safari-portrait",
+  "source": "负责人实测：iPhone 13，Safari 27.2，竖屏"
+}
