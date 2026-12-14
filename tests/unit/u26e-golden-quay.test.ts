@@ -50,3 +50,31 @@ it("keeps geometry independent of window resolution and matches the fixed gate",
   expect(point.x).toBeCloseTo(245);
   expect(360-point.y).toBeCloseTo(b.horizon-110);
 });
+
+it("keeps both bronze piers outside the message grid from 360p to 1440p",()=>{
+  const cfg=createDefaultShowConfig();
+  cfg.city.layout=GOLD_LAYOUT;
+  for(const height of [360,720,1080,1440]) for(const size of [16,24,48]){
+    cfg.typography.matrixSize=size;
+    const city=cityForShow(cfg);
+    const width=height*16/9;
+    const geom=computeSceneGeometry(city,width,height,city.blueprint!.theme);
+    const {instances}=district(city,geom,width,height);
+    const towers=city.buildings.filter(b=>b.isDisplay);
+    let count=0;
+    for(let offset=0;offset<instances.length;offset+=stride){
+      if(instances[offset+3]!==1) continue;
+      const tower=towers[count++]!;
+      const first=geom.winGeom.get(tower.id+":0:0")!;
+      const last=geom.winGeom.get(tower.id+":0:"+(tower.windowCols-1))!;
+      const left=(first.x-width/2)*720/height;
+      const right=(last.x+last.w-width/2)*720/height;
+      const west=offset+stride, east=west+stride;
+      expect(instances[west+3]).toBe(9);
+      expect(instances[east+3]).toBe(9);
+      expect(instances[west]!+instances[west+4]!/2).toBeLessThanOrEqual(left);
+      expect(instances[east]!-instances[east+4]!/2).toBeGreaterThanOrEqual(right);
+    }
+    expect(count).toBe(4);
+  }
+});
