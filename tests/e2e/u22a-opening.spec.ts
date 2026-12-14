@@ -7,9 +7,9 @@ const title = "私人标题";
 const text = "我想你了♡";
 
 async function letterUrl(): Promise<string> {
-  return "/#p=" + encodeURIComponent(await encodeShowConfig({
+  return "/#l=" + encodeURIComponent(await encodeShowConfig({
     ...createDefaultShowConfig(), title, scenes: [{ text }],
-  })) + "&letter=1";
+  }));
 }
 
 async function listenForAudio(page: Page): Promise<void> {
@@ -118,7 +118,7 @@ test("without Web Audio a valid letter remains readable, a broken one shows an e
   await expect(page.locator("#openSound")).toBeHidden();
   await page.locator("#openRead").click();
   await expect(page.locator("#readerText")).toHaveText(text);
-  await openFresh(page, "/#p=broken&letter=1");
+  await openFresh(page, "/#l=broken");
   await expect(page.locator("#playErrorBtn")).toBeFocused();
   await expect(page.locator("#errorRead")).toBeHidden();
 });

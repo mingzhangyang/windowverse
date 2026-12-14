@@ -1,6 +1,6 @@
-// Share-link wire formats: v3 numeric byte stream ("b."/"d."), v2 JSON diff
-// ("z.", decode only since v4), and the #p= play route. Old gz./raw. links
-// and #c=...&play=1 routes must keep working. v4 has share-link-v4.test.ts.
+// Share-link wire formats: v3 numeric byte stream ("b."/"d."), the gz./raw.
+// JSON fallback, round trips and the #p= play route. v4 has
+// share-link-v4.test.ts.
 import { describe, it, expect, vi } from "vitest";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
@@ -157,7 +157,7 @@ describe("share link v3 numeric format", () => {
   });
 });
 
-describe("share link v2 JSON-diff format", () => {
+describe("share link round trips", () => {
   it("round-trips configs that diverge from the base, including removed optional keys", async () => {
     const base = createDefaultShowConfig();
     // (the numeric format represents this too; the decoder must accept both)
@@ -201,18 +201,7 @@ describe("share link v2 JSON-diff format", () => {
     expect(back.glyphSnapshots).toEqual(snaps);
   });
 
-  it("rejects a glyph tail that does not match the snapshot list", async () => {
-    const enc = async (bytes: Uint8Array) => "z." + b64url(await compress(bytes, "deflate-raw"));
-    const json = new TextEncoder().encode(JSON.stringify({ $g: ["A"] }));
-    const short = new Uint8Array(json.length + 1 + 10); short.set(json);
-    await expect(decodeShowConfig(await enc(short))).rejects.toThrow("glyph");
-    const long = new Uint8Array(json.length + 1 + 257); long.set(json);
-    await expect(decodeShowConfig(await enc(long))).rejects.toThrow("glyph");
-    const hot = new Uint8Array(json.length + 1 + 256); hot.set(json); hot[json.length + 1] = 200;
-    await expect(decodeShowConfig(await enc(hot))).rejects.toThrow("glyph");
-  });
-
-  it("still decodes legacy gz. and raw. links", async () => {
+  it("decodes the gz. and raw. JSON fallback", async () => {
     const cfg = createTextShowConfig(createDefaultShowConfig(), "旧链接");
     const json = new TextEncoder().encode(JSON.stringify(cfg));
     expect(await decodeShowConfig("gz." + b64url(await compress(json, "gzip")))).toEqual(cfg);
@@ -228,9 +217,5 @@ describe("share link v2 JSON-diff format", () => {
     const route = parseShareRoute(new URL(links.playUrl).hash);
     expect(route.play).toBe(true);
     expect((await decodeShowConfig(route.encoded!)).glyphSnapshots).toHaveLength(5);
-  });
-
-  it("old #c=...&play=1 play links still route to the play view", () => {
-    expect(parseShareRoute("#c=gz.abc&play=1")).toEqual({ encoded: "gz.abc", play: true, legacy: false });
   });
 });

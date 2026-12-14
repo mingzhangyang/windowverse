@@ -1422,7 +1422,7 @@ function wireStageResize(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Init: share link (#c=, legacy #s=) > local draft > defaults
+// Init: share link (#c=) > local draft > defaults
 // ---------------------------------------------------------------------------
 
 async function decodeSharedHash(encoded: string) {
@@ -1586,7 +1586,7 @@ async function init(): Promise<void> {
     await runBench(bench);
     return;
   }
-  // Recipient links (#p=... with or without &letter=1, or legacy #c=...&play=1) boot the minimal play view and
+  // Recipient links (#l= letters, #p= direct play) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {

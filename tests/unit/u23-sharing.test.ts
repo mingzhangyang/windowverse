@@ -56,6 +56,6 @@ it("distinguishes a newer document from damaged links and legacy configs", async
   const wire = letterConfig(createLetter(["晚安"], 7));
   const encoded = await encodeShowConfig({ ...wire, skyLetter: { ...wire.skyLetter, version: 2 } } as unknown as typeof wire);
   await expect(decodeSharedShow(encoded)).rejects.toThrow(UnsupportedLetterVersion);
-  await expect(decodeSharedShow("z.AA")).rejects.toThrow();
+  await expect(decodeSharedShow("b.A")).rejects.toThrow();
   await expect(decodeSharedShow("b.AAA")).resolves.toMatchObject({ letter: null, performance: null });
 });

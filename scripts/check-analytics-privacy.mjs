@@ -4,13 +4,13 @@
 //   1. require the edge-injected beacon (static.cloudflareinsights.com) to
 //      load and run under that CSP (no violation for it);
 //   2. exercise the editor, hash-only paste, unopened letter (#l=) and direct
-//      playback scenarios with links from the deployed encoder, plus a fixed
-//      pre-v4 unopened letter and unopened/direct-reader scenarios for fixed
-//      n./m. v4 links (independent of the deployed encoder);
+//      playback scenarios with links from the deployed encoder, plus unopened
+//      and direct-reader scenarios for fixed n./m. v4 links (independent of
+//      the deployed encoder);
 //   3. capture every analytics report (never forwarded) per scenario, require
 //      at least one report from each, and fail if any report's URL, body or
-//      headers contain a marker, an encoded share payload, "#c=", "#p=", "#l=",
-//      "letter=1" or "play=1" (including escaped fragments).
+//      headers contain a marker, an encoded share payload, "#c=", "#p=" or "#l="
+//      (including escaped fragments).
 // --bypass-csp: diagnostic only (e.g. before the CSP allows the beacon);
 //   strips the CSP in this browser and can never count as release acceptance.
 //
@@ -28,11 +28,6 @@ import { readFileSync } from "node:fs";
 // still work on the decoder-only rollback build, whose encoder emits v3/v2.
 const v4Links = JSON.parse(readFileSync(new URL("../tests/fixtures/share-links-v4-recipient.json", import.meta.url), "utf8"));
 const v4Scenarios = v4Links.flatMap(({ encoded }) => [`v4-${encoded[0]}-letter`, `v4-${encoded[0]}-play`]);
-const legacyLetter = JSON.parse(readFileSync(new URL("../tests/fixtures/share-links-pre-v4.json", import.meta.url), "utf8")).links
-  .find(({ name }) => name === "letter 北京下雪三段 emphasis (letter)");
-if (!legacyLetter || !/^#p=z\.[A-Za-z0-9_-]+&letter=1$/.test(legacyLetter.hash)) {
-  throw new Error("missing fixed pre-v4 unopened-letter fixture");
-}
 
 const args = process.argv.slice(2);
 const BYPASS = args.includes("--bypass-csp");
@@ -139,16 +134,14 @@ await hide(p2);
 await p2.close({ runBeforeUnload: true });
 
 // Check the default unopened letter independently of direct playback.
-for (const [name, hash, selector] of [
-  ["letter", "#l=" + hashA.slice(3), "#envelope"],
-  ["legacy-letter", legacyLetter.hash, "#envelope"],
-  ["play", "#p=" + hashA.slice(3), "#playChrome"],
+for (const [name, route, selector] of [
+  ["letter", "#l=", "#envelope"],
+  ["play", "#p=", "#playChrome"],
 ]) {
   const page = await ctx.newPage();
   scenarioOf.set(page, name);
-  await page.goto(B + "/" + hash);
+  await page.goto(B + "/" + route + hashA.slice(3));
   await page.waitForSelector(selector, { timeout: 30000 });
-  if (name === "legacy-letter") await page.locator("#playChrome").waitFor({ state: "hidden" });
   await page.waitForTimeout(2500);
   await hide(page);
   await page.close({ runBeforeUnload: true });
@@ -194,20 +187,11 @@ const needles = {
   payloadB: decodeURIComponent(hashB.slice(3)).slice(3, 40),
   "#c=": "#c=",
   "%23c%3D": "%23c%3D",
-  "letter=1": "letter=1",
-  "letter%3D1": "letter%3D1",
   "#p=": "#p=",
   "%23p%3D": "%23p%3D",
   "#l=": "#l=",
   "%23l%3D": "%23l%3D",
-  "play=1": "play=1",
-  "play%3D1": "play%3D1",
 };
-needles["legacy-letter-payload"] = new URLSearchParams(legacyLetter.hash.slice(1)).get("p").slice(2);
-for (const [i, text] of [legacyLetter.config.title, ...legacyLetter.config.scenes.map(({ text }) => text)].entries()) {
-  needles[`legacy-letter-text-${i}`] = text;
-  needles[`legacy-letter-escaped-${i}`] = encodeURIComponent(text);
-}
 for (const { encoded, title, marker } of v4Links) {
   const prefix = encoded[0];
   needles[`v4-${prefix}-marker`] = marker;
@@ -225,7 +209,7 @@ if (!beaconLoaded) fail("the analytics beacon script never loaded");
 if (beaconBlocked.length) fail(`CSP blocks the analytics beacon: ${beaconBlocked[0]}`);
 if (otherViolations.length) fail(`unexpected CSP violations: ${otherViolations.join(" | ")}`);
 
-for (const scenario of ["editor", "hash-paste", "letter", "legacy-letter", "play", ...v4Scenarios]) {
+for (const scenario of ["editor", "hash-paste", "letter", "play", ...v4Scenarios]) {
   const mine = reports.filter((r) => r.scenario === scenario);
   if (!mine.length) fail(`no analytics report observed for scenario "${scenario}"`);
   console.log(`scenario ${scenario}: ${mine.length} report(s)`);

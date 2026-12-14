@@ -5,7 +5,7 @@ Everything travels in the URL fragment (nothing is sent to a server):
 - **Editor link**: `<origin><path>#c=<codec>` — opens the show in the editor (M4 behavior, unchanged).
 - **Letter link** (default): `<origin><path>#l=<codec>` — waits for the recipient to open or read the letter.
 - **Direct play**: `<origin><path>#p=<codec>` — keeps the original playback policy. All three variants carry the same payload.
-- Older forms are still accepted on read: `#p=<codec>&letter=1` (letters before share-link v4; pre-U22 clients ignored the flag and played directly), `#c=<codec>&play=1` (play view) and the legacy `#s=<codec>` fragment. [`share-links-pre-v4.json`](../tests/fixtures/share-links-pre-v4.json) holds real links from the pre-v4 encoder (every prefix below, letters, snapshots, old routes); a unit test decodes each one and compares it with the config it stood for.
+- No other route is read. The app had no users before share-link v4, so the older `#p=<codec>&letter=1`, `#c=<codec>&play=1` and `#s=<codec>` forms were dropped together with the v2 `z.` decoder (owner decision, 2026-12-13).
 
 ### Codec (`src/sharing/codec/codec.ts`, `src/sharing/codec/binary.ts`)
 Links are kept short so they don't look suspicious. The encoder builds every candidate below and ships the **shortest**; the decoder accepts all of them.
@@ -27,13 +27,13 @@ Links are kept short so they don't look suspicious. The encoder builds every can
 - v4 left v3 unchanged: still 34 fields, the same scene forms and title modes, so older clients keep reading every `b.`/`d.` link. Ties between v3 and v4 go to v3.
 - Base64url is used rather than hex: it carries 6 bits per character, hex only 4 (hex would make links 1.5× longer).
 
-**v2 JSON diff — `z.`**: JSON diff against the frozen base (`null` removes a key), bare-string scenes, glyph cells in a binary tail after a NUL byte, deflate-raw. Decode only since v4: v3 and v4 now carry every config the app writes, and the encoder was dropped to fit the bundle budget.
+**v2 JSON diff — `z.`**: removed. It was the form U23 letters fell back to before v4; no such links needed to keep opening.
 
-**v1 — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced if nothing newer works; still decoded.
+**JSON fallback — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced for a config neither byte stream can carry exactly (e.g. a non-integer seed).
 
 **Never edit the frozen base or reorder the field/enum tables** — old links would change meaning. Append only.
 
-Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
+Glyph cells (v3 and v4) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
 ## U23 versioned letters
 
@@ -44,7 +44,7 @@ The recipient view (`src/app/playView.ts`) leaves the editor and its draft untou
 
 - **U22a** — A letter opens on a static city with a single lit window. Focus starts on 「有一封信寄给你」. The recipient can start the show silently or with sound (when Web Audio is available). Only that explicit sound choice or the playback sound button starts audio. The player and message-specific font requests wait for playback.
 - 「直接阅读」 opens a static, keyboard-accessible dialog containing the title, full text and signature. It works before playback, during the show (pauses it), and after a rendering failure. Escape or the close button returns to the previous view. Reading alone never starts the player.
-- Direct play and legacy `&play=1` links autoplay silently. Either `prefers-reduced-motion` or the config's `lowMotion` starts these links paused. On a letter, both preferences still allow explicit playback with reduced motion or reading without animation.
+- Direct play links autoplay silently. Either `prefers-reduced-motion` or the config's `lowMotion` starts these links paused. On a letter, both preferences still allow explicit playback with reduced motion or reading without animation.
 - U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot (desktop; phones and fullscreen use the U9 full bleed below); tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
 - Direct links keep the existing early edit shortcut and retain the title after replay. Paused direct links reveal the title immediately. A corrupt link shows a full-screen recovery action.
 
@@ -84,10 +84,10 @@ The letter's title — recipient header, send sheet, poster headline — is set 
 ### Glyph snapshots (fallback)
 Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice did not load — travel as **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts. Snapshots an incoming link already carries are kept when re-sharing.
 
-Wire packing (codec layer): in `n.`/`m.`/`b.`/`d.`/`z.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
+Wire packing (codec layer): in `n.`/`m.`/`b.`/`d.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). The `gz.`/`raw.` fallback carries them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
 ### Length guard (never silent)
-`buildShareLinks` measures the **letter URL** (as long as the play URL since `#l=`; before v4 the play URL plus `&letter=1`): if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
+`buildShareLinks` measures the **letter URL** (as long as the play URL): if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
 
 | show | v1 `gz.` + `&play=1` | v2 `z.` | v3 `b.`/`d.` |
 | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ With the bundled font, links carry snapshots only for uncovered characters. The 
 
 The origin `https://skyletter.orangely.xyz/` is 31 of those characters. What remains is mostly the text itself, at about 2.7 characters per Chinese character (two UTF-16 bytes in base64url). The next step would be a frequency-ranked character table (two characters each), which costs bundle bytes the first-load budget does not have.
 
-**Compatibility.** Clients from before share-link v4 cannot open `#l=` or `n.`/`m.` links. They show the broken-link message, or the editor for `#l=`. That matters when a deploy is rolled back to such a build, or for a tab opened before the deploy. A rollback target can read v4 only if it already has the decoder, so deploy the decoder before the encoder when that matters (see [sharing and rollback](LETTER.md#分享和回滚)).
+**Compatibility.** The app had no users before share-link v4, so nothing older is read. Clients from before v4 cannot open `#l=` or `n.`/`m.` links; the v4 decoder shipped one release before the encoder (#79, then #74), so a rollback by one release still opens them (see [sharing and rollback](LETTER.md#分享和回滚)).
 
 ## QR code
 `src/sharing/qr/qr.ts` is a vendored, dependency-free QR encoder (byte mode, ECC level M, automatic version 1–40, penalty-scored mask selection). The level-M RS block table and alignment positions are QR-spec data transcribed from qrcode-generator 1.4.4 (MIT, Kazuhiko Arase) with attribution in the file header. Verification: structural tests (finder/timing/format-info BCH/version-info BCH), zero-syndrome checks on every RS block, and an authoring-time independent decode of rendered codes with jsQR — including the full-length 1707-char default play link (version 34), which decoded byte-exact. If a link ever exceeds V40-M capacity, the share sheet hides the QR and says so (「链接过长，二维码不可用，请复制链接分享」).

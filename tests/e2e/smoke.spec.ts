@@ -53,7 +53,7 @@ test("share sheet offers link variants, QR and poster export", async ({ page }) 
 });
 
 test("play link with a corrupt config shows the friendly error, never a blank page", async ({ page }) => {
-  await page.goto("/#c=not-a-real-config&play=1");
+  await page.goto("/#p=not-a-real-config");
   await expect(page.locator("#playError")).toBeVisible();
   await expect(page.locator("#playErrorBtn")).toBeVisible();
   await expect(page.locator("#panel")).toBeHidden();
@@ -61,7 +61,7 @@ test("play link with a corrupt config shows the friendly error, never a blank pa
   const friendly = "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。";
   await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
   // A hash-only navigation to another link reloads the play view itself.
-  await Promise.all([page.waitForEvent("load"), page.goto("/#c=garbage&play=1")]);
+  await Promise.all([page.waitForEvent("load"), page.goto("/#p=garbage")]);
   await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
 });
 

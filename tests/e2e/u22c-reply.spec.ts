@@ -14,7 +14,7 @@ async function letter(page: Page) {
   await page.addInitScript(([key, value]) => {
     if (!localStorage.getItem(key!)) localStorage.setItem(key!, value!);
   }, [DRAFT_KEY, oldDraft]);
-  await page.goto("/#p=" + await encodeShowConfig(original) + "&letter=1");
+  await page.goto("/#l=" + await encodeShowConfig(original));
   await expect(page.locator("#openRead")).toBeVisible();
   return page.url();
 }

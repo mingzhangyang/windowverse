@@ -30,9 +30,9 @@ await player.load(show.config)
 
 ## 分享和回滚
 
-[分享适配层](../src/sharing/letter.ts)提供 `buildLetterLinks` 与 `decodeSharedShow`。新信在兼容配置的 `scenes` 只写一次各段原文与段落属性，`skyLetter` 保存版本、情绪、收件人和可选时长覆盖。其余作者选择复用配置字段。传输沿用快照筛选和长度降级，不发送生成的分镜、轨道或帧。没有 `skyLetter` 的配置直接播放，拆信只由路由决定：`#l=`，或 v4 之前的 `#p=…&letter=1`。未知书信版本会提示保留链接和更新重试。
+[分享适配层](../src/sharing/letter.ts)提供 `buildLetterLinks` 与 `decodeSharedShow`。新信在兼容配置的 `scenes` 只写一次各段原文与段落属性，`skyLetter` 保存版本、情绪、收件人和可选时长覆盖。其余作者选择复用配置字段。传输沿用快照筛选和长度降级，不发送生成的分镜、轨道或帧。没有 `skyLetter` 的配置直接播放，拆信只由路由决定：`#l=`。未知书信版本会提示保留链接和更新重试。
 
-分享链接 v4 起，书信用 [`n.`/`m.` 数字编码](SHARING.md#codec-srcsharingcodeccodects-srcsharingcodecbinaryts)传输，基准就是新信的默认值，正文按 UTF-16 写入。此前书信字段不在 v3 字段表里，书信只能退回 `z.` JSON，一句话的拆信链接要 319–351 个字符。
+分享链接 v4 起，书信用 [`n.`/`m.` 数字编码](SHARING.md#codec-srcsharingcodeccodects-srcsharingcodecbinaryts)传输，基准就是新信的默认值，正文按 UTF-16 写入。此前书信字段不在 v3 字段表里，书信只能退回 `z.` JSON，一句话的拆信链接要 319–351 个字符。`z.` 和 v4 之前的路由已删除：那时应用还没有用户，没有需要继续打开的旧链接。
 
 经典编辑器可预览和原样转发新版编辑链接。修改经典控件后沿用 ShowConfig 分享，保留已编排的页面和效果。主动修改全局停留时长时，经典编辑器统一使用新的停留时长，替代各页原有的停留时长覆盖；其他编辑不改变逐页时长。经典编辑器创建的新信仍使用 U22 格式。[写信首页](EDITOR.md)创建版本化书信，编辑链接默认进入段落编辑器。使用 `?classic#c=…` 可在经典编辑器打开原信。
 
@@ -44,6 +44,6 @@ await player.load(show.config)
 | 路线图的北京下雪三段 | 416 | 955 | 111 | 596 |
 | Hi 🌙／晚安♡ | 343 | 555 | 67 | 264 |
 
-v4 之前的 `z.` 链接可以用 U22 的提交 `abf6597` 中的解码器和引擎读取，各段按旧滚动模式播放。v4 链接需要 v4 解码器：回滚到 v4 之前的版本后，已发出的 v4 链接会显示链接损坏提示，`#l=` 会打开编辑器。要让回滚版本也能读取，先单独部署解码器，再部署编码器。v4 之前的链接都照旧可读，[样本](../tests/fixtures/share-links-pre-v4.json)覆盖各种前缀和路由。
+v4 链接需要 v4 解码器。解码器比编码器早一个版本上线（先 #79，后 #74），所以回滚一个版本仍能打开已发出的 v4 链接；回滚到 v4 解码器之前的版本，v4 链接会显示链接损坏提示，`#l=` 会打开编辑器。
 
-[历史样本](../tests/fixtures/u22.json)和 U23 单元测试覆盖旧路由、损坏输入、字形、长链接、二维码和跳转一致性。浏览器测试见 [u23-letter.spec.ts](../tests/e2e/u23-letter.spec.ts)。
+[历史样本](../tests/fixtures/u22.json)和 U23 单元测试覆盖原有路由、损坏输入、字形、长链接、二维码和跳转一致性。浏览器测试见 [u23-letter.spec.ts](../tests/e2e/u23-letter.spec.ts)。

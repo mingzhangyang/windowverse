@@ -1,7 +1,7 @@
 // Share-link v3 wire format: every setting as numbers (spec §11).
 //
-// The v2 "z." form still spells settings as JSON ("theme":"neon-future"...),
-// which dominates a customized show's link. v3 writes a byte stream instead:
+// JSON spells settings out ("theme":"neon-future"...), which dominates a
+// customized show's link. v3 writes a byte stream instead:
 //
 //   varint presentMask   bit i set = FIELDS[i] differs from the frozen base
 //   varint removedMask   bit i set = FIELDS[i] is absent (base has it)
@@ -13,7 +13,7 @@
 // Numbers are varints, unit values in thousandths, speed in hundredths.
 // The encoder proves its own output: it decodes what it wrote and compares
 // with the expected config; anything it cannot represent exactly makes it
-// return null and the caller falls back to the "z." JSON form.
+// return null and the caller falls back to the "gz." JSON form.
 //
 // NEVER reorder or remove entries of FIELDS or the enum lists — old links
 // would change meaning. Append only.
