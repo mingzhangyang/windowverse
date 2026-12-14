@@ -24,13 +24,13 @@
 // result onto its 2D canvas right after drawing it, so recording, export
 // and pixel reads of the stage canvas work as they always did.
 import type { Building, City } from "../../city/city";
-import { mulberry32, steppedCrownRise } from "../../city/city";
+import { cityGeometrySeed, mulberry32, steppedCrownRise } from "../../city/city";
 import type { FrameResult } from "../renderer";
 import type { Theme } from "../../themes/themes";
 import { computeSceneGeometry, type SceneGeom } from "../sceneGeometry";
 import { ART_DIRECTION, planDistantSkyline } from "../../themes/artDirection";
 import { DEPTH_PROFILES, distantHeight } from "../cinematography";
-import { FACADE_DIRECTION } from "../../themes/facadeDirection";
+import { resolveFacadeStyle } from "../../themes/facadeDirection";
 import { transformBounds, type Bounds, type CameraTransform, type LayerTransform } from "../camera";
 import {
   DISPLAY_WEATHER_ALPHA, WEATHER_DEPTHS, WEATHER_STYLES, particleOverDisplay, rainStrokeWidth,
@@ -556,12 +556,12 @@ export class GlScene {
     this.look = lookFor(theme);
     const look = this.look;
     const horizon = geom.horizon;
-    const fd = FACADE_DIRECTION[theme.id];
+    const geometrySeed = cityGeometrySeed(city);
     // Far to near: the alpha-blended roof edges composite in order; the
     // depth buffer keeps each tower's windows behind the towers in front.
     const order = [...city.buildings].sort((a, b) => a.depth - b.depth);
     const neighbours = reflectionSources(order);
-    const facades = planFacades(order, theme.id, city.seed);
+    const facades = planFacades(order, theme.id, geometrySeed, !!city.blueprint);
     const n = order.length;
     const zOf = new Map<string, number>();
     order.forEach((b, i) => zOf.set(b.id, 0.9 - 0.8 * (i / Math.max(1, n - 1))));
@@ -576,7 +576,7 @@ export class GlScene {
     order.forEach((b, i) => {
       const r = geom.buildingRects.get(b.id)!;
       if (b.isDisplay) this.displayRects.push(r);
-      const mat = (b.isDisplay ? fd.displayMaterial : fd.cityMaterial) ?? b.material;
+      const mat = resolveFacadeStyle(city, b, theme.id).material;
       const tone = theme.materials[mat];
       const sideW = Math.min(r.w * 0.18, Math.max(H * 0.003, b.depth * H * 0.018));
       const rise = Math.min(r.h * 0.17, r.w * 0.2);
@@ -592,7 +592,7 @@ export class GlScene {
       const wt = hexLinear(tone.top), wb = hexLinear(tone.bottom);
       d.set([r.x - 2 - r.w * 0.25, top, r.w * 1.5 + sideW + 4, horizon + 1 - top], o);
       d.set([r.x, r.top, r.w, r.h], o + 4);                                         // aA face
-      d.set([roofKind, antenna, (i * 7.31 + city.seed * 0.001) % 97, facades.get(b.id)!], o + 8); // aB
+      d.set([roofKind, antenna, (i * 7.31 + geometrySeed * 0.001) % 97, facades.get(b.id)!], o + 8); // aB
       const floors = Math.round(b.floors * r.h / (b.height * geom.scaleY));
       d.set([wt[0], wt[1], wt[2], floors], o + 12);                                 // aC
       d.set([wb[0], wb[1], wb[2], zOf.get(b.id)!], o + 16);                          // aD (z)
@@ -610,11 +610,11 @@ export class GlScene {
     win.count = count;
     let i = 0;
     for (const b of order) {
-      const mat = (b.isDisplay ? fd.displayMaterial : fd.cityMaterial) ?? b.material;
+      const mat = resolveFacadeStyle(city, b, theme.id).material;
       const facade = facades.get(b.id)!;
       const source = neighbours.get(b.id);
       const mirror = source ? geom.buildingRects.get(source) : undefined;
-      const variation = mulberry32(city.seed + "|front|" + b.id)();
+      const variation = mulberry32(geometrySeed + "|front|" + b.id)();
       const gx = b.windowGapX * geom.scaleX, gy = b.windowGapY * geom.scaleY;
       const fr = Math.max(0.5, Math.min(gx, gy) * 0.4);
       const z = zOf.get(b.id)! - 1e-4;
@@ -644,7 +644,7 @@ export class GlScene {
 
     // far city
     const art = ART_DIRECTION[theme.id];
-    const plan = planDistantSkyline(city.seed, W / H, art).sort((a, b) => a.tier - b.tier);
+    const plan = planDistantSkyline(geometrySeed, W / H, art).sort((a, b) => a.tier - b.tier);
     this.freeBatch(this.far);
     const far = this.far = this.batch(plan.length);
     far.count = plan.length;
@@ -672,7 +672,8 @@ export class GlScene {
       const inset = w * peak * 0.18;
       d.set([x + inset, horizon - h, w - 2 * inset, h + foot], o);
       const occupancy = (b.tier === 0 ? 0.22 : 0.34) * restrained;
-      d.set([b.tier, (k * 13.7) % 101, b.tier === 0 ? 0.55 : 0.25, occupancy], o + 4);
+      const lightSeed = city.blueprint ? mulberry32(`${city.seed}|far-light|${k}`)() * 101 : (k * 13.7) % 101;
+      d.set([b.tier, lightSeed, b.tier === 0 ? 0.55 : 0.25, occupancy], o + 4);
       // Integrate expected lit facade area in eight strips of the far skyline.
       if (theme.id !== "minimal-noir") {
         for (let i = 0; i < 8; i++) {
@@ -688,7 +689,7 @@ export class GlScene {
     this.upload(far);
 
     // street lamps along the waterline, and the traffic beneath them
-    const rnd = mulberry32(`${city.seed}|u19b-street|${theme.id}`);
+    const rnd = mulberry32(`${geometrySeed}|u19b-street|${theme.id}`);
     const dot = Math.max(0.9, H * 0.0021);
     this.ext = Math.max(40, W * 0.08);
     this.span = W + 2 * this.ext;
@@ -697,7 +698,7 @@ export class GlScene {
     this.signalX = !this.displayRects.length || W - kMax >= kMin
       ? Math.max(W * 0.81, (Math.min(W, kMax) + W) / 2)
       : Math.min(W * 0.19, kMin / 2);
-    this.strideSeed = mulberry32(city.seed + "|promenade")();
+    this.strideSeed = mulberry32(geometrySeed + "|promenade")();
     this.lamps = [];
     const life = art.nightLife;
     if (look.lampEnergy > 0 && life.street > 0) {
@@ -1091,8 +1092,8 @@ export class GlScene {
     this.updateForeground(f.foreground, k, H);
     // U19i: what passes through the night (none in Minimal Noir, no traffic)
     const passing = look.traffic > 0 && life.traffic > 0;
-    this.air = this.pointBatch(this.air, passing ? aircraftAt(city.seed, timeMs, W, H) : []);
-    const boat = passing ? boatFrameAt(city.seed, timeMs, W, H, horizon) : null;
+    this.air = this.pointBatch(this.air, passing ? aircraftAt(cityGeometrySeed(city), timeMs, W, H) : []);
+    const boat = passing ? boatFrameAt(cityGeometrySeed(city), timeMs, W, H, horizon) : null;
     this.boat = this.pointBatch(this.boat, boat?.lights ?? []);
     // Limit the street scale by width in portrait shots.
     if (passing) {
@@ -1153,7 +1154,7 @@ export class GlScene {
     set("uWest", ...this.districts.subarray(0, 4));
     set("uEast", ...this.districts.subarray(4));
     set("uFarK", farK);
-    set("uSeed", (city.seed % 997) * 0.173);
+    set("uSeed", (cityGeometrySeed(city) % 997) * 0.173);
     this.fullscreen();
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     set = this.use("far"); this.common(set, W, H, timeMs, horizon, hazeK); ident(set); set("uFarK", farK);

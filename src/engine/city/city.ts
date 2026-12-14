@@ -143,6 +143,11 @@ export interface City {
   windowScale?: number;
 }
 
+/** Layout/scene randomness is versioned separately from the user's lighting seed. */
+export function cityGeometrySeed(city: Pick<City, "seed" | "blueprint">): number {
+  return city.blueprint ? hashSeed(`blueprint-geometry|${city.blueprint.key}`) : city.seed;
+}
+
 /** Rise of the crown drawn on a stepped roof, in world units: setbacks of
  *  up to 17% of the height, but never taller than a fifth of the width, so
  *  a tall message tower gets a crown, not a second building on its roof. */
