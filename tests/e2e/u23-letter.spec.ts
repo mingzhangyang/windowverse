@@ -11,7 +11,7 @@ letter.paragraphs[1]!.emphasis = true;
 
 test("U23 reader and playback share the same document", async ({ page }) => {
   const encoded = await encodeShowConfig(letterConfig(letter));
-  await page.goto("/#p=" + encoded + "&letter=1");
+  await page.goto("/#l=" + encoded);
   await page.locator("#openRead").click();
   await expect(page.locator("#readerTitle")).toHaveText("小南");
   expect(await page.locator("#readerText").textContent()).toBe("Hi 🌙\n我想你了♡");
@@ -39,7 +39,7 @@ test("a newer letter or draft stays recoverable", async ({ page }) => {
   const wire = letterConfig(letter);
   Object.assign(wire.skyLetter, { directorVersion: "999" });
   const encoded = await encodeShowConfig(wire);
-  await page.goto("/#p=" + encoded + "&letter=1");
+  await page.goto("/#l=" + encoded);
   await expect(page.locator("#playErrorMsg")).toContainText("请保留链接");
   const raw = '{"version":999,"state":{"text":"原件"}}';
   await page.evaluate(([key, data]) => localStorage.setItem(key!, data!), [DRAFT_KEY, raw]);

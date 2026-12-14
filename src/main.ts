@@ -34,8 +34,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
-import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate } from "./app/recorder";
-import { setWebmDuration } from "./app/webmDuration";
+import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate, finalizeRecordingBlob } from "./app/recorder";
 import {
   type PlaybackMode,
   type ShowConfig,
@@ -598,6 +597,8 @@ function applyLayout(): void {
     // Fill the landing backdrop only. Keep the entire authored frame in view while editing.
     const scale = editing || !composer.blank ? 1 : Math.max(availW / box.width, availH / box.height);
     canvas.style.transform = `scale(${scale})`;
+    // Draw the landing for its displayed size, not the untransformed box.
+    player.cover = scale > 1 ? { scale, viewW: availW, viewH: availH } : null;
   }
   canvas.style.width = `${box.width}px`;
   canvas.style.height = `${box.height}px`;
@@ -1062,12 +1063,7 @@ async function startRecording(fallback = false): Promise<void> {
       const ext = fileExtensionForMime(mimeType);
       const name = exportFileName(text, shareConfig.theme, "png").replace(/\.png$/, `.${ext}`);
       try {
-        let file = blob;
-        if (ext === "webm" && recordedMs > 0) {
-          // Live WebM carries no duration; stamp the recorded length in.
-          const fixed = setWebmDuration(new Uint8Array(await blob.arrayBuffer()), recordedMs);
-          file = new Blob([fixed as Uint8Array<ArrayBuffer>], { type: blob.type || mimeType });
-        }
+        const file = await finalizeRecordingBlob(blob, mimeType, recordedMs);
         if (!isCurrentRecording(session, revision)) return;
         downloadBlob(file, name);
         finishRecordingUi(session, revision, t(fallback ? "recordSilentSaved" : "recordSaved"));
@@ -1426,7 +1422,7 @@ function wireStageResize(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Init: share link (#c=, legacy #s=) > local draft > defaults
+// Init: share link (#c=) > local draft > defaults
 // ---------------------------------------------------------------------------
 
 async function decodeSharedHash(encoded: string) {
@@ -1590,7 +1586,7 @@ async function init(): Promise<void> {
     await runBench(bench);
     return;
   }
-  // Recipient links (#p=... with or without &letter=1, or legacy #c=...&play=1) boot the minimal play view and
+  // Recipient links (#l= letters, #p= direct play) boot the minimal play view and
   // never touch the editor (M5, §11).
   const bootRoute = parseShareRoute(location.hash);
   if (bootRoute.play) {

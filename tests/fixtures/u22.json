@@ -2,10 +2,7 @@
   "revision": "abf6597",
   "routes": [
     "#p=b.AAA",
-    "#c=b.AAA",
-    "#s=b.AAA",
-    "#c=b.AAA&play=1",
-    "#p=z.q1YqSs1LSS1KLQpLLSrOzM9TslIy0DPVM1TSUSpOTs1LLVayilZ61jHxWfPmJ3sXPNnV9mjmQqVYHaWSyoL89KLEgoxKJatqpdzEkqLMiuDMqlQlKyMTHaWc1JKS1KLggsTkzLx0JStjHaWczLxUBL9WR6kgJ7EyKTE5G6w9PyVVyUqpOLkoPydHqVZHqRjsKCUrpac905V0lFTSQa4A21zLQAbgBwMMNoQmgcRmGkIc1UYyxBn40WWQbcEijmYUsjIkNi41aIbisotkv8CCa5ACAA&letter=1"
+    "#c=b.AAA"
   ],
   "draft": {
     "version": 1,
@@ -41,8 +38,7 @@
   },
   "broken": [
     "#p=z.AA",
-    "#c=b.A",
-    "#s=raw.e30"
+    "#c=b.A"
   ],
   "damagedDraft": "{\"version\":1,\"state\":",
   "futureDraft": "{\"version\":2,\"state\":{\"text\":\"保留原件\"}}"

@@ -130,7 +130,7 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await expect(offline.locator("#letterText")).toHaveValue("Good night");
     await offline.locator("#sendLetter").click();
     await expect(offline.locator("#shareCopy")).toBeEnabled();
-    await expect(offline.locator("#shareLinkText")).toHaveValue(/#p=.*&letter=1/);
+    await expect(offline.locator("#shareLinkText")).toHaveValue(/#l=n\./);
     const play = await context.newPage();
     await play.goto(playUrl.replace(/^https?:\/\/[^/]+/, origin));
     await play.locator("#openSilent").click();

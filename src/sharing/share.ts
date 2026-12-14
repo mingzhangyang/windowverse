@@ -3,14 +3,14 @@
 //
 // Link format (documented in docs/SHARING.md):
 //   editor link:  <origin><path>#c=<codec>
-//   letter link:  <origin><path>#p=<codec>&letter=1 (wait for the recipient)
+//   letter link:  <origin><path>#l=<codec> (wait for the recipient)
 //   play link:    <origin><path>#p=<codec>
-// Older forms are still accepted on read: #c=<codec>&play=1 (play) and the
-// legacy #s= fragment. The codec payload may
-// carry serialized glyph snapshots so recipients render identical glyphs
-// on any device; when the letter URL would exceed SHARE_URL_LIMIT the
-// snapshot is omitted instead and the caller MUST surface that (the share
-// sheet shows a notice) — the fallback is never silent.
+// No other route is read: the app had no users before share-link v4, so the
+// older #p=…&letter=1, #c=…&play=1 and #s= forms were dropped. The codec payload may carry serialized glyph snapshots so
+// recipients render identical glyphs on any device; when the letter URL
+// would exceed SHARE_URL_LIMIT the snapshot is omitted instead and the
+// caller MUST surface that (the share sheet shows a notice) — the fallback
+// is never silent.
 
 import type { ShowConfig } from "../engine/config/showConfig";
 import {
@@ -25,19 +25,17 @@ import { encodeShowConfig } from "./codec/codec";
 export const SHARE_URL_LIMIT = 2000;
 
 export interface ShareRoute {
-  /** encoded codec payload from #c= / #p= (or legacy #s=), still URI-escaped */
+  /** encoded codec payload from #c= / #p= / #l=, still URI-escaped */
   encoded: string | null;
-  /** true when the link asks for the recipient play view (#p= or &play=1) */
+  /** true when the link asks for the recipient play view (#p= or #l=) */
   play: boolean;
-  /** Only a letter waits for an explicit opening gesture. */
+  /** Only a letter (#l=) waits for an explicit opening gesture. */
   letter?: boolean;
-  /** true when the payload came from the legacy #s= key */
-  legacy: boolean;
 }
 
 /** Parse a location.hash into a share route. Pure; tolerant of ordering. */
 export function parseShareRoute(hash: string): ShareRoute {
-  const out: ShareRoute = { encoded: null, play: false, legacy: false };
+  const out: ShareRoute = { encoded: null, play: false };
   const frag = hash.startsWith("#") ? hash.slice(1) : hash;
   if (!frag) return out;
   for (const part of frag.split("&")) {
@@ -45,12 +43,8 @@ export function parseShareRoute(hash: string): ShareRoute {
     if (eq < 0) continue;
     const key = part.slice(0, eq);
     const value = part.slice(eq + 1);
-    // Older clients ignore this flag and play the same #p= payload.
-    if (key === "letter" && value === "1") { out.letter = true; out.play = true; }
-    else if (key === "c" && value) out.encoded = value;
-    else if (key === "p" && value) { out.encoded = value; out.play = true; }
-    else if (key === "s" && value && !out.encoded) { out.encoded = value; out.legacy = true; }
-    else if (key === "play" && value === "1") out.play = true;
+    if (key === "c" && value) out.encoded = value;
+    else if ((key === "p" || key === "l") && value) { out.encoded = value; out.play = true; if (key === "l") out.letter = true; }
   }
   return out;
 }
@@ -59,11 +53,10 @@ export function parseShareRoute(hash: string): ShareRoute {
 export function shareUrls(origin: string, pathname: string, encoded: string) {
   const payload = encodeURIComponent(encoded);
   const base = origin + pathname;
-  const playUrl = `${base}#p=${payload}`;
   return {
     editorUrl: `${base}#c=${payload}`,
-    letterUrl: `${playUrl}&letter=1`,
-    playUrl,
+    letterUrl: `${base}#l=${payload}`,
+    playUrl: `${base}#p=${payload}`,
   };
 }
 

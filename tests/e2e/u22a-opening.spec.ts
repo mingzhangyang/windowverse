@@ -7,9 +7,9 @@ const title = "私人标题";
 const text = "我想你了♡";
 
 async function letterUrl(): Promise<string> {
-  return "/#p=" + encodeURIComponent(await encodeShowConfig({
+  return "/#l=" + encodeURIComponent(await encodeShowConfig({
     ...createDefaultShowConfig(), title, scenes: [{ text }],
-  })) + "&letter=1";
+  }));
 }
 
 async function listenForAudio(page: Page): Promise<void> {
@@ -64,11 +64,11 @@ test("new shares wait, silent opening plays, reading pauses and direct links byp
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
-  expect(url).toMatch(/&letter=1$/);
+  expect(url).toMatch(/#l=[^&]+$/);
   await expect(page.locator("#sharePreview")).toHaveAttribute("href", url);
   await page.locator("#shareVariantPlay").click();
   const direct = await page.locator("#shareLinkText").inputValue();
-  expect(direct).toBe(url.replace("&letter=1", ""));
+  expect(direct).toBe(url.replace("#l=", "#p="));
   await expect(page.locator("#sharePreview")).toHaveAttribute("href", direct);
 
   await openFresh(page, url);
@@ -118,7 +118,7 @@ test("without Web Audio a valid letter remains readable, a broken one shows an e
   await expect(page.locator("#openSound")).toBeHidden();
   await page.locator("#openRead").click();
   await expect(page.locator("#readerText")).toHaveText(text);
-  await openFresh(page, "/#p=broken&letter=1");
+  await openFresh(page, "/#l=broken");
   await expect(page.locator("#playErrorBtn")).toBeFocused();
   await expect(page.locator("#errorRead")).toBeHidden();
 });

@@ -23,7 +23,7 @@ test("QR loads on demand and a failed QR module does not disable link sharing", 
     await expect.poll(() => qrRequests).toBeGreaterThan(0);
     await expect(page.locator("#shareCopy")).toBeEnabled();
     await expect(page.locator("#shareVariantPlay")).toBeEnabled();
-    await expect(page.locator("#shareLinkText")).toHaveValue(/#p=/);
+    await expect(page.locator("#shareLinkText")).toHaveValue(/#l=/);
     await expect(page.locator("#qrUnavailable")).toBeHidden();
   } finally {
     release();

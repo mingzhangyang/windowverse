@@ -8,10 +8,10 @@ import { decodeLink, editorReady, openEditorPane } from "./helpers";
 
 async function linkHash(title: string, extra: Partial<ShowConfig> = {}, play = false): Promise<string> {
   const cfg = { ...createDefaultShowConfig(), title, scenes: [{ text: title }], ...extra };
-  return "#c=" + encodeURIComponent(await encodeShowConfig(cfg)) + (play ? "&play=1" : "");
+  return (play ? "#p=" : "#c=") + encodeURIComponent(await encodeShowConfig(cfg));
 }
 
-/** A legacy gzip (gz.) editor link: decoding it goes through DecompressionStream. */
+/** A gzip JSON (gz.) editor link, the encoder's fallback: decoding it goes through DecompressionStream. */
 async function gzipLinkHash(title: string): Promise<string> {
   const cfg = { ...createDefaultShowConfig(), title, scenes: [{ text: title }] };
   const raw = new TextEncoder().encode(JSON.stringify(cfg));

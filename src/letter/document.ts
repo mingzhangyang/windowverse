@@ -112,7 +112,7 @@ export function validateLetterDraft(letter: Letter): void {
 }
 
 /** Called after the normal bounded ShowConfig decoder. Never infer mood
- * from a historic preset or the U22 &letter=1 routing flag. */
+ * from a historic preset or the #l= letter route. */
 export function readLetter(config: ShowConfig): Letter | null {
   if (!("skyLetter" in config)) return null;
   const meta = config.skyLetter as Direction;

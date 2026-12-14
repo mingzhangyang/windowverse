@@ -6,7 +6,7 @@ import { decodeLink, openEditorPane } from "./helpers";
 async function sourceLetter(page: Page) {
   const base = createDefaultShowConfig();
   const config = { ...base, typography: { ...base.typography, matrixSize: 32 } };
-  await page.goto("/#p=" + await encodeShowConfig(config) + "&letter=1");
+  await page.goto("/#l=" + await encodeShowConfig(config));
   await expect(page.locator("#openRead")).toBeVisible();
   return page.url();
 }
@@ -122,7 +122,7 @@ test("storage recovery and truncated forward history keep the latest saved reply
   expect(await page.evaluate(() => !!history.state?.letterFallbacks?.reply)).toBe(true);
 
   const other = { ...createDefaultShowConfig(), title: "Another letter", scenes: [{ text: "Another letter" }] };
-  const otherHash = "#p=" + await encodeShowConfig(other) + "&letter=1";
+  const otherHash = "#l=" + await encodeShowConfig(other);
   await Promise.all([
     page.waitForEvent("domcontentloaded"),
     page.evaluate(hash => { location.hash = hash; }, otherHash),

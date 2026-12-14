@@ -49,7 +49,7 @@ test("denied audio still allows playback and reading", async ({ page }) => {
     AudioContext.prototype.resume = () => Promise.reject(new DOMException("Denied", "NotAllowedError"));
   });
   const encoded = await encodeShowConfig(letterConfig(createLetter(["晚安"], 42)));
-  await page.goto("/?renderer=2d#p=" + encodeURIComponent(encoded) + "&letter=1");
+  await page.goto("/?renderer=2d#l=" + encodeURIComponent(encoded));
   await page.locator("#openSound").click();
   await expect(page.locator("#playSound")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#playToggle")).toHaveAttribute("data-playing", "true");

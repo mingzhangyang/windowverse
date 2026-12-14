@@ -36,10 +36,10 @@ test("share sheet offers link variants, QR and poster export", async ({ page }) 
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareSheet")).toBeVisible();
   await expect(page.locator("#shareLinkText")).not.toHaveValue("");
-  await expect(page.locator("#shareLinkText")).toHaveValue(/\/#p=[bdz]\./);
+  await expect(page.locator("#shareLinkText")).toHaveValue(/\/#l=[bdnm]\./);
   await expect(page.locator("#shareQr")).toBeVisible();
   await page.locator("#shareVariantEdit").click();
-  await expect(page.locator("#shareLinkText")).toHaveValue(/\/#c=[bdz]\./);
+  await expect(page.locator("#shareLinkText")).toHaveValue(/\/#c=[bdnm]\./);
   await expect(page.locator("#posterSize")).toBeVisible();
   await expect(page.locator("#sharePoster")).toBeVisible();
   // M6 export controls: frame image (scale/format) + recording
@@ -53,7 +53,7 @@ test("share sheet offers link variants, QR and poster export", async ({ page }) 
 });
 
 test("play link with a corrupt config shows the friendly error, never a blank page", async ({ page }) => {
-  await page.goto("/#c=not-a-real-config&play=1");
+  await page.goto("/#p=not-a-real-config");
   await expect(page.locator("#playError")).toBeVisible();
   await expect(page.locator("#playErrorBtn")).toBeVisible();
   await expect(page.locator("#panel")).toBeHidden();
@@ -61,7 +61,7 @@ test("play link with a corrupt config shows the friendly error, never a blank pa
   const friendly = "这封天际来信打不开：链接可能已损坏或不完整，请让对方重新发送一次。";
   await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
   // A hash-only navigation to another link reloads the play view itself.
-  await Promise.all([page.waitForEvent("load"), page.goto("/#c=garbage&play=1")]);
+  await Promise.all([page.waitForEvent("load"), page.goto("/#p=garbage")]);
   await expect(page.locator("#playErrorMsg")).toHaveText(friendly);
 });
 
@@ -104,7 +104,7 @@ test("share sheet export controls keep their labels on one line", async ({ page 
 test("recipient controls fit narrow viewports on a valid play route", async ({ page }) => {
   await page.goto("/?classic");
   await page.locator("#btnShare").click();
-  await expect(page.locator("#shareLinkText")).toHaveValue(/#p=/);
+  await expect(page.locator("#shareLinkText")).toHaveValue(/#l=/);
   const url = await page.locator("#shareLinkText").inputValue();
   for (const width of [320, 375]) {
     await page.setViewportSize({ width, height: 640 });
@@ -159,7 +159,7 @@ test("share session rejects delayed results from a closed session", async ({ pag
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
   const params = new URLSearchParams(new URL(url).hash.slice(1));
-  const payload = (params.get("p") ?? params.get("c"))!;
+  const payload = (params.get("l") ?? params.get("p") ?? params.get("c"))!;
   const decoded = await decodeShowConfig(payload);
   expect(decoded.scenes.map((s) => s.text).join("")).toBe("NEW");
   await page.evaluate(async () => {
@@ -226,7 +226,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   const play = page.locator("#shareVariantLetter");
   await expect(copy).toBeEnabled();
   const playUrl = await link.inputValue();
-  expect(playUrl).toMatch(/&letter=1$/);
+  expect(playUrl).toMatch(/#l=[^&]+$/);
 
   const write = async (index: number, expectedUrl: string) => {
     await copy.click();
@@ -251,7 +251,7 @@ test("manual copy feedback belongs to the current variant and latest copy", asyn
   await expect(fallback).toHaveValue(playUrl);
   await edit.click();
   const editUrl = await link.inputValue();
-  expect(editUrl).toBe(playUrl.replace("#p=", "#c=").replace("&letter=1", ""));
+  expect(editUrl).toBe(playUrl.replace("#l=", "#c="));
   await expectCleared();
 
   // Switching away and back still invalidates the old write (not just URL equality).
@@ -293,11 +293,11 @@ test("bundled font: covered text shares without glyph snapshots, slices load fro
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
-  expect(url).toMatch(/#p=b\./);
+  expect(url).toMatch(/#l=[bn]\./);
   expect(url.length).toBeLessThan(80);
   await expect(page.locator("#shareSnapshotNote")).toBeHidden();
   const params = new URLSearchParams(new URL(url).hash.slice(1));
-  expect((await decodeShowConfig(params.get("p")!)).glyphSnapshots).toBeUndefined();
+  expect((await decodeShowConfig(params.get("l")!)).glyphSnapshots).toBeUndefined();
   expect(slices.length).toBeGreaterThan(0);
   expect(slices.every((s) => s === 200)).toBe(true);
   expect(await page.evaluate(() => document.fonts.check('700 32px "SkyLetter Sans"', "生日快乐"))).toBe(true);
@@ -321,6 +321,6 @@ test("bundled font arriving after the stage fell back: the link carries what the
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
   const params = new URLSearchParams(new URL(url).hash.slice(1));
-  const snaps = (await decodeShowConfig(params.get("p")!)).glyphSnapshots ?? [];
+  const snaps = (await decodeShowConfig(params.get("l")!)).glyphSnapshots ?? [];
   expect(snaps.map((s) => s.char)).toEqual(["我", "想", "你", "了", "♡"]);
 });

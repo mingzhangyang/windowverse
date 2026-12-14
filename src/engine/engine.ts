@@ -725,6 +725,10 @@ export class CityLightEngineImpl implements CityLightEngine {
   get gpuFrameMs(): number {
     return this.renderer?.gpuFrameMs ?? 0;
   }
+  /** Check for GPU timer invalidation after the benchmark's last draw/readback. */
+  pollGpuTimingValidity(): void {
+    this.renderer?.pollGpuTimingValidity();
+  }
   /** U19c: which renderer drew the last frame ("webgl2" or "canvas2d"). */
   get rendererBackend(): RendererBackend {
     return this.renderer?.backend ?? "canvas2d";

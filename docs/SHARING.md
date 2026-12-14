@@ -3,28 +3,37 @@
 ## Link format
 Everything travels in the URL fragment (nothing is sent to a server):
 - **Editor link**: `<origin><path>#c=<codec>` — opens the show in the editor (M4 behavior, unchanged).
-- **Letter link** (default): `<origin><path>#p=<codec>&letter=1` — waits for the recipient to open or read the letter.
-- **Direct play**: `<origin><path>#p=<codec>` — keeps the original playback policy. Both variants use the same payload. Pre-U22 clients ignore the extra flag and open the letter in direct play mode.
-- Older forms are still accepted on read: `#c=<codec>&play=1` (play view) and the legacy `#s=<codec>` fragment.
+- **Letter link** (default): `<origin><path>#l=<codec>` — waits for the recipient to open or read the letter.
+- **Direct play**: `<origin><path>#p=<codec>` — keeps the original playback policy. All three variants carry the same payload.
+- No other route is read. The app had no users before share-link v4, so the older `#p=<codec>&letter=1`, `#c=<codec>&play=1` and `#s=<codec>` forms were dropped together with the v2 `z.` decoder (owner decision, 2026-12-13).
 
 ### Codec (`src/sharing/codec/codec.ts`, `src/sharing/codec/binary.ts`)
 Links are kept short so they don't look suspicious. The encoder builds every candidate below and ships the **shortest**; the decoder accepts all of them.
+
+**v4 letter stream — `n.` (plain) / `m.` (deflate-raw)** — `binary.ts`, share-link v4
+- The v3 stream below, read against a second frozen base: the U23 letter a new author starts from (`createLetter(["我想你了♡"], 20261129)`, so that letter is `n.AAA`). The field order puts what authors change first (text, title, mood and recipient, sender, seed, theme, snapshots), so a typical letter's masks are one byte each.
+- Appended fields, v4 only: `sender`, `replyWindow`, `finale` and the letter direction `skyLetter` (version, director and city versions, mood index, overrides; a recipient equal to the title is one flag bit).
+- Paragraphs (scene form 4) carry id and emphasis; the n-th paragraph's id `p<n>` costs nothing. A title that is the start of the text costs two bytes (the letter title is its first paragraph, capped at 80 code units).
+- Paragraph text, sender and recipient pick UTF-8 or UTF-16 per string, whichever is shorter: Chinese costs two bytes a character instead of three.
+- Before v4, every U23 letter fell back to the v2 JSON form (the classic field table had no letter fields), so a one-line letter was 319–351 characters.
+- Rolled out in two releases: decoding first (#79), then this encoder one release later, so a rollback to the decode-only release still opens every v4 link.
 
 **v3 numeric byte stream — `b.` (plain) / `d.` (deflate-raw)** — `binary.ts`
 - Every setting is a number: a fixed, append-only field table; enumerated settings (theme, effects, preset, camera, weather, aspect…) are an index into a **frozen** list (unknown values fall back to a literal string); integers are varints; unit values are thousandths, speed hundredths; `textColor` is one 24-bit number.
 - Header: a varint bitmask of fields that differ from the frozen base show, and one of base fields that are absent. The default show is `b.AAA`.
 - Scenes: one string split by code point when every scene is a single character; otherwise a list. The title costs one byte when it equals the scene text (what the editor produces).
 - Glyph snapshots: each char is an (offset, length) reference into the scene text; default metadata is one flag; cells are one byte each (16 levels, see below) at the end of the stream.
-- The encoder decodes its own output and compares it with the expected config; anything it cannot represent exactly (e.g. a non-integer seed, an unknown key) makes it fall back to v2.
+- The encoder decodes its own output and compares it with the expected config; anything neither v3 nor v4 can represent exactly (e.g. a non-integer seed, an unknown key) falls back to v1 `gz.`.
+- v4 left v3 unchanged: still 34 fields, the same scene forms and title modes, so older clients keep reading every `b.`/`d.` link. Ties between v3 and v4 go to v3.
 - Base64url is used rather than hex: it carries 6 bits per character, hex only 4 (hex would make links 1.5× longer).
 
-**v2 JSON diff — `z.`**: JSON diff against the frozen base (`null` removes a key), bare-string scenes, glyph cells in a binary tail after a NUL byte, deflate-raw.
+**v2 JSON diff — `z.`**: removed. It was the form U23 letters fell back to before v4; no such links needed to keep opening.
 
-**v1 — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced if nothing newer works; still decoded.
+**JSON fallback — `gz.` / `raw.`**: gzip'd (or plain) full ShowConfig JSON. Only produced for a config neither byte stream can carry exactly (e.g. a non-integer seed).
 
 **Never edit the frozen base or reorder the field/enum tables** — old links would change meaning. Append only.
 
-Glyph cells (v2 and v3) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
+Glyph cells (v3 and v4) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
 ## U23 versioned letters
 
@@ -35,7 +44,7 @@ The recipient view (`src/app/playView.ts`) leaves the editor and its draft untou
 
 - **U22a** — A letter opens on a static city with a single lit window. Focus starts on 「有一封信寄给你」. The recipient can start the show silently or with sound (when Web Audio is available). Only that explicit sound choice or the playback sound button starts audio. The player and message-specific font requests wait for playback.
 - 「直接阅读」 opens a static, keyboard-accessible dialog containing the title, full text and signature. It works before playback, during the show (pauses it), and after a rendering failure. Escape or the close button returns to the previous view. Reading alone never starts the player.
-- Direct play and legacy `&play=1` links autoplay silently. Either `prefers-reduced-motion` or the config's `lowMotion` starts these links paused. On a letter, both preferences still allow explicit playback with reduced motion or reading without animation.
+- Direct play links autoplay silently. Either `prefers-reduced-motion` or the config's `lowMotion` starts these links paused. On a letter, both preferences still allow explicit playback with reduced motion or reading without animation.
 - U4 letter chrome: a restrained header and a separate footer outside the measured canvas slot (desktop; phones and fullscreen use the U9 full bleed below); tap the stage to play/pause, replay, fullscreen, accessible progress, small branding + the show title (`document.title` becomes `<title> · 天际来信`).
 - Direct links keep the existing early edit shortcut and retain the title after replay. Paused direct links reveal the title immediately. A corrupt link shows a full-screen recovery action.
 
@@ -75,10 +84,10 @@ The letter's title — recipient header, send sheet, poster headline — is set 
 ### Glyph snapshots (fallback)
 Glyphs outside the bundled font (emoji, rare CJK) — or any glyph whose slice did not load — travel as **serialized glyph snapshots** (`ShowConfig.glyphSnapshots`, M1 machinery): one rasterization per distinct grapheme, produced by the same canvas glyph source the engine prefers. On load, the engine consults the snapshots **before** any local glyph source, so the recipient sees the sender's exact glyphs regardless of installed fonts. Snapshots an incoming link already carries are kept when re-sharing.
 
-Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). Legacy `gz.`/`raw.` links carry them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Links without snapshots (all M0–M4 links) decode exactly as before. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
+Wire packing (codec layer): in `n.`/`m.`/`b.`/`d.` links, snapshot cells are binary, quantized to 16 levels (see Codec above). The `gz.`/`raw.` fallback carries them as base64url `data64` (one byte per cell); a raw `data` array is also accepted on decode. Either way decoding restores the canonical `data: number[]` before validation. Editing the text in the editor drops the snapshots (they described the shared text); unrelated edits keep them.
 
 ### Length guard (never silent)
-`buildShareLinks` measures the **letter URL** (the play URL plus `&letter=1`): if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
+`buildShareLinks` measures the **letter URL** (as long as the play URL): if it would exceed **2000 characters** with snapshots, the snapshot is omitted and the share sheet shows 「链接过长，已省略字形快照，不同设备字体可能略有差异」. Play URL lengths on `https://skyletter.orangely.xyz` (Node canvas glyph source: Latin text rendered with a real anti-aliased font, CJK with the embedded fallback, so real CJK fonts in a browser come out somewhat longer):
 
 | show | v1 `gz.` + `&play=1` | v2 `z.` | v3 `b.`/`d.` |
 | --- | --- | --- | --- |
@@ -88,15 +97,23 @@ Wire packing (codec layer): in `b.`/`d.`/`z.` links, snapshot cells are binary, 
 | default show, no snapshots | 664 | 42 | 39 |
 | 生日快乐 + ten changed settings, no snapshots | — | ~430 | 100 |
 
-With the bundled font (browser, Chromium), links carry snapshots only for uncovered characters:
+With the bundled font, links carry snapshots only for uncovered characters. The table above and the U18d figures were measured before U23; the default homepage now writes versioned letters. Letter URLs before and after share-link v4, with seed 20261129. The browser column types the text into the homepage composer in headless Chromium and reads the share sheet. The Node column uses `buildLetterLinks`, with the bundled font covering everything except astral emoji, which travel as `EmbeddedGlyphSource` snapshots.
 
-| show | play URL |
-| --- | --- |
-| default 我想你了♡ | 39 (`…/#p=b.AAA`) |
-| 生日快乐 | 60 |
-| "Happy birthday to you" | 72 |
-| 27-character CN text | 172 |
-| 祝你生日快乐😀 (one emoji snapshot) | 227 |
+| letter | before (`#p=z.…&letter=1`) | v4 (`#l=n.…` / `m.…`) |
+| --- | ---: | ---: |
+| 今晚月色很美，想你了。 (browser) | 351 | 75 |
+| 106-character paragraph (browser) | 673 | 315 |
+| default 我想你了♡ (Node) | 319 | 39 |
+| 今晚月色很美，想你了。, sender 小北, recipient 小南 (Node) | 381 | 98 |
+| 北京今天下雪了。／突然想起那年冬天。／我想你了。, last emphasised (Node) | 416 | 111 |
+| the same three paragraphs, custom theme, weather, ink, 9:16, camera, timings, signature (Node) | 688 | 162 |
+| Hi 🌙／晚安♡, one emoji snapshot (Node) | 457 | 156 |
+| "Happy birthday, Sam!"／"Wish you all the best.", sender Alex (Node) | 340 | 119 |
+| five paragraphs, ~120 characters (Node) | 739 | 372 |
+
+The origin `https://skyletter.orangely.xyz/` is 31 of those characters. What remains is mostly the text itself, at about 2.7 characters per Chinese character (two UTF-16 bytes in base64url). The next step would be a frequency-ranked character table (two characters each), which costs bundle bytes the first-load budget does not have.
+
+**Compatibility.** The app had no users before share-link v4, so nothing older is read. Clients from before v4 cannot open `#l=` or `n.`/`m.` links; the v4 decoder shipped one release before the encoder (#79, then #74), so a rollback by one release still opens them (see [sharing and rollback](LETTER.md#分享和回滚)).
 
 ## QR code
 `src/sharing/qr/qr.ts` is a vendored, dependency-free QR encoder (byte mode, ECC level M, automatic version 1–40, penalty-scored mask selection). The level-M RS block table and alignment positions are QR-spec data transcribed from qrcode-generator 1.4.4 (MIT, Kazuhiko Arase) with attribution in the file header. Verification: structural tests (finder/timing/format-info BCH/version-info BCH), zero-syndrome checks on every RS block, and an authoring-time independent decode of rendered codes with jsQR — including the full-length 1707-char default play link (version 34), which decoded byte-exact. If a link ever exceeds V40-M capacity, the share sheet hides the QR and says so (「链接过长，二维码不可用，请复制链接分享」).

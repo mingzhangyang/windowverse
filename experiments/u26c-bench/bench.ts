@@ -15,13 +15,15 @@ import { percentile } from "../../src/app/bench";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { CityLightEngineImpl, messageClearance } from "../../src/engine/engine";
 import { layerTransform } from "../../src/engine/renderer/camera";
-import { glDisabledReason, prepareGl, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
+import { glBackendModule, glDisabledReason, prepareGl, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
+import { pollTimerQueries } from "../../src/engine/renderer/gl/timerQueries";
 import { fitCanvasSize, PARALLAX, STAGE_DPR_CAP } from "../../src/engine/renderer/renderer";
 import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
 import { messagePanePairs, paneContrast, type RgbaFrame } from "../../tests/e2e/paneContrast";
 import { createCity, defaults } from "../u26-cinematic-city/city";
 import { makeRenderer, type Costs } from "../u26d-city-3d/renderer";
 import { loseAndRestore, trackGlObjects, type GlObjectCounts } from "./guards";
+import { guardRun } from "./runValidity";
 import { createBenchPlan, VARIANTS, type PathId, type Shot, type SizeId } from "./plan";
 
 type Stat = { p50: number; p95: number };
@@ -47,9 +49,6 @@ export interface Run {
   estimatedMiB: number | null;
   /** The page was hidden at some point, so the run is not valid. */
   interrupted: boolean;
-  /** A production path drew a frame with another backend (see EXPECTED):
-   *  `backend` lists them in order; no still, pane or context check. */
-  fallback?: true;
   /** Cost mode: which parts of the U26d pipeline were on. */
   variant?: string;
   /** Cost mode: mean luma (0–255) of the front still, so a variant that
@@ -98,7 +97,8 @@ class GpuClock {
   private fence: WebGLSync | null = null;
   private fenceAt = 0;
   private active = false;
-  private timed = 0;
+  private timed: number | null = null;
+  epoch = 0;
   ms = 0;
   constructor(private readonly gl: WebGL2RenderingContext) {
     this.timer = gl.getExtension("EXT_disjoint_timer_query_webgl2");
@@ -130,17 +130,19 @@ class GpuClock {
       gl.deleteSync(this.fence);
       this.fence = null;
     }
-    if (this.timer) {
-      const disjoint = gl.getParameter(this.timer.GPU_DISJOINT_EXT);
-      while (this.queries.length) {
-        const q = this.queries[0]!;
-        if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-        if (!disjoint) this.timed = (gl.getQueryParameter(q, gl.QUERY_RESULT) as number) / 1e6;
-        gl.deleteQuery(q);
-        this.queries.shift();
-      }
+    if (this.pollTimingValidity()) busy = 0;
+    this.ms = Math.max(this.timed ?? 0, busy);
+  }
+  /** Poll timer validity without consuming the frame pacing fence. */
+  pollTimingValidity(): boolean {
+    if (!this.timer) return false;
+    const result = pollTimerQueries(this.gl, this.timer, this.queries, this.timed);
+    this.timed = result.ms;
+    if (result.disjoint) {
+      this.epoch++;
+      this.ms = 0;
     }
-    this.ms = Math.max(this.timed, busy);
+    return result.disjoint;
   }
   dispose(): void {
     for (const q of this.queries) this.gl.deleteQuery(q);
@@ -188,17 +190,19 @@ function stage(w: number, h: number): HTMLCanvasElement {
 /** The 720p front still of each path, 4 s in, as the pane check saw it. */
 const stills: Partial<Record<PathId, Blob>> = {};
 const stillJobs: Promise<void>[] = [];
-function readFrame(canvas: HTMLCanvasElement, keep?: PathId): RgbaFrame {
+function readFrame(canvas: HTMLCanvasElement, keep?: PathId, validate?: () => void): RgbaFrame {
   const copy = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
   const ctx = copy.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(canvas, 0, 0);
+  const frame = { w: copy.width, h: copy.height, d: ctx.getImageData(0, 0, copy.width, copy.height).data };
+  validate?.();
   if (keep) {
     stillJobs.push(new Promise((resolve) => copy.toBlob((blob) => {
       if (blob) stills[keep] = blob;
       resolve();
     }, "image/png")));
   }
-  return { w: copy.width, h: copy.height, d: ctx.getImageData(0, 0, copy.width, copy.height).data };
+  return frame;
 }
 function hash(frame: RgbaFrame): string {
   let h = 2166136261;
@@ -248,6 +252,9 @@ interface Subject {
   /** Draw the fixed front shot at show time t. */
   still(t: number): void;
   gpuMs(): number;
+  gpuEpoch?(): number;
+  pollGpuTiming?(): void;
+  contextLost?(): boolean;
   backend(): string;
   estimatedBytes?(): number;
   /** Free GPU handles while the context is lost; rebuild after restore. */
@@ -273,6 +280,9 @@ async function production(kind: "canvas" | "webgl", shot: Shot, w: number, h: nu
   return {
     canvas, draw: (u) => render(showAt(u)), still: render,
     gpuMs: () => engine.gpuFrameMs, backend: () => engine.rendererBackend,
+    gpuEpoch: () => kind === "webgl" ? (glBackendModule()?.gpuTimingEpoch() ?? 0) : 0,
+    pollGpuTiming: () => engine.pollGpuTimingValidity(),
+    contextLost: () => kind === "webgl" && (glBackendModule()?.gpuContextLost() ?? false),
     destroy: () => { engine.destroy(); canvas.remove(); },
   };
 }
@@ -296,7 +306,8 @@ function layers(shot: Shot, w: number, h: number): Subject {
   };
   return {
     canvas, gl, draw: (u) => render(showAt(u)), still: render,
-    gpuMs: () => clock.ms, backend: () => "webgl2",
+    gpuMs: () => clock.ms, gpuEpoch: () => clock.epoch, backend: () => "webgl2",
+    pollGpuTiming: () => clock.pollTimingValidity(),
     estimatedBytes: () => layersBytes(w, h, scene?.bufferBytes ?? 0),
     release: () => { scene?.destroy(); scene = null; },
     rebuild: () => { scene = createCity(gl, city, geom, clear); clock = new GpuClock(gl); },
@@ -335,7 +346,8 @@ function three(shot: Shot, w: number, h: number, costs: Partial<Costs> = {}): Su
   };
   return {
     canvas, gl, draw: shot === "fixed" ? (u) => still(showAt(u)) : fly, still,
-    gpuMs: () => clock.ms,
+    gpuMs: () => clock.ms, gpuEpoch: () => clock.epoch,
+    pollGpuTiming: () => clock.pollTimingValidity(),
     backend: () => `webgl2 · three.js${world?.stats.hdr ? " · HDR" : ""}`,
     estimatedBytes: () => world ? threeBytes(w, h, world.stats.hdr, world.samples, costs.mips !== false) : 0,
     release: () => { world?.destroy(); world = null; },
@@ -355,33 +367,37 @@ function subject(path: PathId, shot: Shot, w: number, h: number, costs?: Partial
 }
 
 // ---------------------------------------------------------- measurements
-async function measure(s: Subject): Promise<Pick<Run, "frames" | "fps" | "interval" | "cpu" | "gpu" | "interrupted"> & { backends: string[] }> {
+async function measure(s: Subject, guard: ReturnType<typeof guardRun>): Promise<Pick<Run, "frames" | "fps" | "interval" | "cpu" | "gpu" | "interrupted"> & { backends: string[] }> {
   const cpu: number[] = [], gpu: number[] = [], interval: number[] = [];
   /** Every backend that drew a frame, in order: production can fall back mid-run. */
   const backends: string[] = [];
   let interrupted = document.hidden;
   const hidden = (): void => { if (document.hidden) interrupted = true; };
   document.addEventListener("visibilitychange", hidden);
-  let last = await nextFrame();
-  const start = last;
-  for (;;) {
-    const t = await nextFrame();
-    const elapsed = t - start;
-    const t0 = performance.now();
-    s.draw(Math.min(1, Math.max(0, (elapsed - WARM_MS) / RUN_MS)));
-    const ms = performance.now() - t0;
-    const backend = s.backend();
-    if (backends[backends.length - 1] !== backend) backends.push(backend);
-    if (elapsed > WARM_MS) {
-      cpu.push(ms);
-      interval.push(t - last);
-      const g = s.gpuMs();
-      if (g > 0) gpu.push(g);
+  try {
+    guard.check();
+    let last = await nextFrame();
+    const start = last;
+    for (;;) {
+      const t = await nextFrame();
+      const elapsed = t - start;
+      let ms = 0;
+      guard.draw(() => { const t0 = performance.now(); s.draw(Math.min(1, Math.max(0, (elapsed - WARM_MS) / RUN_MS)));
+        ms = performance.now() - t0; });
+      const backend = s.backend();
+      if (backends[backends.length - 1] !== backend) backends.push(backend);
+      if (elapsed > WARM_MS) {
+        cpu.push(ms);
+        interval.push(t - last);
+        const g = s.gpuMs();
+        if (g > 0) gpu.push(g);
+      }
+      last = t;
+      if (elapsed > WARM_MS + RUN_MS) break;
     }
-    last = t;
-    if (elapsed > WARM_MS + RUN_MS) break;
+  } finally {
+    document.removeEventListener("visibilitychange", hidden);
   }
-  document.removeEventListener("visibilitychange", hidden);
   const seconds = interval.reduce((a, b) => a + b, 0) / 1000;
   return {
     frames: interval.length, fps: round(interval.length / seconds),
@@ -469,7 +485,7 @@ function table(report: Report): string {
   const rows = report.runs.map((r) =>
     `${pad(runLabel(r), 18)} ${pad(r.shot === "fixed" ? "正面" : "运动", 5)} ${`${r.canvas[0]}×${r.canvas[1]}`.padEnd(10)}`
     + ` ${String(r.fps).padStart(5)} fps  帧间隔${fmt(r.interval)}  CPU${fmt(r.cpu)}  GPU${fmt(r.gpu)}`
-    + `${r.estimatedMiB === null ? "" : `  ≈${r.estimatedMiB} MiB`}${r.luma === undefined ? "" : `  亮度 ${r.luma}`}${r.interrupted ? "  （页面曾被切走，作废）" : ""}${r.fallback ? "  （回退，作废）" : ""}  ${r.backend}`);
+    + `${r.estimatedMiB === null ? "" : `  ≈${r.estimatedMiB} MiB`}${r.luma === undefined ? "" : `  亮度 ${r.luma}`}${r.interrupted ? "  （页面曾被切走，作废）" : ""}  ${r.backend}`);
   const panes = Object.entries(report.panes).map(([p, v]) =>
     `${pad(LABEL[p as PathId], 12)} 窗格对比 ${v!.mean.toFixed(3)} · 可读率 ${(v!.coverage * 100).toFixed(2)}%`);
   const loss = Object.entries(report.contextLoss).map(([p, v]) =>
@@ -521,36 +537,35 @@ async function run(): Promise<Report> {
         const name = variant ? `3D · ${variant.label}` : LABEL[path];
         say(`${++n}/${total} · ${name} · ${shot === "fixed" ? "正面" : "运动"} · ${w}×${h}`);
         let s: Subject | null = null;
+        let guard: ReturnType<typeof guardRun> | null = null;
         try {
           s = await subject(path, shot, w, h, variant?.costs);
-          const { backends, ...timing } = await measure(s);
-          const expected = EXPECTED[path];
-          const fallback = expected !== null && backends.some((b) => b !== expected);
-          report.runs.push({
+          guard = guardRun(s, EXPECTED[path]);
+          const { backends, ...timing } = await measure(s, guard);
+          const row: Run = {
             path, shot, size: sizeId, canvas: [w, h], backend: backends.join(" → "), ...timing,
             estimatedMiB: s.estimatedBytes ? round(s.estimatedBytes() / 2 ** 20) : null,
             ...(variant ? { variant: variant.id } : {}),
-            ...(fallback ? { fallback: true as const } : {}),
-          });
-          if (fallback) {
-            report.errors.push(`${LABEL[path]} ${shot} ${w}×${h}：实际由 ${backends.join(" → ")} 绘制，本轮不计入对照，也不留静帧`);
-          } else if (COST_MODE) {
-            s.still(STILL_MS);
-            if (expected !== null && s.backend() !== expected) {
-              report.runs[report.runs.length - 1]!.fallback = true;
-              throw Error(`亮度静帧由 ${s.backend()} 绘制，本轮不计入对照`);
-            }
-            const { d } = readFrame(s.canvas);
+          };
+          let before: RgbaFrame | undefined;
+          if (COST_MODE) {
+            guard.draw(() => s!.still(STILL_MS));
+            const { d } = readFrame(s.canvas, undefined, guard.check);
             let sum = 0;
             for (let i = 0; i < d.length; i += 4) sum += .2126 * d[i]! + .7152 * d[i + 1]! + .0722 * d[i + 2]!;
-            report.runs[report.runs.length - 1]!.luma = round(sum / (d.length / 4));
+            row.luma = round(sum / (d.length / 4));
           } else if (sizeId === "720p" && shot === "fixed") {
-            s.still(STILL_MS);
-            if (expected !== null && s.backend() !== expected) {
-              report.runs[report.runs.length - 1]!.fallback = true;
-              throw Error(`静帧由 ${s.backend()} 绘制，本轮不计入对照`);
-            }
-            const before = readFrame(s.canvas, path);
+            guard.draw(() => s!.still(STILL_MS));
+            // Validate after pixel readback, before queuing the downloadable PNG.
+            before = readFrame(s.canvas, path, guard.finish);
+          }
+          // Cost-mode readback and no-still cells also need a final raw timer poll.
+          if (!before) guard.finish();
+          report.runs.push(row);
+          guard.dispose();
+          guard = null;
+          // The intentional context-loss experiment is separate from the timed run.
+          if (before) {
             report.panes[path] = paneContrast(before, pairs);
             const restored = contextRoundTrip(s);
             if (restored) {
@@ -562,6 +577,7 @@ async function run(): Promise<Report> {
         } catch (e) {
           report.errors.push(`${name} ${shot} ${w}×${h}: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
+          guard?.dispose();
           s?.destroy();
         }
         output.textContent = table(report);

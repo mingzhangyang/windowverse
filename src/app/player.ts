@@ -1,6 +1,20 @@
 import type { ShowConfig } from "../engine/config/showConfig";
 import { CityLightEngineImpl } from "../engine/engine";
-import { fitCanvasSize, STAGE_DPR_CAP } from "../engine/renderer/renderer";
+import { fitCanvasSize, MAX_CANVAS_PIXELS, STAGE_DPR_CAP } from "../engine/renderer/renderer";
+
+/** A stage the page scales up to cover a view (the editor landing) may
+ *  use this many times the backing pixels of a stage that just fills the
+ *  view at the device's density — the full-window stage `?bench` draws. */
+export const COVER_PIXEL_BUDGET = 1.5;
+
+/** Backing-store size of a stage shown at `scale` × its CSS box to cover a
+ *  `viewW` × `viewH` view: the displayed size at the device's density, within
+ *  COVER_PIXEL_BUDGET × the full-view stage and the global ceiling. */
+export function coverCanvasSize(cssW: number, cssH: number, scale: number, viewW: number, viewH: number, devicePixelRatio: number) {
+  const view = fitCanvasSize(viewW, viewH, devicePixelRatio, STAGE_DPR_CAP);
+  const budget = Math.min(MAX_CANVAS_PIXELS, Math.round(view.width * view.height * COVER_PIXEL_BUDGET));
+  return fitCanvasSize(cssW * scale, cssH * scale, devicePixelRatio, STAGE_DPR_CAP, budget);
+}
 
 export interface PlayerStatus {
   quality: 0 | 1 | 2;
@@ -27,6 +41,10 @@ export class Player {
   /** Backing-store pixel budget (fitCanvasSize's default when undefined).
    *  The recipient lowers it for an enlarged full-bleed stage. */
   maxPixels: number | undefined;
+  /** Set while the page scales the canvas up by a CSS transform to cover a
+   *  view (the editor landing). The backing store then follows the displayed
+   *  size; sized for the untransformed box it was stretched up to ~3.9×. */
+  cover: { scale: number; viewW: number; viewH: number } | null = null;
   /** When set, the adaptive quality scaler is pinned to this level. */
   private qualityOverride: 0 | 1 | 2 | null = null;
   private raf: number | null = null;
@@ -82,7 +100,10 @@ export class Player {
   fit(): void {
     const cssW = this.canvas.clientWidth || this.canvas.parentElement?.clientWidth || 960;
     const cssH = this.canvas.clientHeight || Math.round(cssW / this.aspectRatio);
-    const fit = fitCanvasSize(cssW, cssH, window.devicePixelRatio || 1, STAGE_DPR_CAP, this.maxPixels);
+    const dpr = window.devicePixelRatio || 1, c = this.cover;
+    const fit = c && c.scale > 1
+      ? coverCanvasSize(cssW, cssH, c.scale, c.viewW, c.viewH, dpr)
+      : fitCanvasSize(cssW, cssH, dpr, STAGE_DPR_CAP, this.maxPixels);
     if (this.canvas.width !== fit.width || this.canvas.height !== fit.height) {
       this.engine.resize(fit.width, fit.height);
     }
