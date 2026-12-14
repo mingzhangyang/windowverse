@@ -1,10 +1,10 @@
 // Share-link wire formats: v3 numeric byte stream ("b."/"d."), v2 JSON diff
-// ("z."), and the #p= play route. Old gz./raw. links and #c=...&play=1
-// routes must keep working.
-import { describe, it, expect } from "vitest";
+// ("z.", decode only since v4), and the #p= play route. Old gz./raw. links
+// and #c=...&play=1 routes must keep working. v4 has share-link-v4.test.ts.
+import { describe, it, expect, vi } from "vitest";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
-import { packBinary, unpackBinary, expectedAfterWire } from "../../src/sharing/codec/binary";
+import { packBinary, unpackBinary, expectedAfterWire, V4 } from "../../src/sharing/codec/binary";
 import { buildShareLinks, collectSnapshots, parseShareRoute } from "../../src/sharing/share";
 import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { classicShowConfig } from "./classicShow";
@@ -63,11 +63,11 @@ describe("share link v3 numeric format", () => {
     expect(classic.length).toBeLessThan(13);
     expect(await decodeShowConfig(classic)).toEqual(currentClassic);
     const def = await encodeShowConfig(createDefaultShowConfig());
-    expect(def).toMatch(/^[bd]\./);
+    expect(def).toMatch(/^[bdnm]\./);
     expect(def.length).toBeLessThan(44); // U18d: the 24 default typography costs one or two characters
     expect(await decodeShowConfig(def)).toEqual(createDefaultShowConfig());
     const custom = await encodeShowConfig(customized());
-    expect(custom).toMatch(/^[bd]\./);
+    expect(custom).toMatch(/^[bdnm]\./);
     expect(custom.length).toBeLessThan(90);
     expect(await decodeShowConfig(custom)).toEqual(customized());
   });
@@ -98,7 +98,7 @@ describe("share link v3 numeric format", () => {
     expect(unpackBinary(bin!)).toEqual(expectedAfterWire(withSnap));
   });
 
-  it("falls back to the JSON form for what it cannot represent exactly", async () => {
+  it("falls back to the gzip JSON form for what it cannot represent exactly", async () => {
     const base = createDefaultShowConfig();
     for (const cfg of [
       { ...base, seed: 1.5 },
@@ -107,9 +107,41 @@ describe("share link v3 numeric format", () => {
       { ...base, extra: 1 } as unknown as ShowConfig,
     ]) {
       expect(packBinary(cfg)).toBeNull();
+      expect(packBinary(cfg, V4)).toBeNull();
       const enc = await encodeShowConfig(cfg);
-      expect(enc.startsWith("z.")).toBe(true);
+      expect(enc.startsWith("gz.")).toBe(true);
       expect(await decodeShowConfig(enc)).toEqual(cfg);
+    }
+  });
+
+  it("preserves the lit mask of snapshots in gzip and raw fallback links", async () => {
+    const base = createTextShowConfig(createDefaultShowConfig(), "A");
+    const snap = collectSnapshots(base, gray)[0]!;
+    const values = [0, 0.049, 0.0491, 0.05, 0.05001, 0.051, 0.5, 1];
+    const data = Array.from({ length: snap.width * snap.height }, (_, i) => values[i % values.length]!);
+    const snapshot = { ...snap, data };
+    const cfg = { ...base, seed: 1.5, glyphSnapshots: [snapshot] };
+    expect(packBinary(cfg)).toBeNull();
+    expect(packBinary(cfg, V4)).toBeNull();
+    const check = async (encoded: string, prefix: string) => {
+      expect(encoded.startsWith(prefix)).toBe(true);
+      const decoded = await decodeShowConfig(encoded);
+      expect(decoded.seed).toBe(1.5);
+      expect(decoded.glyphSnapshots![0]!.data.map(v => v > 0.05)).toEqual(data.map(v => v > 0.05));
+    };
+    await check(await encodeShowConfig(cfg), "gz.");
+    try {
+      vi.stubGlobal("CompressionStream", undefined);
+      await check(await encodeShowConfig(cfg), "raw.");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // Historical byte 13 must still decode to 0.051 in both old wire forms.
+    const { data: _omit, ...metadata } = snapshot;
+    const oldBytes = Uint8Array.from(data, v => Math.round(v * 255));
+    const json = new TextEncoder().encode(JSON.stringify({ ...cfg, glyphSnapshots: [{ ...metadata, data64: b64url(oldBytes) }] }));
+    for (const old of ["raw." + b64url(json), "gz." + b64url(await compress(json, "gzip"))]) {
+      expect((await decodeShowConfig(old)).glyphSnapshots![0]!.data).toEqual(Array.from(oldBytes, b => Math.round(b / 255 * 1000) / 1000));
     }
   });
 
@@ -191,7 +223,7 @@ describe("share link v2 JSON-diff format", () => {
     // was 1715 characters before the compact formats
     const links = await buildShareLinks(createDefaultShowConfig(), ORIGIN, "/", gray);
     expect(links.snapshotIncluded).toBe(true);
-    expect(links.playUrl).toMatch(/^https:\/\/skyletter\.orangely\.xyz\/#p=[bdz]\./);
+    expect(links.playUrl).toMatch(/^https:\/\/skyletter\.orangely\.xyz\/#p=[bdnm]\./);
     expect(links.playUrl.length).toBeLessThan(700);
     const route = parseShareRoute(new URL(links.playUrl).hash);
     expect(route.play).toBe(true);

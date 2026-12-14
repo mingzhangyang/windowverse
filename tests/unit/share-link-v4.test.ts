@@ -1,15 +1,23 @@
 // Share-link v4 ("n." / "m.", #l= letter route). Links made before v4 must
 // open exactly as before: the fixture holds real links from the old encoder.
-// The decoder ships first, so a rollback can still read v4 links.
+// The decoder landed one commit before the encoder (rollback safety).
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
+import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { createLetter, letterConfig, type Letter } from "../../src/letter/document";
-import { decodeShowConfig } from "../../src/sharing/codec/codec";
-import { packBinary, unpackBinary, V4 } from "../../src/sharing/codec/binary";
-import { decodeSharedShow } from "../../src/sharing/letter";
-import { parseShareRoute } from "../../src/sharing/share";
+import { replyBase } from "../../src/app/letterReply";
+import { starterShowConfig } from "../../src/app/editorState";
+import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
+import { expectedAfterWire, packBinary, unpackBinary, V4 } from "../../src/sharing/codec/binary";
+import { buildLetterLinks, decodeSharedShow } from "../../src/sharing/letter";
+import { collectSnapshots, parseShareRoute } from "../../src/sharing/share";
 
+const ORIGIN = "https://skyletter.orangely.xyz";
+const embedded = new EmbeddedGlyphSource();
+/** The share sheet in a browser: the bundled font draws everything but astral emoji. */
+const browser = (g: string) => g.codePointAt(0)! > 0xffff ? undefined
+  : { snapshot: { char: g, size: 24, fontId: "x", glyphVersion: "x", width: 24, height: 24, data: [] }, portable: true };
 const fixture = JSON.parse(readFileSync(new URL("../fixtures/share-links-pre-v4.json", import.meta.url), "utf8")) as
   { links: { name: string; hash: string; config: ShowConfig }[] };
 const b64url = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -32,6 +40,11 @@ function fullLetter(): Letter {
   l.paragraphs[2]!.emphasis = true;
   return l;
 }
+
+const golden = (): [Letter, string][] => [
+  [createLetter(["今晚月色很美，想你了。"], 20261129), "n.AwAEARdOymZaZwiCcl-If47_DGDzT2BOhjACAAA"],
+  [fullLetter(), "n.v__3gLACAAQDEVMXTqxOylkpTguW6k6GMAIPuBcGBAgTeoFxNmDzjXeQo150UaxZKTACIAtiEWDzT2BOhjACEAED5Y2XAQEBAjWYEdwLA1MXwvk6BKiv_wcCBZADAwMWhAesArwFIAEBAgQB"],
+];
 
 describe("links made before share-link v4", () => {
   it("open exactly as before (fixture from the old encoder)", async () => {
@@ -62,11 +75,7 @@ describe("share-link v4", () => {
     expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(38).keys()]);
     expect(V4.order.slice(0, 3)).toEqual([0, 1, 37]);
     // Golden links: changing the base, the order or a field writer fails here.
-    const golden: [Letter, string][] = [
-      [createLetter(["今晚月色很美，想你了。"], 20261129), "n.AwAEARdOymZaZwiCcl-If47_DGDzT2BOhjACAAA"],
-      [fullLetter(), "n.v__3gLACAAQDEVMXTqxOylkpTguW6k6GMAIPuBcGBAgTeoFxNmDzjXeQo150UaxZKTACIAtiEWDzT2BOhjACEAED5Y2XAQEBAjWYEdwLA1MXwvk6BKiv_wcCBZADAwMWhAesArwFIAEBAgQB"],
-    ];
-    for (const [letter, link] of golden) {
+    for (const [letter, link] of golden()) {
       expect(v4(packBinary(letterConfig(letter), V4)!)).toBe(link);
       expect(await decodeShowConfig(link)).toEqual(wire(letterConfig(letter)));
     }
@@ -156,5 +165,44 @@ describe("share-link v4", () => {
     await expect(decodeShowConfig(enc(new Uint8Array([128, 128, 128, 128, 128, 8, 0])))).rejects.toThrow();
     // a paragraph cut off after its UTF-16 text
     await expect(decodeShowConfig(enc(new Uint8Array([1, 0, 4, 1, 3, 0x4e, 0])))).rejects.toThrow();
+  });
+});
+
+describe("share-link v4 encoder", () => {
+  it("writes the golden v4 links", async () => {
+    expect(await encodeShowConfig(letterConfig(createLetter(["我想你了♡"], 20261129)))).toBe("n.AAA");
+    for (const [letter, link] of golden()) expect(await encodeShowConfig(letterConfig(letter))).toBe(link);
+  });
+
+  it("carries every config the app writes, never falling back to JSON", async () => {
+    const d = createDefaultShowConfig();
+    const withSnaps = (cfg: ShowConfig) => ({ ...cfg, glyphSnapshots: collectSnapshots(cfg, embedded) });
+    const configs: ShowConfig[] = [
+      d, starterShowConfig("zh"), starterShowConfig("en"),
+      { ...createTextShowConfig(d, "晚安 Hi 🌙"), sender: "小北", replyWindow: "east", finale: "city" },
+      { ...replyBase(letterConfig(fullLetter())), title: "回信", scenes: [{ text: "回信" }] },
+      withSnaps(letterConfig(createLetter(["Hi 🌙", "晚安♡"], 42, "goodnight"))),
+      withSnaps(createTextShowConfig(d, "生日快乐")),
+    ];
+    for (const cfg of configs) {
+      const enc = await encodeShowConfig(cfg);
+      expect(enc).toMatch(/^[bdnm]\./);
+      expect(await decodeShowConfig(enc)).toEqual(expectedAfterWire(cfg));
+    }
+  });
+
+  it("makes letter links several times shorter", async () => {
+    const cases: [Letter, number][] = [
+      [createLetter(["今晚月色很美，想你了。"], 20261129), 80], // was 351
+      [(() => { const l = createLetter(["北京今天下雪了。", "突然想起那年冬天。", "我想你了。"], 20261129); l.paragraphs[2]!.emphasis = true; return l; })(), 115], // was 416
+      [fullLetter(), 190], // was ~700
+    ];
+    for (const [letter, max] of cases) {
+      const links = await buildLetterLinks(letter, ORIGIN, "/", embedded, browser);
+      expect(links.letterUrl.length).toBeLessThanOrEqual(max);
+      expect(links.letterUrl).toMatch(/^https:\/\/skyletter\.orangely\.xyz\/#l=[nm]\./);
+      expect(links.playUrl).toBe(links.letterUrl.replace("#l=", "#p="));
+      expect(links.editorUrl).toBe(links.letterUrl.replace("#l=", "#c="));
+    }
   });
 });

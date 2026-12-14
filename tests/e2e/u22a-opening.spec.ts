@@ -64,11 +64,11 @@ test("new shares wait, silent opening plays, reading pauses and direct links byp
   await page.locator("#btnShare").click();
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
-  expect(url).toMatch(/&letter=1$/);
+  expect(url).toMatch(/#l=[^&]+$/);
   await expect(page.locator("#sharePreview")).toHaveAttribute("href", url);
   await page.locator("#shareVariantPlay").click();
   const direct = await page.locator("#shareLinkText").inputValue();
-  expect(direct).toBe(url.replace("&letter=1", ""));
+  expect(direct).toBe(url.replace("#l=", "#p="));
   await expect(page.locator("#sharePreview")).toHaveAttribute("href", direct);
 
   await openFresh(page, url);

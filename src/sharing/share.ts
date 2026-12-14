@@ -3,14 +3,15 @@
 //
 // Link format (documented in docs/SHARING.md):
 //   editor link:  <origin><path>#c=<codec>
-//   letter link:  <origin><path>#p=<codec>&letter=1 (wait for the recipient)
+//   letter link:  <origin><path>#l=<codec> (wait for the recipient)
 //   play link:    <origin><path>#p=<codec>
-// Also accepted on read: #l=<codec> (letter, written by share-link v4),
-// #c=<codec>&play=1 (play) and the legacy #s= fragment. The codec payload may
-// carry serialized glyph snapshots so recipients render identical glyphs
-// on any device; when the letter URL would exceed SHARE_URL_LIMIT the
-// snapshot is omitted instead and the caller MUST surface that (the share
-// sheet shows a notice) — the fallback is never silent.
+// Older forms are still accepted on read: #p=<codec>&letter=1 (letters
+// before share-link v4), #c=<codec>&play=1 (play) and the legacy #s=
+// fragment. The codec payload may carry serialized glyph snapshots so
+// recipients render identical glyphs on any device; when the letter URL
+// would exceed SHARE_URL_LIMIT the snapshot is omitted instead and the
+// caller MUST surface that (the share sheet shows a notice) — the fallback
+// is never silent.
 
 import type { ShowConfig } from "../engine/config/showConfig";
 import {
@@ -45,7 +46,7 @@ export function parseShareRoute(hash: string): ShareRoute {
     if (eq < 0) continue;
     const key = part.slice(0, eq);
     const value = part.slice(eq + 1);
-    // Older clients ignore this flag and play the same #p= payload.
+    // U22 letters were #p=…&letter=1: older clients ignored the flag and played.
     if (key === "letter" && value === "1") { out.letter = true; out.play = true; }
     else if (key === "c" && value) out.encoded = value;
     else if ((key === "p" || key === "l") && value) { out.encoded = value; out.play = true; if (key === "l") out.letter = true; }
@@ -59,11 +60,10 @@ export function parseShareRoute(hash: string): ShareRoute {
 export function shareUrls(origin: string, pathname: string, encoded: string) {
   const payload = encodeURIComponent(encoded);
   const base = origin + pathname;
-  const playUrl = `${base}#p=${payload}`;
   return {
     editorUrl: `${base}#c=${payload}`,
-    letterUrl: `${playUrl}&letter=1`,
-    playUrl,
+    letterUrl: `${base}#l=${payload}`,
+    playUrl: `${base}#p=${payload}`,
   };
 }
 
