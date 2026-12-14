@@ -1,0 +1,73 @@
+import { getTheme } from "../themes/themes";
+import { buildBuilding } from "./building";
+import { mulberry32, roofEnvelope, type Building, type City } from "./city";
+import { framingForAspect, type CityBlueprint } from "./cityBlueprint";
+import { fitDisplayBounds, windowMetrics, windowScale } from "./windowGrid";
+
+/** Opt-in adapter. Keep the legacy generator and its random stream untouched.
+ * Each plot owns its pane stream, so editing a neighbour cannot relight it. */
+export function cityFromBlueprint(
+  blueprint: CityBlueprint,
+  { seed, aspect, matrixSize }: { seed: number; aspect: number; matrixSize: number },
+) {
+  const framing = framingForAspect(aspect);
+  const composition = blueprint.compositions[framing];
+  const { worldWidth, horizon, skyline } = composition;
+  const { worldHeight, atmosphere, revision } = blueprint;
+  if (![8, 16, 24, 32, 48].includes(matrixSize)) throw new RangeError("Invalid glyph matrix");
+  if (!(worldWidth > 0 && worldHeight > 0 && horizon > 0 && horizon < 1)) {
+    throw new RangeError("Invalid blueprint stage");
+  }
+  const metrics = windowMetrics(windowScale(matrixSize));
+  const ids = new Set<string>();
+  let right = 0;
+  let firstDisplayHeight: number | undefined;
+  const buildings = skyline.map((plot): Building => {
+    const { id, x, type, width, height, roof, facade, material } = plot;
+    if (ids.has(id) || !id || !(x >= right && x + width <= worldWidth &&
+        height <= worldHeight && plot.footprintDepth > 0 && plot.setback >= 0)) {
+      throw new RangeError(`Invalid skyline plot: ${id}`);
+    }
+    ids.add(id);
+    right = x + width;
+    const display = plot.role === "display";
+    // planWindowGrid has a four-column, six-row floor, even on decoration.
+    const min = fitDisplayBounds(0, 0, display ? matrixSize : 4, display ? matrixSize : 6, metrics);
+    if (!(width >= min.width && height >= min.height)) throw new RangeError(`Grid too small: ${id}`);
+    if (display) {
+      firstDisplayHeight ??= height;
+      const rows = (height - firstDisplayHeight) / metrics.pitchY;
+      if (Math.abs(rows - Math.round(rows)) > 1e-9) throw new RangeError(`Misaligned facade: ${id}`);
+    }
+    const rnd = mulberry32(`${blueprint.theme}|${revision}|${id}|${seed}`);
+    const building = buildBuilding(rnd, id, x, {
+      type, width, height,
+      ...(display ? { isDisplay: true, stratum: "display" } as const
+        : { isDisplay: false, stratum: "mid" } as const),
+    }, metrics);
+    // Keep the authored envelope. Any fractional row left after grid fitting
+    // becomes solid wall at the foot of the facade.
+    const fixed = {
+      ...building, height, material, facade, roof, antennaHeight: 0,
+      depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
+    };
+    if (roofEnvelope(fixed) > worldHeight) {
+      throw new RangeError(`Roof exceeds the stage: ${id}`);
+    }
+    return fixed;
+  });
+  if (firstDisplayHeight === undefined) throw new RangeError("Missing display facade");
+
+  const city: City = {
+    seed, layout: "skyline", worldWidth, worldHeight, buildings,
+    foreground: [], windowScale: metrics.scale,
+  };
+  const base = getTheme(blueprint.theme);
+  const theme = {
+    ...base,
+    water: { ...base.water, band: 1 - horizon },
+    haze: { rgb: atmosphere.hazeRgb, alpha: atmosphere.hazeAlpha },
+    ambientScale: atmosphere.ambientScale,
+  };
+  return { city, theme, framing, composition, revision };
+}
