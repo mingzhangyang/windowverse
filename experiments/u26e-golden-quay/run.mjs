@@ -87,10 +87,21 @@ try {
       const pairs=messagePanePairs(unit.map.placements,rects);
       views[key]=paneContrast({w,h,d:ctx.getImageData(0,0,w,h).data},pairs);
     }
+    // Hold the light atlas and camera still. This strip sees only water
+    // between the two bridges, below the projected bank in the fixed gate.
+    const frame=engine.frameAt(4000).frame;
+    function water(ms){
+      world.draw(frame,ms,"fixed");
+      const row=new Uint8Array(4*256*8);
+      gl.readPixels((w>>1)-128,Math.floor(.07*h),256,8,gl.RGBA,gl.UNSIGNED_BYTE,row);
+      return row;
+    }
+    const start=water(4000), later=water(4500);
+    const waterChange=start.reduce((sum,x,i)=>sum+Math.abs(x-later[i]),0)/(256*8*3);
     draw(4000,"fixed");
     const seek=images.fixed4000===canvas.toDataURL();
     draw(4000,"fixed");
-    return {gpu,w,h,backend:reference.backend,images,views,seek,stats:{...world.stats},initial:window.liveGL(),
+    return {gpu,w,h,backend:reference.backend,images,views,seek,waterChange,stats:{...world.stats},initial:window.liveGL(),
       error:gl.getError(),font:engine.fontStatus.status};
   });
   const {images,...data}=report;
@@ -100,6 +111,8 @@ try {
   assert.equal(data.backend,"webgl2");
   assert.equal(data.error,0);
   assert(data.seek);
+  assert(data.waterChange>1,"water remained static at fixed lighting");
+  assert.equal(data.stats.draws,6);
   assert.equal(data.stats.upload,0);
   data.bundle=sizes;
   data.browser=browser.version();

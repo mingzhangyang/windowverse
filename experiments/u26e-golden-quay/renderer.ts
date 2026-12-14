@@ -2,7 +2,7 @@ import type { City } from "../../src/engine/city/city";
 import { PANE_SNAP_MIN, type SceneGeom } from "../../src/engine/renderer/sceneGeometry";
 import type { FrameResult } from "../../src/engine/renderer/renderer";
 import { Camera, type View } from "./camera";
-import { atlasWidth, district, quayZ, stride } from "./district";
+import { atlasWidth, district, quayZ, stride, waterY } from "./district";
 import * as shader from "./shaders";
 
 // Four indexed vertices per face. Winding is counter-clockwise from outside.
@@ -91,8 +91,11 @@ export function createRenderer(canvas:HTMLCanvasElement) {
   function init() {
     const bake=program(shader.full,shader.clouds), sky=program(shader.full,shader.sky);
     const solid=program(shader.solidVS,shader.solidFS);
-    const reduce=program(shader.full,shader.reduce), post=program(shader.full,shader.finish);
+    const reduce=program(shader.full,shader.reduce), post=program(shader.waterVS,shader.finish);
     const clouds=target(1024,384);
+    // Only the wave channels tile. Sky UVs stay within the same image.
+    for (const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
+      gl.texParameteri(gl.TEXTURE_2D,k,gl.REPEAT);
     gl.disable(gl.DEPTH_TEST);
     bake.use(); triangle();
     const scene=target(width,height,true);
@@ -121,7 +124,7 @@ export function createRenderer(canvas:HTMLCanvasElement) {
     gl.uniform1f(solid.loc("pixels"),height/720);
     gl.uniform1f(solid.loc("snapMin"),PANE_SNAP_MIN);
     post.use();
-    ["scene","small","mediumGlow","wideGlow"].forEach((key,i)=>gl.uniform1i(post.loc(key),i));
+    ["scene","small","mediumGlow","wideGlow","weather"].forEach((key,i)=>gl.uniform1i(post.loc(key),i));
     const cam=new Camera();
     const orbit={angle:-.36,radius:1150,altitude:262};
     const stats={instances:0,panes:0,draws:0,upload:0,triangles:0,
@@ -179,8 +182,12 @@ export function createRenderer(canvas:HTMLCanvasElement) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,width,height);
       post.use(); sample(0,scene.t);
       for(let i=0;i<chain.length;i++) sample(i+1,chain[i]!.t);
+      sample(4,clouds.t);
+      gl.uniform3fv(post.loc("eye"),cam.eye);
+      gl.uniformMatrix3fv(post.loc("basis"),false,cam.axes);
+      gl.uniform1f(post.loc("focal"),cam.focal);
       // Project the actual bank, including the tilt on oblique shots.
-      const l=cam.project(-250,-7,quayZ), r=cam.project(250,-7,quayZ);
+      const l=cam.project(-250,waterY,quayZ), r=cam.project(250,waterY,quayZ);
       const slope=(r.y-l.y)/(r.x-l.x);
       gl.uniform4f(post.loc("river"),.5+(l.y-slope*l.x)/720,slope*aspect,ms*.001,aspect);
       triangle();
