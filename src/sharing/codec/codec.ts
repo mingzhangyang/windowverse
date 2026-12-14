@@ -22,7 +22,7 @@ async function readBounded(stream:ReadableStream<Uint8Array>):Promise<Uint8Array
 // A canonical GlyphSnapshot carries data: number[] (one 0..1 float per
 // cell) — far too verbose for a URL once a real font rasterizer produced
 // smooth grayscale. On the wire each snapshot's data is quantized to one
-// byte per cell (max error 1/510, invisible at window brightness) and
+// byte per cell (preserving the mapper's 0.05 lit threshold) and
 // base64url-packed as `data64`; decoding restores the canonical shape
 // before validation. Links without snapshots (M0–M4) are untouched, and a
 // raw `data` array is still accepted on decode for robustness.
@@ -31,7 +31,11 @@ function packSnapshots(cfg:ShowConfig):unknown{
  if(!cfg.glyphSnapshots?.length)return cfg;
  const snaps:WireSnapshot[]=cfg.glyphSnapshots.map(s=>{
   const bytes=new Uint8Array(s.data.length);
-  for(let i=0;i<s.data.length;i++)bytes[i]=Math.round(Math.min(1,Math.max(0,s.data[i]!))*255);
+  for(let i=0;i<s.data.length;i++){
+   const v=Math.min(1,Math.max(0,s.data[i]!));
+   // Byte 13 decodes to 0.051, so a dark cell must never round up to it.
+   bytes[i]=Math.min(v<=0.05?12:255,Math.round(v*255));
+  }
   const {data:_omit,...rest}=s;
   return {...rest,data64:b64urlEncode(bytes)};
  });

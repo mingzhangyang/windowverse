@@ -6,6 +6,20 @@ import { district, waterY } from "./district";
 import * as shaders from "./materials";
 
 export type View = "film" | "fixed" | "orbit";
+/** Parts of the pipeline the U26c bench can switch off one at a time to
+ *  find where GPU time goes. All are on by default, as in the U26d page. */
+export interface Costs {
+  /** 4× MSAA on the scene target. */
+  msaa: boolean;
+  /** Half-float scene, mirror and probe targets (otherwise RGBA8). */
+  hdr: boolean;
+  /** The per-frame half-size render of the scene for the river. */
+  mirror: boolean;
+  /** The procedural sky dome with its cloud noise. */
+  sky: boolean;
+  /** A mip chain on the resolved scene, read by glow and depth of field. */
+  mips: boolean;
+}
 const path = (p:number[][]) => new T.CatmullRomCurve3(p.map(([x,y,z])=>new T.Vector3(x,y,z)));
 // Keyframes every 1.5 s. Stay inside the open avenue until over water,
 // then arc to the shared front gate before the letter becomes readable.
@@ -55,17 +69,19 @@ function celebration(seed:number, clock:T.IUniform) {
   return new T.Points(geometry,material);
 }
 
-export function makeRenderer(canvas:HTMLCanvasElement, city:City, geom:SceneGeom, clear:ReadonlyMap<string,number>) {
+export function makeRenderer(canvas:HTMLCanvasElement, city:City, geom:SceneGeom, clear:ReadonlyMap<string,number>, costs:Partial<Costs>={}) {
+  const on:Costs={msaa:true,hdr:true,mirror:true,sky:true,mips:true,...costs};
   const renderer=new T.WebGLRenderer({canvas,alpha:false,preserveDrawingBuffer:true});
   const { width:w, height:h }=canvas;
-  const hdr=renderer.extensions.has("EXT_color_buffer_float");
+  const hdr=on.hdr && renderer.extensions.has("EXT_color_buffer_float");
   const type=hdr?T.HalfFloatType:T.UnsignedByteType;
   const scene=new T.Scene();
   const camera=new T.PerspectiveCamera(2*Math.atan(360/960)*180/Math.PI,16/9,1,8800);
   const mirror=camera.clone();
   const mirrored=new T.WebGLRenderTarget(w/2,h/2,{type});
-  const target=new T.WebGLRenderTarget(w,h,{type,generateMipmaps:true,
-    minFilter:T.LinearMipmapLinearFilter,samples:Math.min(4,renderer.capabilities.maxSamples)});
+  const target=new T.WebGLRenderTarget(w,h,{type,generateMipmaps:on.mips,
+    minFilter:on.mips?T.LinearMipmapLinearFilter:T.LinearFilter,
+    samples:on.msaa?Math.min(4,renderer.capabilities.maxSamples):0});
   const probe=new T.WebGLCubeRenderTarget(256,{type,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
   const environment=new T.CubeCamera(1,8000,probe);
   const seconds={value:0}, aerial={value:false};
@@ -96,6 +112,8 @@ export function makeRenderer(canvas:HTMLCanvasElement, city:City, geom:SceneGeom
     uniforms.reflections.value=true;
   }
   capture();
+  // Switched off after the probe, so reflections still show the sky.
+  sky.visible=on.sky;
   scene.add(river);
   const postScene=new T.Scene();
   const focus={value:960}, strength={value:.4};
@@ -134,10 +152,12 @@ export function makeRenderer(canvas:HTMLCanvasElement, city:City, geom:SceneGeom
     mirror.lookAt(look.x,2*waterY-look.y,look.z);
     mirror.updateMatrixWorld();
     reflectedVP.value.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
-    river.visible=false;
-    renderer.setRenderTarget(mirrored);
-    renderer.render(scene,mirror);
-    river.visible=true;
+    if(on.mirror) {
+      river.visible=false;
+      renderer.setRenderTarget(mirrored);
+      renderer.render(scene,mirror);
+      river.visible=true;
+    }
     renderer.setRenderTarget(target);
     renderer.render(scene,camera);
     renderer.setRenderTarget(null);
@@ -150,5 +170,7 @@ export function makeRenderer(canvas:HTMLCanvasElement, city:City, geom:SceneGeom
     for(const mesh of [sky,river,post,fireworks]) { mesh.geometry.dispose(); mesh.material.dispose(); }
     for(const resource of [mirrored,target,probe,renderer]) resource.dispose();
   }
-  return {draw,orbit,stats,destroy};
+  // The U26c bench reads three.js's resource counts and the MSAA sample
+  // count to estimate render-target memory.
+  return {draw,orbit,stats,destroy,info:renderer.info,samples:target.samples};
 }

@@ -42,6 +42,8 @@ import { Facade, planFacades, reflectionSources } from "./glFacades";
 import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
+import { fitGlDrawingBuffer } from "./glDrawingBuffer";
+import { pollTimerQueries } from "./timerQueries";
 import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
@@ -203,18 +205,25 @@ class GlContext {
     }
   }
 
-  /** Make the drawing buffer at least w×h (it only grows). */
-  fit(w: number, h: number): void {
-    if (w <= this.width && h <= this.height) return;
-    this.width = Math.max(this.width, w);
-    this.height = Math.max(this.height, h);
-    this.canvas.width = this.width;
-    this.canvas.height = this.height;
+  /** Grow for any frame; trim only on a substantial reduction of its own scene. */
+  fit(w: number, h: number, scenePeak: number): number {
+    const next = fitGlDrawingBuffer(w, h, this.width, this.height, scenePeak);
+    if (next.w !== this.width || next.h !== this.height) {
+      this.width = next.w;
+      this.height = next.h;
+      if (this.canvas.width !== this.width) this.canvas.width = this.width;
+      if (this.canvas.height !== this.height) this.canvas.height = this.height;
+    }
+    return next.scenePeak;
   }
   get drawingHeight(): number { return this.canvas.height; }
 }
 
 let shared: GlContext | null = null;
+let disjointEpoch = 0;
+/** The benchmark compares this generation before and after each draw. */
+export function gpuTimingEpoch(): number { return disjointEpoch; }
+export function gpuContextLost(): boolean { return !!shared && (shared.lost || shared.gl.isContextLost()); }
 let starting: Promise<GlContext | null> | null = null;
 
 function makeContext(force: boolean): { canvas: AnyCanvas; gl: WebGL2RenderingContext } | null {
@@ -331,6 +340,7 @@ export interface GlSceneStats { windows: number; buildings: number; lights: numb
 
 export class GlScene {
   private readonly gl: WebGL2RenderingContext;
+  private bufferPeak = 0;
   private targets = new Map<string, Target>();
   private clearTopRows?: ReadonlyMap<string, number>;
   private city: City | null = null;
@@ -376,6 +386,7 @@ export class GlScene {
   private fence: WebGLSync | null = null;
   private fenceAt = 0;
   private queries: WebGLQuery[] = [];
+  private timerEpoch = disjointEpoch;
   private fxBehind = true;
   /** GPU milliseconds of a recent frame (timer query), when the GPU says */
   gpuMs: number | null = null;
@@ -1282,7 +1293,7 @@ export class GlScene {
     }
 
     // 6. final, into the bottom-left W×H of the shared drawing buffer
-    this.ctx.fit(W, H);
+    this.bufferPeak = this.ctx.fit(W, H, this.bufferPeak);
     this.bind(null, W, H);
     this.tex(0, C); this.tex(1, this.t("ub1"));
     set = this.use("final"); this.common(set, W, H, timeMs, horizon, hazeK);
@@ -1363,16 +1374,24 @@ export class GlScene {
       gl.deleteSync(this.fence);
       this.fence = null;
     }
+    this.pollTimingValidity();
+  }
+
+  /** Also used after the final benchmark draw/readback, without consuming a fence. */
+  pollTimingValidity(): void {
+    if (this.destroyed || this.ctx.lost) return;
+    const gl = this.gl;
     const t = this.ctx.timer;
     if (!t) return;
-    const disjoint = gl.getParameter(t.GPU_DISJOINT_EXT);
-    while (this.queries.length) {
-      const q = this.queries[0]!;
-      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-      const ns = gl.getQueryParameter(q, gl.QUERY_RESULT) as number;
-      if (!disjoint) this.gpuMs = ns / 1e6;
-      gl.deleteQuery(q);
-      this.queries.shift();
+    // The context is shared: another scene may already have consumed the flag.
+    const stale = this.timerEpoch !== disjointEpoch;
+    const result = pollTimerQueries(gl, t, this.queries, this.gpuMs, stale);
+    this.gpuMs = result.ms;
+    if (result.disjoint) disjointEpoch++;
+    this.timerEpoch = disjointEpoch;
+    if (stale || result.disjoint) {
+      this.gpuBusy = false;
+      this.gpuBusyMs = 0;
     }
   }
 

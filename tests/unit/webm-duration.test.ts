@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { setWebmDuration } from "../../src/app/webmDuration";
+import { finalizeRecordingBlob } from "../../src/app/recorder";
 
 const bytes = (...parts: (number | number[] | Uint8Array)[]) =>
   Uint8Array.from(parts.flatMap((p) => (typeof p === "number" ? [p] : [...p])));
@@ -18,6 +19,34 @@ function readDuration(b: Uint8Array): number | null {
   }
   return null;
 }
+
+describe("recording duration lazy loading", () => {
+  it("loads and stamps duration only when finalizing a WebM", async () => {
+    const input = bytes(header, 0x18, 0x53, 0x80, 0x67, UNKNOWN, info(bytes(timecodeScale(1_000_000))), cluster);
+    const blob = new Blob([input], { type: "video/webm" });
+    const output = await finalizeRecordingBlob(blob, "video/webm", 2_500);
+    expect(output.type).toBe("video/webm");
+    expect(readDuration(new Uint8Array(await output.arrayBuffer()))).toBe(2_500);
+    expect(readDuration(new Uint8Array(await blob.arrayBuffer()))).toBe(null);
+  });
+
+  it("does not request the duration module for MP4 or unknown duration", async () => {
+    const blob = new Blob(["video"]);
+    let loads = 0;
+    const load = async () => { loads++; throw Error("unexpected import"); };
+    expect(await finalizeRecordingBlob(blob, "video/mp4", 2_500, load)).toBe(blob);
+    expect(await finalizeRecordingBlob(blob, "video/webm", 0, load)).toBe(blob);
+    expect(loads).toBe(0);
+  });
+
+  it("preserves the original video when the lazy module cannot load", async () => {
+    const blob = new Blob(["video"], { type: "video/webm" });
+    let loads = 0;
+    const load = async () => { loads++; throw Error("chunk unavailable"); };
+    expect(await finalizeRecordingBlob(blob, "video/webm", 2_500, load)).toBe(blob);
+    expect(loads).toBe(1);
+  });
+});
 
 describe("setWebmDuration (MediaRecorder output)", () => {
   it("appends Duration to Info inside an unknown-size Segment", () => {
