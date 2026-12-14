@@ -50,7 +50,6 @@ import { UnsupportedLetterVersion, type Letter } from "./letter/document";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
 import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
 import "./app/envelope.css"; // also used by the empty reply editor
-import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
 import type { ShowPerformance } from "./letter/director";
 import { LetterSound } from "./app/sound";
@@ -60,6 +59,13 @@ import type { PosterSizeId } from "./sharing/poster";
 import { t, localName, applyLanguage, getLang, setLang } from "./app/i18n";
 import { MESSAGES, type MessageKey } from "./app/strings";
 import { parseRendererPreference, setRendererPreference } from "./engine/renderer/gl/glSupport";
+
+// The serif title and its large Unicode coverage table are only needed
+// for the share sheet and poster, not for the initial editor paint.
+// Keep the system serif fallback if a lazy chunk is unavailable.
+const loadLetterFont = (text: string): Promise<boolean> => import("./app/letterFont")
+  .then(font => font.loadLetterFont(text))
+  .catch(() => false);
 
 // U19c: the light-first WebGL2 renderer draws the city where the GPU can;
 // `?renderer=2d` keeps Canvas 2D for this page, `?renderer=webgl` insists on
