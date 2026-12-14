@@ -1,0 +1,68 @@
+{
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "w": 1920,
+  "h": 1080,
+  "backend": "webgl2",
+  "views": {
+    "reference4000": {
+      "mean": 0.4576771453609384,
+      "coverage": 1,
+      "count": 358
+    },
+    "fixed4000": {
+      "mean": 0.5400245875780477,
+      "coverage": 1,
+      "count": 358
+    },
+    "film4200": {
+      "mean": 0.5616029159820354,
+      "coverage": 0.9720670391061452,
+      "count": 358
+    },
+    "film12000": {
+      "mean": 0.5659178836674332,
+      "coverage": 0.9916201117318436,
+      "count": 358
+    }
+  },
+  "seek": true,
+  "stats": {
+    "instances": 552,
+    "panes": 6431,
+    "draws": 6,
+    "upload": 0,
+    "triangles": 6629,
+    "targetBytes": 16736064
+  },
+  "initial": {
+    "Program": 5,
+    "Shader": 10,
+    "Texture": 6,
+    "Framebuffer": 5,
+    "Renderbuffer": 1,
+    "VertexArray": 1,
+    "Buffer": 3
+  },
+  "error": 0,
+  "font": "loaded",
+  "bundle": {
+    "u26d-city-3d": {
+      "raw": 527992,
+      "gzip": 139211
+    },
+    "u26e-golden-quay": {
+      "raw": 17560,
+      "gzip": 7872
+    }
+  },
+  "browser": "156.0.8078.79",
+  "lifecycle": {
+    "switches": 10,
+    "stable": true,
+    "restored": true,
+    "same": true,
+    "error": 0,
+    "after": 0,
+    "remaining": {}
+  }
+}

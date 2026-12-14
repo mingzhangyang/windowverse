@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><base href="/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>鎏金水岸 · 三维实验</title>
+<style>
+*{box-sizing:border-box}body{background:#060b14;color:#c7cad4;font:14px system-ui,sans-serif;margin:0}
+article{max-width:1520px;margin:auto;padding:3vw}
+header,nav,footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:20px}
+small{font-size:11px;letter-spacing:.25em;color:#9ca9c3}h1{font:normal 28px serif;letter-spacing:.22em;color:#ffe3af;margin:6px 0}
+canvas{width:100%;display:block;touch-action:none;object-fit:contain;aspect-ratio:16/9}
+button{font:inherit;border:1px solid #293343;border-radius:6px;color:inherit;background:#0d1627;cursor:pointer;padding:8px 15px}
+button:hover{border-color:#f4d7a2}button[aria-pressed=true],#play{color:#101628;background:#ffdda1}
+footer{margin-top:18px}input{min-width:80px;flex:1;accent-color:#ffdda1}output{font-variant-numeric:tabular-nums}
+p{color:#95a4bb;line-height:1.65}
+</style></head>
+<body><article>
+<header><div><small>WINDOWVERSE　/　U26E</small><h1>鎏金水岸</h1></div>
+<nav><button data-view="film" aria-pressed="true">沿岸运镜</button><button data-view="fixed">正面</button><button data-view="orbit">自由视角</button><button data-view="reference">生产 WebGL2</button></nav></header>
+<main><canvas id="city" width="1280" height="720"></canvas><canvas id="ref" width="1280" height="720" style="display:none"></canvas></main>
+<footer><button id="play">播放</button><input aria-label="时间" type="range" min="0" max="15000" value="4800"><output></output><button id="full">全屏</button></footer>
+<p role="status">正在加载城市与字形…</p>
+</article><script type="module" src="/experiments/u26e-golden-quay/main.ts"></script></body></html>
