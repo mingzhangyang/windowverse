@@ -1,4 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
+import { GOLD_LAYOUT } from "../engine/city/city";
 import { THEMES } from "../engine/themes/themes";
 import type { ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
@@ -143,6 +144,15 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   }
 
   function updateTools() {
+    const letter = draft.letter;
+    const option = select("layoutChoice").querySelector<HTMLOptionElement>(`[value="${GOLD_LAYOUT}"]`)!;
+    option.hidden = option.disabled = letter.theme !== "midnight-gold";
+    const fixed = letter.cityId === GOLD_LAYOUT;
+    input("buildings").disabled = fixed;
+    if (fixed) {
+      input("buildings").value = "";
+      input("buildings").placeholder = t("fixedSkyline");
+    }
     button("undoLetter").disabled = !past.length;
     button("redoLetter").disabled = !future.length;
     button("lightCity").disabled = !text.value.trim();
@@ -281,7 +291,10 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     img.src = covers[theme.id];
     img.alt = "";
     button.append(img, localName(theme));
-    button.onclick = () => change(l => { l.theme = theme.id; });
+    button.onclick = () => change(l => {
+      l.theme = theme.id;
+      if (l.cityId === GOLD_LAYOUT && l.theme !== "midnight-gold") l.cityId = "skyline";
+    });
     el("cityChoices").append(button);
   }
   MOODS.forEach((mood,i) => {
@@ -329,7 +342,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     const control = el(id) as HTMLInputElement | HTMLSelectElement;
     if (id === "citySeed" || id === "buildings") control.required = true;
     control.oninput = () => {
-      if (control.validity.valid) change(apply, true);
+      if (control.validity.valid) change(apply, id !== "layoutChoice");
       else el("letterIssue").textContent = control.validationMessage;
     };
     if (control.type === "number") control.onblur = () => {

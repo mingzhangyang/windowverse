@@ -1,6 +1,6 @@
 // U22c. Keep the source in its own history entry. A reply is built from
 // public scenery fields only, including when the source has unknown extras.
-import { isLayoutMode } from "../engine/city/city";
+import { isCityLayout } from "../engine/city/city";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { isAspectId, starterShowConfig } from "./editorState";
 import { letterNavigation, type LetterDraft } from "./letterDraft";
@@ -13,7 +13,7 @@ export function replyBase(source: ShowConfig): ShowConfig {
   // valid input supplies both scenes and title through configFromState.
   return {
     ...base, title: "", scenes: [], seed, theme,
-    city: { layout: isLayoutMode(city.layout) ? city.layout : "auto", buildingCount: city.buildingCount },
+    city: { layout: isCityLayout(city.layout, theme) ? city.layout : "auto", buildingCount: city.buildingCount },
     lighting: { brightness: lighting.brightness, glow: lighting.glow, ambient: lighting.ambient },
     weather: { kind: weather.kind, intensity: weather.intensity },
     aspectRatio: isAspectId(aspectRatio) ? aspectRatio : base.aspectRatio,

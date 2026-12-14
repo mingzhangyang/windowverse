@@ -1,4 +1,4 @@
-import { AMBIENT_COLORS, hashSeed, mulberry32, type Building, type City } from "../city/city";
+import { AMBIENT_COLORS, cityGeometrySeed, hashSeed, mulberry32, type Building, type City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
 import { getTheme, type Theme } from "../themes/themes";
@@ -637,7 +637,7 @@ export class CanvasRenderer {
   }
 
   get theme(): Theme {
-    return getTheme(this.themeId);
+    return this.cityRef?.blueprint?.theme ?? getTheme(this.themeId);
   }
 
   resize(w: number, h: number): void {
@@ -661,17 +661,18 @@ export class CanvasRenderer {
     const W = this.canvas.width;
     const H = this.canvas.height;
     if (!W || !H) return;
-    const th = this.theme;
+    const th = city.blueprint?.theme ?? getTheme(theme);
+    const cacheTheme = city.blueprint?.key ?? theme;
     // U19c: the GPU draws this theme itself; the 2D layers are only built
     // if it ever hands the show back to Canvas 2D.
     const gpu = this.gpuScene(theme) !== null;
-    const sKey = staticCacheKey(city.seed, W, H, theme);
+    const sKey = staticCacheKey(cityGeometrySeed(city), W, H, cacheTheme);
     if (!gpu && this.staticKey !== sKey) {
       this.staticCache = this.buildStaticLayer(city, W, H, th);
       this.staticKey = sKey;
       this.stats.staticBuilds++;
     }
-    const gKey = structureCacheKey(city, W, H, theme);
+    const gKey = structureCacheKey(city, W, H, cacheTheme);
     const changed = this.structureKey !== gKey ||
         (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)));
     if (changed) {
@@ -708,8 +709,9 @@ export class CanvasRenderer {
     const horizon = H * (1 - theme.water.band);
     const art = ART_DIRECTION[theme.id];
     // U14b: atmospheric field and celestial pass share the existing static cache.
-    paintAtmosphericSky(s, city.seed, W, H, horizon, theme, art);
-    paintCelestial(s, city.seed, W, H, horizon, theme);
+    const geometrySeed = cityGeometrySeed(city);
+    paintAtmosphericSky(s, geometrySeed, W, H, horizon, theme, art);
+    paintCelestial(s, geometrySeed, W, H, horizon, theme);
     if (theme.id === PAINTED_THEME) paintBrushSky(s, city.seed, W, H, horizon);
     this.starrySky = theme.id === STARRY_THEME ? planStarrySky(city.seed, W, H, horizon) : null;
     if (this.starrySky) {
@@ -717,7 +719,7 @@ export class CanvasRenderer {
       paintStarryHills(s, city.seed, W, H, horizon);
     }
     // U14a: compose two receding decorative tiers and horizon mist in the static cache.
-    paintCinematicDepth(s, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art);
+    paintCinematicDepth(s, planDistantSkyline(geometrySeed, W / H, art), W, H, horizon, theme, art);
     // Painterly themes: the distant skyline, too, becomes strokes.
     if (theme.id === PAINTED_THEME || theme.id === STARRY_THEME) {
       repaintBand(s, W, H, city.seed, theme.id === STARRY_THEME ? "starry" : "painted", horizon - H * 0.32, horizon, 0.3);
@@ -865,8 +867,7 @@ export class CanvasRenderer {
   renderFrame(city: City, frame: FrameResult, opts: RenderFrameOpts = {}): void {
     const timeMs = opts.reducedMotion ? 0 : (opts.timeMs ?? 0);
     const quality = opts.quality ?? 0;
-    const theme = opts.theme ? getTheme(opts.theme) : this.theme;
-    if (opts.theme) this.themeId = opts.theme;
+    const theme = city.blueprint?.theme ?? getTheme(opts.theme ?? this.themeId);
     const ctx = this.canvas.getContext("2d");
     if (!ctx) return;
     const W = this.canvas.width;
@@ -906,9 +907,9 @@ export class CanvasRenderer {
 
     // --- weather field (deterministic; rebuilt only on key change) ---
     const effWeather = opts.weather === null ? { kind: "clear" as WeatherKind, intensity: 0 } : (opts.weather ?? theme.weather);
-    const wKey = `${city.seed}|${effWeather.kind}|${effWeather.intensity}|${quality}`;
+    const wKey = `${cityGeometrySeed(city)}|${effWeather.kind}|${effWeather.intensity}|${quality}`;
     if (this.weatherKey !== wKey) {
-      this.weatherField = buildWeatherField(city.seed, effWeather.kind, effWeather.intensity, quality);
+      this.weatherField = buildWeatherField(cityGeometrySeed(city), effWeather.kind, effWeather.intensity, quality);
       this.weatherKey = wKey;
     }
     const field = this.weatherField!;
@@ -960,7 +961,7 @@ export class CanvasRenderer {
     // (same display transform is re-applied right after).
     // Half-alpha mist sits behind the lit windows, not over the text.
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 0.5, timeMs, screenHorizon);
-    const seedPhase = (city.seed % 7) * 0.9;
+    const seedPhase = (cityGeometrySeed(city) % 7) * 0.9;
     const lightBloom = quality < 2 && bloom > 0
       ? this.buildLightBloom(frame, geom, theme, quality, bloom, effective, timeMs, seedPhase)
       : null;
@@ -983,7 +984,7 @@ export class CanvasRenderer {
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
     // U19a: every far-shore lamp throws its own broken streak on the water.
     if (quality < 2 && street.lamps.length && theme.water.reflectionAlpha > 0) {
-      const motion = waterMotion(theme, (city.seed % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
+      const motion = waterMotion(theme, (cityGeometrySeed(city) % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
       ctx.save();
       this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
       drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel));
@@ -1065,9 +1066,10 @@ export class CanvasRenderer {
       if (!r) continue;
       keep = keep ? { min: Math.min(keep.min, r.x), max: Math.max(keep.max, r.x + r.w) } : { min: r.x, max: r.x + r.w };
     }
-    const key = nightLifeKey(city.seed, W, H, geom.horizon, theme, keep);
+    const geometrySeed = cityGeometrySeed(city);
+    const key = nightLifeKey(geometrySeed, W, H, geom.horizon, theme, keep);
     if (!this.nightLifeCache || this.nightLifeCache.key !== key) {
-      this.nightLifeCache = planNightLife(city.seed, W, H, geom.horizon, theme, keep);
+      this.nightLifeCache = planNightLife(geometrySeed, W, H, geom.horizon, theme, keep);
       const sprites = new Map<string, CanvasLike>();
       this.lampStrip = paintLampStrip(this.nightLifeCache, (rgb) => {
         let sprite = sprites.get(rgb);
@@ -1130,7 +1132,7 @@ export class CanvasRenderer {
   /** U18a: the far city's carpet of lights, baked once per scene. */
   private distantLightsCache: { key: string; canvas: CanvasLike; y0: number } | null = null;
   private drawDistantLights(ctx: any, city: City, theme: Theme, W: number, H: number, horizon: number, level: number): void {
-    const key = `${city.seed}|${theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
+    const key = `${city.seed}|${city.blueprint?.key ?? theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
     if (!this.distantLightsCache || this.distantLightsCache.key !== key) {
       // U19a: the lights are drawn every frame now, not only in the
       // prologue, so the cache holds just their band: distant towers rise at
@@ -1143,7 +1145,7 @@ export class CanvasRenderer {
       if (!c) return;
       c.translate(0, -y0);
       const art = ART_DIRECTION[theme.id];
-      paintDistantLights(c, planDistantSkyline(city.seed, W / H, art), W, H, horizon, theme, art, city.seed);
+      paintDistantLights(c, planDistantSkyline(cityGeometrySeed(city), W / H, art), W, H, horizon, theme, art, city.seed);
       this.distantLightsCache = { key, canvas, y0 };
     }
     ctx.save();
@@ -1702,7 +1704,7 @@ export class CanvasRenderer {
     // Theme reflection strength relative to the calibrated mid value 0.5:
     // harbor water reflects richer, noir water barely does (§9).
     const strength = theme.water.reflectionAlpha / 0.5;
-    const seedPhase = (city.seed % 7) * 0.9;
+    const seedPhase = (cityGeometrySeed(city) % 7) * 0.9;
     const motion = waterMotion(theme, seedPhase, H, horizon, timeMs, weatherWaveForce(this.weatherField));
     const canClip = typeof ctx.clip === "function" && typeof ctx.rect === "function";
     const bands = canClip ? reflectionBands(motion, squash, quality) : [];
@@ -1820,7 +1822,7 @@ export class CanvasRenderer {
     // calibrated reflection alpha ratios above unchanged.
     const art = ART_DIRECTION[theme.id];
     const raining = field.kind === "light-rain" || field.kind === "heavy-rain";
-    paintWaterSurface(ctx, motion, W, hashSeed(city.seed), timeMs, raining, art.waterRgb, art.waterDetail);
+    paintWaterSurface(ctx, motion, W, hashSeed(cityGeometrySeed(city)), timeMs, raining, art.waterRgb, art.waterDetail);
   }
 
   /** U12 near shore, baked once per (city, size, theme): a stone quay,
@@ -1850,7 +1852,7 @@ export class CanvasRenderer {
       min = Math.min(min, r.x);
       max = Math.max(max, r.x + r.w);
     }
-    const plan = planForeground(city.seed, this.foregroundScreenRects(city), W, H,
+    const plan = planForeground(cityGeometrySeed(city), this.foregroundScreenRects(city), W, H,
       Number.isFinite(min) ? { min, max } : null, theme.silhouette || geom.compact);
     const ext = Math.max(40, W * 0.08);
     const trees = theme.id === PAINTED_THEME && !geom.compact

@@ -40,6 +40,7 @@ import {
   type ShowConfig,
   type ThemeId,
 } from "./engine/config/showConfig";
+import { GOLD_LAYOUT } from "./engine/city/city";
 import { THEMES, getTheme } from "./engine/themes/themes";
 import { ANIMATION_PRESETS, getPreset } from "./engine/animation/presets";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS } from "./engine/animation/effects";
@@ -49,7 +50,6 @@ import { UnsupportedLetterVersion, type Letter } from "./letter/document";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
 import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
 import "./app/envelope.css"; // also used by the empty reply editor
-import { loadLetterFont } from "./app/letterFont";
 import { applyChromeTheme } from "./app/chromeTheme";
 import type { ShowPerformance } from "./letter/director";
 import { LetterSound } from "./app/sound";
@@ -59,6 +59,13 @@ import type { PosterSizeId } from "./sharing/poster";
 import { t, localName, applyLanguage, getLang, setLang } from "./app/i18n";
 import { MESSAGES, type MessageKey } from "./app/strings";
 import { parseRendererPreference, setRendererPreference } from "./engine/renderer/gl/glSupport";
+
+// The serif title and its large Unicode coverage table are only needed
+// for the share sheet and poster, not for the initial editor paint.
+// Keep the system serif fallback if a lazy chunk is unavailable.
+const loadLetterFont = (text: string): Promise<boolean> => import("./app/letterFont")
+  .then(font => font.loadLetterFont(text))
+  .catch(() => false);
 
 // U19c: the light-first WebGL2 renderer draws the city where the GPU can;
 // `?renderer=2d` keeps Canvas 2D for this page, `?renderer=webgl` insists on
@@ -172,7 +179,8 @@ function buildThemeCards(): void {
     b.onclick = () => {
       // A theme carries a default animation preset (§9): adopt it and its
       // effect triple, like the M3 harness did.
-      state = { ...state, theme: t.id };
+      state = { ...state, theme: t.id,
+        layout: state.layout === GOLD_LAYOUT && t.id !== "midnight-gold" ? "skyline" : state.layout };
       const preset = getPreset(t.preset);
       state = { ...state, preset: preset.id, enter: preset.enter, hold: preset.hold, exit: preset.exit };
       syncDomFromState();
@@ -313,7 +321,11 @@ function updateRangeLabels(): void {
   $("enterMsVal").textContent = fmtMs(Number(input("enterMs").value) || 0);
   $("holdMsVal").textContent = fmtMs(Number(input("holdMs").value) || 0);
   $("exitMsVal").textContent = fmtMs(Number(input("exitMs").value) || 0);
-  $("buildingCountVal").textContent = t("buildings", { n: input("buildingCount").value });
+  const option = select("layout").querySelector<HTMLOptionElement>(`[value="${GOLD_LAYOUT}"]`)!;
+  option.hidden = option.disabled = state.theme !== "midnight-gold";
+  const fixed = state.layout === GOLD_LAYOUT;
+  input("buildingCount").disabled = fixed;
+  $("buildingCountVal").textContent = fixed ? t("fixedSkyline") : t("buildings", { n: input("buildingCount").value });
   $("weatherIntensityVal").textContent = `${Math.round((Number(input("weatherIntensity").value) || 0) * 100)}%`;
 }
 

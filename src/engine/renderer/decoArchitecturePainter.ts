@@ -71,7 +71,7 @@ interface Grid {
  * One-pixel minimum window dimensions match computeSceneGeometry. At small
  * cover sizes skip the ornaments instead of crossing the mapped cells. */
 export function paintDecoFacade(ctx: CanvasRenderingContext2D, x: number, top: number, w: number, h: number,
-  sx: number, sy: number, grid: Grid): void {
+  sx: number, sy: number, grid: Grid, horizontalOnly = false): void {
   if (w <= 0 || h <= 0 || sx <= 0 || sy <= 0 || grid.cols < 1 || grid.rows < 1) return;
   const fx = grid.firstX * sx, fy = grid.firstY * sy;
   const px = (grid.winW + grid.gapX) * sx, py = (grid.winH + grid.gapY) * sy;
@@ -89,7 +89,7 @@ export function paintDecoFacade(ctx: CanvasRenderingContext2D, x: number, top: n
   const piers = [gap(0, fx, w, 1.8 * sx), gap(last, w, w, 1.8 * sx)];
   for (const c of columns) if (c > 0 && c < grid.cols)
     piers.push(gap(fx + (c - 1) * px + ww, fx + c * px, w, 1.35 * sx));
-  for (const p of piers) if (p) ctx.fillRect(x + p.offset, top, p.size, h);
+  if (!horizontalOnly) for (const p of piers) if (p) ctx.fillRect(x + p.offset, top, p.size, h);
   // A narrow cornice and repeating spandrel courses establish the classical
   // horizontal rhythm without drawing across any window rectangle.
   ctx.fillStyle = "rgba(184,146,93,0.20)";

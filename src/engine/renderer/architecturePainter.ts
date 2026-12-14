@@ -1,5 +1,5 @@
 import { bayCells } from "../city/windowGrid";
-import { steppedCrownRise, type City } from "../city/city";
+import { cityGeometrySeed, steppedCrownRise, type City } from "../city/city";
 import { ART_DIRECTION } from "../themes/artDirection";
 import type { Theme } from "../themes/themes";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
@@ -19,7 +19,7 @@ import { architectureLight, facadeSheen, noirLight, LIGHTING_PROFILES, type Arch
 import type { StoneProfile } from "../themes/facadeDirection";
 import { paintDecoRoof, paintDecoFacade } from "./decoArchitecturePainter";
 import { paintGlassBody, paintGlassPane, paintGlassFrame, glassTones } from "./glassPainter";
-import { FACADE_DIRECTION } from "../themes/facadeDirection";
+import { FACADE_DIRECTION, resolveFacadeStyle } from "../themes/facadeDirection";
 
 /** Facade clarity: stone and metal walls at night take the sky's hue and
  *  a night value. Applied to the light's colours (not as an overlay), so
@@ -177,7 +177,7 @@ export class ArchitecturePainter {
     const hairline = H >= 480 ? Math.max(1, Math.round(H * 0.0011)) : Math.max(0.45, H * 0.0015);
     const px = (v: number) => (H >= 480 ? Math.round(v) : v);
     // U12 materials: one seamless grain tile per material, as a pattern.
-    const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, city.seed, H, art.grain);
+    const grain = theme.silhouette || art.grain <= 0 ? null : this.grainPatternsFor(s, cityGeometrySeed(city), H, art.grain);
     // U12 aerial perspective: the air colour and a low mist band at the
     // foot of the city (alpha, so independent of the frame resolution).
     const [ar, ag, ab] = airRgb(theme);
@@ -193,7 +193,8 @@ export class ArchitecturePainter {
       // Facade clarity (direction B): each theme chooses what its message
       // towers and the rest of its city are built from.
       const facadeDir = FACADE_DIRECTION[theme.id];
-      const material = b.isDisplay ? (facadeDir.displayMaterial ?? b.material) : (facadeDir.cityMaterial ?? b.material);
+      const style = resolveFacadeStyle(city, b, theme.id);
+      const material = style.material;
       const mat = theme.materials[material];
       const center = (bx + bw / 2) / W;
       const glassy = !theme.silhouette && material === "glass";
@@ -482,7 +483,7 @@ export class ArchitecturePainter {
           s.fillRect(gx, top, hairline, bh);
         }
       }
-      if (!moonlit && !neon && !deco && (b.facade === "banded" || b.material === "concrete")) {
+      if (!moonlit && !neon && !deco && (b.facade === "banded" || (!city.blueprint && b.material === "concrete"))) {
         s.fillStyle = mat.overlay;
         for (let r = 0, step = bayCells(4, b.windowWidth); r <= b.windowRows; r += step) {
           const gy = px(top + (5 + r * (b.windowHeight + b.windowGapY)) * scaleY);
@@ -508,11 +509,11 @@ export class ArchitecturePainter {
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
       }, facing);
-      if (deco) paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
+      if (deco && style.decoTreatment !== "none") paintDecoFacade(s, bx, top, bw, bh, geom.scaleX, scaleY, {
         firstX: b.windows[0]?.x ?? 4, firstY: b.windows[0]?.y ?? 5,
         cols: b.windowCols, rows: b.windowRows, winW: b.windowWidth, winH: b.windowHeight,
         gapX: b.windowGapX, gapY: b.windowGapY,
-      });
+      }, style.decoTreatment === "bands");
       // U19a: architectural night lighting on the mid-ground, as on real
       // skylines: LED lines up a corner and a lit band under the crown.
       // Static (structure cache), hazed and reflected with the tower; never

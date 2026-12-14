@@ -500,6 +500,12 @@ void main(){
     float rimX = uLightRight > 0.5 ? (x1 - p.x) : (p.x - x0);
     col += uSkyHorizon * 0.35 * (1.0 - smoothstep(0.0, max(1.2, w * 0.012), rimX)) * (1.0 - fy * 0.6);
     // A pair of fluted corner piers catch the crown's downlight.
+    if (facade == 5.0) {
+      // Authored horizontal metal spandrels, distinct from stone piers.
+      float pitch = max(1.0, h / floors * 4.0);
+      float band = 1.0 - smoothstep(0.0, min(0.2, 1.5 / pitch), fract((p.y - top) / pitch));
+      col += band * (uSkyHorizon * 0.28 + uCrown * uCrownEnergy * 0.10);
+    }
     if (facade == 2.0) {
       float dx = min(p.x - x0, x1 - p.x);
       float width = min(0.035 * w, 0.22 * h / floors);
@@ -802,7 +808,7 @@ void main(){
   col = mix(frameC, col, inPane);
   // Secondary facades, registered to the pane grid. Fade the small
   // profiles out as the camera pulls back instead of snapping to pixels.
-  if (facade > 1.5 && kind < 1.5) {
+  if (facade > 1.5 && facade < 4.5 && kind < 1.5) {
     float detail = smoothstep(1.5, 4.0, pane.z / gPx) * uDetail;
     vec2 cell = p - vRect.xy;
     float h = vRect.w, w = vRect.z;

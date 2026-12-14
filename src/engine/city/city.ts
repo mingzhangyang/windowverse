@@ -119,7 +119,20 @@ export interface ForegroundShape {
   depth: number;
 }
 
+/** Stored in city.layout as a literal in existing share formats. */
+export const GOLD_LAYOUT = "midnight-gold-v1";
+
+export function isCityLayout(layout: string, theme: ThemeId): boolean {
+  return isLayoutMode(layout) || (layout === GOLD_LAYOUT && theme === "midnight-gold");
+}
+
 export interface City {
+  /** Authored shots supply the same projection to the player and both backends. */
+  blueprint?: {
+    key: string;
+    theme: import("../themes/themes").Theme;
+    composition: import("./cityBlueprint").CityComposition;
+  };
   seed: number;
   layout: LayoutMode;
   worldWidth: number;
@@ -128,6 +141,11 @@ export interface City {
   foreground: ForegroundShape[];
   /** U18d: pane size relative to the classic 16-matrix pane (default 1). */
   windowScale?: number;
+}
+
+/** Layout/scene randomness is versioned separately from the user's lighting seed. */
+export function cityGeometrySeed(city: Pick<City, "seed" | "blueprint">): number {
+  return city.blueprint ? hashSeed(`blueprint-geometry|${city.blueprint.key}`) : city.seed;
 }
 
 /** Rise of the crown drawn on a stepped roof, in world units: setbacks of

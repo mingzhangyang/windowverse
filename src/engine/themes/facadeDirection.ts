@@ -2,7 +2,7 @@
 // its night glass behaves. Visual-only: never moves a mapped window, never
 // changes glyph colour or brightness.
 import type { ThemeId } from "../config/showConfig";
-import type { Material } from "../city/city";
+import type { Building, City, Material } from "../city/city";
 
 export interface GlassProfile {
   /** Coating tints ("r,g,b"); each tower picks one by seed. */
@@ -125,3 +125,16 @@ export const FACADE_DIRECTION: Record<ThemeId, FacadeDirection> = {
     crown: { rgb: "246,206,96", amount: 0.06, city: 0.5 },
   },
 };
+
+/** Authored plots own their finish; procedural layouts retain theme overrides. */
+export function resolveFacadeStyle(city: City, b: Building, theme: ThemeId) {
+  const direction = FACADE_DIRECTION[theme];
+  const material = city.blueprint ? b.material
+    : (b.isDisplay ? direction.displayMaterial : direction.cityMaterial) ?? b.material;
+  // Legacy Deco ornament is deliberately unchanged. Authored curtain walls
+  // keep their glass frame, punched walls their recesses, and banded walls
+  // receive horizontal spandrels without unrelated vertical pilasters.
+  const decoTreatment = !city.blueprint ? "full"
+    : b.facade === "banded" ? "bands" : "none";
+  return { material, decoTreatment } as const;
+}

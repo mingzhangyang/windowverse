@@ -1,0 +1,45 @@
+# U27a–b · 城市蓝图与鎏金水岸
+
+在写信页选择「城市 → 午夜鎏金 → 城市、灯光与文字 → 布局 → 鎏金水岸」。经典编辑器的入口在「场景 → 更多设置 → 城市布局」。切回「天际线」可恢复原布局。鎏金水岸固定建筑数量，切换主题会回到天际线。原有信件和新建信件的默认布局不变。
+
+[午夜鎏金第一版](../src/engine/city/midnightGoldBlueprint.ts)用一座尖顶地标引出阶梯塔冠的文字主楼，在月亮下方保留低矮水岸。每个画幅按从左到右的顺序读字。
+
+| 画幅 | 地平线距顶 | 文字楼数 | 构图 |
+| --- | ---: | ---: | --- |
+| 16:9 | 75.5% | 4 | 左岸楼群逐级升高，中央连排立面可放下默认字号的「我想你了」 |
+| 1:1 | 77.5% | 3 | 中央主楼由两侧低楼衬托，东岸留出间隔 |
+| 9:16 | 80.5% | 2 | 西侧低楼起读，右侧高楼收尾，保留塔尖和前景 |
+| 4:5 | 79% | 2 | 加宽两岸，增加低楼，保持和竖屏相同的阅读顺序 |
+
+分享沿用现有布局字符串字段，保存 `midnight-gold-v1`。回信继承这个选项。后续如需改动已发布的几何，应保留该标识对应的数据，为新构图分配新标识。
+
+## 从蓝图生成城市
+
+```ts
+const { city, theme, composition, revision } = cityFromBlueprint(MIDNIGHT_GOLD_V1, {
+  seed: 20261129, aspect: 16 / 9, matrixSize: 24,
+});
+```
+
+- [CityBlueprint](../src/engine/city/cityBlueprint.ts) 的 version 表示数据结构版本，revision 表示该主题的构图修订号。需要保留旧构图时，新增修订并保留旧数据。蓝图不包含运行时窗格或渲染资源。
+- 水岸为地面原点。x 从左向右，楼高从地面向上，setback 是正立面到水岸的距离，footprintDepth 是向内陆延伸的长度。两者与楼宽、楼高同单位。现有 Building.depth 是视差系数，不能直接用作三维进深。
+- 天际线从左向右排列。district 标记街区，landmark 标记地标，display 的整个正立面参与文字映射。第一版所有文字楼高度差都是 28 的整数倍，五档字模下都能跨楼对齐。剩余不足一行的高度留在墙脚。
+- [适配器](../src/engine/city/cityFromBlueprint.ts)为每栋楼按主题、修订号、楼宇 ID 和种子生成独立窗灯。相邻楼的窗格数量不影响本楼。重叠、越界、重复 ID、窗格不足和跨楼行错位会报错。长句仍由现有排版处理。
+- 宽高比达到 1.24 选横屏，不超过 1/1.24 选竖屏，中间选方形。竖屏宽高比达到 0.75 时优先使用海报变体。画幅决定楼群与地平线，改变分辨率不会重新选楼。
+
+## 离线检查
+
+在仓库根目录安装依赖后运行以下命令。预览脚本使用独立 Canvas 2D 渲染器，按 16:9、1:1、9:16、4:5 顺序输出到 `test-results/u27a.png`。内置心形用于对比窗格和构图。
+
+```sh
+npx vitest run tests/unit/u27a-city-blueprint.test.ts tests/unit/u27b-midnight-gold.test.ts
+npx playwright test tests/e2e/u27b-midnight-gold.spec.ts
+npx esbuild scripts/render-u27a.ts --bundle --platform=node --format=esm --external:@napi-rs/canvas --outfile=test-results/u27a.mjs
+node test-results/u27a.mjs
+```
+
+## 播放与导出
+
+[cityForShow](../src/engine/animation/schedule.ts)为导演、预估时长和引擎提供同一套生成规则。引擎先用 limitCityCamera 限制运动范围，渲染器再按文字安全区收紧。Canvas 2D 的背景和建筑缓存键含构图与修订号。WebGL2 保留蓝图中的楼高与塔冠，跳过旧布局的随机楼顶裁切。两条路径共用地平线、窗格与烟花避让范围。
+
+单元测试覆盖四画幅的时长、屋顶范围、回信和镜头限制，并在 4:5 下对照 Canvas 2D 舞台和独立导出的像素。浏览器测试检查两个编辑器、草稿与分享链接。硬件性能和独立美术评审仍需单独记录。
