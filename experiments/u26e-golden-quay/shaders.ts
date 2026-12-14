@@ -329,13 +329,21 @@ vec3 surface(float line){
   vec2 direction=reflected.xy/max(.12,-reflected.z);
   vec3 virtualPoint=vec3(hit.xy+direction*reach,0.);
   vec3 v=basis*(virtualPoint-eye);
-  vec2 p=.5+v.xy*(focal/720./v.z)/vec2(river.w,1.);
-  p.y=max(p.y,line+river.y*(p.x-uv.x)+.003);
-  vec4 mirror=texture(scene,p);
-  vec3 soft=2.*texture(mediumGlow,p).rgb+.088;
-  vec3 city=mix(soft*soft,4.*mirror.rgb*mirror.rgb,.225);
-  // Fade out at the screen edge instead of stretching the last texel.
-  city*=smoothstep(.54,.94,mirror.a)*(1.-smoothstep(.48,.51,abs(p.x-.5)));
+  vec3 city=vec3(0.);
+  // The message plane and screen must both be in front of the ray.
+  if(reflected.z<0. && v.z>.01){
+    vec2 p=.5+v.xy*(focal/720./v.z)/vec2(river.w,1.);
+    vec2 edge=1.-smoothstep(vec2(.48),vec2(.5),abs(p-.5));
+    p.y=max(p.y,line+river.y*(p.x-uv.x)+.003);
+    // Fade both axes before sampling, including the shoreline adjustment.
+    float visible=edge.x*min(edge.y,1.-smoothstep(.48,.5,abs(p.y-.5)));
+    if(visible>0.){
+      vec4 mirror=texture(scene,p);
+      vec3 soft=2.*texture(mediumGlow,p).rgb+.088;
+      city=mix(soft*soft,4.*mirror.rgb*mirror.rgb,.225);
+      city*=smoothstep(.54,.94,mirror.a)*visible;
+    }
+  }
   float grazing=clamp(1.+dot(view,normal),0.,1.);
   float fresnel=.027+.973*sq(sq(grazing))*grazing;
   vec3 water=mix(vec3(.002,.009,.023),city+vec3(.009,.026,.068),fresnel);
