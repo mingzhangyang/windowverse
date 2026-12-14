@@ -18,20 +18,40 @@
 
 结果留在页面上和 `window.__u26c` 里，可以复制或分享 JSON，不会上传。
 
+## 3D 成本拆分
+
+页面加 `?cost=1` 时只测 U26d：先测生产 WebGL2 作为参照，再依次关掉 3D 管线的一部分。默认只测设备的实际画幅，正面和运动两种镜头都测，约 2 分钟。
+
+| 开关 | 关掉什么 |
+| --- | --- |
+| 无多重采样 | 场景目标的 4 倍多重采样 |
+| 无 HDR | 半浮点目标，改用 RGBA8 |
+| 无倒影 | 每帧为河面重画半分辨率的场景 |
+| 无天空 | 带云层噪声的天空球；反射探针仍含天空 |
+| 无缩略图层 | 为整张场景图生成缩略图层，光晕和景深会失真 |
+| 全部关闭 | 以上五项都关掉 |
+| 完整（复测） | 最后再测一次完整管线，看设备有没有因发热或功耗漂移 |
+
+各项节省的时间不能直接相加。每一项都另记画面的平均亮度，防止某个开关让画面停止绘制、看起来却很省。关掉倒影和天空时，亮度本来就会下降。
+
+原始报告使用的源码版本：WSL 为 [41eadec](https://github.com/mingzhangyang/windowverse/commit/41eadecc3a0cd4b9418bc03695d8a5ba315d34bf)，Windows Edge 为 [03aac67](https://github.com/mingzhangyang/windowverse/commit/03aac6735ecd19d13856726729e62a8f049a0380)。本仓库保留同一组开关、变体顺序、亮度与计时口径；历史 JSON 不重写。成本模式不执行窗格、上下文恢复或切场景测试。报告包含 `mode: "cost"`、3D 行的 `variant` 及有效行的 `luma`（正面 4 秒、0–255）。
+
 ## 运行
 
-本机自动运行（先 `npm ci --prefix experiments/u26d-city-3d`）：
+本机自动运行（在仓库根目录先 `npm ci`，再 `npm ci --prefix experiments/u26d-city-3d`）：
 
 ```sh
 # WSL：有界面的 Chromium 经 WSLg 的 D3D12 驱动使用宿主显卡
 CHROMIUM=<chrome> GPU=d3d12 LABEL=wsl-radeon node experiments/u26c-bench/run.mjs
+# WSL 成本拆分，原始报告使用 1920x1080
+CHROMIUM=/path/to/chromium GPU=d3d12 VIEWPORT=1920x1080 QUERY=cost=1 LABEL=wsl-radeon-cost node experiments/u26c-bench/run.mjs
 # SwiftShader，单独报告
 CHROMIUM=<chrome> SWIFTSHADER=1 LABEL=swiftshader node experiments/u26c-bench/run.mjs
 ```
 
-结果写入 `test-results/u26c/<LABEL>.json`。`QUERY` 可以追加页面参数，例如 `paths=three&shots=motion&run=3000`；`VIEWPORT` 设定 CSS 尺寸，默认 1920x1080。页面 30 秒内没启动（`INIT_S`）或 40 分钟内没跑完（`TIMEOUT_MIN`），脚本带着页面错误和最后的状态退出。GPU=d3d12 的数据经过 ANGLE、Mesa 和 D3D12 三层转换，不等于 Windows 原生 Chrome。
+结果写入 `test-results/u26c/<LABEL>.json`。`QUERY` 可以追加页面参数，例如 `paths=three&shots=motion&run=3000` 或 `cost=1`；`VIEWPORT` 设定 CSS 尺寸，默认 1920x1080。页面 30 秒内没启动（`INIT_S`）或 40 分钟内没跑完（`TIMEOUT_MIN`），脚本带着页面错误和最后的状态退出。GPU=d3d12 的数据经过 ANGLE、Mesa 和 D3D12 三层转换，不等于 Windows 原生 Chrome。
 
-手机和其他设备打开预览部署的页面。先横屏，再点“开始”，期间不要切走页面，结束后点“复制结果”。预览部署的构建方法：
+手机和其他设备打开预览部署的页面。Windows 原生 Edge 在最大化窗口下打开预览页面的 `?cost=1`，保留设备实际画幅。先横屏，再点“开始”，期间不要切走页面，结束后点“复制结果”。预览部署的构建方法：
 
 ```sh
 npx vite build --config experiments/u26c-bench/vite.config.ts

@@ -9,9 +9,10 @@
 // The run fails, with the page's errors and last status, when the bench has
 // not started after INIT_S seconds (default 30) or not finished after
 // TIMEOUT_MIN minutes (default 40).
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
+import { saveArtifacts } from "./artifacts.mjs";
 
 const dir = "test-results/u26c";
 const label = process.env.LABEL || (process.env.GPU ? `gpu-${process.env.GPU}` : process.env.SWIFTSHADER ? "swiftshader" : "default");
@@ -52,10 +53,9 @@ try {
     if (state.done) {
       if (state.report.font !== "loaded") throw Error(`bundled font not loaded: ${state.report.font}`);
       const report = { ...state.report, label, browser: browser.version(), consoleErrors: errors };
-      await writeFile(`${dir}/${label}.json`, JSON.stringify(report, null, 2) + "\n");
       const stills = await page.evaluate(() => Promise.all(Object.entries(window.__u26c.stills).map(async ([path, blob]) =>
         [path, [...new Uint8Array(await blob.arrayBuffer())].map((b) => String.fromCharCode(b)).join("")])));
-      for (const [path, bytes] of stills) await writeFile(`${dir}/${label}-${path}.png`, Buffer.from(bytes, "latin1"));
+      await saveArtifacts(dir, label, report, stills);
       console.log(await page.locator("pre").evaluate((pre) => pre.textContent.split("\n\n{")[0]));
       console.log(`${dir}/${label}.json`);
       break;
