@@ -1,3 +1,4 @@
+import { paintWinterTrain } from "./winterTrain";
 import { AMBIENT_COLORS, cityGeometrySeed, hashSeed, mulberry32, type Building, type City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
@@ -7,7 +8,7 @@ import { paintCinematicDepth, paintDistantLights } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import { spillExposure } from "./lighting";
 import { localHaloCompression, localHaloLimits } from "./textOptics";
-import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintWaterSurface, type WaterMotion } from "./water";
+import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintMoonPath, paintWaterSurface, type WaterMotion } from "./water";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -28,6 +29,8 @@ import {
 } from "./weather";
 import type { FireworkFrame } from "./fireworks";
 import { ArchitecturePainter } from "./architecturePainter";
+import { neonRail, paintRailStrokes, stationFronts } from "./neonRail";
+import { harborBeamAnchor, paintHarborBeam } from "./harborBeam";
 import { paintHarborQuay } from "./harborArchitecturePainter";
 import { computeSceneGeometry, type SceneGeom, type ScreenWin } from "./sceneGeometry";
 import { compactShoreTransform } from "./composition";
@@ -719,7 +722,9 @@ export class CanvasRenderer {
       paintStarryHills(s, city.seed, W, H, horizon);
     }
     // U14a: compose two receding decorative tiers and horizon mist in the static cache.
-    paintCinematicDepth(s, planDistantSkyline(geometrySeed, W / H, art), W, H, horizon, theme, art);
+    if (!(city.blueprint && theme.silhouette)) {
+      paintCinematicDepth(s, planDistantSkyline(geometrySeed, W / H, art), W, H, horizon, theme, art);
+    }
     // Painterly themes: the distant skyline, too, becomes strokes.
     if (theme.id === PAINTED_THEME || theme.id === STARRY_THEME) {
       repaintBand(s, W, H, city.seed, theme.id === STARRY_THEME ? "starry" : "painted", horizon - H * 0.32, horizon, 0.3);
@@ -942,17 +947,25 @@ export class CanvasRenderer {
     if (skyGlow > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, skyGlow);
     // ...and the far city twinkles with thousands of rooms (static-cache space).
     const distant = Math.max(bustleLevel, life.distant);
-    if (distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
+    const bareShore = city.blueprint && theme.silhouette;
+    if (!bareShore && distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
     // layers 3+4: structure + windows, with display parallax
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
+    const shot = city.blueprint?.composition;
+    if (shot?.rail) paintRailStrokes(ctx, neonRail(shot.rail, timeMs, W, H));
     // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (this.structureCache) this.blitStructure(ctx, this.structureCache, W, H);
+    if (city.blueprint?.theme.id === "harbor-lights") {
+      // Skip the beam, rather than throw, if the lighthouse has no projected rectangle.
+      const lens = harborBeamAnchor(city.buildings, geom);
+      if (lens) paintHarborBeam(ctx, lens.x, lens.y, W, H, timeMs);
+    }
     // U8: warm light spilled on the walls around lit text, under the windows.
     if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
     if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawBustleGlow(ctx, city, frame, geom, theme);
@@ -969,9 +982,10 @@ export class CanvasRenderer {
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
+    if (shot?.rail) paintRailStrokes(ctx, stationFronts(shot, geom, W, H));
     // U19a: the far shore's lamps and traffic at the towers' feet.
-    const street = this.nightLifeFor(city, geom, theme, W, H);
-    drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);
+    const street = bareShore ? null : this.nightLifeFor(city, geom, theme, W, H);
+    if (street) drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);
     // Noir omits the legacy mast geometry and its corresponding beacon.
     // Neither Minimal Noir nor the two oil paintings carry modern masts.
     if (theme.id !== "minimal-noir" && theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) this.drawAviationLights(ctx, city, geom, timeMs, theme);
@@ -983,18 +997,22 @@ export class CanvasRenderer {
     // and live lit map. Water and display retain the same camera transform.
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
     // U19a: every far-shore lamp throws its own broken streak on the water.
-    if (quality < 2 && street.lamps.length && theme.water.reflectionAlpha > 0) {
+    if (quality < 2 && street && street.lamps.length && theme.water.reflectionAlpha > 0) {
       const motion = waterMotion(theme, (cityGeometrySeed(city) % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
       ctx.save();
       this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
       drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel));
       ctx.restore();
     }
+    if (city.blueprint?.composition.moon) {
+      const motion = waterMotion(theme, (cityGeometrySeed(city) % 7) * 0.9, H, screenHorizon, timeMs, weatherWaveForce(this.weatherField));
+      paintMoonPath(ctx, motion, W * theme.moon.x, Math.max(2, H * 0.03) * theme.moon.radius, timeMs);
+    }
     // Light pillars and sparkle ride over the reflection, but behind land.
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective);
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
-    this.drawForeground(ctx, city, geom, theme, effective);
+    this.drawForeground(ctx, city, geom, theme, effective, timeMs);
     // Only middle/near precipitation rides over the scene.
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "front", particles);
     // layer 8: post — facade bloom glow, atmosphere motes, vignette, grain
@@ -2048,6 +2066,7 @@ export class CanvasRenderer {
     geom: SceneGeom,
     theme: Theme,
     cam: CameraTransform,
+    timeMs: number,
   ): void {
     const W = this.canvas.width;
     const fg = this.foregroundFor(city, geom, theme, "canvas2d");
@@ -2061,6 +2080,9 @@ export class CanvasRenderer {
     } else this.applyLayer(ctx, cam, PARALLAX.foreground, W, geom.horizon);
     for (const t of fg.tall) ctx.drawImage(t.canvas, t.x0, t.y0);
     ctx.drawImage(fg.canvas, fg.x0, fg.y0);
+    if (city.blueprint?.theme.id === "winter-letter") {
+      paintWinterTrain(ctx, timeMs, W, this.canvas.height, fg.plan.shoreTop);
+    }
     ctx.restore();
   }
 

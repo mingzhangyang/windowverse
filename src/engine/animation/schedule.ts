@@ -5,8 +5,13 @@
 import { segmentGraphemes } from "../glyph/glyph";
 import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
-import { CityGenerator, GOLD_LAYOUT, resolveLayout } from "../city/city";
+import { CityGenerator, GOLD_LAYOUT, NOIR_LAYOUT, NEON_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT, isBlueprintLayout, resolveLayout } from "../city/city";
 import { cityFromBlueprint } from "../city/cityFromBlueprint";
+import { MINIMAL_NOIR_V1 } from "../city/minimalNoirBlueprint";
+import { NEON_FUTURE_V1 } from "../city/neonFutureBlueprint";
+import { HARBOR_LIGHTS_V1 } from "../city/harborLightsBlueprint";
+import { MOONLIT_CITY_V1 } from "../city/moonlitCityBlueprint";
+import { WINTER_LETTER_V1 } from "../city/winterLetterBlueprint";
 import { MIDNIGHT_GOLD_V1 } from "../city/midnightGoldBlueprint";
 import { windowScale } from "../city/windowGrid";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
@@ -294,12 +299,22 @@ export function displayDemand(cfg: ShowConfig): number[] | undefined {
   return counts.length ? counts : undefined;
 }
 
+const blueprints = {
+  [NOIR_LAYOUT]: MINIMAL_NOIR_V1,
+  [NEON_LAYOUT]: NEON_FUTURE_V1,
+  [HARBOR_LAYOUT]: HARBOR_LIGHTS_V1,
+  [GOLD_LAYOUT]: MIDNIGHT_GOLD_V1,
+  [WINTER_LAYOUT]: WINTER_LETTER_V1,
+  [MOON_LAYOUT]: MOONLIT_CITY_V1,
+};
+
 /** Preview, export, director and validation must agree on the available panes. */
 export function cityForShow(cfg: ShowConfig) {
   const aspect = aspectRatioValue(cfg.aspectRatio);
   const { matrixSize, letterSpacing } = cfg.typography;
-  if (cfg.city.layout === GOLD_LAYOUT && cfg.theme === MIDNIGHT_GOLD_V1.theme) {
-    return cityFromBlueprint(MIDNIGHT_GOLD_V1, { seed: cfg.seed, aspect, matrixSize }).city;
+  const blueprint = isBlueprintLayout(cfg.city.layout) ? blueprints[cfg.city.layout] : undefined;
+  if (blueprint && cfg.theme === blueprint.theme) {
+    return cityFromBlueprint(blueprint, { seed: cfg.seed, aspect, matrixSize }).city;
   }
   const ctx = layoutContext(cfg);
   return new CityGenerator().generate(

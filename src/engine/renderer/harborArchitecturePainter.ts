@@ -43,6 +43,21 @@ export function paintHarborRoof(ctx: CanvasRenderingContext2D, x: number, top: n
   ctx.lineTo(cx + w * 0.27, top);
   ctx.closePath();
   ctx.fill();
+  if (roof.striped) {
+    // Follow the taper of the masonry, leaving the gallery clear.
+    ctx.save();
+    ctx.clip();
+    for (let i = 0; i < 6; i++) {
+      const bandY = gallery + (top - gallery) * i / 6;
+      ctx.fillStyle = i % 2 ? "rgba(192,200,186,0.32)" : "rgba(158,52,34,0.52)";
+      ctx.fillRect(x, bandY, w, (top - gallery) / 6);
+      if (i % 2) {
+        ctx.fillStyle = "rgba(255,210,135,0.68)";
+        ctx.fillRect(cx - w * 0.024, bandY + rise * 0.035, w * 0.048, rise * 0.036);
+      }
+    }
+    ctx.restore();
+  }
   ctx.fillStyle = "rgba(158,174,170,0.27)";
   ctx.beginPath();
   ctx.moveTo(cx - w * 0.27, top);

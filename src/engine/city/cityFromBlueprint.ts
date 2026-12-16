@@ -32,6 +32,20 @@ export function cityFromBlueprint(
     ids.add(id);
     right = x + width;
     const display = plot.role === "display";
+    // Authored solid masses can be shorter than six floors. Do not build
+    // or animate a grid for the pedestal or the windowless landmark.
+    if (plot.noirVolume) {
+      if (display || blueprint.theme !== "minimal-noir" || width <= 0 || height <= 0 || roof !== "flat") {
+        throw new RangeError(`Invalid solid volume: ${id}`);
+      }
+      return {
+        id, x, y: 0, type, width, height, material, facade, roof, noirVolume: plot.noirVolume,
+        isDisplay: false, stratum: "mid", depth: 0.25 + 0.3 / (1 + plot.setback / 64),
+        antennaHeight: 0, floors: 0, windowRows: 0, windowCols: 0, windows: [],
+        windowWidth: metrics.winW, windowHeight: metrics.winH, windowGapX: metrics.gapX, windowGapY: metrics.gapY,
+        ambientLight: { level: 0, tint: "#ffffff" },
+      };
+    }
     // planWindowGrid has a four-column, six-row floor, even on decoration.
     const min = fitDisplayBounds(0, 0, display ? matrixSize : 4, display ? matrixSize : 6, metrics);
     if (!(width >= min.width && height >= min.height)) throw new RangeError(`Grid too small: ${id}`);
@@ -52,10 +66,13 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
-    if (plot.decoRoof) {
-      fixed.decoRoof = { ...plot.decoRoof };
-      fixed.fireworkRoofEnvelope = height + plot.decoRoof.rise;
-    }
+    if (plot.neonRoof) fixed.neonRoof = { ...plot.neonRoof };
+    if (plot.harborRoof) fixed.harborRoof = { ...plot.harborRoof };
+    if (plot.moonlitRoof) fixed.moonlitRoof = { ...plot.moonlitRoof };
+    if (plot.winterRoof) fixed.winterRoof = { ...plot.winterRoof };
+    if (plot.decoRoof) fixed.decoRoof = { ...plot.decoRoof };
+    const crown = plot.neonRoof ?? plot.harborRoof ?? plot.moonlitRoof ?? plot.winterRoof ?? plot.decoRoof;
+    if (crown) fixed.fireworkRoofEnvelope = height + crown.rise;
     if (roofEnvelope(fixed) > worldHeight) {
       throw new RangeError(`Roof exceeds the stage: ${id}`);
     }
@@ -70,7 +87,9 @@ export function cityFromBlueprint(
   const base = getTheme(blueprint.theme);
   const theme = {
     ...base,
-    water: { ...base.water, band: 1 - horizon },
+    sky: blueprint.sky ? { ...base.sky, ...blueprint.sky } : base.sky,
+    moon: composition.moon ? { ...base.moon, ...composition.moon } : base.moon,
+    water: { ...base.water, band: 1 - horizon, reflectionAlpha: blueprint.reflectionAlpha ?? base.water.reflectionAlpha },
     haze: { rgb: atmosphere.hazeRgb, alpha: atmosphere.hazeAlpha },
     ambientScale: atmosphere.ambientScale,
   };

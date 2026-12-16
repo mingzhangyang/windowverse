@@ -19,14 +19,25 @@ export interface CityPlot {
   readonly type: BuildingType;
   readonly material: Material;
   readonly facade: FacadeType;
+  readonly noirVolume?: import("./noirArchitecture").NoirVolume;
+  readonly neonRoof?: Readonly<import("./neonArchitecture").NeonRoof>;
+  readonly harborRoof?: Readonly<import("./harborArchitecture").HarborRoof>;
+  readonly moonlitRoof?: Readonly<import("./moonlitArchitecture").MoonlitRoof>;
+  readonly winterRoof?: Readonly<import("./winterArchitecture").WinterRoof>;
   readonly decoRoof?: Readonly<import("./decoArchitecture").DecoRoof>;
   readonly roof: "flat" | "stepped" | "crown";
 }
 
+/** Normalized guideway elevation at mid-frame and end-to-end grade. */
+export interface RailProfile { readonly y: number; readonly slope: number }
+
 export interface CityComposition {
+  readonly rail?: RailProfile;
   readonly worldWidth: number;
   /** Ground line measured from the top, in fractions of viewport height. */
   readonly horizon: number;
+  /** Normalized centre and radius in units of 3% of the frame height. */
+  readonly moon?: Readonly<{ x: number; y: number; radius: number }>;
   /** Pan limits are absolute fractions of viewport width and height. */
   readonly camera: Readonly<{ maxZoom: number; maxPanX: number; maxPanY: number }>;
   /** Left to right. Display plots dedicate their entire front grid to text. */
@@ -40,6 +51,8 @@ export interface CityBlueprint {
   readonly theme: ThemeId;
   readonly revision: number;
   readonly worldHeight: number;
+  readonly sky?: Readonly<{ upper: string; horizon: string }>;
+  readonly reflectionAlpha?: number;
   readonly atmosphere: Readonly<{ hazeRgb: string; hazeAlpha: number; ambientScale: number }>;
   /** Optional wider crop of the portrait shot, for 4:5 posters. */
   readonly poster?: CityComposition;

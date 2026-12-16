@@ -111,3 +111,27 @@ export function paintWaterSurface(ctx: CanvasRenderingContext2D, m: WaterMotion,
     ctx.fillRect(x, y + drift, width, h);
   }
 }
+
+/** The moon stays fixed in screen space as the shoreline pans. Break its
+ * silver path into narrow crests that widen toward the viewer. */
+export function paintMoonPath(ctx: CanvasRenderingContext2D, motion: WaterMotion, x: number, radius: number, ms: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = "#b8dafa";
+  const count = Math.max(12, Math.min(60, Math.round(motion.band * 0.32)));
+  for (let i = 0; i < count; i++) {
+    const z = (i + 0.5 + 0.26 * Math.sin(i * 7.9 + ms * 0.001)) / count;
+    const y = motion.horizon + motion.band * z;
+    const axis = x + waterShift(motion, y);
+    const spread = radius * (0.22 + z * 0.55);
+    for (let j = -1; j <= 1; j++) {
+      const phase = i * 17.2 + j * 4.7;
+      const crest = Math.sin(phase + ms * 0.0016);
+      const length = spread * (0.37 + 0.24 * Math.cos(phase * 2.7));
+      const dx = spread * (j * 0.56 + 0.34 * Math.sin(phase * 0.74));
+      ctx.globalAlpha = (0.14 + 0.12 * crest) * (1 - 0.58 * Math.abs(j)) * Math.sin(Math.PI * z);
+      ctx.fillRect(axis + dx - length / 2, y, length, Math.max(0.7, motion.height * (0.001 + z * 0.0016)));
+    }
+  }
+  ctx.restore();
+}

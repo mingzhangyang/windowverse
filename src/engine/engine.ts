@@ -9,7 +9,7 @@ import {
   type ShowConfig,
 } from "./config/showConfig";
 import { limitCityCamera } from "./city/cityBlueprint";
-import { GOLD_LAYOUT, type City, type LayoutMode } from "./city/city";
+import { BLUEPRINT_THEMES, isBlueprintLayout, type City, type LayoutMode } from "./city/city";
 import {
   CanvasGlyphSource,
   EmbeddedGlyphSource,
@@ -147,7 +147,7 @@ const EMPTY_MAP: MapResult = { placements: [], fallback: "none", reason: "empty"
 export class CityLightEngineImpl implements CityLightEngine {
   config: ShowConfig | null = null;
   city: City | null = null;
-  layout: LayoutMode | typeof GOLD_LAYOUT = "skyline";
+  layout: LayoutMode | keyof typeof BLUEPRINT_THEMES = "skyline";
   units: PlaybackUnit[] = [];
   schedule: Schedule | null = null;
   /** U9: called after every rendered frame (the recipient's sky/water bleed) */
@@ -307,7 +307,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     const fontIdForCache = useCanvas ? DEFAULT_FONT_ID : "embedded";
 
     this.city = cityForShow(cfg);
-    this.layout = this.city.blueprint ? GOLD_LAYOUT : this.city.layout;
+    this.layout = this.city.blueprint && isBlueprintLayout(cfg.city.layout) ? cfg.city.layout : this.city.layout;
     this.stats.cityGenerations++;
 
     const mapper = new FacadeMapper();

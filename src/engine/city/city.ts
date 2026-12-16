@@ -122,8 +122,26 @@ export interface ForegroundShape {
 /** Stored in city.layout as a literal in existing share formats. */
 export const GOLD_LAYOUT = "midnight-gold-v1";
 
+export const NOIR_LAYOUT = "minimal-noir-v1";
+export const NEON_LAYOUT = "neon-future-v1";
+export const HARBOR_LAYOUT = "harbor-lights-v1";
+export const MOON_LAYOUT = "moonlit-city-v1";
+export const WINTER_LAYOUT = "winter-letter-v1";
+export const BLUEPRINT_THEMES = {
+  [GOLD_LAYOUT]: "midnight-gold",
+  [NOIR_LAYOUT]: "minimal-noir",
+  [NEON_LAYOUT]: "neon-future",
+  [HARBOR_LAYOUT]: "harbor-lights",
+  [MOON_LAYOUT]: "moonlit-city",
+  [WINTER_LAYOUT]: "winter-letter",
+} as const satisfies Record<string, ThemeId>;
+
+export function isBlueprintLayout(layout: string): layout is keyof typeof BLUEPRINT_THEMES {
+  return Object.hasOwn(BLUEPRINT_THEMES, layout);
+}
+
 export function isCityLayout(layout: string, theme: ThemeId): boolean {
-  return isLayoutMode(layout) || (layout === GOLD_LAYOUT && theme === "midnight-gold");
+  return isLayoutMode(layout) || (isBlueprintLayout(layout) && BLUEPRINT_THEMES[layout] === theme);
 }
 
 export interface City {

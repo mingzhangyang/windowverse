@@ -434,7 +434,8 @@ Roof roofOf(float u, float r, float w, float h, float kind, float R, float face,
   float hw = mix(w * 0.17, w * 0.11, t);
   float bodyC = cover(u, w * 0.5 - hw, w * 0.5 + hw) * cover(r, 0.0, R * 0.8);
   float lantern = boxC(u, r, w * 0.5 - w * 0.115, w * 0.5 + w * 0.115, R * 0.8, R * 0.93);
-  float cap = triC(u, r, w * 0.5, w * 0.14, R * 0.93, R * 0.14);
+  // The tall striped beacon fits inside the blueprint firework envelope.
+  float cap = triC(u, r, w * 0.5, w * 0.14, R * 0.93, R * (kind > 18.5 ? 0.07 : 0.14));
   o.cov = max(bodyC, max(lantern, cap));
   o.e = lantern * 3.0;
   o.acc = bodyC * step(0.5, fract(t * 3.0)) * -1.0;   // painted bands (negative: darker)
@@ -578,6 +579,12 @@ void main(){
     if (rcov > 0.0 && cov < 1.0) {
       vec3 alb = wallTop * (rk > 17.5 ? 1.8 : 1.05);
       vec3 rc = alb * (uAmbient * 1.1 + irr * uSpill * 1.5) + uSkyUpper * 0.25;
+      if (rk > 18.5 && r < vE.w * 0.8) {
+        float pitch = vE.w * 0.8 / 3.0;
+        float band = mod(r, pitch);
+        rc += mix(vec3(0.09, 0.11, 0.11), vec3(0.13, 0.022, 0.01), step(pitch * 0.5, band));
+        rc += vec3(0.8, 0.48, 0.19) * cover(u, w * 0.48, w * 0.52) * cover(band, pitch * 0.18, pitch * 0.32);
+      }
       if (uSnow > 0.5 && rk > 13.5 && rk < 15.5) rc = mix(rc, vec3(0.06, 0.07, 0.1) + irr * 0.3, 0.85);
       // floodlit from below: each tier's foot burns, its top fades
       if (rf.f <= 1.0) rc += uCrown * uCrownEnergy * pow(1.0 - clamp(rf.f, 0.0, 1.0), 2.2) * (display > 0.5 ? 0.8 : 1.0);
@@ -944,6 +951,7 @@ in vec2 vUv;
 out vec4 oColor;
 uniform sampler2D uScene;
 uniform vec3 uWaterTop, uWaterBottom;
+uniform vec2 uMoonPath; // screen x and disc radius, zero radius disables the path
 uniform float uSquash, uReflect, uRough;
 uniform vec4 uBoat; // screen x, waterline y, signed scale, crossing fade
 uniform int uTaps;    // facet samples per pixel (quality)
@@ -1051,6 +1059,11 @@ void main(){
   float dash = mix(1.0, smoothstep(0.1, 0.7, facet), smoothstep(0.0, uRes.y * 0.008, d));
   float fall = exp(-d / (uRes.y * 0.05 * uRough));
   col += row * dash * fall * 0.3 * uReflect;
+  if (uMoonPath.y > 0.0) {
+    float dx = (gx - uMoonPath.x) / (uMoonPath.y * (0.22 + 0.55 * z));
+    float path = exp(-2.5 * dx * dx) * (4.0 * z * (1.0 - z));
+    col += vec3(0.09, 0.14, 0.21) * path * dash * dash;
+  }
   col += foam * (vec3(0.085, 0.13, 0.17) + min(refl, vec3(0.4)) * 0.58);
   col = mix(col, vec3(0.001, 0.003, 0.008), hull);
   oColor = vec4(col, 1.0);

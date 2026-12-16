@@ -44,6 +44,9 @@ import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type R
 import { disableGl } from "./glSupport";
 import { fitGlDrawingBuffer } from "./glDrawingBuffer";
 import { pollTimerQueries } from "./timerQueries";
+import { neonRail, stationFronts } from "../neonRail";
+import { harborBeam } from "../harborBeam";
+import { winterTrain } from "../winterTrain";
 import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
@@ -77,7 +80,11 @@ export function roofCode(b: Building, scaleY: number, themeId = "", index = 0, w
   if (b.moonlitRoof) return { kind: MOONLIT[b.moonlitRoof.kind] ?? 9, R: b.moonlitRoof.rise * scaleY };
   if (b.neonRoof) return { kind: (NEON[b.neonRoof.kind] ?? 13) + (b.neonRoof.facing < 0 ? 100 : 0), R: b.neonRoof.rise * scaleY };
   if (b.winterRoof) return { kind: WINTER[b.winterRoof.kind] ?? 14, R: b.winterRoof.rise * scaleY };
-  if (b.harborRoof) return { kind: b.harborRoof.kind === "lighthouse" ? 18 : b.harborRoof.bays === 3 ? 17 : 16, R: b.harborRoof.rise * scaleY };
+  if (b.harborRoof) {
+    const roof = b.harborRoof;
+    const kind = roof.kind === "lighthouse" ? (roof.striped ? 19 : 18) : (roof.bays === 3 ? 17 : 16);
+    return { kind, R: roof.rise * scaleY };
+  }
   if (b.isDisplay && themeId) {
     const stepped = b.roof === "stepped" || b.type === "stepped";
     const mast = b.antennaHeight > 0 && (b.roof === "spire" || b.roof === "antenna");
@@ -358,8 +365,9 @@ export class GlScene {
   private nearParticles: Batch | null = null;
   private fog: Batch | null = null;
   private fgBatch: Batch | null = null;
+  private skyrail: Batch | null = null;
   private transit: Batch | null = null;
-  private walkers: Batch | null = null;
+  private shoreTraffic: Batch | null = null;
   private signalX = 0;
   private strideSeed = 0;
   private fgLights: Batch | null = null;
@@ -644,7 +652,8 @@ export class GlScene {
 
     // far city
     const art = ART_DIRECTION[theme.id];
-    const plan = planDistantSkyline(geometrySeed, W / H, art).sort((a, b) => a.tier - b.tier);
+    const bareShore = city.blueprint && theme.silhouette;
+    const plan = bareShore ? [] : planDistantSkyline(geometrySeed, W / H, art).sort((a, b) => a.tier - b.tier);
     this.freeBatch(this.far);
     const far = this.far = this.batch(plan.length);
     far.count = plan.length;
@@ -701,7 +710,7 @@ export class GlScene {
     this.strideSeed = mulberry32(geometrySeed + "|promenade")();
     this.lamps = [];
     const life = art.nightLife;
-    if (look.lampEnergy > 0 && life.street > 0) {
+    if (!bareShore && look.lampEnergy > 0 && life.street > 0) {
       // U19h: runs, plazas, dark gaps and a dimmer back row (./glLife)
       this.lamps = planStreetLamps(rnd, {
         W, H, horizon, ext: this.ext, spacing: H * look.lampSpacing,
@@ -827,18 +836,16 @@ export class GlScene {
     // A lighthouse: its beam sweeps round (seen from the side it swings left
     // and right, longest when side-on) and flashes when it faces us.
     for (const lh of this.lighthouses) {
-      const th = (timeMs / 1000) * (Math.PI * 2 / 8);
-      const sn = Math.sin(th), cs = Math.cos(th);
-      const L = Math.abs(sn) * W * 0.32 + 1;
-      const o = n * STRIDE, hwEnd = H * 0.012;
+      const { length: L, direction, halfWidth: hwEnd, intensity, facing } = harborBeam(timeMs, W, H);
+      const o = n * STRIDE;
       d.set([lh.x - L - 2, lh.y - hwEnd * 2.5 - 2, 2 * L + 4, hwEnd * 5 + L * 0.04 + 4], o);
-      d.set([lh.x, lh.y, sn >= 0 ? L : -L, hwEnd], o + 4);
-      const warm = kelvin(3200), e = 0.5 * (0.35 + 0.65 * Math.abs(sn));
+      d.set([lh.x, lh.y, direction * L, hwEnd], o + 4);
+      const warm = kelvin(3200), e = 0.5 * intensity;
       d.set([warm[0] * e, warm[1] * e, warm[2] * e, 1], o + 8);
       d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
       n++;
-      const flash = 1.5 + 14 * Math.pow(Math.max(0, cs), 12);
-      put(lh.x, lh.y, dot * (1 + Math.max(0, cs) * 1.5), dot * (1 + Math.max(0, cs) * 1.5), warm, flash, 0);
+      const flash = 1.5 + 14 * Math.pow(facing, 12);
+      put(lh.x, lh.y, dot * (1 + facing * 1.5), dot * (1 + facing * 1.5), warm, flash, 0);
     }
     lights.count = n;
     this.upload(lights);
@@ -1096,11 +1103,20 @@ export class GlScene {
     const boat = passing ? boatFrameAt(cityGeometrySeed(city), timeMs, W, H, horizon) : null;
     this.boat = this.pointBatch(this.boat, boat?.lights ?? []);
     // Limit the street scale by width in portrait shots.
-    if (passing) {
+    const train = city.blueprint?.theme.id === "winter-letter";
+    const shot = city.blueprint?.composition;
+    const rail = shot?.rail;
+    if (passing || rail) {
       const scaleH = Math.min(H, W * 0.8);
-      this.transit = this.strokes(this.transit, transit(timeMs, W, scaleH, horizon, this.signalX, W / 2 - disp.tx / disp.s));
-      if (f.foreground) this.walkers = this.strokes(this.walkers, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
+      const street = passing ? transit(timeMs, W, scaleH, horizon, this.signalX, W / 2 - disp.tx / disp.s) : [];
+      if (shot?.rail) street.push(...stationFronts(shot, geom, W, H));
+      this.transit = this.strokes(this.transit, street);
+      if (passing && f.foreground && !train) this.shoreTraffic = this.strokes(this.shoreTraffic, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
     }
+    if (train && f.foreground) {
+      this.shoreTraffic = this.strokes(this.shoreTraffic, winterTrain(timeMs, W, H, f.foreground.shoreTop * k));
+    }
+    if (rail) this.skyrail = this.strokes(this.skyrail, neonRail(rail, timeMs, W, H));
     this.beginTimer();
 
     // 1. light field: emitters, occluded by the towers in front of them
@@ -1176,6 +1192,10 @@ export class GlScene {
       this.int("particle", "uIrr", 0); set("uTint", ...tint);
       this.draw(this.farParticles);
     }
+    if (rail) {
+      set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+      this.draw(this.skyrail);
+    }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     set = this.use("bld"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.int("bld", "uMode", 0); this.int("bld", "uIrr", 0);
@@ -1212,7 +1232,7 @@ export class GlScene {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.draw(this.lights);
-    if (passing) {
+    if (passing || rail) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
       this.draw(this.transit);
@@ -1229,6 +1249,7 @@ export class GlScene {
     this.bind(C);
     this.tex(0, S);
     set = this.use("water"); this.common(set, W, H, timeMs, horizonScr, hazeK); this.int("water", "uScene", 0);
+    set("uMoonPath", W * m.x, city.blueprint?.composition.moon ? mr : 0);
     set("uWaterTop", ...hexLinear(theme.water.top)); set("uWaterBottom", ...hexLinear(theme.water.bottom));
     // The water shader runs in screen pixels, the boat in the city layer.
     if (boat) {
@@ -1260,10 +1281,10 @@ export class GlScene {
       set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
       this.tex(0, this.fgTex); this.int("fg", "uTex", 0);
       this.draw(this.fgBatch);
-      if (passing) {
+      if (passing || train) {
         set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK);
         set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
-        this.draw(this.walkers);
+        this.draw(this.shoreTraffic);
       }
       if (this.fgLights?.count) {
         gl.blendFunc(gl.ONE, gl.ONE);
@@ -1403,7 +1424,7 @@ export class GlScene {
     const gl = this.gl;
     for (const t of this.targets.values()) this.freeTarget(t);
     this.targets.clear();
-    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.transit, this.walkers, this.air, this.boat]) this.freeBatch(b);
+    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.skyrail, this.transit, this.shoreTraffic, this.air, this.boat]) this.freeBatch(b);
     if (this.lampRow) gl.deleteTexture(this.lampRow);
     if (this.fgTex) gl.deleteTexture(this.fgTex);
     if (this.fence) gl.deleteSync(this.fence);
