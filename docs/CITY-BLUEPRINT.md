@@ -59,6 +59,16 @@
 
 两种渲染器按同一个[八秒周期](../src/engine/renderer/harborBeam.ts)计算光束方向。第 2 秒向右，第 6 秒向左，预览采用第 6 秒。灯室和光束保持在文字楼屋顶上方。去色、隐藏文字并关闭天气后，可检查灯塔和锯齿屋顶是否仍清晰可辨。独立美术评审与真机性能仍待记录。
 
+## 未来霓虹 · 霓虹天轨
+
+写信页选择「城市 → 未来霓虹 → 城市、灯光与文字 → 布局 → 霓虹天轨」。经典编辑器在「场景 → 更多设置 → 城市布局」选择同名选项。默认布局仍是天际线。分享、草稿和回信保存 `neon-future-v1`。
+
+[霓虹天轨蓝图](../src/engine/city/neonFutureBlueprint.ts)将两座车站放在高塔上。西站用粉色灯带，东站用青色灯带。中间的斜刃楼顶和错层塔冠低于轨道。Canvas 2D 和 WebGL2 共用[轨道与列车几何](../src/engine/renderer/neonRail.ts)，先画轨道和列车，再画建筑，最后在车站立面加上挑檐。灯带与站台只落在两座车站上。三节列车向右运行，每八秒经过一次，跳转和导出按演出时钟复现位置。
+
+![霓虹天轨四画幅的空中列车、两侧站台与青色窗灯](assets/u27c-neon.jpg)
+
+从左至右依次为 16:9、1:1、9:16 和 4:5。横屏四栋文字楼，方形三栋，竖屏和海报各两栋。各画幅单独设置轨道高度与坡度。图中使用主题青色和 24 点阵，取第 8 秒。去色检查会关闭天气并隐藏文字，供独立评审对照。真机性能和独立美术评审仍待记录。
+
 ## 从蓝图生成城市
 
 ```ts
@@ -96,6 +106,9 @@ npx vitest run tests/unit/u27c-moonlit-city.test.ts
 node test-results/u27a.mjs --harbor --words
 node test-results/u27a.mjs --harbor --silhouette
 npx vitest run tests/unit/u27c-harbor-lights.test.ts
+node test-results/u27a.mjs --neon --words
+node test-results/u27a.mjs --neon --silhouette
+npx vitest run tests/unit/u27c-neon-future.test.ts
 npx playwright test tests/e2e/u27c-city-family.spec.ts
 ```
 

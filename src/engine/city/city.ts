@@ -122,11 +122,13 @@ export interface ForegroundShape {
 /** Stored in city.layout as a literal in existing share formats. */
 export const GOLD_LAYOUT = "midnight-gold-v1";
 
+export const NEON_LAYOUT = "neon-future-v1";
 export const HARBOR_LAYOUT = "harbor-lights-v1";
 export const MOON_LAYOUT = "moonlit-city-v1";
 export const WINTER_LAYOUT = "winter-letter-v1";
 export const BLUEPRINT_THEMES = {
   [GOLD_LAYOUT]: "midnight-gold",
+  [NEON_LAYOUT]: "neon-future",
   [HARBOR_LAYOUT]: "harbor-lights",
   [MOON_LAYOUT]: "moonlit-city",
   [WINTER_LAYOUT]: "winter-letter",

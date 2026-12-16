@@ -19,6 +19,7 @@ export interface CityPlot {
   readonly type: BuildingType;
   readonly material: Material;
   readonly facade: FacadeType;
+  readonly neonRoof?: Readonly<import("./neonArchitecture").NeonRoof>;
   readonly harborRoof?: Readonly<import("./harborArchitecture").HarborRoof>;
   readonly moonlitRoof?: Readonly<import("./moonlitArchitecture").MoonlitRoof>;
   readonly winterRoof?: Readonly<import("./winterArchitecture").WinterRoof>;
@@ -26,7 +27,11 @@ export interface CityPlot {
   readonly roof: "flat" | "stepped" | "crown";
 }
 
+/** Normalized guideway elevation at mid-frame and end-to-end grade. */
+export interface RailProfile { readonly y: number; readonly slope: number }
+
 export interface CityComposition {
+  readonly rail?: RailProfile;
   readonly worldWidth: number;
   /** Ground line measured from the top, in fractions of viewport height. */
   readonly horizon: number;

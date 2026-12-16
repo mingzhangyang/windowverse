@@ -44,6 +44,7 @@ import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type R
 import { disableGl } from "./glSupport";
 import { fitGlDrawingBuffer } from "./glDrawingBuffer";
 import { pollTimerQueries } from "./timerQueries";
+import { neonRail, stationFronts } from "../neonRail";
 import { harborBeam } from "../harborBeam";
 import { winterTrain } from "../winterTrain";
 import { promenade, transit, type Stroke } from "./glStreet";
@@ -364,6 +365,7 @@ export class GlScene {
   private nearParticles: Batch | null = null;
   private fog: Batch | null = null;
   private fgBatch: Batch | null = null;
+  private skyrail: Batch | null = null;
   private transit: Batch | null = null;
   private shoreTraffic: Batch | null = null;
   private signalX = 0;
@@ -1101,14 +1103,19 @@ export class GlScene {
     this.boat = this.pointBatch(this.boat, boat?.lights ?? []);
     // Limit the street scale by width in portrait shots.
     const train = city.blueprint?.theme.id === "winter-letter";
-    if (passing) {
+    const shot = city.blueprint?.composition;
+    const rail = shot?.rail;
+    if (passing || rail) {
       const scaleH = Math.min(H, W * 0.8);
-      this.transit = this.strokes(this.transit, transit(timeMs, W, scaleH, horizon, this.signalX, W / 2 - disp.tx / disp.s));
-      if (f.foreground && !train) this.shoreTraffic = this.strokes(this.shoreTraffic, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
+      const street = passing ? transit(timeMs, W, scaleH, horizon, this.signalX, W / 2 - disp.tx / disp.s) : [];
+      if (shot?.rail) street.push(...stationFronts(shot, geom, W, H));
+      this.transit = this.strokes(this.transit, street);
+      if (passing && f.foreground && !train) this.shoreTraffic = this.strokes(this.shoreTraffic, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
     }
     if (train && f.foreground) {
       this.shoreTraffic = this.strokes(this.shoreTraffic, winterTrain(timeMs, W, H, f.foreground.shoreTop * k));
     }
+    if (rail) this.skyrail = this.strokes(this.skyrail, neonRail(rail, timeMs, W, H));
     this.beginTimer();
 
     // 1. light field: emitters, occluded by the towers in front of them
@@ -1184,6 +1191,10 @@ export class GlScene {
       this.int("particle", "uIrr", 0); set("uTint", ...tint);
       this.draw(this.farParticles);
     }
+    if (rail) {
+      set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
+      this.draw(this.skyrail);
+    }
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     set = this.use("bld"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.int("bld", "uMode", 0); this.int("bld", "uIrr", 0);
@@ -1220,7 +1231,7 @@ export class GlScene {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     set = this.use("light"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
     this.draw(this.lights);
-    if (passing) {
+    if (passing || rail) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK); layer(set);
       this.draw(this.transit);
@@ -1412,7 +1423,7 @@ export class GlScene {
     const gl = this.gl;
     for (const t of this.targets.values()) this.freeTarget(t);
     this.targets.clear();
-    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.transit, this.shoreTraffic, this.air, this.boat]) this.freeBatch(b);
+    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.skyrail, this.transit, this.shoreTraffic, this.air, this.boat]) this.freeBatch(b);
     if (this.lampRow) gl.deleteTexture(this.lampRow);
     if (this.fgTex) gl.deleteTexture(this.fgTex);
     if (this.fence) gl.deleteSync(this.fence);

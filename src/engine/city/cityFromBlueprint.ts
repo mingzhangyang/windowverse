@@ -52,11 +52,12 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
+    if (plot.neonRoof) fixed.neonRoof = { ...plot.neonRoof };
     if (plot.harborRoof) fixed.harborRoof = { ...plot.harborRoof };
     if (plot.moonlitRoof) fixed.moonlitRoof = { ...plot.moonlitRoof };
     if (plot.winterRoof) fixed.winterRoof = { ...plot.winterRoof };
     if (plot.decoRoof) fixed.decoRoof = { ...plot.decoRoof };
-    const crown = plot.harborRoof ?? plot.moonlitRoof ?? plot.winterRoof ?? plot.decoRoof;
+    const crown = plot.neonRoof ?? plot.harborRoof ?? plot.moonlitRoof ?? plot.winterRoof ?? plot.decoRoof;
     if (crown) fixed.fireworkRoofEnvelope = height + crown.rise;
     if (roofEnvelope(fixed) > worldHeight) {
       throw new RangeError(`Roof exceeds the stage: ${id}`);
