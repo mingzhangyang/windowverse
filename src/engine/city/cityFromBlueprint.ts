@@ -52,18 +52,12 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
-    if (plot.moonlitRoof) {
-      fixed.moonlitRoof = { ...plot.moonlitRoof };
-      fixed.fireworkRoofEnvelope = height + plot.moonlitRoof.rise;
-    }
-    if (plot.winterRoof) {
-      fixed.winterRoof = { ...plot.winterRoof };
-      fixed.fireworkRoofEnvelope = height + plot.winterRoof.rise;
-    }
-    if (plot.decoRoof) {
-      fixed.decoRoof = { ...plot.decoRoof };
-      fixed.fireworkRoofEnvelope = height + plot.decoRoof.rise;
-    }
+    if (plot.harborRoof) fixed.harborRoof = { ...plot.harborRoof };
+    if (plot.moonlitRoof) fixed.moonlitRoof = { ...plot.moonlitRoof };
+    if (plot.winterRoof) fixed.winterRoof = { ...plot.winterRoof };
+    if (plot.decoRoof) fixed.decoRoof = { ...plot.decoRoof };
+    const crown = plot.harborRoof ?? plot.moonlitRoof ?? plot.winterRoof ?? plot.decoRoof;
+    if (crown) fixed.fireworkRoofEnvelope = height + crown.rise;
     if (roofEnvelope(fixed) > worldHeight) {
       throw new RangeError(`Roof exceeds the stage: ${id}`);
     }
@@ -79,7 +73,7 @@ export function cityFromBlueprint(
   const theme = {
     ...base,
     moon: composition.moon ? { ...base.moon, ...composition.moon } : base.moon,
-    water: { ...base.water, band: 1 - horizon },
+    water: { ...base.water, band: 1 - horizon, reflectionAlpha: blueprint.reflectionAlpha ?? base.water.reflectionAlpha },
     haze: { rgb: atmosphere.hazeRgb, alpha: atmosphere.hazeAlpha },
     ambientScale: atmosphere.ambientScale,
   };

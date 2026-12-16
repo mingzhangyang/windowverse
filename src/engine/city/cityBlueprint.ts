@@ -19,6 +19,7 @@ export interface CityPlot {
   readonly type: BuildingType;
   readonly material: Material;
   readonly facade: FacadeType;
+  readonly harborRoof?: Readonly<import("./harborArchitecture").HarborRoof>;
   readonly moonlitRoof?: Readonly<import("./moonlitArchitecture").MoonlitRoof>;
   readonly winterRoof?: Readonly<import("./winterArchitecture").WinterRoof>;
   readonly decoRoof?: Readonly<import("./decoArchitecture").DecoRoof>;
@@ -44,6 +45,7 @@ export interface CityBlueprint {
   readonly theme: ThemeId;
   readonly revision: number;
   readonly worldHeight: number;
+  readonly reflectionAlpha?: number;
   readonly atmosphere: Readonly<{ hazeRgb: string; hazeAlpha: number; ambientScale: number }>;
   /** Optional wider crop of the portrait shot, for 4:5 posters. */
   readonly poster?: CityComposition;

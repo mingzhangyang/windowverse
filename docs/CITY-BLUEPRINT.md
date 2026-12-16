@@ -42,6 +42,23 @@
 
 预览按各画幅分别选取样本。实际播放保留原文，整句放不下时沿用已有的分段逻辑。独立美术评审和真机性能仍待记录。
 
+## 海港灯火 · 归航灯塔
+
+写信页选择「城市 → 海港灯火 → 城市、灯光与文字 → 布局 → 归航灯塔」。经典编辑器在「场景 → 更多设置 → 城市布局」选择同名布局。原有天际线仍是默认布局。分享、草稿和回信使用 `harbor-lights-v1`。
+
+[归航灯塔蓝图](../src/engine/city/harborLightsBlueprint.ts)在右岸防波堤上留出一座红白灯塔。灯塔左边是港口入口，锯齿顶仓库沿岸排列。中央码头大楼承载文字，灯塔和低仓库只亮环境窗灯。新布局将水面反射强度从 0.60 调至 0.36，让正文比倒影更亮。
+
+![归航灯塔四画幅的码头窗灯、港口入口与灯塔](assets/u27c-harbor.jpg)
+
+| 画幅 | 地平线距顶 | 预览文字 | 构图 |
+| --- | ---: | --- | --- |
+| 16:9 | 66% | 我想你了 | 四栋码头大楼，两侧各有低仓库，灯塔右边保留引航站 |
+| 1:1 | 68% | 我想你 | 三栋码头大楼，中间略高，东侧留出宽阔入口 |
+| 9:16 | 72% | 想你 | 两栋码头大楼，压窄塔基并抬高灯室 |
+| 4:5 | 70% | 想你 | 加宽入口，西侧增加低仓库 |
+
+两种渲染器按同一个[八秒周期](../src/engine/renderer/harborBeam.ts)计算光束方向。第 2 秒向右，第 6 秒向左，预览采用第 6 秒。灯室和光束保持在文字楼屋顶上方。去色、隐藏文字并关闭天气后，可检查灯塔和锯齿屋顶是否仍清晰可辨。独立美术评审与真机性能仍待记录。
+
 ## 从蓝图生成城市
 
 ```ts
@@ -75,6 +92,10 @@ npx vitest run tests/unit/u27c-winter-letter.test.ts
 node test-results/u27a.mjs --moon --words
 node test-results/u27a.mjs --moon --silhouette
 npx vitest run tests/unit/u27c-moonlit-city.test.ts
+# 归航灯塔，输出至 test-results/u27c-harbor-words.png 和 u27c-harbor-silhouette.png
+node test-results/u27a.mjs --harbor --words
+node test-results/u27a.mjs --harbor --silhouette
+npx vitest run tests/unit/u27c-harbor-lights.test.ts
 npx playwright test tests/e2e/u27c-city-family.spec.ts
 ```
 

@@ -3,7 +3,7 @@ import type { DecorativeBuildingSpec } from "./layoutPlan";
 
 export type HarborRoof =
   | { kind: "warehouse"; rise: number; bays: 2 | 3 }
-  | { kind: "lighthouse"; rise: number };
+  | { kind: "lighthouse"; rise: number; striped?: boolean };
 
 const eligible = (b: Building) => !b.isDisplay && b.stratum !== "display" && b.width >= 41 && b.height >= 99;
 const canHostLight = (b: Building) => eligible(b) && b.width >= 45 && b.height >= 130;

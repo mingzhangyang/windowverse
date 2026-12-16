@@ -44,6 +44,7 @@ import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type R
 import { disableGl } from "./glSupport";
 import { fitGlDrawingBuffer } from "./glDrawingBuffer";
 import { pollTimerQueries } from "./timerQueries";
+import { harborBeam } from "../harborBeam";
 import { winterTrain } from "../winterTrain";
 import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
@@ -78,7 +79,11 @@ export function roofCode(b: Building, scaleY: number, themeId = "", index = 0, w
   if (b.moonlitRoof) return { kind: MOONLIT[b.moonlitRoof.kind] ?? 9, R: b.moonlitRoof.rise * scaleY };
   if (b.neonRoof) return { kind: (NEON[b.neonRoof.kind] ?? 13) + (b.neonRoof.facing < 0 ? 100 : 0), R: b.neonRoof.rise * scaleY };
   if (b.winterRoof) return { kind: WINTER[b.winterRoof.kind] ?? 14, R: b.winterRoof.rise * scaleY };
-  if (b.harborRoof) return { kind: b.harborRoof.kind === "lighthouse" ? 18 : b.harborRoof.bays === 3 ? 17 : 16, R: b.harborRoof.rise * scaleY };
+  if (b.harborRoof) {
+    const roof = b.harborRoof;
+    const kind = roof.kind === "lighthouse" ? (roof.striped ? 19 : 18) : (roof.bays === 3 ? 17 : 16);
+    return { kind, R: roof.rise * scaleY };
+  }
   if (b.isDisplay && themeId) {
     const stepped = b.roof === "stepped" || b.type === "stepped";
     const mast = b.antennaHeight > 0 && (b.roof === "spire" || b.roof === "antenna");
@@ -828,18 +833,16 @@ export class GlScene {
     // A lighthouse: its beam sweeps round (seen from the side it swings left
     // and right, longest when side-on) and flashes when it faces us.
     for (const lh of this.lighthouses) {
-      const th = (timeMs / 1000) * (Math.PI * 2 / 8);
-      const sn = Math.sin(th), cs = Math.cos(th);
-      const L = Math.abs(sn) * W * 0.32 + 1;
-      const o = n * STRIDE, hwEnd = H * 0.012;
+      const { length: L, direction, halfWidth: hwEnd, intensity, facing } = harborBeam(timeMs, W, H);
+      const o = n * STRIDE;
       d.set([lh.x - L - 2, lh.y - hwEnd * 2.5 - 2, 2 * L + 4, hwEnd * 5 + L * 0.04 + 4], o);
-      d.set([lh.x, lh.y, sn >= 0 ? L : -L, hwEnd], o + 4);
-      const warm = kelvin(3200), e = 0.5 * (0.35 + 0.65 * Math.abs(sn));
+      d.set([lh.x, lh.y, direction * L, hwEnd], o + 4);
+      const warm = kelvin(3200), e = 0.5 * intensity;
       d.set([warm[0] * e, warm[1] * e, warm[2] * e, 1], o + 8);
       d.set([0, 0, 0, 0], o + 12); d.set([0, 0, 0, 0], o + 16); d.set([0, 0, 0, 0], o + 20);
       n++;
-      const flash = 1.5 + 14 * Math.pow(Math.max(0, cs), 12);
-      put(lh.x, lh.y, dot * (1 + Math.max(0, cs) * 1.5), dot * (1 + Math.max(0, cs) * 1.5), warm, flash, 0);
+      const flash = 1.5 + 14 * Math.pow(facing, 12);
+      put(lh.x, lh.y, dot * (1 + facing * 1.5), dot * (1 + facing * 1.5), warm, flash, 0);
     }
     lights.count = n;
     this.upload(lights);

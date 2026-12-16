@@ -29,6 +29,7 @@ import {
 } from "./weather";
 import type { FireworkFrame } from "./fireworks";
 import { ArchitecturePainter } from "./architecturePainter";
+import { paintHarborBeam } from "./harborBeam";
 import { paintHarborQuay } from "./harborArchitecturePainter";
 import { computeSceneGeometry, type SceneGeom, type ScreenWin } from "./sceneGeometry";
 import { compactShoreTransform } from "./composition";
@@ -954,6 +955,14 @@ export class CanvasRenderer {
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
     if (this.structureCache) this.blitStructure(ctx, this.structureCache, W, H);
+    if (city.blueprint?.theme.id === "harbor-lights") {
+      const tower = city.buildings.find(b => b.harborRoof?.kind === "lighthouse");
+      if (tower?.harborRoof) {
+        const rect = geom.buildingRects.get(tower.id)!;
+        const lightY = rect.top - tower.harborRoof.rise * geom.scaleY * 0.78;
+        paintHarborBeam(ctx, rect.x + rect.w / 2, lightY, W, H, timeMs);
+      }
+    }
     // U8: warm light spilled on the walls around lit text, under the windows.
     if (quality < 2 && bloom > 0) this.drawWallSpill(ctx, frame, geom, theme, bloom);
     if (frame.bustle && frame.bustle > 0.005 && quality < 2) this.drawBustleGlow(ctx, city, frame, geom, theme);

@@ -5,8 +5,9 @@
 import { segmentGraphemes } from "../glyph/glyph";
 import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
-import { CityGenerator, GOLD_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT, isBlueprintLayout, resolveLayout } from "../city/city";
+import { CityGenerator, GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT, isBlueprintLayout, resolveLayout } from "../city/city";
 import { cityFromBlueprint } from "../city/cityFromBlueprint";
+import { HARBOR_LIGHTS_V1 } from "../city/harborLightsBlueprint";
 import { MOONLIT_CITY_V1 } from "../city/moonlitCityBlueprint";
 import { WINTER_LETTER_V1 } from "../city/winterLetterBlueprint";
 import { MIDNIGHT_GOLD_V1 } from "../city/midnightGoldBlueprint";
@@ -297,6 +298,7 @@ export function displayDemand(cfg: ShowConfig): number[] | undefined {
 }
 
 const blueprints = {
+  [HARBOR_LAYOUT]: HARBOR_LIGHTS_V1,
   [GOLD_LAYOUT]: MIDNIGHT_GOLD_V1,
   [WINTER_LAYOUT]: WINTER_LETTER_V1,
   [MOON_LAYOUT]: MOONLIT_CITY_V1,
