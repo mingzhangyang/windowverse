@@ -25,10 +25,49 @@ describe("all-Latin letters ride in like a train", () => {
     expect(show.tracks.typography.map(t => t.text)).toEqual(["hello world", "I miss you."]);
   });
 
-  it("has no exit for the love finale to light the city on", () => {
+  it("lights the city on the love finale once the last line has driven off", async () => {
     const show = directLetter(createLetter(["Hi", "♡"], 77, "love"));
-    expect(show.schedule.segments.at(-1)).toMatchObject({ kind: "scroll", exitMs: 0 });
-    expect(show.tracks.lighting.at(-1)?.cityResponse).toBe(false);
+    const last = show.schedule.segments.at(-1)!;
+    expect(last).toMatchObject({ kind: "scroll", exitMs: show.config.playback.exitMs });
+    expect(show.schedule.segments[0]!.exitMs).toBe(0);
+    expect(show.tracks.lighting.at(-1)?.cityResponse).toBe(true);
+    const engine = new CityLightEngineImpl(undefined, true);
+    const plain = new CityLightEngineImpl(undefined, true);
+    try {
+      await engine.load(show.config);
+      await plain.load({ ...show.config, finale: undefined });
+      expect(engine.schedule).toEqual(show.schedule);
+      const shot = show.shots.at(-1)!;
+      const mid = (shot.exitAtMs + shot.endMs) / 2;
+      expect(engine.frameAt(mid).phase.phase).toBe("exit");
+      expect(engine.frameAt(mid).frame.lit.size).toBeGreaterThan(plain.frameAt(mid).frame.lit.size);
+      // The text itself scrolls exactly as without the finale.
+      const during = (shot.startMs + shot.exitAtMs) / 2;
+      const text = (e: CityLightEngineImpl) => [...e.frameAt(during).frame.lit].filter(([, w]) => w.isText).map(([k]) => k);
+      expect(text(engine).length).toBeGreaterThan(0);
+      expect(text(engine)).toEqual(text(plain));
+    } finally { engine.destroy(); plain.destroy(); }
+  });
+
+  it("adds no exit to letters without a finale", () => {
+    const show = directLetter(createLetter(["Hi", "good night"], 77, "goodnight"));
+    expect(show.schedule.segments.map(s => s.exitMs)).toEqual([0, 0]);
+  });
+
+  it("keeps the mood's hold effect on the scrolling words", async () => {
+    const show = directLetter(createLetter(["I love you"], 77, "love"));
+    expect(show.config.playback.hold).toBe("heartbeat");
+    const engine = new CityLightEngineImpl(undefined, true);
+    const still = new CityLightEngineImpl(undefined, true);
+    try {
+      await engine.load(show.config);
+      await still.load({ ...show.config, playback: { ...show.config.playback, hold: "static" } });
+      const glow = (e: CityLightEngineImpl, t: number) =>
+        [...e.frameAt(t).frame.lit.values()].filter(w => w.isText).map(w => w.brightness.toFixed(3)).join();
+      const shot = show.shots[0]!;
+      const times = Array.from({ length: 8 }, (_, i) => shot.startMs + (shot.exitAtMs - shot.startMs) * (0.3 + i * 0.05));
+      expect(times.some(t => glow(engine, t) !== glow(still, t))).toBe(true);
+    } finally { engine.destroy(); still.destroy(); }
   });
 
   it("keeps paging Chinese and mixed letters as before", () => {

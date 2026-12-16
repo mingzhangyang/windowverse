@@ -189,7 +189,11 @@ export function scheduleAt(schedule: Schedule, timeMs: number): ScheduleAt {
   const segDur = Math.max(1, seg.endMs - seg.startMs);
   if (seg.kind === "scroll") {
     // A scroll segment is one continuous hold: progress drives the strip.
-    return { segment: seg, phase: "hold", progress: local / segDur, segmentProgress: local / segDur };
+    // Only a letter's city finale adds an exit, after the strip has left.
+    if (local < seg.holdMs || !seg.exitMs) {
+      return { segment: seg, phase: "hold", progress: seg.holdMs ? Math.min(1, local / seg.holdMs) : 1, segmentProgress: local / segDur };
+    }
+    return { segment: seg, phase: "exit", progress: (local - seg.holdMs) / seg.exitMs, segmentProgress: local / segDur };
   }
   if (local < seg.enterMs) {
     return { segment: seg, phase: "enter", progress: seg.enterMs ? local / seg.enterMs : 1, segmentProgress: local / segDur };
@@ -212,6 +216,13 @@ export function segmentTiming(config: ShowConfig, scene: Scene | undefined): Seg
     holdMs: Math.round((scene?.durationMs ?? config.playback.holdMs) * s),
     exitMs: Math.round(config.playback.exitMs * s),
   };
+}
+
+/** The last scroll of a show with a city finale keeps its exit, so the
+ * city can answer once the line has driven off. Every other scroll has none. */
+export function scrollExitMs(cfg: ShowConfig, sceneIndex: number): number {
+  if (cfg.finale !== "city" || sceneIndex !== cfg.scenes.length - 1) return 0;
+  return segmentTiming(cfg, cfg.scenes[sceneIndex]).exitMs;
 }
 
 /** Reserve enough show-time for every possible page at MAX_PLAYBACK_SPEED,
@@ -344,7 +355,7 @@ export function planSchedule(cfg: ShowConfig): Schedule {
         for (const g of segmentGraphemes(scene.text)) add(g);
       } else {
         items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0,
-          holdMs: scrollDurationMs(stripLen, length, scrollColsPerSec(size)), exitMs: 0 });
+          holdMs: scrollDurationMs(stripLen, length, scrollColsPerSec(size)), exitMs: scrollExitMs(cfg, sceneIndex) });
       }
       continue;
     }

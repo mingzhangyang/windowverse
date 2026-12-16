@@ -48,6 +48,7 @@ import {
   scheduleAt,
   scrollDurationMs,
   scrollColsPerSec,
+  scrollExitMs,
   segmentSceneUnits,
   segmentTiming,
   type Schedule,
@@ -416,7 +417,7 @@ export class CityLightEngineImpl implements CityLightEngine {
           text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
           triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,
         });
-        items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0, holdMs: dur, exitMs: 0 });
+        items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0, holdMs: dur, exitMs: scrollExitMs(cfg, sceneIndex) });
         return;
       }
       for (const seg of segments) {
@@ -606,7 +607,9 @@ export class CityLightEngineImpl implements CityLightEngine {
       const direction = unit.scrollDirection ?? "rtl";
       const horizontal = direction === "rtl" || direction === "ltr";
       const stripLen = horizontal ? unit.strip.cols : unit.strip.rows;
-      const offset = scrollOffsetAt(at.segmentProgress, direction, stripLen, unit.scrollFacadeLen ?? 0);
+      // The strip has left the facade by the end of the hold.
+      const travelled = at.phase === "hold" ? at.progress : 1;
+      const offset = scrollOffsetAt(travelled, direction, stripLen, unit.scrollFacadeLen ?? 0);
       map = scrollPlacements(this.city, unit.strip, offset, direction);
     }
 
