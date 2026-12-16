@@ -10,8 +10,9 @@ import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { FacadeMapper } from "../../src/engine/mapping/mapper";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { sceneProjection } from "../../src/engine/renderer/composition";
+import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
 import { roofCode } from "../../src/engine/renderer/gl/glBackend";
-import { harborBeam } from "../../src/engine/renderer/harborBeam";
+import { harborBeam, harborBeamAnchor } from "../../src/engine/renderer/harborBeam";
 import { getTheme } from "../../src/engine/themes/themes";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h)));
@@ -100,4 +101,17 @@ it("reproduces the same lighthouse frame after seeking and in poster export", as
     const exported = frame.getContext("2d").getImageData(0, 0, 288, 360).data;
     expect(first.every((v, i) => v === exported[i])).toBe(true);
   } finally { engine.destroy(); }
+});
+
+it("places the beam on the lighthouse lens and skips it when the tower has no rectangle", () => {
+  const city = cityForShow(harbor("16:9"));
+  const geom = computeSceneGeometry(city, 1280, 720, city.blueprint!.theme);
+  const tower = city.buildings.find(b => b.harborRoof?.kind === "lighthouse")!;
+  const rect = geom.buildingRects.get(tower.id)!;
+  const lens = harborBeamAnchor(city.buildings, geom)!;
+  expect(lens.x).toBe(rect.x + rect.w / 2);
+  expect(lens.y).toBeLessThan(rect.top);
+  const missing = { ...geom, buildingRects: new Map([...geom.buildingRects].filter(([id]) => id !== tower.id)) };
+  expect(harborBeamAnchor(city.buildings, missing)).toBeNull();
+  expect(harborBeamAnchor(city.buildings.filter(b => b !== tower), geom)).toBeNull();
 });

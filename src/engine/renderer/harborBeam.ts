@@ -1,3 +1,14 @@
+import type { Building } from "../city/city";
+import type { SceneGeom } from "./sceneGeometry";
+
+/** Lens position of the lighthouse beacon, or null when no lighthouse is on screen. */
+export function harborBeamAnchor(buildings: readonly Building[], geom: Pick<SceneGeom, "buildingRects" | "scaleY">) {
+  const tower = buildings.find(b => b.harborRoof?.kind === "lighthouse");
+  const rect = tower?.harborRoof && geom.buildingRects.get(tower.id);
+  if (!tower?.harborRoof || !rect) return null;
+  return { x: rect.x + rect.w / 2, y: rect.top - tower.harborRoof.rise * geom.scaleY * 0.78 };
+}
+
 // One revolution per eight seconds. Signed projected length changes with
 // azimuth, while the lens brightens only when it points toward the viewer.
 export function harborBeam(ms: number, width: number, height: number) {
