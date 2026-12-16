@@ -69,6 +69,14 @@
 
 从左至右依次为 16:9、1:1、9:16 和 4:5。横屏四栋文字楼，方形三栋，竖屏和海报各两栋。各画幅单独设置轨道高度与坡度。图中使用主题青色和 24 点阵，取第 8 秒。去色检查会关闭天气并隐藏文字，供独立评审对照。真机性能和独立美术评审仍待记录。
 
+## 极简黑夜 · 静夜留白
+
+写信页选择「城市 → 极简黑夜 → 城市、灯光与文字 → 布局 → 静夜留白」。经典编辑器在「场景 → 更多设置 → 城市布局」选择同名选项。分享、草稿和回信沿用 `minimal-noir-v1`。默认天际线保持原样。
+
+[静夜留白蓝图](../src/engine/city/minimalNoirBlueprint.ts)在左侧放一座无窗高塔，岸边只留低台。中央的等高楼面在横屏、方形、竖屏和海报中分别容纳四、三、二、二个字。镜头固定，楼间的细缝透出灰色天光。Canvas 2D 和 WebGL2 都省去自动生成的远景楼群与岸灯，水面保留较淡的文字倒影。
+
+![静夜留白四画幅的无窗高塔、中央窗灯与水面倒影](assets/u27c-noir.jpg)
+
 ## 从蓝图生成城市
 
 ```ts
@@ -109,6 +117,9 @@ npx vitest run tests/unit/u27c-harbor-lights.test.ts
 node test-results/u27a.mjs --neon --words
 node test-results/u27a.mjs --neon --silhouette
 npx vitest run tests/unit/u27c-neon-future.test.ts
+node test-results/u27a.mjs --noir --words
+node test-results/u27a.mjs --noir --silhouette
+npx vitest run tests/unit/u27c-minimal-noir.test.ts
 npx playwright test tests/e2e/u27c-city-family.spec.ts
 ```
 

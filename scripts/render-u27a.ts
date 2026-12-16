@@ -3,6 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { createCanvas } from "@napi-rs/canvas";
 import { cityFromBlueprint } from "../src/engine/city/cityFromBlueprint";
+import { MINIMAL_NOIR_V1 } from "../src/engine/city/minimalNoirBlueprint";
 import { NEON_FUTURE_V1 } from "../src/engine/city/neonFutureBlueprint";
 import { HARBOR_LIGHTS_V1 } from "../src/engine/city/harborLightsBlueprint";
 import { MOONLIT_CITY_V1 } from "../src/engine/city/moonlitCityBlueprint";
@@ -14,7 +15,8 @@ import { setCanvasFactory } from "../src/engine/renderer/canvasFactory";
 import { CanvasRenderer, computeFrame } from "../src/engine/renderer/renderer";
 
 setCanvasFactory((w, h) => createCanvas(w, h));
-const [blueprint, name] = process.argv.includes("--neon") ? [NEON_FUTURE_V1, "u27c-neon"] as const
+const [blueprint, name] = process.argv.includes("--noir") ? [MINIMAL_NOIR_V1, "u27c-noir"] as const
+  : process.argv.includes("--neon") ? [NEON_FUTURE_V1, "u27c-neon"] as const
   : process.argv.includes("--harbor") ? [HARBOR_LIGHTS_V1, "u27c-harbor"] as const
   : process.argv.includes("--moon") ? [MOONLIT_CITY_V1, "u27c-moon"] as const
   : process.argv.includes("--winter") ? [WINTER_LETTER_V1, "u27c"] as const
@@ -46,8 +48,8 @@ for (const width of widths) {
   const renderer = new CanvasRenderer(canvas);
   if (silhouette) {
     renderer.renderFrame(city, computeFrame(city, mapped, 0, time), { timeMs: time, weather: null });
-  } else if (blueprint === NEON_FUTURE_V1) {
-    const frame = computeFrame(city, mapped, 1, time, { textColor: theme.textColor, ambientPalette: theme.ambientPalette });
+  } else if (blueprint === NEON_FUTURE_V1 || blueprint === MINIMAL_NOIR_V1) {
+    const frame = computeFrame(city, mapped, 1, time, { textColor: theme.textColor, ambientPalette: theme.ambientPalette, ambientScale: blueprint === MINIMAL_NOIR_V1 ? theme.ambientScale : undefined });
     renderer.renderFrame(city, frame, { timeMs: time });
   } else {
     renderer.render(city, mapped, 1, time);

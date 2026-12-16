@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { GOLD_LAYOUT, NEON_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT, NOIR_LAYOUT, NEON_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { parseShareRoute } from "../../src/sharing/share";
 import { openEditorPane } from "./helpers";
 
 for (const [theme, layoutId, label] of [
   ["winter-letter", WINTER_LAYOUT, "雪岸夜车"],
+  ["minimal-noir", NOIR_LAYOUT, "静夜留白"],
   ["neon-future", NEON_LAYOUT, "霓虹天轨"],
   ["harbor-lights", HARBOR_LAYOUT, "归航灯塔"],
   ["moonlit-city", MOON_LAYOUT, "月落长阶"],

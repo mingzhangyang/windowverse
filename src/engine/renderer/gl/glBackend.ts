@@ -652,7 +652,8 @@ export class GlScene {
 
     // far city
     const art = ART_DIRECTION[theme.id];
-    const plan = planDistantSkyline(geometrySeed, W / H, art).sort((a, b) => a.tier - b.tier);
+    const bareShore = city.blueprint && theme.silhouette;
+    const plan = bareShore ? [] : planDistantSkyline(geometrySeed, W / H, art).sort((a, b) => a.tier - b.tier);
     this.freeBatch(this.far);
     const far = this.far = this.batch(plan.length);
     far.count = plan.length;
@@ -709,7 +710,7 @@ export class GlScene {
     this.strideSeed = mulberry32(geometrySeed + "|promenade")();
     this.lamps = [];
     const life = art.nightLife;
-    if (look.lampEnergy > 0 && life.street > 0) {
+    if (!bareShore && look.lampEnergy > 0 && life.street > 0) {
       // U19h: runs, plazas, dark gaps and a dimmer back row (./glLife)
       this.lamps = planStreetLamps(rnd, {
         W, H, horizon, ext: this.ext, spacing: H * look.lampSpacing,

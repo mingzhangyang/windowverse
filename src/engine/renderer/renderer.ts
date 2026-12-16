@@ -722,7 +722,9 @@ export class CanvasRenderer {
       paintStarryHills(s, city.seed, W, H, horizon);
     }
     // U14a: compose two receding decorative tiers and horizon mist in the static cache.
-    paintCinematicDepth(s, planDistantSkyline(geometrySeed, W / H, art), W, H, horizon, theme, art);
+    if (!(city.blueprint && theme.silhouette)) {
+      paintCinematicDepth(s, planDistantSkyline(geometrySeed, W / H, art), W, H, horizon, theme, art);
+    }
     // Painterly themes: the distant skyline, too, becomes strokes.
     if (theme.id === PAINTED_THEME || theme.id === STARRY_THEME) {
       repaintBand(s, W, H, city.seed, theme.id === STARRY_THEME ? "starry" : "painted", horizon - H * 0.32, horizon, 0.3);
@@ -945,7 +947,8 @@ export class CanvasRenderer {
     if (skyGlow > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, skyGlow);
     // ...and the far city twinkles with thousands of rooms (static-cache space).
     const distant = Math.max(bustleLevel, life.distant);
-    if (distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
+    const bareShore = city.blueprint && theme.silhouette;
+    if (!bareShore && distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
@@ -984,8 +987,8 @@ export class CanvasRenderer {
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
     if (shot?.rail) paintRailStrokes(ctx, stationFronts(shot, geom, W, H));
     // U19a: the far shore's lamps and traffic at the towers' feet.
-    const street = this.nightLifeFor(city, geom, theme, W, H);
-    drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);
+    const street = bareShore ? null : this.nightLifeFor(city, geom, theme, W, H);
+    if (street) drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);
     // Noir omits the legacy mast geometry and its corresponding beacon.
     // Neither Minimal Noir nor the two oil paintings carry modern masts.
     if (theme.id !== "minimal-noir" && theme.id !== PAINTED_THEME && theme.id !== STARRY_THEME) this.drawAviationLights(ctx, city, geom, timeMs, theme);
@@ -997,7 +1000,7 @@ export class CanvasRenderer {
     // and live lit map. Water and display retain the same camera transform.
     if (quality < 2) this.drawReflection(ctx, city, frame, geom, theme, quality, bloom, effective, timeMs, field);
     // U19a: every far-shore lamp throws its own broken streak on the water.
-    if (quality < 2 && street.lamps.length && theme.water.reflectionAlpha > 0) {
+    if (quality < 2 && street && street.lamps.length && theme.water.reflectionAlpha > 0) {
       const motion = waterMotion(theme, (cityGeometrySeed(city) % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
       ctx.save();
       this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
