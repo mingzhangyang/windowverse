@@ -3,6 +3,7 @@ import { OPENING_MS, presentationAt, presentationDuration } from "../engine/anim
 import { hasCityResponse, planSchedule, resolveTriple, scheduleAt, type Schedule, type SegmentTiming } from "../engine/animation/schedule";
 import { aspectRatioValue, LIMITS, validateShowConfig, type Scene, type ShowConfig } from "../engine/config/showConfig";
 import { segmentGraphemes } from "../engine/glyph/glyph";
+import { tokenizeLatin } from "../engine/glyph/latinWords";
 import type { CameraMode } from "../engine/renderer/camera";
 import { resolveWeather } from "../engine/renderer/weather";
 import { getTheme } from "../engine/themes/themes";
@@ -57,13 +58,33 @@ function pagesFor(letter: Letter, columns: number) {
   });
 }
 
+const LATIN_LETTER = /\p{Script=Latin}/u;
+const LETTER = /\p{L}/u;
+
+/** True when the letter has Latin words and no letters of another script
+ * (CJK and the like). Digits, punctuation and emoji do not decide it. */
+export function isLatinLetter(letter: Letter): boolean {
+  let latin = false;
+  for (const paragraph of letter.paragraphs) {
+    for (const token of tokenizeLatin(paragraph.text)) {
+      if (token.kind === "latin") latin ||= LATIN_LETTER.test(token.text);
+      else if (token.kind === "glyph" && LETTER.test(token.text)) return false;
+    }
+  }
+  return latin;
+}
+
 export function directLetter(letter: Letter): ShowPerformance {
   const { skyLetter, ...base } = letterConfig(letter);
   const style = styles[skyLetter.mood];
+  // An all-Latin letter rides in like a train: one continuous strip per
+  // paragraph, letters packed by word, instead of short facade pages that
+  // treat every letter as a Chinese character and split words apart.
+  const latin = isLatinLetter(letter);
   // Try shorter lines before accepting the engine's per-character fallback.
   // Keep paragraph identity and obey the existing 32-scene budget.
   let pages = pagesFor(letter, LIMITS.textLength);
-  const maxColumns = aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
+  const maxColumns = latin ? 0 : aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
   for (let columns = maxColumns; columns >= 1; columns--) {
     const candidate = pagesFor(letter, columns);
     if (candidate.length > LIMITS.scenes) break;
@@ -83,7 +104,9 @@ export function directLetter(letter: Letter): ShowPerformance {
   const { camera, ...timing } = style;
   const config: ShowConfig = {
     ...base, scenes, camera: { mode: letter.camera.mode === "auto" ? camera : letter.camera.mode },
-    playback: { ...base.playback, mode: "whole", ...timing, ...letter.overrides },
+    playback: latin
+      ? { ...base.playback, mode: "scroll", scrollDirection: "rtl", latinUnits: "word", ...timing, ...letter.overrides }
+      : { ...base.playback, mode: "whole", ...timing, ...letter.overrides },
     ...(letter.mood === "love" ? { finale: "city" as const } : {}),
   };
   const valid = validateShowConfig(config);

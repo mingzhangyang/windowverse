@@ -75,7 +75,8 @@ describe("U23b deterministic direction", () => {
   });
 
   it("lights the city on the last exit, preserving all other frames", async () => {
-    const letter = createLetter(["Hi", "♡"], 77, "love");
+    // Paged playback; an all-Latin letter scrolls and has no exit phase.
+    const letter = createLetter(["你好", "♡"], 77, "love");
     const show = directLetter(letter);
     expect(show.tracks.lighting.at(-1)?.cityResponse).toBe(true);
     const short = directLetter({ ...letter, overrides: { exitMs: 500 } });
