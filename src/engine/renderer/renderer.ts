@@ -1,3 +1,4 @@
+import { paintWinterTrain } from "./winterTrain";
 import { AMBIENT_COLORS, cityGeometrySeed, hashSeed, mulberry32, type Building, type City } from "../city/city";
 import type { MapResult } from "../mapping/mapper";
 import { createCanvas, type CanvasLike } from "./canvasFactory";
@@ -994,7 +995,7 @@ export class CanvasRenderer {
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);
     if (lightBloom && quality === 0) this.drawWaterGlints(ctx, lightBloom, geom, theme, effective);
     // layer 5: foreground — near shore band + rooftops standing on it (§4.2)
-    this.drawForeground(ctx, city, geom, theme, effective);
+    this.drawForeground(ctx, city, geom, theme, effective, timeMs);
     // Only middle/near precipitation rides over the scene.
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "front", particles);
     // layer 8: post — facade bloom glow, atmosphere motes, vignette, grain
@@ -2048,6 +2049,7 @@ export class CanvasRenderer {
     geom: SceneGeom,
     theme: Theme,
     cam: CameraTransform,
+    timeMs: number,
   ): void {
     const W = this.canvas.width;
     const fg = this.foregroundFor(city, geom, theme, "canvas2d");
@@ -2061,6 +2063,9 @@ export class CanvasRenderer {
     } else this.applyLayer(ctx, cam, PARALLAX.foreground, W, geom.horizon);
     for (const t of fg.tall) ctx.drawImage(t.canvas, t.x0, t.y0);
     ctx.drawImage(fg.canvas, fg.x0, fg.y0);
+    if (city.blueprint?.theme.id === "winter-letter") {
+      paintWinterTrain(ctx, timeMs, W, this.canvas.height, fg.plan.shoreTop);
+    }
     ctx.restore();
   }
 

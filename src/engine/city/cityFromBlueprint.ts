@@ -52,6 +52,10 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
+    if (plot.winterRoof) {
+      fixed.winterRoof = { ...plot.winterRoof };
+      fixed.fireworkRoofEnvelope = height + plot.winterRoof.rise;
+    }
     if (plot.decoRoof) {
       fixed.decoRoof = { ...plot.decoRoof };
       fixed.fireworkRoofEnvelope = height + plot.decoRoof.rise;

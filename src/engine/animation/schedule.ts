@@ -5,8 +5,9 @@
 import { segmentGraphemes } from "../glyph/glyph";
 import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
-import { CityGenerator, GOLD_LAYOUT, resolveLayout } from "../city/city";
+import { CityGenerator, GOLD_LAYOUT, WINTER_LAYOUT, resolveLayout } from "../city/city";
 import { cityFromBlueprint } from "../city/cityFromBlueprint";
+import { WINTER_LETTER_V1 } from "../city/winterLetterBlueprint";
 import { MIDNIGHT_GOLD_V1 } from "../city/midnightGoldBlueprint";
 import { windowScale } from "../city/windowGrid";
 import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
@@ -298,6 +299,9 @@ export function displayDemand(cfg: ShowConfig): number[] | undefined {
 export function cityForShow(cfg: ShowConfig) {
   const aspect = aspectRatioValue(cfg.aspectRatio);
   const { matrixSize, letterSpacing } = cfg.typography;
+  if (cfg.city.layout === WINTER_LAYOUT && cfg.theme === WINTER_LETTER_V1.theme) {
+    return cityFromBlueprint(WINTER_LETTER_V1, { seed: cfg.seed, aspect, matrixSize }).city;
+  }
   if (cfg.city.layout === GOLD_LAYOUT && cfg.theme === MIDNIGHT_GOLD_V1.theme) {
     return cityFromBlueprint(MIDNIGHT_GOLD_V1, { seed: cfg.seed, aspect, matrixSize }).city;
   }

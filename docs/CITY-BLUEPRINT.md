@@ -1,6 +1,8 @@
-# U27a–b · 城市蓝图与鎏金水岸
+# U27 · 城市蓝图与分画幅构图
 
 在写信页选择「城市 → 午夜鎏金 → 城市、灯光与文字 → 布局 → 鎏金水岸」。经典编辑器的入口在「场景 → 更多设置 → 城市布局」。切回「天际线」可恢复原布局。鎏金水岸固定建筑数量，切换主题会回到天际线。原有信件和新建信件的默认布局不变。
+
+## 午夜鎏金 · 鎏金水岸
 
 [午夜鎏金第一版](../src/engine/city/midnightGoldBlueprint.ts)用一座尖顶地标引出阶梯塔冠的文字主楼，在月亮下方保留低矮水岸。每个画幅按从左到右的顺序读字。
 
@@ -12,6 +14,16 @@
 | 4:5 | 79% | 2 | 加宽两岸，增加低楼，保持和竖屏相同的阅读顺序 |
 
 分享沿用现有布局字符串字段，保存 `midnight-gold-v1`。回信继承这个选项。后续如需改动已发布的几何，应保留该标识对应的数据，为新构图分配新标识。
+
+## 雪夜来信 · 雪岸夜车
+
+写信页选择「城市 → 雪夜来信 → 城市、灯光与文字 → 布局 → 雪岸夜车」。经典编辑器选择同名主题和布局。分享、草稿和回信沿用 `winter-letter-v1`，切换到其他主题会恢复天际线。
+
+[雪夜来信蓝图](../src/engine/city/winterLetterBlueprint.ts)把文字放在中央的宽坡顶住宅上，右侧车站和两岸小屋用尖顶。近岸的[三节列车](../src/engine/renderer/winterTrain.ts)沿水平方向驶过。两个渲染器共用列车几何和装饰时钟，减少动态效果时停在开场位置。
+
+![雪岸夜车四种画幅的心形窗灯与近岸列车](assets/u27c-winter.jpg)
+
+从左至右为 16:9、1:1、9:16、4:5。横屏四栋住宅由西向东升高再回落，方形保留中央三栋。竖屏两栋住宅从左往右读，海报加宽两岸并降低主楼。评审时关闭天气、隐藏文字并去色，检查能否凭雪顶轮廓和列车认出这座城市。独立美术评审与真机性能仍待记录。
 
 ## 从蓝图生成城市
 
@@ -36,6 +48,13 @@ npx vitest run tests/unit/u27a-city-blueprint.test.ts tests/unit/u27b-midnight-g
 npx playwright test tests/e2e/u27b-midnight-gold.spec.ts
 npx esbuild scripts/render-u27a.ts --bundle --platform=node --format=esm --external:@napi-rs/canvas --outfile=test-results/u27a.mjs
 node test-results/u27a.mjs
+# 雪岸夜车四画幅输出至 test-results/u27c.png
+node test-results/u27a.mjs --winter
+# 去色、关闭天气、隐藏文字，分别对照两座城市
+node test-results/u27a.mjs --winter --silhouette
+node test-results/u27a.mjs --silhouette
+npx vitest run tests/unit/u27c-winter-letter.test.ts
+npx playwright test tests/e2e/u27c-winter-letter.spec.ts
 ```
 
 ## 播放与导出

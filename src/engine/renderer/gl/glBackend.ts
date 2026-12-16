@@ -44,6 +44,7 @@ import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type R
 import { disableGl } from "./glSupport";
 import { fitGlDrawingBuffer } from "./glDrawingBuffer";
 import { pollTimerQueries } from "./timerQueries";
+import { winterTrain } from "../winterTrain";
 import { promenade, transit, type Stroke } from "./glStreet";
 import { aircraftAt, blurRow, boatFrameAt, carLight, planStreetLamps, writeLampRow, type PointLight } from "./glLife";
 
@@ -359,7 +360,7 @@ export class GlScene {
   private fog: Batch | null = null;
   private fgBatch: Batch | null = null;
   private transit: Batch | null = null;
-  private walkers: Batch | null = null;
+  private shoreTraffic: Batch | null = null;
   private signalX = 0;
   private strideSeed = 0;
   private fgLights: Batch | null = null;
@@ -1096,10 +1097,14 @@ export class GlScene {
     const boat = passing ? boatFrameAt(cityGeometrySeed(city), timeMs, W, H, horizon) : null;
     this.boat = this.pointBatch(this.boat, boat?.lights ?? []);
     // Limit the street scale by width in portrait shots.
+    const train = city.blueprint?.theme.id === "winter-letter";
     if (passing) {
       const scaleH = Math.min(H, W * 0.8);
       this.transit = this.strokes(this.transit, transit(timeMs, W, scaleH, horizon, this.signalX, W / 2 - disp.tx / disp.s));
-      if (f.foreground) this.walkers = this.strokes(this.walkers, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
+      if (f.foreground && !train) this.shoreTraffic = this.strokes(this.shoreTraffic, promenade(timeMs, W, scaleH, f.foreground.shoreTop * k, this.strideSeed));
+    }
+    if (train && f.foreground) {
+      this.shoreTraffic = this.strokes(this.shoreTraffic, winterTrain(timeMs, W, H, f.foreground.shoreTop * k));
     }
     this.beginTimer();
 
@@ -1260,10 +1265,10 @@ export class GlScene {
       set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
       this.tex(0, this.fgTex); this.int("fg", "uTex", 0);
       this.draw(this.fgBatch);
-      if (passing) {
+      if (passing || train) {
         set = this.use("street"); this.common(set, W, H, timeMs, horizon, hazeK);
         set("uLayer", fg.layer.s, fg.layer.tx * k, fg.layer.ty * k); set("uAnchor", fg.ax * k, fg.ay * k);
-        this.draw(this.walkers);
+        this.draw(this.shoreTraffic);
       }
       if (this.fgLights?.count) {
         gl.blendFunc(gl.ONE, gl.ONE);
@@ -1403,7 +1408,7 @@ export class GlScene {
     const gl = this.gl;
     for (const t of this.targets.values()) this.freeTarget(t);
     this.targets.clear();
-    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.transit, this.walkers, this.air, this.boat]) this.freeBatch(b);
+    for (const b of [this.buildings, this.windows, this.far, this.lights, this.fx, this.farParticles, this.nearParticles, this.fog, this.fgBatch, this.fgLights, this.transit, this.shoreTraffic, this.air, this.boat]) this.freeBatch(b);
     if (this.lampRow) gl.deleteTexture(this.lampRow);
     if (this.fgTex) gl.deleteTexture(this.fgTex);
     if (this.fence) gl.deleteSync(this.fence);

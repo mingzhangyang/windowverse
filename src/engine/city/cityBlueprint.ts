@@ -19,6 +19,7 @@ export interface CityPlot {
   readonly type: BuildingType;
   readonly material: Material;
   readonly facade: FacadeType;
+  readonly winterRoof?: Readonly<import("./winterArchitecture").WinterRoof>;
   readonly decoRoof?: Readonly<import("./decoArchitecture").DecoRoof>;
   readonly roof: "flat" | "stepped" | "crown";
 }

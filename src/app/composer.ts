@@ -1,5 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
-import { GOLD_LAYOUT } from "../engine/city/city";
+import { isBlueprintLayout, isCityLayout } from "../engine/city/city";
 import { THEMES } from "../engine/themes/themes";
 import type { ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
@@ -145,9 +145,10 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
 
   function updateTools() {
     const letter = draft.letter;
-    const option = select("layoutChoice").querySelector<HTMLOptionElement>(`[value="${GOLD_LAYOUT}"]`)!;
-    option.hidden = option.disabled = letter.theme !== "midnight-gold";
-    const fixed = letter.cityId === GOLD_LAYOUT;
+    for (const option of Array.from(select("layoutChoice").options)) {
+      if (isBlueprintLayout(option.value)) option.hidden = option.disabled = !isCityLayout(option.value, letter.theme);
+    }
+    const fixed = isBlueprintLayout(letter.cityId);
     input("buildings").disabled = fixed;
     if (fixed) {
       input("buildings").value = "";
@@ -293,7 +294,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     button.append(img, localName(theme));
     button.onclick = () => change(l => {
       l.theme = theme.id;
-      if (l.cityId === GOLD_LAYOUT && l.theme !== "midnight-gold") l.cityId = "skyline";
+      if (isBlueprintLayout(l.cityId) && !isCityLayout(l.cityId, l.theme)) l.cityId = "skyline";
     });
     el("cityChoices").append(button);
   }
