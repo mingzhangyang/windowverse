@@ -25,6 +25,23 @@
 
 从左至右为 16:9、1:1、9:16、4:5。横屏四栋住宅由西向东升高再回落，方形保留中央三栋。竖屏两栋住宅从左往右读，海报加宽两岸并降低主楼。评审时关闭天气、隐藏文字并去色，检查能否凭雪顶轮廓和列车认出这座城市。独立美术评审与真机性能仍待记录。
 
+## 月下之城 · 月落长阶
+
+写信页选择「城市 → 月下之城 → 城市、灯光与文字 → 布局 → 月落长阶」。经典编辑器在「场景 → 更多设置 → 城市布局」选择同名布局。分享、草稿和回信保存 `moonlit-city-v1`。原有天际线仍是默认布局。
+
+[月落长阶蓝图](../src/engine/city/moonlitCityBlueprint.ts)以西侧尖塔为最高点，向东逐级降低屋顶，用楼群轮廓表现坡势。沿岸基线保持水平。文字楼之间的高度差是 28 个世界单位的整数倍，窗灯能跨楼对齐。右侧留出月盘和光晕的空间。月盘位置和半径按画幅单独设定，烟花避让沿用同一组参数。水面银光在两种渲染器中保持在月亮下方，Canvas 2D 用短光带表现波峰，WebGL2 复用水面着色器的波纹。
+
+![月落长阶四画幅的汉字窗灯、月亮和水面反光](assets/u27c-moon.jpg)
+
+| 画幅 | 地平线距顶 | 文字楼数 | 预览文字 | 月心位置（距左、距顶） |
+| --- | ---: | ---: | --- | --- |
+| 16:9 | 76% | 4 | 我想你了 | 74.2%、25.5% |
+| 1:1 | 77% | 3 | 我想你 | 76.8%、22.5% |
+| 9:16 | 79.5% | 2 | 想你 | 71.7%、23.2% |
+| 4:5 | 78% | 2 | 想你 | 72.6%、23.4% |
+
+预览按各画幅分别选取样本。实际播放保留原文，整句放不下时沿用已有的分段逻辑。独立美术评审和真机性能仍待记录。
+
 ## 从蓝图生成城市
 
 ```ts
@@ -54,7 +71,11 @@ node test-results/u27a.mjs --winter
 node test-results/u27a.mjs --winter --silhouette
 node test-results/u27a.mjs --silhouette
 npx vitest run tests/unit/u27c-winter-letter.test.ts
-npx playwright test tests/e2e/u27c-winter-letter.spec.ts
+# 月落长阶，24 点阵使用本机字体，去色图关闭天气与文字
+node test-results/u27a.mjs --moon --words
+node test-results/u27a.mjs --moon --silhouette
+npx vitest run tests/unit/u27c-moonlit-city.test.ts
+npx playwright test tests/e2e/u27c-city-family.spec.ts
 ```
 
 ## 播放与导出

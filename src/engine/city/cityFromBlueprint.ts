@@ -52,6 +52,10 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
+    if (plot.moonlitRoof) {
+      fixed.moonlitRoof = { ...plot.moonlitRoof };
+      fixed.fireworkRoofEnvelope = height + plot.moonlitRoof.rise;
+    }
     if (plot.winterRoof) {
       fixed.winterRoof = { ...plot.winterRoof };
       fixed.fireworkRoofEnvelope = height + plot.winterRoof.rise;
@@ -74,6 +78,7 @@ export function cityFromBlueprint(
   const base = getTheme(blueprint.theme);
   const theme = {
     ...base,
+    moon: composition.moon ? { ...base.moon, ...composition.moon } : base.moon,
     water: { ...base.water, band: 1 - horizon },
     haze: { rgb: atmosphere.hazeRgb, alpha: atmosphere.hazeAlpha },
     ambientScale: atmosphere.ambientScale,

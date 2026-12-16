@@ -19,6 +19,7 @@ export interface CityPlot {
   readonly type: BuildingType;
   readonly material: Material;
   readonly facade: FacadeType;
+  readonly moonlitRoof?: Readonly<import("./moonlitArchitecture").MoonlitRoof>;
   readonly winterRoof?: Readonly<import("./winterArchitecture").WinterRoof>;
   readonly decoRoof?: Readonly<import("./decoArchitecture").DecoRoof>;
   readonly roof: "flat" | "stepped" | "crown";
@@ -28,6 +29,8 @@ export interface CityComposition {
   readonly worldWidth: number;
   /** Ground line measured from the top, in fractions of viewport height. */
   readonly horizon: number;
+  /** Normalized centre and radius in units of 3% of the frame height. */
+  readonly moon?: Readonly<{ x: number; y: number; radius: number }>;
   /** Pan limits are absolute fractions of viewport width and height. */
   readonly camera: Readonly<{ maxZoom: number; maxPanX: number; maxPanY: number }>;
   /** Left to right. Display plots dedicate their entire front grid to text. */

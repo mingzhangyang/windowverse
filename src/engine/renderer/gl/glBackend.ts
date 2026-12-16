@@ -1234,6 +1234,7 @@ export class GlScene {
     this.bind(C);
     this.tex(0, S);
     set = this.use("water"); this.common(set, W, H, timeMs, horizonScr, hazeK); this.int("water", "uScene", 0);
+    set("uMoonPath", W * m.x, city.blueprint?.composition.moon ? mr : 0);
     set("uWaterTop", ...hexLinear(theme.water.top)); set("uWaterBottom", ...hexLinear(theme.water.bottom));
     // The water shader runs in screen pixels, the boat in the city layer.
     if (boat) {

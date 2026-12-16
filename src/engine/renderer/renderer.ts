@@ -8,7 +8,7 @@ import { paintCinematicDepth, paintDistantLights } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import { spillExposure } from "./lighting";
 import { localHaloCompression, localHaloLimits } from "./textOptics";
-import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintWaterSurface, type WaterMotion } from "./water";
+import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintMoonPath, paintWaterSurface, type WaterMotion } from "./water";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -990,6 +990,10 @@ export class CanvasRenderer {
       this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
       drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel));
       ctx.restore();
+    }
+    if (city.blueprint?.composition.moon) {
+      const motion = waterMotion(theme, (cityGeometrySeed(city) % 7) * 0.9, H, screenHorizon, timeMs, weatherWaveForce(this.weatherField));
+      paintMoonPath(ctx, motion, W * theme.moon.x, Math.max(2, H * 0.03) * theme.moon.radius, timeMs);
     }
     // Light pillars and sparkle ride over the reflection, but behind land.
     if (lightBloom) this.compositeLightBloom(ctx, lightBloom, "water", effective, horizon);

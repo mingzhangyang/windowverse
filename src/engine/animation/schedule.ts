@@ -5,8 +5,9 @@
 import { segmentGraphemes } from "../glyph/glyph";
 import { aspectRatioValue, type PlaybackMode, type Scene, type ShowConfig } from "../config/showConfig";
 import { getPreset } from "./presets";
-import { CityGenerator, GOLD_LAYOUT, WINTER_LAYOUT, resolveLayout } from "../city/city";
+import { CityGenerator, GOLD_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT, isBlueprintLayout, resolveLayout } from "../city/city";
 import { cityFromBlueprint } from "../city/cityFromBlueprint";
+import { MOONLIT_CITY_V1 } from "../city/moonlitCityBlueprint";
 import { WINTER_LETTER_V1 } from "../city/winterLetterBlueprint";
 import { MIDNIGHT_GOLD_V1 } from "../city/midnightGoldBlueprint";
 import { windowScale } from "../city/windowGrid";
@@ -295,15 +296,19 @@ export function displayDemand(cfg: ShowConfig): number[] | undefined {
   return counts.length ? counts : undefined;
 }
 
+const blueprints = {
+  [GOLD_LAYOUT]: MIDNIGHT_GOLD_V1,
+  [WINTER_LAYOUT]: WINTER_LETTER_V1,
+  [MOON_LAYOUT]: MOONLIT_CITY_V1,
+};
+
 /** Preview, export, director and validation must agree on the available panes. */
 export function cityForShow(cfg: ShowConfig) {
   const aspect = aspectRatioValue(cfg.aspectRatio);
   const { matrixSize, letterSpacing } = cfg.typography;
-  if (cfg.city.layout === WINTER_LAYOUT && cfg.theme === WINTER_LETTER_V1.theme) {
-    return cityFromBlueprint(WINTER_LETTER_V1, { seed: cfg.seed, aspect, matrixSize }).city;
-  }
-  if (cfg.city.layout === GOLD_LAYOUT && cfg.theme === MIDNIGHT_GOLD_V1.theme) {
-    return cityFromBlueprint(MIDNIGHT_GOLD_V1, { seed: cfg.seed, aspect, matrixSize }).city;
+  const blueprint = isBlueprintLayout(cfg.city.layout) ? blueprints[cfg.city.layout] : undefined;
+  if (blueprint && cfg.theme === blueprint.theme) {
+    return cityFromBlueprint(blueprint, { seed: cfg.seed, aspect, matrixSize }).city;
   }
   const ctx = layoutContext(cfg);
   return new CityGenerator().generate(

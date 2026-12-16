@@ -944,6 +944,7 @@ in vec2 vUv;
 out vec4 oColor;
 uniform sampler2D uScene;
 uniform vec3 uWaterTop, uWaterBottom;
+uniform vec2 uMoonPath; // screen x and disc radius, zero radius disables the path
 uniform float uSquash, uReflect, uRough;
 uniform vec4 uBoat; // screen x, waterline y, signed scale, crossing fade
 uniform int uTaps;    // facet samples per pixel (quality)
@@ -1051,6 +1052,11 @@ void main(){
   float dash = mix(1.0, smoothstep(0.1, 0.7, facet), smoothstep(0.0, uRes.y * 0.008, d));
   float fall = exp(-d / (uRes.y * 0.05 * uRough));
   col += row * dash * fall * 0.3 * uReflect;
+  if (uMoonPath.y > 0.0) {
+    float dx = (gx - uMoonPath.x) / (uMoonPath.y * (0.22 + 0.55 * z));
+    float path = exp(-2.5 * dx * dx) * (4.0 * z * (1.0 - z));
+    col += vec3(0.09, 0.14, 0.21) * path * dash * dash;
+  }
   col += foam * (vec3(0.085, 0.13, 0.17) + min(refl, vec3(0.4)) * 0.58);
   col = mix(col, vec3(0.001, 0.003, 0.008), hull);
   oColor = vec4(col, 1.0);
