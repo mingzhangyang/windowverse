@@ -871,36 +871,43 @@ export class CanvasRenderer {
     ctx.translate(-W / 2, -horizon);
   }
 
-  cropOpening(key: string | undefined, zoom: number): void {
-    const r = key && this.geom?.winGeom.get(key);
-    if (!r || zoom <= 1) return;
+  cropOpening(key: string, zoom: number): void {
+    const r = this.geom?.winGeom.get(key);
+    if (!r || !this.geom || !this.lastCameraClamp || zoom <= 1) return;
     const { width: W, height: H } = this.canvas;
     const w = W / zoom, h = H / zoom;
     // Interpolate the viewport edges towards the pane, never sampling outside.
-    const x = (r.x + r.w / 2) * (1 - 1 / zoom);
-    const y = (r.y + r.h / 2) * (1 - 1 / zoom);
+    const t = layerTransform(this.lastCameraClamp.effective, PARALLAX.display, W, H);
+    const pane = transformBounds({ minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h },
+      t, W / 2, this.geom.horizon);
+    const cx = (pane.minX + pane.maxX) / 2, cy = (pane.minY + pane.maxY) / 2;
+    if (cx < 0 || cx > W || cy < 0 || cy > H) return;
+    const x = cx * (1 - 1 / zoom);
+    const y = cy * (1 - 1 / zoom);
     const ctx = this.canvas.getContext("2d");
     ctx.drawImage(this.canvas, x, y, w, h, 0, 0, W, H);
     // At close range resolve the selected room's sash over the soft
     // magnified lights. Fade the detail away before the skyline is visible.
     if (zoom <= 4) return;
     ctx.save();
-    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    const pw = r.w * zoom, ph = r.h * zoom;
+    const pw = r.w * t.s * zoom, ph = r.h * t.s * zoom;
+    const theme = this.theme;
+    const gold = theme.id === "midnight-gold";
+    const tint = gold ? "6,10,24" : hexToRgb(theme.sky.top).join(",");
     ctx.globalAlpha = Math.min(1, (zoom - 4) / 12);
     const shade = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * .48);
-    shade.addColorStop(0, "rgba(6,10,24,0)");
-    shade.addColorStop(.42, "rgba(6,10,24,.72)");
-    shade.addColorStop(1, "rgba(6,10,24,.92)");
+    shade.addColorStop(0, `rgba(${tint},0)`);
+    shade.addColorStop(.42, `rgba(${tint},.72)`);
+    shade.addColorStop(1, `rgba(${tint},.92)`);
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, W, H);
     ctx.translate(cx - pw / 2, cy - ph / 2);
     const glass = ctx.createLinearGradient(0, 0, 0, ph);
-    glass.addColorStop(0, "#ffedbc");
-    glass.addColorStop(1, "#d88b45");
+    glass.addColorStop(0, gold ? "#ffedbc" : theme.textColor);
+    glass.addColorStop(1, gold ? "#d88b45" : theme.glowColor);
     ctx.fillStyle = glass;
     ctx.fillRect(0, 0, pw, ph);
-    ctx.fillStyle = "#382d29";
+    ctx.fillStyle = gold ? "#382d29" : theme.foreground.shore;
     ctx.fillRect(.48 * pw, 0, .04 * pw, ph);
     ctx.fillRect(0, .23 * ph, pw, .025 * ph);
     ctx.restore();

@@ -37,21 +37,23 @@ A pixel test renders a lit frame and an empty frame through the same scene and a
 
 ### U28a · Camera for blueprint letters
 
-In presentation playback, a blueprint with `city.textFit === "1"` and an
-automatic lens keeps the director's existing opening and page timings.
+Selecting a blueprint in the editor writes `camera.track = "1"` alongside
+`city.textFit = "1"`. Existing links without the camera revision retain
+their original framing. In presentation playback, the new automatic lens keeps the director's existing opening and page timings.
 The opening chooses one lit pane from time zero in the authored projection.
 Both backends crop the composited image around that address and fade out
-the close-up sash as the skyline comes into view. The crop ends before
+the close-up sash as the skyline comes into view. The crop follows the effective display transform after safety fitting.
+The sash and shade use the city palette. The crop ends before
 the first text frame. Skipping to the body bypasses it.
 
 `letterCameraAt` samples the bounded presentation position across all
 pages. The pan, push and rise use the composition's travel limits. Minimal
-Noir keeps its fixed body framing. The camera holds over the final tenth
+Noir keeps its fixed framing throughout, including the opening. The camera holds over the final tenth
 of a single pass and the return. Loops settle back to the entry pose
 before wrapping. Reduced motion skips the crop and travel and retains
 the presentation's gradual lighting changes.
 
-Each frame combines the projected whole-letter envelope (including every
+Each directed frame combines the projected whole-letter envelope (including every
 scroll cell) with live text bounds. The fit reserves two pixels and the
 near shore's highest silhouette at neutral and requested transforms.
 The same city and display grid serve every shot.

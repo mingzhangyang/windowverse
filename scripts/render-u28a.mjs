@@ -15,6 +15,7 @@ try {
         const letter = createLetter([example === "en" ? "Through the lights, I miss you." : "萬家燈火想念你"], 20261129);
         letter.cityId = "midnight-gold-v1";
         letter.textFit = "1";
+        letter.camera.track = "1";
         letter.aspectRatio = portrait ? "9:16" : "16:9";
         letter.lowMotion = example === "reduced";
         const canvas = document.createElement("canvas");

@@ -258,10 +258,11 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   private get directedCamera(): boolean {
     return this.presentation && this.config?.city.textFit === "1" &&
-      this.config.camera.mode === "auto" && !!this.city?.blueprint && !this.reducedMotion;
+      this.config.camera.track === "1" && this.config.camera.mode === "auto" &&
+      (this.city?.blueprint?.composition.camera.maxZoom ?? 1) > 1 && !this.reducedMotion;
   }
 
-  private openingPane?: string;
+  private openingPane?: string | null; // null caches a search with no lit pane
 
   /** Score in the authored lens, before pixel snapping or export scaling. */
   private focusPane(): string | undefined {
@@ -695,7 +696,7 @@ export class CityLightEngineImpl implements CityLightEngine {
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
         cameraEnvelope: this.cameraEnvelope,
-        guardShore: this.presentation && this.config.city.textFit === "1" && !!this.city.blueprint,
+        guardShore: this.directedCamera,
         clearTopRows: this.clearTopRows,
         reducedMotion: this.reducedMotion,
         theme: theme.id,
@@ -704,8 +705,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       });
       if (this.directedCamera && timeMs < OPENING_MS && !frame.textCount) {
         // Resolve a stable address even when the first render is a seek.
-        this.openingPane ??= this.focusPane();
-        this.renderer.cropOpening(this.openingPane, openingZoom(timeMs / OPENING_MS));
+        if (this.openingPane === undefined) this.openingPane = this.focusPane() ?? null;
+        if (this.openingPane) this.renderer.cropOpening(this.openingPane, openingZoom(timeMs / OPENING_MS));
       }
     }
     this.afterRender?.();
