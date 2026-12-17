@@ -13,7 +13,10 @@ export function replyBase(source: ShowConfig): ShowConfig {
   // valid input supplies both scenes and title through configFromState.
   return {
     ...base, title: "", scenes: [], seed, theme,
-    city: { layout: isCityLayout(city.layout, theme) ? city.layout : "auto", buildingCount: city.buildingCount },
+    city: {
+      layout: isCityLayout(city.layout, theme) ? city.layout : "auto",
+      buildingCount: city.buildingCount, ...(city.textFit ? { textFit: city.textFit } : {}),
+    },
     lighting: { brightness: lighting.brightness, glow: lighting.glow, ambient: lighting.ambient },
     weather: { kind: weather.kind, intensity: weather.intensity },
     aspectRatio: isAspectId(aspectRatio) ? aspectRatio : base.aspectRatio,

@@ -3,23 +3,32 @@ import { buildBuilding } from "./building";
 import { mulberry32, roofEnvelope, type Building, type City } from "./city";
 import { framingForAspect, type CityBlueprint } from "./cityBlueprint";
 import { fitDisplayBounds, windowMetrics, windowScale } from "./windowGrid";
+import { fitTextComposition, type TextRun } from "./textComposition";
+import type { ScrollDirection } from "../mapping/scroll";
 
 /** Opt-in adapter. Keep the legacy generator and its random stream untouched.
  * Each plot owns its pane stream, so editing a neighbour cannot relight it. */
 export function cityFromBlueprint(
   blueprint: CityBlueprint,
-  { seed, aspect, matrixSize }: { seed: number; aspect: number; matrixSize: number },
+  { seed, aspect, matrixSize, text }: {
+    seed: number; aspect: number; matrixSize: number;
+    text?: { runs: readonly TextRun[]; direction?: ScrollDirection; spacing: number; glow: number };
+  },
 ) {
   const framing = framingForAspect(aspect);
   const poster = framing === "portrait" && aspect >= 0.75 && blueprint.poster;
-  const composition = poster || blueprint.compositions[framing];
+  if (![8, 16, 24, 32, 48].includes(matrixSize)) throw new RangeError("Invalid glyph matrix");
+  const authored = poster || blueprint.compositions[framing];
+  const metrics = windowMetrics(windowScale(matrixSize));
+  const fitted = text && fitTextComposition(authored, {
+    ...text, metrics, aspect, worldHeight: blueprint.worldHeight, matrixSize,
+  });
+  const composition = fitted?.composition ?? authored;
   const { worldWidth, horizon, skyline } = composition;
   const { worldHeight, atmosphere, revision } = blueprint;
-  if (![8, 16, 24, 32, 48].includes(matrixSize)) throw new RangeError("Invalid glyph matrix");
   if (!(worldWidth > 0 && worldHeight > 0 && horizon > 0 && horizon < 1)) {
     throw new RangeError("Invalid blueprint stage");
   }
-  const metrics = windowMetrics(windowScale(matrixSize));
   const ids = new Set<string>();
   let right = 0;
   let firstDisplayHeight: number | undefined;
@@ -66,6 +75,22 @@ export function cityFromBlueprint(
       ...building, height, material, facade, roof, antennaHeight: 0,
       depth: display ? 0.62 : 0.25 + 0.3 / (1 + plot.setback / 64),
     };
+    // Trim each pane around its centre, leaving row pitch and capacity intact.
+    const fill = fitted?.fill ?? 1;
+    if (display && fill !== 1) {
+      const insetX = metrics.winW * (1 - fill) / 2;
+      const insetY = metrics.winH * (1 - fill) / 2;
+      fixed.windowWidth -= 2 * insetX;
+      fixed.windowHeight -= 2 * insetY;
+      fixed.windowGapX += 2 * insetX;
+      fixed.windowGapY += 2 * insetY;
+      for (const window of fixed.windows) {
+        window.x += insetX;
+        window.y += insetY;
+        window.width = fixed.windowWidth;
+        window.height = fixed.windowHeight;
+      }
+    }
     if (plot.neonRoof) fixed.neonRoof = { ...plot.neonRoof };
     if (plot.harborRoof) fixed.harborRoof = { ...plot.harborRoof };
     if (plot.moonlitRoof) fixed.moonlitRoof = { ...plot.moonlitRoof };

@@ -294,7 +294,10 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     button.append(img, localName(theme));
     button.onclick = () => change(l => {
       l.theme = theme.id;
-      if (isBlueprintLayout(l.cityId) && !isCityLayout(l.cityId, l.theme)) l.cityId = "skyline";
+      if (isBlueprintLayout(l.cityId) && !isCityLayout(l.cityId, l.theme)) {
+        l.cityId = "skyline";
+        delete l.textFit;
+      }
     });
     el("cityChoices").append(button);
   }
@@ -313,7 +316,11 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     frameChoice: l => { l.aspectRatio = select("frameChoice").value; },
     lens: l => { l.camera.mode = select("lens").value; },
     weatherChoice: l => { l.weather.kind = select("weatherChoice").value; },
-    layoutChoice: l => { l.cityId = select("layoutChoice").value; },
+    layoutChoice: l => {
+      l.cityId = select("layoutChoice").value;
+      if (isBlueprintLayout(l.cityId)) l.textFit = "1";
+      else delete l.textFit;
+    },
     intensity: l => { l.weather.intensity = input("intensity").valueAsNumber; },
     brightness: l => { l.lighting.brightness = input("brightness").valueAsNumber; },
     ambient: l => { l.lighting.ambient = input("ambient").valueAsNumber; },

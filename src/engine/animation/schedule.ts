@@ -14,12 +14,13 @@ import { MOONLIT_CITY_V1 } from "../city/moonlitCityBlueprint";
 import { WINTER_LETTER_V1 } from "../city/winterLetterBlueprint";
 import { MIDNIGHT_GOLD_V1 } from "../city/midnightGoldBlueprint";
 import { windowScale } from "../city/windowGrid";
-import { facadeColumns, widestDisplayBuilding } from "../mapping/scroll";
+import type { TextRun } from "../city/textComposition";
+import { facadeColumns, widestDisplayBuilding, type ScrollDirection } from "../mapping/scroll";
 import { staticGlyphsFit } from "../mapping/staticCapacity";
 import type { AnimationTriple } from "./effects";
 import { ENTER_IDS, EXIT_IDS, HOLD_IDS, MAX_PLAYBACK_SPEED } from "./effects";
 import { FIREWORK_PAGE_DWELL_MS, maxFireworkPages } from "../renderer/fireworks";
-import { MAX_FACADE_WORD_LETTERS, latinScrollPlan, longestFacadeWord, longestLatinWord, tokenizeLatin, type TextToken } from "../glyph/latinWords";
+import { MAX_FACADE_WORD_LETTERS, SCROLL_LATIN_NOMINAL, latinScrollPlan, longestFacadeWord, longestLatinWord, tokenizeLatin, type TextToken } from "../glyph/latinWords";
 
 /**
  * Split one scene's text into playback segments for a mode (§6):
@@ -319,13 +320,42 @@ const blueprints = {
   [MOON_LAYOUT]: MOONLIT_CITY_V1,
 };
 
+/** A font-independent envelope keeps the editor, director and recipient
+ * on the same composition. Use declared dimensions for rectangular masks and
+ * the scroll planner's nominal widths for proportional Latin. */
+function textRuns(cfg: ShowConfig, direction?: ScrollDirection): TextRun[] {
+  const { matrixSize: size, letterSpacing } = cfg.typography;
+  const { mode, latinUnits, segmentSeparator } = cfg.playback;
+  const snapshots = selectGlyphSnapshots(cfg);
+  const glyph = (g: string, proportional = false) => {
+    const snapshot = snapshots.get(g);
+    const width = snapshot?.width ?? size;
+    return { width: proportional ? Math.min(width, Math.round(size * SCROLL_LATIN_NOMINAL)) : width,
+      height: snapshot?.height ?? size, ink: !/^\s+$/u.test(g),
+      dense: /[\p{Script=Han}\p{Script=Hangul}\p{Extended_Pictographic}]/u.test(g) };
+  };
+  return cfg.scenes.flatMap(scene => {
+    if ((direction === "rtl" || direction === "ltr") && latinUnits === "word") {
+      return [{ kind: "glyph", glyphs: latinScrollPlan(scene.text, size, letterSpacing).glyphs.map(({ g, trim }) => glyph(g, trim)) } as const];
+    }
+    return segmentSceneUnits(scene.text, mode, segmentSeparator, latinUnits).map(unit => ({
+      kind: unit.kind,
+      glyphs: segmentGraphemes(unit.text).map(g => glyph(g, unit.kind === "word")),
+    }));
+  });
+}
+
 /** Preview, export, director and validation must agree on the available panes. */
 export function cityForShow(cfg: ShowConfig) {
   const aspect = aspectRatioValue(cfg.aspectRatio);
   const { matrixSize, letterSpacing } = cfg.typography;
   const blueprint = isBlueprintLayout(cfg.city.layout) ? blueprints[cfg.city.layout] : undefined;
   if (blueprint && cfg.theme === blueprint.theme) {
-    return cityFromBlueprint(blueprint, { seed: cfg.seed, aspect, matrixSize }).city;
+    const direction = cfg.playback.mode === "scroll" ? (cfg.playback.scrollDirection ?? "rtl") as ScrollDirection : undefined;
+    const text = cfg.city.textFit === "1" ? {
+      runs: textRuns(cfg, direction), direction, spacing: letterSpacing, glow: cfg.lighting.glow,
+    } : undefined;
+    return cityFromBlueprint(blueprint, { seed: cfg.seed, aspect, matrixSize, text }).city;
   }
   const ctx = layoutContext(cfg);
   return new CityGenerator().generate(
@@ -358,15 +388,16 @@ export function planSchedule(cfg: ShowConfig): Schedule {
     const add = (text: string, duration = timing) => items.push({ sceneIndex, text, kind: "unit", ...duration });
     if (mode === "scroll") {
       const horizontal = !["btt", "ttb"].includes(cfg.playback.scrollDirection ?? "rtl");
-      const count = segmentGraphemes(scene.text).length;
-      // Same strip length the engine uses for the duration (U7 word units in
-      // a horizontal scroll use a raster-independent nominal width).
-      const stripLen = horizontal && cfg.playback.latinUnits === "word"
-        ? latinScrollPlan(scene.text, size, spacing).nominalCols
-        : count * size + Math.max(0, count - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
+      const graphemes = segmentGraphemes(scene.text);
+      const latin = horizontal && cfg.playback.latinUnits === "word" ? latinScrollPlan(scene.text, size, spacing) : null;
+      const across = (g: string) => (horizontal ? snapshots.get(g)?.width : snapshots.get(g)?.height) ?? size;
+      const cross = (g: string) => (horizontal ? snapshots.get(g)?.height : snapshots.get(g)?.width) ?? size;
+      const stripLen = latin?.nominalCols ?? graphemes.reduce((sum, g) => sum + across(g), 0) +
+        Math.max(0, graphemes.length - 1) * (horizontal ? spacing : cfg.typography.lineSpacing);
+      const glyphExtent = Math.max(0, ...(latin ? latin.glyphs.map(p => p.g) : graphemes).map(cross));
       const extent = horizontal ? facade!.minRows : (wide?.windowCols ?? 0);
       const length = horizontal ? facade!.totalCols : (wide?.windowRows ?? 0);
-      if (size > extent) {
+      if (glyphExtent > extent) {
         for (const g of segmentGraphemes(scene.text)) add(g);
       } else {
         items.push({ sceneIndex, text: scene.text, kind: "scroll", enterMs: 0,
