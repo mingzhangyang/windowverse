@@ -57,9 +57,11 @@ it("strikes one note per line under low motion, when the glyphs light together",
 it("indexes each letter of a facade word, so track 2 writes it letter by letter", () => {
   const city = { buildings: [{ id: "b", isDisplay: true, windowCols: 40, windowRows: 8, windows: [] }] };
   const letter = [[1, 1], [1, 1]];
-  const map = mapWord(city as never, [letter, letter, letter]);
+  const map = mapWord(city as never, [letter, letter, letter], undefined, true);
   expect(map.fallback).toBe("none");
   expect([...new Set(map.placements.map(p => p.glyph))]).toEqual([0, 1, 2]);
+  // Older tracks keep the exact mapping they had (U13a mapping hashes).
+  expect(mapWord(city as never, [letter, letter, letter]).placements.every(p => !("glyph" in p))).toBe(true);
 });
 
 it("brings the opening pane back for the coda even if the ambient cycle switched it off", async () => {
@@ -75,4 +77,23 @@ it("brings the opening pane back for the coda even if the ambient cycle switched
   for (const t of [engine.durationMs - 2000, engine.durationMs - 800])
     expect(engine.frameAt(t).frame.lit.get(pane)?.brightness).toBeGreaterThan(0.2);
   engine.destroy();
+});
+
+it("indexes facade words only on camera track 2", async () => {
+  const glyphs = async (track: "1" | "2") => {
+    const letter = createLetter(["miss you"], 20261129);
+    letter.cityId = GOLD_LAYOUT;
+    letter.textFit = "1";
+    letter.camera.track = track;
+    const config = directLetter(letter).config;
+    config.playback = { ...config.playback, mode: "per-word", latinUnits: "word" };
+    const engine = new CityLightEngineImpl(undefined, true);
+    await engine.load(config);
+    const words = engine.units.filter(u => u.kind === "unit" && /^[a-z]+$/.test(u.text));
+    engine.destroy();
+    expect(words.length).toBeGreaterThan(0);
+    return words.flatMap(u => u.map.placements.map(p => p.glyph));
+  };
+  expect(new Set(await glyphs("2")).size).toBeGreaterThan(1);
+  expect((await glyphs("1")).every(g => g === undefined)).toBe(true);
 });

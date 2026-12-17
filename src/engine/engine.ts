@@ -400,7 +400,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       let map: MapResult | undefined;
       for (const candidate of facadeWordCandidates(text)) {
         this.stats.mappings++;
-        map = mapWord(this.city!, matricesFor(segmentGraphemes(candidate)).map((m) => trimGlyphColumns(m)));
+        map = mapWord(this.city!, matricesFor(segmentGraphemes(candidate)).map((m) => trimGlyphColumns(m)),
+          undefined, this.clockMode === "2");
         if (map.fallback === "none") break;
       }
       if (!map || map.fallback !== "none") {
