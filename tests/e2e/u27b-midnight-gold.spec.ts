@@ -20,8 +20,8 @@ test("Golden Quay survives a shared letter and releases building count on theme 
   await expect(page.locator("#shareCopy")).toBeEnabled();
   const url = await page.locator("#shareLinkText").inputValue();
   const show = await decodeSharedShow(parseShareRoute(new URL(url).hash).encoded!);
-  expect(show.letter).toMatchObject({ cityId: GOLD_LAYOUT, aspectRatio: "4:5" });
-  expect(show.config.city.layout).toBe(GOLD_LAYOUT);
+  expect(show.letter).toMatchObject({ cityId: GOLD_LAYOUT, aspectRatio: "4:5", textFit: "1" });
+  expect(show.config.city).toMatchObject({ layout: GOLD_LAYOUT, textFit: "1" });
   await page.reload();
   await page.locator("#cityTab").click();
   await expect(layout).toHaveValue(GOLD_LAYOUT);

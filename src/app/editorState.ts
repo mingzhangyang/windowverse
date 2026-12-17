@@ -10,6 +10,7 @@
 // validated with user-facing Chinese messages before anything reaches the
 // engine (the running show is never torn down by a bad edit).
 
+import { isBlueprintLayout } from "../engine/city/city";
 import { t, getLang, type Lang } from "./i18n";
 import {
   createDefaultShowConfig,
@@ -127,13 +128,18 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
       ? base.scenes.map(({ durationMs: _durationMs, ...scene }) => scene)
       : base.scenes;
 
+  const layout = state.layout || base.city.layout;
+  const textFit = layout === base.city.layout ? base.city.textFit : isBlueprintLayout(layout) ? "1" : undefined;
   const candidate: ShowConfig = {
     ...base,
     title: sameText ? base.title : text.slice(0, LIMITS.titleLength),
     scenes,
     seed: Number.isFinite(state.seed) ? Math.trunc(state.seed) : base.seed,
     theme: state.theme,
-    city: { layout: state.layout || base.city.layout, buildingCount: clampInt(state.buildingCount, 1, LIMITS.buildingCount, base.city.buildingCount) },
+    city: {
+      layout, buildingCount: clampInt(state.buildingCount, 1, LIMITS.buildingCount, base.city.buildingCount),
+      ...(textFit ? { textFit } : {}),
+    },
     weather: { kind: state.weatherKind, intensity: clampNum(state.weatherIntensity, 0, 1, 0) },
     camera: { mode: state.cameraMode },
     typography: typographyFor(state.matrixSize, base),

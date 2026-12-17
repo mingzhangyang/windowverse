@@ -269,6 +269,7 @@ const FIELDS: Field[] = [
   path("replyWindow", undefined, ...en(["east"])),
   path("finale", undefined, ...en(["city"])),
   skyField,
+  path("city", "textFit", ...en(["1"])),
 ];
 // Fields are decoded in profile order. Title and snapshot chars need the
 // scene text, and the letter's recipient the title: every order reads

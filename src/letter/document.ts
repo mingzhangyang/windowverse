@@ -24,6 +24,7 @@ export interface Letter extends Direction, Pick<ShowConfig,
   "sender" | "seed" | "theme" | "aspectRatio" | "lighting" | "typography" | "camera" |
   "weather" | "textColor" | "replyWindow" | "glyphSnapshots"> {
   cityId: string;
+  textFit?: ShowConfig["city"]["textFit"];
   buildingCount: number;
   paragraphs: Paragraph[];
   loop: boolean;
@@ -91,7 +92,7 @@ function projectLetter(letter: Letter, validate: typeof validateShowConfig): Sho
   }
   const config = {
     ...base, skyLetter, scenes, title, seed: letter.seed, sender: letter.sender, theme: letter.theme,
-    city: { layout: letter.cityId, buildingCount: letter.buildingCount },
+    city: { layout: letter.cityId, buildingCount: letter.buildingCount, ...(letter.textFit !== undefined ? { textFit: letter.textFit } : {}) },
     aspectRatio: letter.aspectRatio, lighting: letter.lighting, typography: letter.typography,
     weather: letter.weather, camera: letter.camera, textColor: letter.textColor,
     glyphSnapshots: letter.glyphSnapshots, replyWindow: letter.replyWindow,
@@ -123,7 +124,7 @@ export function readLetter(config: ShowConfig): Letter | null {
   const letter: Letter = {
     version, directorVersion, cityVersion, mood, recipient, overrides,
     sender, seed, theme, aspectRatio, lighting, typography, camera, weather, textColor, glyphSnapshots, replyWindow,
-    cityId: city.layout, buildingCount: city.buildingCount, paragraphs: config.scenes as Paragraph[],
+    cityId: city.layout, buildingCount: city.buildingCount, ...(city.textFit ? { textFit: city.textFit } : {}), paragraphs: config.scenes as Paragraph[],
     loop: playback.loop, lowMotion: playback.lowMotion ?? false,
   };
   letterConfig(letter);

@@ -49,7 +49,8 @@ describe("share-link v4", () => {
     expect(packBinary(def, V4)).toEqual(new Uint8Array([0, 0]));
     expect(await decodeShowConfig("n.AAA")).toEqual(wire(def));
     // A permutation of every field; scenes, then title, before the direction.
-    expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(38).keys()]);
+    expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(39).keys()]);
+    expect(V4.order.at(-1)).toBe(38); // U27d is appended; the existing bits keep their positions.
     expect(V4.order.slice(0, 3)).toEqual([0, 1, 37]);
     // Golden links: changing the base, the order or a field writer fails here.
     for (const [letter, link] of golden()) {
