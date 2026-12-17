@@ -102,6 +102,17 @@ export function directLetter(letter: Letter): ShowPerformance {
     else if (pages.length === 2)
       Object.assign(style, { enterMs: 2500, holdMs: 2600, exitMs: 1400 });
   }
+  if (mode === "2" && !latin && pages.length <= 2) {
+    // Give short messages room for the mood's gesture, without multiplying
+    // the slower timings across a long letter.
+    switch (letter.mood) {
+      case "love": Object.assign(style, { enterMs: 1800, holdMs: 3200, exitMs: 2400 }); break;
+      case "birthday": Object.assign(style, { enterMs: 720, holdMs: 1800, exitMs: 720 }); break;
+      case "goodnight": Object.assign(style, { enterMs: 2500, holdMs: 3200, exitMs: 3750 }); break;
+      case "gratitude": Object.assign(style, { enterMs: 2560, holdMs: 2560, exitMs: 1280 }); break;
+      case "memorial": Object.assign(style, { enterMs: 3200, holdMs: 4800, exitMs: 3200 }); break;
+    }
+  }
   const scenes: Scene[] = pages.map(({ paragraph, text, length, last }) => {
     const pause = last && paragraph.emphasis ? 1200 : 0;
     const readable = Math.max(style.holdMs, 600 + 280 * length) + pause;
@@ -111,9 +122,11 @@ export function directLetter(letter: Letter): ShowPerformance {
     };
   });
   const { camera, ...timing } = style;
+  const lens = { ...letter.camera };
+  if (lens.mode === "auto" && (!(letter.textFit && lens.track) ||
+      (mode === "2" && letter.mood === "memorial"))) lens.mode = camera;
   const config: ShowConfig = {
-    ...base, scenes, camera: letter.camera.mode === "auto" && !(letter.textFit && letter.camera.track)
-      ? { mode: camera } : { ...letter.camera },
+    ...base, scenes, camera: lens,
     playback: latin
       ? { ...base.playback, mode: "scroll", scrollDirection: "rtl", latinUnits: "word", ...timing, ...letter.overrides }
       : { ...base.playback, mode: "whole", ...timing, ...letter.overrides },

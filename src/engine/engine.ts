@@ -570,23 +570,28 @@ export class CityLightEngineImpl implements CityLightEngine {
     const focus = this.city.buildings.find(b => pane?.startsWith(b.id + ":"));
     if (!focus || !pane) return result;
     const { lit } = result.frame;
+    result.frame.maxAmbientBrightness = 0;
     const t = closing ? this.durationMs - timeMs : timeMs;
     // Spread outwards from the selected apartment, then leave the original
     // ambient field intact before the first stroke. Reverse into the coda.
     const span = Math.max(1, ...this.city.buildings.map(b => Math.abs(b.x - focus.x)));
+    const weight = closing ? 1 - easeInOut(t / FULL.closing)
+      : easeInOut(t / 1800) * (1 - easeInOut((t - FULL.relay) / 3400));
     for (const b of this.city.buildings) {
       const delay = b === focus ? FULL.piano : FULL.relay - 800 + 2000 * Math.abs(b.x - focus.x) / span;
       const mix = closing ? easeInOut(t / FULL.closing)
         : easeInOut((t - (this.reducedMotion ? FULL.piano : delay)) / (this.reducedMotion ? 5200 : 1400));
       for (const w of b.windows) {
-        const light = lit.get(b.id + ":" + w.row + ":" + w.col);
-        if (light) light.brightness *= mix;
+        const key = b.id + ":" + w.row + ":" + w.col;
+        const light = lit.get(key);
+        if (!light) continue;
+        light.brightness *= mix;
+        if (key === pane) light.brightness += (1 - light.brightness) * weight;
+        if (!light.brightness) lit.delete(key);
+        result.frame.maxAmbientBrightness = Math.max(result.frame.maxAmbientBrightness, light.brightness);
       }
     }
-    const weight = closing ? 1 - easeInOut(t / FULL.closing)
-      : easeInOut(t / 1800) * (1 - easeInOut((t - FULL.relay) / 3400));
-    const light = lit.get(pane);
-    if (light) light.brightness += (1 - light.brightness) * weight;
+    result.frame.ambientCount = lit.size;
     return result;
   }
 
@@ -737,7 +742,7 @@ export class CityLightEngineImpl implements CityLightEngine {
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
         cameraEnvelope: this.cameraEnvelope,
-        guardShore: this.directedCamera,
+        guardShore: this.directedCamera || this.clockMode === "2",
         clearTopRows: this.clearTopRows,
         reducedMotion: this.reducedMotion,
         theme: theme.id,

@@ -1,5 +1,5 @@
 import { CITY_MS, FULL, openingFor, presentationFor } from "../engine/animation/presentation";
-import { hasCityResponse, type Schedule } from "../engine/animation/schedule";
+import { hasCityResponse, resolveTriple, type Schedule } from "../engine/animation/schedule";
 import type { ShowConfig, ThemeId } from "../engine/config/showConfig";
 import type { Mood } from "../letter/document";
 import type { ShowPerformance } from "../letter/director";
@@ -51,9 +51,17 @@ const styles: Record<Mood, { beat: number; wave: OscillatorType; step: number; s
   memorial:  { beat: 1600, wave: "sine",     step: -1, sustain: 1.5 },
 };
 
+// Indices into the theme contour. Leave air between the outer voices
+// for goodnight and memorial, and answer the birthday melody higher.
+const cadence: Record<Mood, number[]> = {
+  longing: [0, 1, 3, 4], love: [0, 2, 3, 4], birthday: [0, 3, 4, 7],
+  goodnight: [0, 3, 4], gratitude: [0, 1, 3], memorial: [0, 3, 4],
+};
+
 /** First-pass show milliseconds. Only [opening, bodyEnd) repeats. */
 export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boolean[], show?: ShowPerformance) {
-  const style = styles[show?.mood ?? "longing"];
+  const mood = show?.mood ?? "longing";
+  const style = styles[mood];
   const root = THEME_TONES[config.theme].root;
   const events: Voice[] = [];
   const mode = presentationFor(config);
@@ -88,16 +96,18 @@ export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boole
     events.push({ atMs: start, track: "lights", hz, wave: style.wave, level: accent ? 0.16 : 0.11, lengthMs });
     if (mode === "2" && seg.kind === "unit") {
       const count = segmentGraphemes(seg.text).length;
-      if (config.playback.enter === "sunrise" && seg.enterMs / count >= 180) {
+      if (resolveTriple(config, config.scenes[seg.sceneIndex]).enter === "sunrise" && seg.enterMs / count >= 180) {
         for (let n = 1; n < count; n++)
           events.push({ atMs: start + n * seg.enterMs / count, hz: pitch(index + n), level: .105,
             track: "lights", wave: style.wave, lengthMs });
       }
-      if (i === schedule.segments.length - 1) {
-        for (const degree of [0, 1, 3, 4])
-          events.push({ atMs: start + seg.enterMs, hz: pitch(degree) / (degree ? 2 : 4),
-            level: .088, track: "music", wave: style.wave, lengthMs: seg.holdMs + seg.exitMs });
-      }
+    }
+    if (mode === "2" && i === schedule.segments.length - 1 && !fireworks[i]) {
+      const peak = seg.kind === "scroll" ? seg.holdMs / 2 : seg.enterMs;
+      for (const degree of cadence[mood])
+        events.push({ atMs: start + peak, hz: pitch(degree) / (degree ? 2 : 4),
+          level: mood === "goodnight" || mood === "memorial" ? .05 : .088,
+          track: "music", wave: style.wave, lengthMs: Math.min(8000, duration - peak) });
     }
     if (fireworks[i] || cues.has(start) || (!show && schedule.segments[i - 1]?.sceneIndex !== seg.sceneIndex)) {
       city(start, Math.min(duration, 950), root / (accent ? 2 : 4));
