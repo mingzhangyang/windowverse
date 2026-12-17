@@ -103,7 +103,7 @@ export function directLetter(letter: Letter): ShowPerformance {
   });
   const { camera, ...timing } = style;
   const config: ShowConfig = {
-    ...base, scenes, camera: { mode: letter.camera.mode === "auto" ? camera : letter.camera.mode },
+    ...base, scenes, camera: { mode: letter.camera.mode === "auto" && !letter.textFit ? camera : letter.camera.mode },
     playback: latin
       ? { ...base.playback, mode: "scroll", scrollDirection: "rtl", latinUnits: "word", ...timing, ...letter.overrides }
       : { ...base.playback, mode: "whole", ...timing, ...letter.overrides },

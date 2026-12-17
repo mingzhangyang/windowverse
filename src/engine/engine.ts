@@ -66,7 +66,7 @@ import {
 } from "./renderer/renderer";
 import type { CanvasLike } from "./renderer/canvasFactory";
 import { getTheme, type Theme } from "./themes/themes";
-import { cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
+import { letterCameraAt, openingZoom, cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
@@ -256,6 +256,33 @@ export class CityLightEngineImpl implements CityLightEngine {
     }
     return this.theme.textColor;
   }
+  private get directedCamera(): boolean {
+    return this.presentation && this.config?.city.textFit === "1" &&
+      this.config.camera.mode === "auto" && !!this.city?.blueprint && !this.reducedMotion;
+  }
+
+  private openingPane?: string;
+
+  /** Score in the authored lens, before pixel snapping or export scaling. */
+  private focusPane(): string | undefined {
+    if (!this.city || !this.config) return;
+    const aspect = aspectRatioValue(this.config.aspectRatio);
+    const lens = sceneProjection(this.city, aspect, 1, this.theme.water.band);
+    const { lit } = this.frameAt(0).frame;
+    let best = -Infinity;
+    let pane: string | undefined;
+    for (const b of this.city.buildings) for (const w of b.windows) {
+      const key = `${b.id}:${w.row}:${w.col}`;
+      const light = lit.get(key);
+      if (!light) continue;
+      const x = (lens.offsetX + (b.x + w.x + w.width / 2) * lens.scaleX) / aspect;
+      const y = lens.horizon - (b.height - w.y - w.height / 2) * lens.scaleY;
+      const score = light.brightness - Math.hypot(x - .5, y - .5);
+      if (score > best) { best = score; pane = key; }
+    }
+    return pane;
+  }
+
   /** camera transform at a show time (§8.6): config mode wins; "auto" or
    *  an unknown value defers to the theme's camera default */
   cameraAtTime(timeMs: number): CameraTransform {
@@ -266,6 +293,10 @@ export class CityLightEngineImpl implements CityLightEngine {
       : theme.camera.mode;
     const total = this.schedule?.totalMs ?? 0;
     const progress = total > 0 ? Math.min(1, Math.max(0, this.momentAt(timeMs).contentMs / total)) : 0;
+    if (this.directedCamera && this.city?.blueprint && total > 0) {
+      const p = (this.momentAt(timeMs).positionMs - OPENING_MS) / total;
+      return letterCameraAt(p, this.city.blueprint.composition.camera, this.looping);
+    }
     const requested = cameraAt(mode, progress, theme.camera.amount);
     return this.city?.blueprint ? limitCityCamera(this.city.blueprint.composition, requested) : requested;
   }
@@ -292,6 +323,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;
+    this.openingPane = undefined;
     this.autoFallbackNote = "";
     this.glyphCache.clear();
     this.drawnGlyphs.clear();
@@ -663,12 +695,18 @@ export class CityLightEngineImpl implements CityLightEngine {
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
         cameraEnvelope: this.cameraEnvelope,
+        guardShore: this.presentation && this.config.city.textFit === "1" && !!this.city.blueprint,
         clearTopRows: this.clearTopRows,
         reducedMotion: this.reducedMotion,
         theme: theme.id,
         weather: this.effectiveWeather,
         bloom: theme.post.bloom * (0.35 + 0.65 * this.config.lighting.glow),
       });
+      if (this.directedCamera && timeMs < OPENING_MS && !frame.textCount) {
+        // Resolve a stable address even when the first render is a seek.
+        this.openingPane ??= this.focusPane();
+        this.renderer.cropOpening(this.openingPane, openingZoom(timeMs / OPENING_MS));
+      }
     }
     this.afterRender?.();
   }
