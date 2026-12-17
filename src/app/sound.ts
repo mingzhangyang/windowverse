@@ -34,7 +34,7 @@ export function cueFor(lastKey: string | null, key: string | null, playing: bool
 }
 
 export type Engine = Pick<CityLightEngineImpl, "config" | "schedule" | "units" | "momentAt" | "elapsedMs" |
-  "playbackSpeed" | "looping" | "isPlaying" | "transportAt">;
+  "playbackSpeed" | "looping" | "isPlaying" | "transportAt" | "reducedMotion">;
 
 export class Mix {
   captureLeadMs = 0;

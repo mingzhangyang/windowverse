@@ -59,7 +59,7 @@ const cadence: Record<Mood, number[]> = {
 };
 
 /** First-pass show milliseconds. Only [opening, bodyEnd) repeats. */
-export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boolean[], show?: ShowPerformance) {
+export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boolean[], show?: ShowPerformance, reducedMotion = false) {
   const mood = show?.mood ?? "longing";
   const style = styles[mood];
   const root = THEME_TONES[config.theme].root;
@@ -94,7 +94,8 @@ export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boole
     const hz = pitch(index) * (fireworks[i] ? 0.5 : 1);
     const lengthMs = Math.min(duration, style.beat * style.sustain);
     events.push({ atMs: start, track: "lights", hz, wave: style.wave, level: accent ? 0.16 : 0.11, lengthMs });
-    if (mode === "2" && seg.kind === "unit") {
+    // Low motion lights a line's glyphs together (no writingCount): one note.
+    if (mode === "2" && !reducedMotion && seg.kind === "unit") {
       const count = segmentGraphemes(seg.text).length;
       if (resolveTriple(config, config.scenes[seg.sceneIndex]).enter === "sunrise" && seg.enterMs / count >= 180) {
         for (let n = 1; n < count; n++)

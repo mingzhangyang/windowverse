@@ -4,6 +4,7 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { GOLD_LAYOUT } from "../../src/engine/city/city";
 import { createLetter, MOODS, type Mood } from "../../src/letter/document";
 import { directLetter, performanceAt } from "../../src/letter/director";
+import { mapWord } from "../../src/engine/mapping/mapper";
 
 function score(mood: Mood, aspectRatio = "16:9") {
   const letter = createLetter(["我想你了"], 20261129, mood);
@@ -42,4 +43,35 @@ it.each(MOODS)("places the %s cadence on the final hold and returns at the sched
   expect(voices.filter(v => v.atMs === peak && v.track === "music").length).toBeGreaterThanOrEqual(3);
   expect(voices.at(-1)?.atMs).toBe(show.body.endMs);
   expect(performanceAt(show, show.body.endMs).moment.phase).toBe("return");
+});
+
+it("strikes one note per line under low motion, when the glyphs light together", () => {
+  const show = score("longing");
+  const lights = (reduced: boolean) => arrange(show.config, show.schedule, [], show, reduced)
+    .filter(v => v.track === "lights").map(v => v.atMs);
+  expect(lights(false).length).toBeGreaterThan(show.schedule.segments.length);
+  expect(lights(true)).toEqual(show.schedule.segments.map(s => s.startMs + lights(false)[0]! - show.schedule.segments[0]!.startMs));
+});
+
+it("indexes each letter of a facade word, so track 2 writes it letter by letter", () => {
+  const city = { buildings: [{ id: "b", isDisplay: true, windowCols: 40, windowRows: 8, windows: [] }] };
+  const letter = [[1, 1], [1, 1]];
+  const map = mapWord(city as never, [letter, letter, letter]);
+  expect(map.fallback).toBe("none");
+  expect([...new Set(map.placements.map(p => p.glyph))]).toEqual([0, 1, 2]);
+});
+
+it("brings the opening pane back for the coda even if the ambient cycle switched it off", async () => {
+  const show = score("longing");
+  const engine = new CityLightEngineImpl(undefined, true);
+  await engine.load(show.config);
+  engine.frameAt(0);
+  const pane = (engine as unknown as { openingPane: string }).openingPane;
+  expect(pane).toBeTruthy();
+  const raw = (engine as unknown as { rawFrameAt: (t: number) => { frame: { lit: Map<string, unknown> } } });
+  const original = raw.rawFrameAt.bind(engine);
+  raw.rawFrameAt = t => { const r = original(t); r.frame.lit.delete(pane); return r; };
+  for (const t of [engine.durationMs - 2000, engine.durationMs - 800])
+    expect(engine.frameAt(t).frame.lit.get(pane)?.brightness).toBeGreaterThan(0.2);
+  engine.destroy();
 });

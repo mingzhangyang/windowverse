@@ -266,6 +266,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
 
   private openingPane?: string | null; // null caches a search with no lit pane
+  private openingColor = "";
 
   /** Score in the authored lens, before pixel snapping or export scaling. */
   private focusPane(): string | undefined {
@@ -282,7 +283,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       const x = (lens.offsetX + (b.x + w.x + w.width / 2) * lens.scaleX) / aspect;
       const y = lens.horizon - (b.height - w.y - w.height / 2) * lens.scaleY;
       const score = light.brightness - Math.hypot(x - .5, y - .5);
-      if (score > best) { best = score; pane = key; }
+      if (score > best) { best = score; pane = key; this.openingColor = light.color; }
     }
     return pane;
   }
@@ -583,8 +584,14 @@ export class CityLightEngineImpl implements CityLightEngine {
         : easeInOut((t - (this.reducedMotion ? FULL.piano : delay)) / (this.reducedMotion ? 5200 : 1400));
       for (const w of b.windows) {
         const key = b.id + ":" + w.row + ":" + w.col;
-        const light = lit.get(key);
-        if (!light) continue;
+        let light = lit.get(key);
+        if (!light) {
+          // The ambient cycle may have switched the apartment off by the
+          // coda (or any later pass): restore it in its opening colour.
+          if (key !== pane || !weight) continue;
+          light = { brightness: 0, color: this.openingColor, isText: false };
+          lit.set(key, light);
+        }
         light.brightness *= mix;
         if (key === pane) light.brightness += (1 - light.brightness) * weight;
         if (!light.brightness) lit.delete(key);

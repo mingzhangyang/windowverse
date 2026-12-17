@@ -130,7 +130,7 @@ export function mapWord(city:FacadeCity, letters:BrightnessMatrix[], spacing=WOR
   best.ends.forEach((end,n)=>{
     const b=run[n]!; const w=blockWidth(prev,end); let c0=Math.floor((b.windowCols-w)/2); const r0=rowStart.get(b.id)!;
     for(let q=prev;q<end;q++){ const m=letters[q]!;
-      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,brightness:v}); }
+      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,glyph:q,brightness:v}); }
       c0+=widths[q]!+spacing; }
     prev=end;
   });
