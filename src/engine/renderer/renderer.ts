@@ -492,6 +492,8 @@ export interface RenderFrameOpts {
   /** legacy single-axis zoom (M1 tests) — mapped to a camera transform */
   zoom?: number;
   camera?: CameraTransform;
+  /** Reserve the near shore below the projected text. */
+  guardShore?: boolean;
   /** Show-wide authored bounds in city coordinates (Y up). */
   cameraEnvelope?: Bounds | null;
   /** Rows above all static letters and scroll paths, fixed for this show. */
@@ -869,6 +871,48 @@ export class CanvasRenderer {
     ctx.translate(-W / 2, -horizon);
   }
 
+  cropOpening(key: string, zoom: number): void {
+    const r = this.geom?.winGeom.get(key);
+    if (!r || !this.geom || !this.lastCameraClamp || zoom <= 1) return;
+    const { width: W, height: H } = this.canvas;
+    const w = W / zoom, h = H / zoom;
+    // Interpolate the viewport edges towards the pane, never sampling outside.
+    const t = layerTransform(this.lastCameraClamp.effective, PARALLAX.display, W, H);
+    const pane = transformBounds({ minX: r.x, minY: r.y, maxX: r.x + r.w, maxY: r.y + r.h },
+      t, W / 2, this.geom.horizon);
+    const cx = (pane.minX + pane.maxX) / 2, cy = (pane.minY + pane.maxY) / 2;
+    if (cx < 0 || cx > W || cy < 0 || cy > H) return;
+    const x = cx * (1 - 1 / zoom);
+    const y = cy * (1 - 1 / zoom);
+    const ctx = this.canvas.getContext("2d");
+    ctx.drawImage(this.canvas, x, y, w, h, 0, 0, W, H);
+    // At close range resolve the selected room's sash over the soft
+    // magnified lights. Fade the detail away before the skyline is visible.
+    if (zoom <= 4) return;
+    ctx.save();
+    const pw = r.w * t.s * zoom, ph = r.h * t.s * zoom;
+    const theme = this.theme;
+    const gold = theme.id === "midnight-gold";
+    const tint = gold ? "6,10,24" : hexToRgb(theme.sky.top).join(",");
+    ctx.globalAlpha = Math.min(1, (zoom - 4) / 12);
+    const shade = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * .48);
+    shade.addColorStop(0, `rgba(${tint},0)`);
+    shade.addColorStop(.42, `rgba(${tint},.72)`);
+    shade.addColorStop(1, `rgba(${tint},.92)`);
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, W, H);
+    ctx.translate(cx - pw / 2, cy - ph / 2);
+    const glass = ctx.createLinearGradient(0, 0, 0, ph);
+    glass.addColorStop(0, gold ? "#ffedbc" : theme.textColor);
+    glass.addColorStop(1, gold ? "#d88b45" : theme.glowColor);
+    ctx.fillStyle = glass;
+    ctx.fillRect(0, 0, pw, ph);
+    ctx.fillStyle = gold ? "#382d29" : theme.foreground.shore;
+    ctx.fillRect(.48 * pw, 0, .04 * pw, ph);
+    ctx.fillRect(0, .23 * ph, pw, .025 * ph);
+    ctx.restore();
+  }
+
   renderFrame(city: City, frame: FrameResult, opts: RenderFrameOpts = {}): void {
     const timeMs = opts.reducedMotion ? 0 : (opts.timeMs ?? 0);
     const quality = opts.quality ?? 0;
@@ -886,6 +930,7 @@ export class CanvasRenderer {
     // --- camera (§8.6): request → clamp against the text bounds → use ---
     const requested: CameraTransform =
       opts.camera ?? (opts.zoom !== undefined ? { zoom: opts.zoom, panX: 0, panY: 0 } : { zoom: 1, panX: 0, panY: 0 });
+    const gpu = this.gpuScene(theme.id);
     let effective = requested;
     // Show-wide envelope avoids re-centering as letters enter and leave.
     // Live bounds remain a safety fallback for transient effects and pixel minima.
@@ -902,7 +947,18 @@ export class CanvasRenderer {
     this.lastCameraClamp = { clamped: false, requested, effective };
     if (bounds) {
       const dispT = layerTransform(requested, PARALLAX.display, W, H);
-      const fit = fitLayerTransformToBounds(bounds, dispT, W / 2, horizon, W, H, 0);
+      let bottom = H;
+      if (opts.guardShore) {
+        // The closest layer moves independently. Reserve its highest silhouette
+        // at both requested and neutral poses, including the winter train.
+        const plan = this.foregroundFor(city, geom, theme, gpu ? "webgl2" : "canvas2d").plan;
+        const top = Math.min(plan.top, plan.shoreTop - H * .06);
+        const shore = geom.compact ? compactShoreTransform(requested, W)
+          : layerTransform(requested, PARALLAX.foreground, W, H);
+        const anchor = geom.compact ? H : horizon;
+        bottom = Math.min(top, anchor + (top - anchor) * shore.s + shore.ty);
+      }
+      const fit = fitLayerTransformToBounds(bounds, dispT, W / 2, horizon, W, bottom, opts.guardShore ? 2 : 0);
       if (fit.clamped) {
         this.stats.cameraClamps++;
         effective = cameraFromLayerTransform(fit.transform, PARALLAX.display, W, H);
@@ -920,7 +976,6 @@ export class CanvasRenderer {
     const field = this.weatherField!;
 
     // U19c: the light-first GPU renderer draws the whole frame when it can.
-    const gpu = this.gpuScene(theme.id);
     if (gpu && this.drawWithGl(gpu, ctx, city, frame, geom, theme, quality, effective, field, bloom, timeMs, opts.clearTopRows)) {
       this.backend = "webgl2";
       this.stats.framesDrawn++;

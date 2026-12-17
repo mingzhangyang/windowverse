@@ -297,6 +297,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
       if (isBlueprintLayout(l.cityId) && !isCityLayout(l.cityId, l.theme)) {
         l.cityId = "skyline";
         delete l.textFit;
+        delete l.camera.track;
       }
     });
     el("cityChoices").append(button);
@@ -318,8 +319,13 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     weatherChoice: l => { l.weather.kind = select("weatherChoice").value; },
     layoutChoice: l => {
       l.cityId = select("layoutChoice").value;
-      if (isBlueprintLayout(l.cityId)) l.textFit = "1";
-      else delete l.textFit;
+      if (isBlueprintLayout(l.cityId)) {
+        l.textFit = "1";
+        l.camera.track = "1";
+      } else {
+        delete l.textFit;
+        delete l.camera.track;
+      }
     },
     intensity: l => { l.weather.intensity = input("intensity").valueAsNumber; },
     brightness: l => { l.lighting.brightness = input("brightness").valueAsNumber; },

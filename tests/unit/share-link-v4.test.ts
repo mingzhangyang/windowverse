@@ -49,8 +49,8 @@ describe("share-link v4", () => {
     expect(packBinary(def, V4)).toEqual(new Uint8Array([0, 0]));
     expect(await decodeShowConfig("n.AAA")).toEqual(wire(def));
     // A permutation of every field; scenes, then title, before the direction.
-    expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(39).keys()]);
-    expect(V4.order.at(-1)).toBe(38); // U27d is appended; the existing bits keep their positions.
+    expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(40).keys()]);
+    expect(V4.order.slice(-2)).toEqual([38, 39]); // U27d fit, then U28a track. Existing bits keep their positions.
     expect(V4.order.slice(0, 3)).toEqual([0, 1, 37]);
     // Golden links: changing the base, the order or a field writer fails here.
     for (const [letter, link] of golden()) {
@@ -140,7 +140,7 @@ describe("share-link v4", () => {
     // present bit 2 (direction): version 1, director "1", city "1", mood index 9
     await expect(decodeShowConfig(enc(new Uint8Array([4, 0, 1, 1, 1, 9, 0])))).rejects.toThrow();
     // a mask bit past the last field
-    await expect(decodeShowConfig(enc(new Uint8Array([128, 128, 128, 128, 128, 8, 0])))).rejects.toThrow();
+    await expect(decodeShowConfig(enc(new Uint8Array([128, 128, 128, 128, 128, 32, 0])))).rejects.toThrow();
     // a paragraph cut off after its UTF-16 text
     await expect(decodeShowConfig(enc(new Uint8Array([1, 0, 4, 1, 3, 0x4e, 0])))).rejects.toThrow();
   });

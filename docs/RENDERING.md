@@ -35,6 +35,42 @@ A pixel test renders a lit frame and an empty frame through the same scene and a
 ## Camera (§8.6)
 `cameraAt(mode, progress, amount)` is pure: fixed / push-in (→1.07) / pull-out & slow-zoom-out (1.06→1) / pan (±0.028 + 1.02 zoom) / rise. **Hard rule — the camera never crops the current text:** before drawing, the renderer computes the text bounds from the frame, fits the display-layer transform with `fitLayerTransformToBounds` (exact-fit scale reduction floored at 0.5×, then edge-by-edge translation correction), records the outcome in `renderer.lastCameraClamp` (counted in `stats.cameraClamps`), and derives the effective camera from the clamped transform so all layers stay consistent. A test sweeps all 6 themes × 5 modes × 3 progress points and asserts the transformed text bounds stay inside the frame. The default show's camera is `auto` (resolving to midnight-gold's `slow-zoom-out`), so the §19 demo ends on a slow pull-out.
 
+### U28a · Camera for blueprint letters
+
+Selecting a blueprint in the editor writes `camera.track = "1"` alongside
+`city.textFit = "1"`. Existing links without the camera revision retain
+their original framing. In presentation playback, the new automatic lens keeps the director's existing opening and page timings.
+The opening chooses one lit pane from time zero in the authored projection.
+Both backends crop the composited image around that address and fade out
+the close-up sash as the skyline comes into view. The crop follows the effective display transform after safety fitting.
+The sash and shade use the city palette. The crop ends before
+the first text frame. Skipping to the body bypasses it.
+
+`letterCameraAt` samples the bounded presentation position across all
+pages. The pan, push and rise use the composition's travel limits. Minimal
+Noir keeps its fixed framing throughout, including the opening. The camera holds over the final tenth
+of a single pass and the return. Loops settle back to the entry pose
+before wrapping. Reduced motion skips the crop and travel and retains
+the presentation's gradual lighting changes.
+
+Each directed frame combines the projected whole-letter envelope (including every
+scroll cell) with live text bounds. The fit reserves two pixels and the
+near shore's highest silhouette at neutral and requested transforms.
+The same city and display grid serve every shot.
+
+Run `npm run dev -- --host 127.0.0.1` and then
+`node scripts/render-u28a.mjs --verify --animate` with Playwright Chromium
+and FFmpeg. Set `CHROMIUM` for a system executable. The Canvas 2D check
+samples every 30 fps frame, including entry and exit, and compares the
+effective text bounds with the viewport and transformed shore.
+
+| Midnight Gold · seed 20261129 | 16∶9 | 9∶16 |
+| --- | --- | --- |
+| 萬家燈火想念你 | [Motion](assets/u28a/zh-wide.webp) · [Frames](assets/u28a/zh-wide.jpg) | [Motion](assets/u28a/zh-portrait.webp) · [Frames](assets/u28a/zh-portrait.jpg) |
+| Through the lights, I miss you. | [Scroll](assets/u28a/en-wide.jpg) | [Scroll](assets/u28a/en-portrait.jpg) |
+| 萬家燈火想念你 · reduced motion | [Frames](assets/u28a/reduced-wide.jpg) | [Frames](assets/u28a/reduced-portrait.jpg) |
+
+
 ## Caching (§14)
 - `CityLightEngineImpl.load()` generates the city, glyph snapshots and facade mappings **once per config**. `renderAt(t)` only evaluates the timeline + `computeFrame` and draws — proven by engine stats counters in tests (1 city generation / 5 rasterizations / 5 mappings across 100 frames).
 - Glyph snapshots: `GlyphSnapshotCache` keyed by `(char, size, fontId, glyphVersion)`; a snapshot is a serializable brightness matrix (`serializeSnapshot`/`parseSnapshot` roundtrip-tested).

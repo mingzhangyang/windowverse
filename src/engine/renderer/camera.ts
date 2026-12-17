@@ -181,3 +181,25 @@ export function cameraFromLayerTransform(
     panY: viewportH ? t.ty / (viewportH * factor) : 0,
   };
 }
+
+/** Opening crop of the fully composited stage. Log scale keeps the last
+ * part of the pull-back readable as the skyline comes into view. */
+export function openingZoom(progress: number): number {
+  return 18 ** (1 - easeInOut((progress - .12) / .78));
+}
+
+/** One camera track across all pages. A loop returns to its entry pose
+ * before the hold, so wrapping the content clock never cuts the camera. */
+export function letterCameraAt(
+  p: number, limits: { maxZoom: number; maxPanX: number; maxPanY: number }, loop: boolean,
+): CameraTransform {
+  const pan = easeInOut(p / .42);
+  const push = easeInOut((p - .36) / .32);
+  const rise = easeInOut((p - .62) / .28);
+  const weight = loop ? 1 - easeInOut((p - .72) / .23) : 1;
+  return {
+    zoom: 1 + (limits.maxZoom - 1) * (.4 * pan + .6 * push) * weight,
+    panX: limits.maxPanX * (pan - .65 * push) * weight,
+    panY: limits.maxPanY * rise * weight,
+  };
+}
