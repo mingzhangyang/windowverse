@@ -3,7 +3,7 @@ import {displayFacades, type FacadeCity, type DisplayFacade} from "../city/displ
 import {alignedRowStarts} from "./rows";
 import { wholeGlyphCapacity } from "./staticCapacity";
 export type Fallback="none"|"paginate"|"per-char"|"scroll"|"firework";
-export interface MapResult{placements:{buildingId:string;row:number;col:number;brightness:number}[];fallback:Fallback;reason:string;usedCols:number;usedRows:number}
+export interface MapResult{placements:{buildingId:string;row:number;col:number;glyph?:number;brightness:number}[];fallback:Fallback;reason:string;usedCols:number;usedRows:number}
 export class FacadeMapper{
  map(city:FacadeCity, glyphs:BrightnessMatrix[], opts={letterSpacing:2}):MapResult{
   const allDisplay=displayFacades(city); if(!allDisplay.length) return{placements:[],fallback:"per-char",reason:"no display buildings",usedCols:0,usedRows:0};
@@ -65,7 +65,7 @@ function packWhole(display:DisplayFacade[],glyphs:BrightnessMatrix[],gw:number,g
   best.counts.forEach((k,j)=>{ const b=display[best!.start+j]!; if(!k)return;
     const colOff=Math.floor((b.windowCols-(k*(gw+spacing)-spacing))/2); const r0=rowStart.get(b.id)!;
     for(let q=0;q<k;q++,gi++){ const m=glyphs[gi]!; const c0=colOff+q*(gw+spacing)+Math.floor((gw-(m[0]?.length??0))/2);
-      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,brightness:v}); } }
+      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,glyph:gi,brightness:v}); } }
   });
   return placements;
 }
@@ -83,8 +83,10 @@ export const WORD_LETTER_SPACING = 1;
  * nearest the facade centre wins; each building's letters are centred on
  * it and sit at the same world height on every building (rows.ts).
  * fallback "firework" when no run of buildings can hold the word.
+ * `indexLetters` tags each placement with its letter, for shows that write
+ * a word letter by letter (camera track 2); off, the mapping is unchanged.
  */
-export function mapWord(city:FacadeCity, letters:BrightnessMatrix[], spacing=WORD_LETTER_SPACING):MapResult{
+export function mapWord(city:FacadeCity, letters:BrightnessMatrix[], spacing=WORD_LETTER_SPACING, indexLetters=false):MapResult{
   const allDisplay=displayFacades(city);
   const gh=Math.max(0,...letters.map(m=>m.length));
   const display=allDisplay.filter(b=>b.windowRows>=gh);
@@ -130,7 +132,7 @@ export function mapWord(city:FacadeCity, letters:BrightnessMatrix[], spacing=WOR
   best.ends.forEach((end,n)=>{
     const b=run[n]!; const w=blockWidth(prev,end); let c0=Math.floor((b.windowCols-w)/2); const r0=rowStart.get(b.id)!;
     for(let q=prev;q<end;q++){ const m=letters[q]!;
-      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push({buildingId:b.id,row,col:c0+x,brightness:v}); }
+      for(let y=0;y<m.length;y++)for(let x=0;x<m[y]!.length;x++){ const v=m[y]![x]!; if(v<=0.05)continue; const row=r0+y; if(row<0||row>=b.windowRows)continue; placements.push(indexLetters?{buildingId:b.id,row,col:c0+x,glyph:q,brightness:v}:{buildingId:b.id,row,col:c0+x,brightness:v}); }
       c0+=widths[q]!+spacing; }
     prev=end;
   });

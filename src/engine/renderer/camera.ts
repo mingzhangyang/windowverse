@@ -40,7 +40,7 @@ export interface CameraTransform {
 export const IDENTITY_CAMERA: CameraTransform = { zoom: 1, panX: 0, panY: 0 };
 
 // Quintic easing has zero velocity AND acceleration at both endpoints.
-const easeInOut = (p: number): number => {
+export const easeInOut = (p: number): number => {
   const t = Math.min(1, Math.max(0, p));
   return t * t * t * (t * (6 * t - 15) + 10);
 };

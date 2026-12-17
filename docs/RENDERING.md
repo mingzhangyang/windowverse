@@ -37,7 +37,7 @@ A pixel test renders a lit frame and an empty frame through the same scene and a
 
 ### U28a · Camera for blueprint letters
 
-Selecting a blueprint in the editor writes `camera.track = "1"` alongside
+U28a wrote `camera.track = "1"` alongside
 `city.textFit = "1"`. Existing links without the camera revision retain
 their original framing. In presentation playback, the new automatic lens keeps the director's existing opening and page timings.
 The opening chooses one lit pane from time zero in the authored projection.

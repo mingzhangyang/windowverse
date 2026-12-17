@@ -802,6 +802,8 @@ async function openShareSheet(): Promise<void> {
   shareReturnFocus = document.activeElement instanceof HTMLElement && $("app").contains(document.activeElement)
     ? document.activeElement : $("btnShare");
   $("shareStatus").textContent = t("shareGenerating");
+  // Reset before exposing the control. Link generation must preserve the user’s choice.
+  input("recordAudio").checked = false;
   $("shareSheet").hidden = false;
   $("shareSheet").querySelector<HTMLElement>(".sheetCard")!.scrollTop = 0;
   $("app").inert = true;
@@ -843,7 +845,6 @@ async function openShareSheet(): Promise<void> {
   // MediaRecorder/captureStream (older Safari) — note instead of a
   // dead button; image/poster export remains available there.
   $("recordNote").hidden = recordSupported;
-  input("recordAudio").checked = false;
   // Both printed and on-screen QR codes always deliver a letter.
   const qrCanvas = $("shareQr") as unknown as HTMLCanvasElement;
   try {

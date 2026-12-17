@@ -1,5 +1,5 @@
 import type { AnimationTriple } from "../engine/animation/effects";
-import { OPENING_MS, presentationAt, presentationDuration } from "../engine/animation/presentation";
+import { presentationFor, openingFor, presentationAt, presentationDuration } from "../engine/animation/presentation";
 import { hasCityResponse, planSchedule, resolveTriple, scheduleAt, type Schedule, type SegmentTiming } from "../engine/animation/schedule";
 import { aspectRatioValue, LIMITS, validateShowConfig, type Scene, type ShowConfig } from "../engine/config/showConfig";
 import { segmentGraphemes } from "../engine/glyph/glyph";
@@ -76,7 +76,9 @@ export function isLatinLetter(letter: Letter): boolean {
 
 export function directLetter(letter: Letter): ShowPerformance {
   const { skyLetter, ...base } = letterConfig(letter);
-  const style = styles[skyLetter.mood];
+  const mode = presentationFor(base);
+  const opening = openingFor(mode);
+  const style = { ...styles[skyLetter.mood] };
   // An all-Latin letter rides in like a train: one continuous strip per
   // paragraph, letters packed by word, instead of short facade pages that
   // treat every letter as a Chinese character and split words apart.
@@ -93,6 +95,24 @@ export function directLetter(letter: Letter): ShowPerformance {
     pages = candidate;
     if (planSchedule(layout).segments.length === pages.length) break;
   }
+  if (mode === "2" && letter.mood === "longing" && !latin) {
+    // Keep the long breath for a single line. Split screens need a second reading pause.
+    if (pages.length === 1 && pages[0]!.length <= 5)
+      Object.assign(style, { enterMs: 5000, holdMs: 4000, exitMs: 4000 });
+    else if (pages.length === 2)
+      Object.assign(style, { enterMs: 2500, holdMs: 2600, exitMs: 1400 });
+  }
+  if (mode === "2" && !latin && pages.length <= 2) {
+    // Give short messages room for the mood's gesture, without multiplying
+    // the slower timings across a long letter.
+    switch (letter.mood) {
+      case "love": Object.assign(style, { enterMs: 1800, holdMs: 3200, exitMs: 2400 }); break;
+      case "birthday": Object.assign(style, { enterMs: 720, holdMs: 1800, exitMs: 720 }); break;
+      case "goodnight": Object.assign(style, { enterMs: 2500, holdMs: 3200, exitMs: 3750 }); break;
+      case "gratitude": Object.assign(style, { enterMs: 2560, holdMs: 2560, exitMs: 1280 }); break;
+      case "memorial": Object.assign(style, { enterMs: 3200, holdMs: 4800, exitMs: 3200 }); break;
+    }
+  }
   const scenes: Scene[] = pages.map(({ paragraph, text, length, last }) => {
     const pause = last && paragraph.emphasis ? 1200 : 0;
     const readable = Math.max(style.holdMs, 600 + 280 * length) + pause;
@@ -102,9 +122,11 @@ export function directLetter(letter: Letter): ShowPerformance {
     };
   });
   const { camera, ...timing } = style;
+  const lens = { ...letter.camera };
+  if (lens.mode === "auto" && (!(letter.textFit && lens.track) ||
+      (mode === "2" && letter.mood === "memorial"))) lens.mode = camera;
   const config: ShowConfig = {
-    ...base, scenes, camera: letter.camera.mode === "auto" && !(letter.textFit && letter.camera.track)
-      ? { mode: camera } : { ...letter.camera },
+    ...base, scenes, camera: lens,
     playback: latin
       ? { ...base.playback, mode: "scroll", scrollDirection: "rtl", latinUnits: "word", ...timing, ...letter.overrides }
       : { ...base.playback, mode: "whole", ...timing, ...letter.overrides },
@@ -113,14 +135,14 @@ export function directLetter(letter: Letter): ShowPerformance {
   const valid = validateShowConfig(config);
   if (!valid.ok) throw new Error(valid.errors.join("; "));
   const schedule = planSchedule(config);
-  const durationMs = presentationDuration(schedule.totalMs, schedule.loop, true);
-  const body = { startMs: OPENING_MS, endMs: OPENING_MS + schedule.totalMs };
+  const durationMs = presentationDuration(schedule.totalMs, schedule.loop, mode);
+  const body = { startMs: opening, endMs: opening + schedule.totalMs };
   const shots = schedule.segments.map(seg => {
     const paragraph = pages[seg.sceneIndex]!.paragraph;
-    const startMs = OPENING_MS + seg.startMs;
+    const startMs = opening + seg.startMs;
     const holdAtMs = startMs + seg.enterMs;
     return { paragraphId: paragraph.id, emphasis: !!paragraph.emphasis,
-      startMs, holdAtMs, exitAtMs: holdAtMs + seg.holdMs, endMs: OPENING_MS + seg.endMs };
+      startMs, holdAtMs, exitAtMs: holdAtMs + seg.holdMs, endMs: opening + seg.endMs };
   });
   const audio: ShowPerformance["tracks"]["audio"] = [{ atMs: 0, cue: "opening" }];
   for (const [i, shot] of shots.entries()) {
@@ -147,7 +169,7 @@ export function directLetter(letter: Letter): ShowPerformance {
 /** Track positions use first-pass coordinates. Only the body repeats. */
 export function performanceAt(show: ShowPerformance, elapsedMs: number) {
   const { schedule, tracks } = show;
-  const moment = presentationAt(elapsedMs, schedule.totalMs, schedule.loop, true, show.config.playback.lowMotion);
+  const moment = presentationAt(elapsedMs, schedule.totalMs, schedule.loop, presentationFor(show.config), show.config.playback.lowMotion);
   const at = moment.phase === "letter" ? scheduleAt(schedule, moment.contentMs) : null;
   const index = at?.segment.index;
   // Return the current cue, not only an exact timestamp hit. A consumer

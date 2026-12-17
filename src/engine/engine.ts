@@ -1,7 +1,8 @@
 import { windowScale } from "./city/windowGrid";
 import { canPulseHush, hushedAmbientScale, hushScaleAt, meanLit } from "./animation/hush";
 import { ART_DIRECTION } from "./themes/artDirection";
-import { OPENING_MS, presentationAt, presentationDuration, presentationSeek, type PresentationMoment } from "./animation/presentation";
+import { easeInOut } from "./renderer/camera";
+import { presentationFor, openingFor, FULL, presentationAt, presentationDuration, presentationSeek, type PresentationMoment } from "./animation/presentation";
 import {
   validateShowConfig,
   aspectRatioValue,
@@ -192,18 +193,20 @@ export class CityLightEngineImpl implements CityLightEngine {
     return this.playing;
   }
   /** total show duration in show-time ms (one pass, before looping) */
+  private get clockMode() { return this.presentation && presentationFor(this.config); }
+
   get durationMs(): number {
-    return presentationDuration(this.schedule?.totalMs ?? 0, this.looping, this.presentation);
+    return presentationDuration(this.schedule?.totalMs ?? 0, this.looping, this.clockMode);
   }
   get looping(): boolean { return !!this.schedule?.loop && !this.singlePass; }
-  get openingMs(): number { return this.presentation && this.schedule ? OPENING_MS : 0; }
+  get openingMs(): number { return this.presentation && this.schedule ? openingFor(this.clockMode) : 0; }
   get cycleIndex(): number { return this.momentAt(this.elapsedMs).cycle; }
   momentAt(timeMs: number): PresentationMoment {
-    return presentationAt(timeMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation, this.reducedMotion);
+    return presentationAt(timeMs, this.schedule?.totalMs ?? 0, this.looping, this.clockMode, this.reducedMotion);
   }
   /** Return the exact cumulative seek target, before synchronous rendering advances the clock. */
   seekInCycle(position: number): number {
-    const target = presentationSeek(position, this.elapsedMs, this.schedule?.totalMs ?? 0, this.looping, this.presentation);
+    const target = presentationSeek(position, this.elapsedMs, this.schedule?.totalMs ?? 0, this.looping, this.clockMode);
     this.seek(target);
     return target;
   }
@@ -258,18 +261,19 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
   private get directedCamera(): boolean {
     return this.presentation && this.config?.city.textFit === "1" &&
-      this.config.camera.track === "1" && this.config.camera.mode === "auto" &&
+      !!this.config.camera.track && this.config.camera.mode === "auto" &&
       (this.city?.blueprint?.composition.camera.maxZoom ?? 1) > 1 && !this.reducedMotion;
   }
 
   private openingPane?: string | null; // null caches a search with no lit pane
+  private openingColor = "";
 
   /** Score in the authored lens, before pixel snapping or export scaling. */
   private focusPane(): string | undefined {
     if (!this.city || !this.config) return;
     const aspect = aspectRatioValue(this.config.aspectRatio);
     const lens = sceneProjection(this.city, aspect, 1, this.theme.water.band);
-    const { lit } = this.frameAt(0).frame;
+    const { lit } = this.rawFrameAt(0).frame;
     let best = -Infinity;
     let pane: string | undefined;
     for (const b of this.city.buildings) for (const w of b.windows) {
@@ -279,7 +283,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       const x = (lens.offsetX + (b.x + w.x + w.width / 2) * lens.scaleX) / aspect;
       const y = lens.horizon - (b.height - w.y - w.height / 2) * lens.scaleY;
       const score = light.brightness - Math.hypot(x - .5, y - .5);
-      if (score > best) { best = score; pane = key; }
+      if (score > best) { best = score; pane = key; this.openingColor = light.color; }
     }
     return pane;
   }
@@ -295,7 +299,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     const total = this.schedule?.totalMs ?? 0;
     const progress = total > 0 ? Math.min(1, Math.max(0, this.momentAt(timeMs).contentMs / total)) : 0;
     if (this.directedCamera && this.city?.blueprint && total > 0) {
-      const p = (this.momentAt(timeMs).positionMs - OPENING_MS) / total;
+      const p = (this.momentAt(timeMs).positionMs - this.openingMs) / total;
       return letterCameraAt(p, this.city.blueprint.composition.camera, this.looping);
     }
     const requested = cameraAt(mode, progress, theme.camera.amount);
@@ -396,7 +400,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       let map: MapResult | undefined;
       for (const candidate of facadeWordCandidates(text)) {
         this.stats.mappings++;
-        map = mapWord(this.city!, matricesFor(segmentGraphemes(candidate)).map((m) => trimGlyphColumns(m)));
+        map = mapWord(this.city!, matricesFor(segmentGraphemes(candidate)).map((m) => trimGlyphColumns(m)),
+          undefined, this.clockMode === "2");
         if (map.fallback === "none") break;
       }
       if (!map || map.fallback !== "none") {
@@ -558,6 +563,47 @@ export class CityLightEngineImpl implements CityLightEngine {
 
   /** The animated frame at show-time t. Pure: identical t, identical frame. */
   frameAt(timeMs: number): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
+    const result = this.rawFrameAt(timeMs);
+    if (this.clockMode !== "2" || !this.city) return result;
+    const closing = !this.looping && timeMs >= this.durationMs - FULL.closing;
+    if (!closing && timeMs >= this.openingMs) return result;
+    if (this.openingPane === undefined) this.openingPane = this.focusPane() ?? null;
+    const pane = this.openingPane;
+    const focus = this.city.buildings.find(b => pane?.startsWith(b.id + ":"));
+    if (!focus || !pane) return result;
+    const { lit } = result.frame;
+    result.frame.maxAmbientBrightness = 0;
+    const t = closing ? this.durationMs - timeMs : timeMs;
+    // Spread outwards from the selected apartment, then leave the original
+    // ambient field intact before the first stroke. Reverse into the coda.
+    const span = Math.max(1, ...this.city.buildings.map(b => Math.abs(b.x - focus.x)));
+    const weight = closing ? 1 - easeInOut(t / FULL.closing)
+      : easeInOut(t / 1800) * (1 - easeInOut((t - FULL.relay) / 3400));
+    for (const b of this.city.buildings) {
+      const delay = b === focus ? FULL.piano : FULL.relay - 800 + 2000 * Math.abs(b.x - focus.x) / span;
+      const mix = closing ? easeInOut(t / FULL.closing)
+        : easeInOut((t - (this.reducedMotion ? FULL.piano : delay)) / (this.reducedMotion ? 5200 : 1400));
+      for (const w of b.windows) {
+        const key = b.id + ":" + w.row + ":" + w.col;
+        let light = lit.get(key);
+        if (!light) {
+          // The ambient cycle may have switched the apartment off by the
+          // coda (or any later pass): restore it in its opening colour.
+          if (key !== pane || !weight) continue;
+          light = { brightness: 0, color: this.openingColor, isText: false };
+          lit.set(key, light);
+        }
+        light.brightness *= mix;
+        if (key === pane) light.brightness += (1 - light.brightness) * weight;
+        if (!light.brightness) lit.delete(key);
+        result.frame.maxAmbientBrightness = Math.max(result.frame.maxAmbientBrightness, light.brightness);
+      }
+    }
+    result.frame.ambientCount = lit.size;
+    return result;
+  }
+
+  private rawFrameAt(timeMs: number): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
     if (!this.config || !this.city || !this.schedule) throw new Error("engine not loaded");
     const cfg = this.config;
     const moment = this.momentAt(timeMs);
@@ -589,12 +635,18 @@ export class CityLightEngineImpl implements CityLightEngine {
     // seeded suites, and avoid a city-wide pulse on very short exits.
     const response = at.phase === "exit" && hasCityResponse(cfg, this.schedule, idx)
       ? Math.sin(Math.PI * at.progress) ** 2 : 0;
-    const level = Math.max(moment.bustle, response);
+    // Answer the sustained last line softly, without filling the dark
+    // counters inside the glyphs with another full prologue.
+    const echo = this.clockMode === "2" && idx === this.schedule.segments.length - 1 &&
+      unit?.kind === "unit" && at.segment.holdMs >= 1600
+      ? .13 * (at.phase === "hold" ? easeInOut(at.progress * 2)
+        : at.phase === "exit" ? 1 - easeInOut(at.progress) : 0) : 0;
+    const level = Math.max(moment.bustle, response, echo);
     const bustle = level > 0 ? {
       level,
       occupancy: art.occupancy * (0.75 + 0.7 * cfg.lighting.ambient),
       brightness: Math.min(1, art.brightness * (0.85 + 0.45 * cfg.lighting.ambient)),
-      fade: reduced,
+      fade: reduced || this.clockMode === "2",
       cool: art.cool,
       coolShare: art.coolShare,
       suiteCols: Math.round(3 / windowScale(cfg.typography.matrixSize)),
@@ -665,6 +717,8 @@ export class CityLightEngineImpl implements CityLightEngine {
       map,
       nextMap,
       phase: at.phase,
+      writingCount: this.clockMode === "2" && !reduced && at.phase === "enter" &&
+        triple.enter === "sunrise" && unit.kind === "unit" ? segmentGraphemes(at.segment.text).length : undefined,
       progress: incomingMorph ? 1 : at.progress,
       timeMs,
       triple,
@@ -696,17 +750,22 @@ export class CityLightEngineImpl implements CityLightEngine {
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
         cameraEnvelope: this.cameraEnvelope,
-        guardShore: this.directedCamera,
+        guardShore: this.directedCamera || this.clockMode === "2",
         clearTopRows: this.clearTopRows,
         reducedMotion: this.reducedMotion,
         theme: theme.id,
         weather: this.effectiveWeather,
         bloom: theme.post.bloom * (0.35 + 0.65 * this.config.lighting.glow),
       });
-      if (this.directedCamera && timeMs < OPENING_MS && !frame.textCount) {
+      const full = this.clockMode === "2";
+      const remaining = this.durationMs - timeMs;
+      const closing = full && !this.looping && remaining <= FULL.closing;
+      if (this.directedCamera && (timeMs < this.openingMs || closing) && !frame.textCount) {
         // Resolve a stable address even when the first render is a seek.
         if (this.openingPane === undefined) this.openingPane = this.focusPane() ?? null;
-        if (this.openingPane) this.renderer.cropOpening(this.openingPane, openingZoom(timeMs / OPENING_MS));
+        const zoom = closing ? openingZoom(remaining / FULL.closing)
+          : openingZoom(full ? (timeMs - 2000) / 8500 : timeMs / this.openingMs);
+        if (this.openingPane) this.renderer.cropOpening(this.openingPane, zoom, full ? easeInOut(timeMs / 1800) : 1);
       }
     }
     this.afterRender?.();

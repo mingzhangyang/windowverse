@@ -1,6 +1,6 @@
 import type { Engine, Mix } from "./sound";
 import type { ShowPerformance } from "../letter/director";
-import { OPENING_MS } from "../engine/animation/presentation";
+import { FULL } from "../engine/animation/presentation";
 import { arrange, THEME_TONES, type Voice, type Track } from "./score";
 
 /** A transport change retires all sources, including future starts, together.
@@ -18,11 +18,12 @@ export class Passage {
   private voices: Voice[];
 
   constructor(private mix: Mix, engine: Engine, elapsed: number, show?: ShowPerformance) {
-    const voices = this.voices = arrange(engine.config!, engine.schedule!, engine.units.map(u => u.kind === "firework"), show);
+    const voices = this.voices = arrange(engine.config!, engine.schedule!, engine.units.map(u => u.kind === "firework"),
+      engine.openingMs, show, engine.reducedMotion);
     const ctx = this.ctx = mix.ctx;
     const moment = engine.momentAt(elapsed);
     this.cycle = moment.cycle;
-    this.firstBody = voices.findIndex(v => v.atMs >= OPENING_MS);
+    this.firstBody = voices.findIndex(v => v.atMs >= engine.openingMs);
     this.cursor = voices.findIndex(v => v.atMs >= moment.positionMs);
     if (this.cursor < 0) this.cursor = voices.length;
     const tone = THEME_TONES[engine.config!.theme];
@@ -88,7 +89,10 @@ export class Passage {
     const phase = at?.presentationPhase;
     const accent = at && (show?.shots[at.segment.index]?.emphasis ||
       (engine.config!.finale === "city" && at.segment.index === schedule.segments.length - 1 && at.phase === "exit"));
-    const level = THEME_TONES[engine.config!.theme].bed *
+    const opening = engine.openingMs;
+    const tail = opening === FULL.opening && phase === "return"
+      ? Math.min(1, (opening + schedule.totalMs + FULL.closing - elapsed) / 1200) : 1;
+    const level = tail * THEME_TONES[engine.config!.theme].bed *
       (phase === "city" || phase === "return" ? 0.55 : phase === "letter" ? accent ? 0.06 : 0.2 : 0);
     if (level !== this.lastLevel) {
       this.bed.gain.setTargetAtTime(level, now, 0.04 / speed);
@@ -98,7 +102,7 @@ export class Passage {
     // Queue through a wrap so the first attack doesn't wait for a new frame.
     while (this.cursor < this.voices.length) {
       const voice = this.voices[this.cursor]!;
-      if (engine.looping && voice.atMs >= OPENING_MS + schedule.totalMs) {
+      if (engine.looping && voice.atMs >= opening + schedule.totalMs) {
         this.cursor = this.firstBody;
         this.cycle++;
         continue;

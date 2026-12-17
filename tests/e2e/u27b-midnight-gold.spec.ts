@@ -21,7 +21,7 @@ test("Golden Quay survives a shared letter and releases building count on theme 
   const url = await page.locator("#shareLinkText").inputValue();
   const show = await decodeSharedShow(parseShareRoute(new URL(url).hash).encoded!);
   expect(show.letter).toMatchObject({ cityId: GOLD_LAYOUT, aspectRatio: "4:5", textFit: "1" });
-  expect(show.config.camera).toEqual({ mode: "auto", track: "1" });
+  expect(show.config.camera).toEqual({ mode: "auto", track: "2" });
   expect(show.config.city).toMatchObject({ layout: GOLD_LAYOUT, textFit: "1" });
   await page.reload();
   await page.locator("#cityTab").click();
