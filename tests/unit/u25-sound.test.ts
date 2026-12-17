@@ -4,7 +4,7 @@ import { pickMimeType } from "../../src/app/recorder";
 import { directLetter, type ShowPerformance } from "../../src/letter/director";
 import { createLetter, MOODS } from "../../src/letter/document";
 
-const score = (show: ShowPerformance) => arrange(show.config, show.schedule, [], show);
+const score = (show: ShowPerformance) => arrange(show.config, show.schedule, [], show.body.startMs, show);
 
 describe("U25 arrangement", () => {
   it("aligns light attacks and city cues with the directed timeline", () => {
@@ -26,7 +26,7 @@ describe("U25 arrangement", () => {
       const show = directLetter(createLetter(["月", "夜"], 11, mood));
       const voices = score(show);
       rhythms.add(voices.find(v => v.track === "music")!.atMs - show.body.startMs);
-      const alternate = arrange({ ...show.config, seed: 12 }, show.schedule, [], show);
+      const alternate = arrange({ ...show.config, seed: 12 }, show.schedule, [], show.body.startMs, show);
       expect(alternate.filter(v => v.track === "lights")).not.toEqual(voices.filter(v => v.track === "lights"));
       for (const v of voices) {
         const semitones = Math.round(12 * Math.log2(v.hz / THEME_TONES[show.config.theme].root));

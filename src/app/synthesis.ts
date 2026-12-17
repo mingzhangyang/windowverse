@@ -18,7 +18,8 @@ export class Passage {
   private voices: Voice[];
 
   constructor(private mix: Mix, engine: Engine, elapsed: number, show?: ShowPerformance) {
-    const voices = this.voices = arrange(engine.config!, engine.schedule!, engine.units.map(u => u.kind === "firework"), show, engine.reducedMotion);
+    const voices = this.voices = arrange(engine.config!, engine.schedule!, engine.units.map(u => u.kind === "firework"),
+      engine.openingMs, show, engine.reducedMotion);
     const ctx = this.ctx = mix.ctx;
     const moment = engine.momentAt(elapsed);
     this.cycle = moment.cycle;

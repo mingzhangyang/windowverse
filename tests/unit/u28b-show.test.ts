@@ -21,7 +21,8 @@ it.each(["16:9", "9:16"])("plays the four attacks on their glyph slots in %s", a
   await engine.load(show.config);
   expect(engine.durationMs).toBe(26000);
   expect(show.durationMs).toBe(engine.durationMs);
-  const notes = arrange(show.config, show.schedule, [], show);
+  expect(engine.openingMs).toBe(show.body.startMs);
+  const notes = arrange(show.config, show.schedule, [], show.body.startMs, show);
   expect(notes[0]!.atMs).toBe(3000);
   const starts = notes.filter(v => v.track === "lights").map(v => v.atMs);
   expect(starts).toEqual(aspect === "16:9" ? [10000,11250,12500,13750] : [10000,11250,16500,17750]);
@@ -38,7 +39,7 @@ it.each(["16:9", "9:16"])("plays the four attacks on their glyph slots in %s", a
 
 it.each(MOODS)("places the %s cadence on the final hold and returns at the scheduled exit", mood => {
   const show = score(mood);
-  const voices = arrange(show.config, show.schedule, [], show);
+  const voices = arrange(show.config, show.schedule, [], show.body.startMs, show);
   const peak = show.shots.at(-1)!.holdAtMs;
   expect(voices.filter(v => v.atMs === peak && v.track === "music").length).toBeGreaterThanOrEqual(3);
   expect(voices.at(-1)?.atMs).toBe(show.body.endMs);
@@ -47,7 +48,7 @@ it.each(MOODS)("places the %s cadence on the final hold and returns at the sched
 
 it("strikes one note per line under low motion, when the glyphs light together", () => {
   const show = score("longing");
-  const lights = (reduced: boolean) => arrange(show.config, show.schedule, [], show, reduced)
+  const lights = (reduced: boolean) => arrange(show.config, show.schedule, [], show.body.startMs, show, reduced)
     .filter(v => v.track === "lights").map(v => v.atMs);
   expect(lights(false).length).toBeGreaterThan(show.schedule.segments.length);
   expect(lights(true)).toEqual(show.schedule.segments.map(s => s.startMs + lights(false)[0]! - show.schedule.segments[0]!.startMs));

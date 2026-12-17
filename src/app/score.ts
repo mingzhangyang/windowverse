@@ -1,4 +1,4 @@
-import { CITY_MS, FULL, openingFor, presentationFor } from "../engine/animation/presentation";
+import { CITY_MS, FULL, presentationFor } from "../engine/animation/presentation";
 import { hasCityResponse, resolveTriple, type Schedule } from "../engine/animation/schedule";
 import type { ShowConfig, ThemeId } from "../engine/config/showConfig";
 import type { Mood } from "../letter/document";
@@ -59,13 +59,15 @@ const cadence: Record<Mood, number[]> = {
 };
 
 /** First-pass show milliseconds. Only [opening, bodyEnd) repeats. */
-export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boolean[], show?: ShowPerformance, reducedMotion = false) {
+/** `openingMs` is the engine's opening (engine.openingMs), the body's origin. */
+export function arrange(config: ShowConfig, schedule: Schedule, fireworks: boolean[], openingMs: number,
+  show?: ShowPerformance, reducedMotion = false) {
   const mood = show?.mood ?? "longing";
   const style = styles[mood];
   const root = THEME_TONES[config.theme].root;
   const events: Voice[] = [];
   const mode = presentationFor(config);
-  const opening = openingFor(mode);
+  const opening = openingMs;
   const bodyEnd = opening + schedule.totalMs;
   const cues = new Set(show?.tracks.audio.map(c => c.atMs));
   const city = (atMs: number, lengthMs: number, hz: number) => {
