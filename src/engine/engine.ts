@@ -766,9 +766,6 @@ export class CityLightEngineImpl implements CityLightEngine {
           : openingZoom(full ? (timeMs - 2000) / 8500 : timeMs / this.openingMs);
         if (this.openingPane) this.renderer.cropOpening(this.openingPane, zoom, full ? easeInOut(timeMs / 1800) : 1);
       }
-      if (closing && this.config.sender) {
-        this.renderer.sign(this.config.sender, easeInOut((FULL.closing - remaining - 950) / 1200));
-      }
     }
     this.afterRender?.();
   }
