@@ -1,6 +1,6 @@
 import type { Engine, Mix } from "./sound";
 import type { ShowPerformance } from "../letter/director";
-import { FULL, openingFor, presentationFor } from "../engine/animation/presentation";
+import { FULL } from "../engine/animation/presentation";
 import { arrange, THEME_TONES, type Voice, type Track } from "./score";
 
 /** A transport change retires all sources, including future starts, together.
@@ -22,7 +22,7 @@ export class Passage {
     const ctx = this.ctx = mix.ctx;
     const moment = engine.momentAt(elapsed);
     this.cycle = moment.cycle;
-    this.firstBody = voices.findIndex(v => v.atMs >= openingFor(presentationFor(engine.config)));
+    this.firstBody = voices.findIndex(v => v.atMs >= engine.openingMs);
     this.cursor = voices.findIndex(v => v.atMs >= moment.positionMs);
     if (this.cursor < 0) this.cursor = voices.length;
     const tone = THEME_TONES[engine.config!.theme];
@@ -88,7 +88,7 @@ export class Passage {
     const phase = at?.presentationPhase;
     const accent = at && (show?.shots[at.segment.index]?.emphasis ||
       (engine.config!.finale === "city" && at.segment.index === schedule.segments.length - 1 && at.phase === "exit"));
-    const opening = openingFor(presentationFor(engine.config));
+    const opening = engine.openingMs;
     const tail = opening === FULL.opening && phase === "return"
       ? Math.min(1, (opening + schedule.totalMs + FULL.closing - elapsed) / 1200) : 1;
     const level = tail * THEME_TONES[engine.config!.theme].bed *
