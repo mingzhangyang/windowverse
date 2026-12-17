@@ -1,0 +1,45 @@
+import { expect, it } from "vitest";
+import { arrange } from "../../src/app/score";
+import { CityLightEngineImpl } from "../../src/engine/engine";
+import { GOLD_LAYOUT } from "../../src/engine/city/city";
+import { createLetter, MOODS, type Mood } from "../../src/letter/document";
+import { directLetter, performanceAt } from "../../src/letter/director";
+
+function score(mood: Mood, aspectRatio = "16:9") {
+  const letter = createLetter(["我想你了"], 20261129, mood);
+  letter.cityId = GOLD_LAYOUT;
+  letter.textFit = "1";
+  letter.camera.track = "2";
+  letter.aspectRatio = aspectRatio;
+  return directLetter(letter);
+}
+
+it.each(["16:9", "9:16"])("plays the four attacks on their glyph slots in %s", async aspect => {
+  const show = score("longing", aspect);
+  const engine = new CityLightEngineImpl(undefined, true);
+  await engine.load(show.config);
+  expect(engine.durationMs).toBe(26000);
+  expect(show.durationMs).toBe(engine.durationMs);
+  const notes = arrange(show.config, show.schedule, [], show);
+  expect(notes[0]!.atMs).toBe(3000);
+  const starts = notes.filter(v => v.track === "lights").map(v => v.atMs);
+  expect(starts).toEqual(aspect === "16:9" ? [10000,11250,12500,13750] : [10000,11250,16500,17750]);
+  for (const t of starts) {
+    expect(engine.frameAt(t + 1000).frame.textCount).toBeGreaterThan(engine.frameAt(t).frame.textCount);
+  }
+  for (const t of [23500, 3500, 14600, 10000, 26000, 0]) {
+    engine.seekInCycle(t);
+    expect(engine.momentAt(t)).toEqual(performanceAt(show, t).moment);
+  }
+  expect(engine.stats.cityGenerations).toBe(1);
+  engine.destroy();
+});
+
+it.each(MOODS)("places the %s cadence on the final hold and returns at the scheduled exit", mood => {
+  const show = score(mood);
+  const voices = arrange(show.config, show.schedule, [], show);
+  const peak = show.shots.at(-1)!.holdAtMs;
+  expect(voices.filter(v => v.atMs === peak && v.track === "music").length).toBeGreaterThanOrEqual(3);
+  expect(voices.at(-1)?.atMs).toBe(show.body.endMs);
+  expect(performanceAt(show, show.body.endMs).moment.phase).toBe("return");
+});

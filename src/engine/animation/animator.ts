@@ -125,6 +125,7 @@ export function morphPlacements(a: MapResult, b: MapResult, progress: number): M
 }
 
 export interface AnimatedFrameArgs {
+  writingCount?: number;
   map: MapResult;
   /** next segment's map — required for the morph exit */
   nextMap?: MapResult | null;
@@ -172,7 +173,9 @@ export function computeAnimatedFrame(city: City, args: AnimatedFrameArgs): Frame
     for (const p of map.placements) {
       const key = `${p.buildingId}:${p.row}:${p.col}`;
       const ctx = ctxs.get(key)!;
-      const out = fn(ctx, progress, timeMs);
+      const local = args.writingCount
+        ? clamp01(progress * args.writingCount - (p.glyph ?? 0)) : progress;
+      const out = fn(ctx, local, timeMs);
       let m = out.m;
       // Reduced motion: damp hold oscillation amplitude (§7).
       if (reduced && phase === "hold") m = 1 - (1 - m) * 0.35;

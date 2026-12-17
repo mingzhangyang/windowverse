@@ -871,7 +871,21 @@ export class CanvasRenderer {
     ctx.translate(-W / 2, -horizon);
   }
 
-  cropOpening(key: string, zoom: number): void {
+  sign(sender: string, opacity: number): void {
+    const ctx = this.canvas.getContext("2d");
+    const { width, height } = this.canvas;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = Math.round(Math.min(width, height) * .046) + "px serif";
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = this.theme.textColor;
+    ctx.shadowColor = "#000";
+    ctx.shadowBlur = 6;
+    ctx.fillText("— " + sender, width / 2, height * .82, width * .84);
+    ctx.restore();
+  }
+
+  cropOpening(key: string, zoom: number, glow = 1): void {
     const r = this.geom?.winGeom.get(key);
     if (!r || !this.geom || !this.lastCameraClamp || zoom <= 1) return;
     const { width: W, height: H } = this.canvas;
@@ -905,6 +919,7 @@ export class CanvasRenderer {
     const glass = ctx.createLinearGradient(0, 0, 0, ph);
     glass.addColorStop(0, gold ? "#ffedbc" : theme.textColor);
     glass.addColorStop(1, gold ? "#d88b45" : theme.glowColor);
+    ctx.globalAlpha *= glow;
     ctx.fillStyle = glass;
     ctx.fillRect(0, 0, pw, ph);
     ctx.fillStyle = gold ? "#382d29" : theme.foreground.shore;

@@ -1,5 +1,5 @@
 import type { Schedule } from "../engine/animation/schedule";
-import { OPENING_MS } from "../engine/animation/presentation";
+import { presentationFor, openingFor, OPENING_MS } from "../engine/animation/presentation";
 import type { ShowConfig } from "../engine/config/showConfig";
 import { getTheme } from "../engine/themes/themes";
 import { drawPoster, posterHeadline, POSTER_SIZES } from "../sharing/poster";
@@ -21,9 +21,9 @@ export function revealCues({ segments }: Schedule) {
   return { reading, peak, afterglow };
 }
 
-export function letterChapter(elapsed: number, duration: number, cues: ReturnType<typeof revealCues>) {
+export function letterChapter(elapsed: number, duration: number, cues: ReturnType<typeof revealCues>, opening = OPENING_MS) {
   if (elapsed >= duration) return "signed";
-  const content = elapsed - OPENING_MS;
+  const content = elapsed - opening;
   if (content < 0) return "waking";
   if (content < cues.reading) return "lightingUp";
   if (content < cues.peak) return "reading";
@@ -38,7 +38,7 @@ export async function saveLetterPoster(cfg: ShowConfig, peak: number, reducedMot
   const ratio = aspectValue(cfg.aspectRatio);
   const theme = getTheme(cfg.theme);
   const text = posterHeadline(cfg.scenes.map(s => s.text).join(""));
-  const frame = await renderFrameExportCanvas(cfg, OPENING_MS + peak,
+  const frame = await renderFrameExportCanvas(cfg, openingFor(presentationFor(cfg)) + peak,
     size.width, Math.round(size.width / ratio), 1,
     { quality: 0, presentation: true, reducedMotion });
   await loadLetterFont(text + (cfg.sender ?? ""));

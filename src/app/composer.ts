@@ -321,7 +321,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
       l.cityId = select("layoutChoice").value;
       if (isBlueprintLayout(l.cityId)) {
         l.textFit = "1";
-        l.camera.track = "1";
+        l.camera.track = "2";
       } else {
         delete l.textFit;
         delete l.camera.track;

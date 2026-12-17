@@ -156,7 +156,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     onStatus: s => {
       const percent = s.durationMs > 0 ? Math.max(0, Math.min(100, s.timeMs / s.durationMs * 100)) : 0;
       if (letter && ready && cues) {
-        const current = letterChapter(s.elapsedMs, s.durationMs, cues);
+        const current = letterChapter(s.elapsedMs, s.durationMs, cues, player.engine.openingMs);
         // Crossing the end during a drag is a preview, not a committed seek.
         const phase = dragging && current === "signed" && !revealed ? "afterglow" : current;
         if (stageWrap.dataset.chapter !== phase) {

@@ -49,19 +49,23 @@ it("respects manual lenses, historical letters and the runtime motion switch", a
   } finally { engine.destroy(); }
 });
 
-it.each(["我想你了", "I miss you."])("reproduces the same pixels after seek, skip, replay and export for %s", async text => {
+it.each([["我想你了", "1"], ["I miss you.", "1"], ["我想你了", "2"], ["I miss you.", "2"]] as const)(
+  "reproduces the same pixels after seek, skip, replay and export for %s track %s", async (text, track) => {
   setCanvasFactory((w, h) => createCanvas(w, h));
   const canvas = createCanvas(256, 144);
   const pixels = (c: CanvasLike) => c.getContext("2d").getImageData(0, 0, 256, 144).data as Uint8ClampedArray;
   const engine = new CityLightEngineImpl(canvas, true);
   try {
-    const config = directLetter(letterFor(text)).config;
+    const letter = letterFor(text);
+    letter.camera.track = track;
+    letter.sender = "北";
+    const config = directLetter(letter).config;
     await engine.load(config);
     const city = engine.city;
     const body = engine.openingMs + engine.schedule!.totalMs * .5;
     engine.seekInCycle(body);
     expect(engine.lastFrame!.textCount).toBeGreaterThan(0);
-    for (const t of [0, 880, engine.openingMs, body]) {
+    for (const t of [0, 880, engine.openingMs, body, engine.durationMs - 500]) {
       engine.seekInCycle(t);
       const expected = pixels(canvas);
       engine.seek(engine.durationMs);

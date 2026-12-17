@@ -141,7 +141,7 @@ export function configFromState(state: EditorState, base: ShowConfig): ConfigFro
       ...(textFit ? { textFit } : {}),
     },
     weather: { kind: state.weatherKind, intensity: clampNum(state.weatherIntensity, 0, 1, 0) },
-    camera: { mode: state.cameraMode, ...(textFit && (layout !== base.city.layout || base.camera.track) ? { track: "1" as const } : {}) },
+    camera: { mode: state.cameraMode, ...(textFit && (layout !== base.city.layout || base.camera.track) ? { track: layout === base.city.layout ? base.camera.track : "2" as const } : {}) },
     typography: typographyFor(state.matrixSize, base),
     aspectRatio: isAspectId(state.aspectRatio) ? state.aspectRatio : "16:9",
     playback: {
