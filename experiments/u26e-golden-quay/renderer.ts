@@ -4,6 +4,8 @@ import type { FrameResult } from "../../src/engine/renderer/renderer";
 import { Camera, type View } from "./camera";
 import { atlasWidth, district, quayZ, stride, waterY } from "./district";
 import * as shader from "./shaders";
+import { withCosts, type Costs } from "./shaders";
+export type { Costs };
 
 // Four indexed vertices per face. Winding is counter-clockwise from outside.
 function cube() {
@@ -21,7 +23,7 @@ function cube() {
   return {vertices:new Float32Array(vertices),indices:new Uint8Array(indices)};
 }
 
-export function createRenderer(canvas:HTMLCanvasElement) {
+export function createRenderer(canvas:HTMLCanvasElement, costs:Partial<Costs>={}) {
   const context=canvas.getContext("webgl2",{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:true});
   if (!context) throw Error("需要 WebGL2");
   const gl=context;
@@ -90,8 +92,9 @@ export function createRenderer(canvas:HTMLCanvasElement) {
   function triangle(){ gl.drawArrays(gl.TRIANGLES,0,3); }
   function init() {
     const bake=program(shader.full,shader.clouds), sky=program(shader.full,shader.sky);
-    const solid=program(shader.solidVS,shader.solidFS);
-    const reduce=program(shader.full,shader.reduce), post=program(shader.waterVS,shader.finish);
+    const solid=program(shader.solidVS,withCosts(shader.solidFS,costs));
+    const reduce=program(shader.full,shader.reduce), post=program(shader.waterVS,withCosts(shader.finish,costs));
+    const drawSky=costs.sky!==false, bloom=costs.bloom!==false;
     const clouds=target(1024,384);
     // Only the wave channels tile. Sky UVs stay within the same image.
     for (const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])
@@ -158,7 +161,14 @@ export function createRenderer(canvas:HTMLCanvasElement) {
       if(rows) gl.texSubImage2D(gl.TEXTURE_2D,0,0,lights.first,atlasWidth,rows,gl.RGBA,gl.UNSIGNED_BYTE,lights.bytes,lights.first*atlasWidth*4);
       scene.bind();
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-      gl.enable(gl.CULL_FACE); gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.CULL_FACE);
+      if(drawSky) gl.clear(gl.DEPTH_BUFFER_BIT);
+      else {
+        // The sky pass normally covers every empty pixel. Without it, clear
+        // to the zenith colour in the scene's sqrt(linear / 4) encoding.
+        gl.clearColor(.5*Math.sqrt(.031),.5*Math.sqrt(.064),.5*Math.sqrt(.144),1);
+        gl.clear(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT);
+      }
       solid.use();
       gl.uniform3fv(solid.loc("eye"),cam.eye);
       gl.uniformMatrix3fv(solid.loc("basis"),false,cam.axes);
@@ -168,13 +178,15 @@ export function createRenderer(canvas:HTMLCanvasElement) {
       gl.drawElementsInstanced(gl.TRIANGLES,36,gl.UNSIGNED_BYTE,0,stats.instances);
       gl.bindVertexArray(null);
       gl.disable(gl.CULL_FACE);
-      sky.use(); sample(0,clouds.t);
-      gl.uniform4f(sky.loc("lens"),aspect,cam.axes[6]!*1.45,-cam.axes[5]!*1.45,ms*.001);
-      triangle();
+      if(drawSky){
+        sky.use(); sample(0,clouds.t);
+        gl.uniform4f(sky.loc("lens"),aspect,cam.axes[6]!*1.45,-cam.axes[5]!*1.45,ms*.001);
+        triangle();
+      }
       gl.disable(gl.DEPTH_TEST);
       reduce.use();
       let src=scene;
-      for(const dst of chain) {
+      if(bloom) for(const dst of chain) {
         dst.bind(); sample(0,src.t);
         gl.uniform2f(reduce.loc("delta"),.75/src.w,.75/src.h);
         triangle(); src=dst;
@@ -191,7 +203,7 @@ export function createRenderer(canvas:HTMLCanvasElement) {
       const slope=(r.y-l.y)/(r.x-l.x);
       gl.uniform4f(post.loc("river"),.5+(l.y-slope*l.x)/720,slope*aspect,ms*.001,aspect);
       triangle();
-      stats.draws=3+chain.length;
+      stats.draws=2+(drawSky?1:0)+(bloom?chain.length:0);
       stats.triangles=stats.instances*12+stats.draws-1;
     }
     return {setCity,draw,destroy,stats,orbit,cam,gl};

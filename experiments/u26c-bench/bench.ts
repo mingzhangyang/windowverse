@@ -1,4 +1,4 @@
-// U26c · Device bench for the four Midnight Gold paths.
+// U26c · Device bench for the Midnight Gold paths.
 //
 // U19e's ?bench measures the production renderers in every theme. U26c has
 // to compare them with the two experiments on one device: Canvas 2D,
@@ -8,10 +8,14 @@
 //   - interval: the time between animation frames, what the viewer gets;
 //   - cpu: the time spent producing a frame (frameAt and draw submission);
 //   - gpu: the timer query, or the fence lower bound, when there is one.
+// U26e (鎏金水岸) joined later with its own production reference on the
+// same blueprint city; `?cost=quay` splits its pipeline as `?cost=1` does
+// for U26d.
 // It also measures pane contrast on this GPU, recovery from a lost context
 // and repeated scene switches. Results stay on the page and in
 // window.__u26c; nothing is sent anywhere.
 import { percentile } from "../../src/app/bench";
+import { GOLD_LAYOUT } from "../../src/engine/city/city";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { CityLightEngineImpl, messageClearance } from "../../src/engine/engine";
 import { layerTransform } from "../../src/engine/renderer/camera";
@@ -22,16 +26,20 @@ import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
 import { messagePanePairs, paneContrast, type RgbaFrame } from "../../tests/e2e/paneContrast";
 import { createCity, defaults } from "../u26-cinematic-city/city";
 import { makeRenderer, type Costs } from "../u26d-city-3d/renderer";
+import { createRenderer as createQuay, type Costs as QuayCosts } from "../u26e-golden-quay/renderer";
 import { loseAndRestore, trackGlObjects, type GlObjectCounts } from "./guards";
 import { guardRun } from "./runValidity";
-import { createBenchPlan, VARIANTS, type PathId, type Shot, type SizeId } from "./plan";
+import { createBenchPlan, QUAY_VARIANTS, VARIANTS, type PathId, type Shot, type SizeId, type Variant } from "./plan";
 
 type Stat = { p50: number; p95: number };
 
-const LABEL: Record<PathId, string> = { canvas: "Canvas 2D", webgl: "生产 WebGL2", layers: "U26 · 2.5D", three: "U26d · 3D" };
+const LABEL: Record<PathId, string> = {
+  canvas: "Canvas 2D", webgl: "生产 WebGL2", layers: "U26 · 2.5D", three: "U26d · 3D",
+  webglQuay: "生产 WebGL2 · 水岸", quay: "U26e · 3D",
+};
 /** The backend each production path must draw with for its numbers and
  *  still to count; the two experiments have no fallback. */
-const EXPECTED: Record<PathId, string | null> = { canvas: "canvas2d", webgl: "webgl2", layers: null, three: null };
+const EXPECTED: Record<PathId, string | null> = { canvas: "canvas2d", webgl: "webgl2", layers: null, three: null, webglQuay: "webgl2", quay: null };
 const THEME = "midnight-gold";
 const WARM_MS = 600;
 const STILL_MS = 4000;
@@ -45,11 +53,15 @@ export interface Run {
   path: PathId; shot: Shot; size: SizeId; canvas: [number, number];
   backend: string; frames: number; fps: number;
   interval: Stat; cpu: Stat; gpu: Stat | null;
+  /** Draw plus a one-pixel readback, which waits for the GPU to finish the
+   *  frame: a whole-frame cost that needs no timer query, outside vsync.
+   *  Includes the readback round trip, so compare it only within a device. */
+  sync?: Stat;
   /** Render targets and buffers by format, for the two experiments. */
   estimatedMiB: number | null;
   /** The page was hidden at some point, so the run is not valid. */
   interrupted: boolean;
-  /** Cost mode: which parts of the U26d pipeline were on. */
+  /** Cost mode: which parts of the U26d or U26e pipeline were on. */
   variant?: string;
   /** Cost mode: mean luma (0–255) of the front still, so a variant that
    *  stopped drawing cannot pass for a cheap one. */
@@ -65,6 +77,8 @@ export interface Cycle {
 export interface Report {
   version: "u26c-bench/1";
   mode: "devices" | "cost";
+  /** Cost mode: the experiment being split, U26d (`three`) or U26e (`quay`). */
+  costPath?: "three" | "quay";
   url: string; userAgent: string; gpu: string; timerQuery: boolean;
   dpr: number; css: [number, number]; screen: [number, number];
   sizes: Partial<Record<SizeId, [number, number]>>;
@@ -226,13 +240,18 @@ function probeGpu(): { gpu: string; timerQuery: boolean } {
 }
 
 // ------------------------------------------------------------- subjects
-function showConfig(camera: "fixed" | "pan", seedOffset = 0) {
+function showConfig(camera: "fixed" | "pan", seedOffset = 0, quay = false) {
   const config = createDefaultShowConfig();
   config.theme = THEME;
   config.seed += seedOffset;
   config.scenes = [{ text: "我想你了" }];
   config.camera.mode = camera;
   Object.assign(config.playback, { mode: "whole", enter: "fade-in", hold: "static", exit: "fade" });
+  // U26e's own page: the 鎏金水岸 blueprint, lit through its 15 s flight.
+  if (quay) {
+    config.city.layout = GOLD_LAYOUT;
+    Object.assign(config.playback, { holdMs: 11500, loop: false });
+  }
   return config;
 }
 const engines = {
@@ -240,6 +259,9 @@ const engines = {
   motion: new CityLightEngineImpl(undefined, true),
   /** Seed + 1, the other scene of the switching test. */
   other: new CityLightEngineImpl(undefined, true),
+  /** U26e's city, and seed + 1 of it for the switching test. */
+  quay: new CityLightEngineImpl(undefined, true),
+  quayOther: new CityLightEngineImpl(undefined, true),
 };
 /** Both shots cover show time 2.5–7.5 s: the letter lights and holds. */
 const showAt = (u: number): number => 2500 + 5000 * u;
@@ -263,13 +285,14 @@ interface Subject {
   destroy(): void;
 }
 
-async function production(kind: "canvas" | "webgl", shot: Shot, w: number, h: number): Promise<Subject> {
+async function production(path: "canvas" | "webgl" | "webglQuay", shot: Shot, w: number, h: number): Promise<Subject> {
+  const kind = path === "canvas" ? "canvas" : "webgl";
   const preference = kind === "webgl" ? "webgl" : "canvas2d";
   setRendererPreference(preference);
   if (kind === "webgl" && !(await prepareGl(THEME))) throw Error(`生产 WebGL2 不可用（${glDisabledReason() ?? "原因未知"}），本轮跳过`);
   const canvas = stage(w, h);
   const engine = new CityLightEngineImpl(canvas, true);
-  await engine.load(showConfig(shot === "fixed" ? "fixed" : "pan"));
+  await engine.load(showConfig(shot === "fixed" ? "fixed" : "pan", 0, path === "webglQuay"));
   // The adaptive scaler stays pinned at the highest quality, as in U19e.
   const render = (t: number): void => {
     setRendererPreference(preference);
@@ -361,12 +384,72 @@ function three(shot: Shot, w: number, h: number, costs: Partial<Costs> = {}): Su
   };
 }
 
-function subject(path: PathId, shot: Shot, w: number, h: number, costs?: Partial<Costs>): Promise<Subject> | Subject {
-  if (path === "canvas" || path === "webgl") return production(path, shot, w, h);
-  return path === "layers" ? layers(shot, w, h) : three(shot, w, h, costs);
+/** U26e at this canvas size, with its own blueprint geometry. Motion plays
+ *  its whole 15 s flight in the run, show time following the camera as on
+ *  its page. */
+function quay(shot: Shot, w: number, h: number, costs: Partial<QuayCosts> = {}): Subject {
+  const engine = engines.quay;
+  const canvas = stage(w, h);
+  const city = engine.city!;
+  const geom = computeSceneGeometry(city, w, h, engine.theme);
+  const make = (): ReturnType<typeof createQuay> => {
+    const r = createQuay(canvas, costs);
+    r.setCity(city, geom);
+    return r;
+  };
+  let world: ReturnType<typeof createQuay> | null = make();
+  const gl = world.gl;
+  let clock = new GpuClock(gl);
+  const render = (t: number, view: "fixed" | "film"): void => {
+    const { frame } = engine.frameAt(t);
+    clock.begin();
+    world!.draw(frame, t, view);
+    clock.end();
+  };
+  return {
+    canvas, gl, draw: shot === "fixed" ? (u) => render(showAt(u), "fixed") : (u) => render(15000 * u, "film"),
+    still: (t) => render(t, "fixed"),
+    gpuMs: () => clock.ms, gpuEpoch: () => clock.epoch,
+    pollGpuTiming: () => clock.pollTimingValidity(),
+    backend: () => "webgl2 · U26e",
+    estimatedBytes: () => world?.stats.targetBytes ?? 0,
+    release: () => { world?.destroy(); world = null; },
+    rebuild: () => { world = make(); clock = new GpuClock(gl); },
+    destroy: () => {
+      clock.dispose();
+      world?.destroy();
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      canvas.remove();
+    },
+  };
+}
+
+function subject(path: PathId, shot: Shot, w: number, h: number, costs?: Variant["costs"]): Promise<Subject> | Subject {
+  if (path === "canvas" || path === "webgl" || path === "webglQuay") return production(path, shot, w, h);
+  if (path === "quay") return quay(shot, w, h, costs as Partial<QuayCosts>);
+  return path === "layers" ? layers(shot, w, h) : three(shot, w, h, costs as Partial<Costs>);
 }
 
 // ---------------------------------------------------------- measurements
+const SYNC_SAMPLES = 24;
+/** Draw and read one pixel back, so the timing spans the GPU's work. Taken
+ *  after the paced run, outside requestAnimationFrame, three warm-ups. */
+function measureSync(s: Subject, guard: ReturnType<typeof guardRun>): Stat {
+  const px = new Uint8Array(4);
+  const ctx = s.gl ? null : s.canvas.getContext("2d");
+  const read = (): void => {
+    if (s.gl) s.gl.readPixels(0, 0, 1, 1, s.gl.RGBA, s.gl.UNSIGNED_BYTE, px);
+    else ctx!.getImageData(0, 0, 1, 1);
+  };
+  const out: number[] = [];
+  for (let i = -3; i < SYNC_SAMPLES; i++) {
+    let ms = 0;
+    guard.draw(() => { const t0 = performance.now(); s.draw(Math.max(0, i) / (SYNC_SAMPLES - 1)); read(); ms = performance.now() - t0; });
+    if (i >= 0) out.push(ms);
+  }
+  return stats(out);
+}
+
 async function measure(s: Subject, guard: ReturnType<typeof guardRun>): Promise<Pick<Run, "frames" | "fps" | "interval" | "cpu" | "gpu" | "interrupted"> & { backends: string[] }> {
   const cpu: number[] = [], gpu: number[] = [], interval: number[] = [];
   /** Every backend that drew a frame, in order: production can fall back mid-run. */
@@ -419,7 +502,7 @@ function contextRoundTrip(s: Subject): Promise<void> | null {
  *  flat. The objects are counted on the context itself: three.js's own
  *  counters start from zero with every new renderer and cannot show what a
  *  disposed scene left behind. */
-async function switching(kind: "layers" | "three"): Promise<Cycle[]> {
+async function switching(kind: "layers" | "three" | "quay"): Promise<Cycle[]> {
   const canvas = stage(1280, 720);
   const objects = trackGlObjects(WebGL2RenderingContext.prototype, (c) => (c as WebGL2RenderingContext).canvas === canvas);
   try {
@@ -429,7 +512,8 @@ async function switching(kind: "layers" | "three"): Promise<Cycle[]> {
     canvas.remove();
   }
 }
-async function switchScenes(kind: "layers" | "three", canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
+async function switchScenes(kind: "layers" | "three" | "quay", canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
+  if (kind === "quay") return switchQuay(canvas, objects);
   let gl: WebGL2RenderingContext | null = kind === "layers"
     ? canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true })
     : null;
@@ -472,19 +556,56 @@ async function switchScenes(kind: "layers" | "three", canvas: HTMLCanvasElement,
   return cycles;
 }
 
+/** U26e swaps letters by replacing its city in one renderer, as its page
+ *  does; the renderer itself is built once. `leftover` is read after the
+ *  final dispose of the last cycle and while the next scene is up before. */
+async function switchQuay(canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
+  const world = createQuay(canvas);
+  const gl = world.gl;
+  const px = new Uint8Array(4);
+  const cycles: Cycle[] = [];
+  try {
+    for (let i = 1; i <= 5; i++) {
+      for (const [label, engine] of [["A", engines.quay], ["B", engines.quayOther]] as const) {
+        const city = engine.city!;
+        const t0 = performance.now();
+        world.setCity(city, computeSceneGeometry(city, 1280, 720, engine.theme));
+        world.draw(engine.frameAt(STILL_MS).frame, STILL_MS, "fixed");
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const buildMs = round(performance.now() - t0);
+        for (let f = 1; f <= 5; f++) {
+          await nextFrame();
+          world.draw(engine.frameAt(STILL_MS + 16 * f).frame, STILL_MS + 16 * f, "fixed");
+        }
+        const live = objects.live();
+        if (objects.total() === 0) throw Error("GL 对象计数没有生效");
+        cycles.push({ cycle: i, scene: label, buildMs, glError: gl.getError(), heapMiB: heapMiB(),
+          resources: { instances: world.stats.instances, panes: world.stats.panes }, live, leftover: live });
+      }
+    }
+  } finally {
+    world.destroy();
+  }
+  // Everything the renderer created must be gone once it is destroyed.
+  cycles[cycles.length - 1]!.leftover = objects.live();
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  return cycles;
+}
+
 // ------------------------------------------------------------------ run
 const fmt = (s: Stat | null): string => (s ? `${s.p50}/${s.p95}` : "–").padStart(11);
 /** padEnd that counts CJK characters as two columns. */
 const pad = (text: string, width: number): string =>
   text + " ".repeat(Math.max(0, width - [...text].reduce((n, ch) => n + (ch.codePointAt(0)! >= 0x2e80 ? 2 : 1), 0)));
+const variantLabel = (path: PathId, variant: Variant): string => `${path === "quay" ? "U26e" : "3D"} · ${variant.label}`;
 const runLabel = (r: Run): string => {
-  const variant = VARIANTS.find((v) => v.id === r.variant);
-  return variant ? `3D · ${variant.label}` : LABEL[r.path];
+  const variant = (r.path === "quay" ? QUAY_VARIANTS : VARIANTS).find((v) => v.id === r.variant);
+  return variant ? variantLabel(r.path, variant) : LABEL[r.path];
 };
 function table(report: Report): string {
   const rows = report.runs.map((r) =>
     `${pad(runLabel(r), 18)} ${pad(r.shot === "fixed" ? "正面" : "运动", 5)} ${`${r.canvas[0]}×${r.canvas[1]}`.padEnd(10)}`
-    + ` ${String(r.fps).padStart(5)} fps  帧间隔${fmt(r.interval)}  CPU${fmt(r.cpu)}  GPU${fmt(r.gpu)}`
+    + ` ${String(r.fps).padStart(5)} fps  帧间隔${fmt(r.interval)}  CPU${fmt(r.cpu)}  GPU${fmt(r.gpu)}  同步${fmt(r.sync ?? null)}`
     + `${r.estimatedMiB === null ? "" : `  ≈${r.estimatedMiB} MiB`}${r.luma === undefined ? "" : `  亮度 ${r.luma}`}${r.interrupted ? "  （页面曾被切走，作废）" : ""}  ${r.backend}`);
   const panes = Object.entries(report.panes).map(([p, v]) =>
     `${pad(LABEL[p as PathId], 12)} 窗格对比 ${v!.mean.toFixed(3)} · 可读率 ${(v!.coverage * 100).toFixed(2)}%`);
@@ -510,6 +631,11 @@ async function run(): Promise<Report> {
   await engines.fixed.load(showConfig("fixed"));
   await engines.motion.load(showConfig("pan"));
   await engines.other.load(showConfig("fixed", 1));
+  const needQuay = plan.cells.some((c) => c.path === "quay" || c.path === "webglQuay");
+  if (needQuay) {
+    await engines.quay.load(showConfig("fixed", 0, true));
+    await engines.quayOther.load(showConfig("fixed", 1, true));
+  }
   const { gpu, timerQuery } = probeGpu();
   const native = nativeSize();
   const sizes: Partial<Record<SizeId, [number, number]>> = {};
@@ -518,7 +644,7 @@ async function run(): Promise<Report> {
     if (!Object.values(sizes).some((s) => s![0] === size[0] && s![1] === size[1])) sizes[id] = size;
   }
   const report: Report = {
-    version: "u26c-bench/1", mode: plan.mode, url: location.href, userAgent: navigator.userAgent, gpu, timerQuery,
+    version: "u26c-bench/1", mode: plan.mode, ...(plan.costPath ? { costPath: plan.costPath } : {}), url: location.href, userAgent: navigator.userAgent, gpu, timerQuery,
     dpr: devicePixelRatio || 1, css: [innerWidth, innerHeight], screen: [screen.width, screen.height],
     sizes, runMs: RUN_MS, font: engines.fixed.fontStatus.status, glDisabled: null,
     runs: [], panes: {}, contextLoss: {}, switching: {}, errors: [],
@@ -527,6 +653,13 @@ async function run(): Promise<Report> {
   const { unit } = engines.fixed.frameAt(STILL_MS);
   if (unit?.kind !== "unit") throw Error("Expected the letter at 4 s");
   const pairs = messagePanePairs(unit.map.placements, computeSceneGeometry(engines.fixed.city!, 1280, 720, engines.fixed.theme).winGeom);
+  // The blueprint city places the letter differently: its own pairs.
+  let quayPairs = pairs;
+  if (needQuay) {
+    const q = engines.quay.frameAt(STILL_MS).unit;
+    if (q?.kind !== "unit") throw Error("Expected the U26e letter at 4 s");
+    quayPairs = messagePanePairs(q.map.placements, computeSceneGeometry(engines.quay.city!, 1280, 720, engines.quay.theme).winGeom);
+  }
 
   const { paths, shots, cells } = plan;
   const total = Object.keys(sizes).length * shots.length * cells.length;
@@ -534,7 +667,7 @@ async function run(): Promise<Report> {
   for (const [sizeId, [w, h]] of Object.entries(sizes) as [SizeId, [number, number]][]) {
     for (const shot of shots) {
       for (const { path, variant } of cells) {
-        const name = variant ? `3D · ${variant.label}` : LABEL[path];
+        const name = variant ? variantLabel(path, variant) : LABEL[path];
         say(`${++n}/${total} · ${name} · ${shot === "fixed" ? "正面" : "运动"} · ${w}×${h}`);
         let s: Subject | null = null;
         let guard: ReturnType<typeof guardRun> | null = null;
@@ -542,8 +675,9 @@ async function run(): Promise<Report> {
           s = await subject(path, shot, w, h, variant?.costs);
           guard = guardRun(s, EXPECTED[path]);
           const { backends, ...timing } = await measure(s, guard);
+          const sync = measureSync(s, guard);
           const row: Run = {
-            path, shot, size: sizeId, canvas: [w, h], backend: backends.join(" → "), ...timing,
+            path, shot, size: sizeId, canvas: [w, h], backend: backends.join(" → "), ...timing, sync,
             estimatedMiB: s.estimatedBytes ? round(s.estimatedBytes() / 2 ** 20) : null,
             ...(variant ? { variant: variant.id } : {}),
           };
@@ -566,7 +700,7 @@ async function run(): Promise<Report> {
           guard = null;
           // The intentional context-loss experiment is separate from the timed run.
           if (before) {
-            report.panes[path] = paneContrast(before, pairs);
+            report.panes[path] = paneContrast(before, path === "quay" || path === "webglQuay" ? quayPairs : pairs);
             const restored = contextRoundTrip(s);
             if (restored) {
               await restored;
@@ -584,7 +718,7 @@ async function run(): Promise<Report> {
       }
     }
   }
-  for (const kind of ["layers", "three"] as const) {
+  for (const kind of ["layers", "three", "quay"] as const) {
     if (!paths.includes(kind)) continue;
     say(`切换场景 · ${LABEL[kind]}`);
     try {
@@ -656,7 +790,7 @@ function start(): void {
 }
 if (params.get("auto") === "1") start();
 else {
-  const length = COST_MODE ? "3D 成本拆分，约 2 分钟" : "测试约 2–3 分钟";
+  const length = COST_MODE ? `${plan.costPath === "quay" ? "U26e" : "3D"} 成本拆分，约 2 分钟` : "测试约 4 分钟";
   statusLine.textContent = innerHeight > innerWidth ? `建议先把手机横过来，再点开始。${length}，期间请勿切走页面。` : `${length}，期间请勿切走页面。`;
   const go = Object.assign(document.createElement("button"), { textContent: "开始" });
   go.onclick = start;
