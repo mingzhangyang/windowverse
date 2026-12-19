@@ -1,0 +1,556 @@
+{
+  "version": "u26c-bench/1",
+  "mode": "cost",
+  "costPath": "quay",
+  "url": "http://127.0.0.1:5198/experiments/u26c-bench/?cost=quay&auto=1",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "timerQuery": false,
+  "dpr": 1,
+  "css": [
+    1920,
+    1080
+  ],
+  "screen": [
+    1920,
+    1080
+  ],
+  "sizes": {
+    "native": [
+      1920,
+      1080
+    ]
+  },
+  "runMs": 6000,
+  "font": "loaded",
+  "glDisabled": null,
+  "runs": [
+    {
+      "path": "webglQuay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2",
+      "frames": 18,
+      "fps": 2.7,
+      "interval": {
+        "p50": 333.3,
+        "p95": 1016.6
+      },
+      "cpu": {
+        "p50": 330.9,
+        "p95": 343.5
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 333.1,
+        "p95": 343.2
+      },
+      "estimatedMiB": null,
+      "luma": 43.6
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 56,
+      "fps": 9.3,
+      "interval": {
+        "p50": 100.1,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 3.3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 103.4,
+        "p95": 105.6
+      },
+      "estimatedMiB": 16,
+      "variant": "full",
+      "luma": 53.3
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 57,
+      "fps": 9.2,
+      "interval": {
+        "p50": 116.6,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.3,
+        "p95": 3.2
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 95.3,
+        "p95": 97.3
+      },
+      "estimatedMiB": 16,
+      "variant": "no-rooms",
+      "luma": 53.6
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 57,
+      "fps": 9.3,
+      "interval": {
+        "p50": 100,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 3.7
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 96,
+        "p95": 97.8
+      },
+      "estimatedMiB": 16,
+      "variant": "no-glass",
+      "luma": 50.3
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 69,
+      "fps": 11.4,
+      "interval": {
+        "p50": 83.3,
+        "p95": 100
+      },
+      "cpu": {
+        "p50": 2.1,
+        "p95": 2.9
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 83,
+        "p95": 86.3
+      },
+      "estimatedMiB": 16,
+      "variant": "no-water",
+      "luma": 46.5
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 78,
+      "fps": 12.8,
+      "interval": {
+        "p50": 83.3,
+        "p95": 83.4
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 2.8
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 71.2,
+        "p95": 75.7
+      },
+      "estimatedMiB": 16,
+      "variant": "no-bloom",
+      "luma": 46.9
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 64,
+      "fps": 10.4,
+      "interval": {
+        "p50": 100,
+        "p95": 100.1
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 2.9
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 88.1,
+        "p95": 90.1
+      },
+      "estimatedMiB": 16,
+      "variant": "no-sky",
+      "luma": 58.4
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 130,
+      "fps": 21.5,
+      "interval": {
+        "p50": 50,
+        "p95": 50.1
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 3.3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 38,
+        "p95": 39
+      },
+      "estimatedMiB": 16,
+      "variant": "floor",
+      "luma": 44.3
+    },
+    {
+      "path": "quay",
+      "shot": "fixed",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 57,
+      "fps": 9.3,
+      "interval": {
+        "p50": 100,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.3,
+        "p95": 3.3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 97.8,
+        "p95": 100.5
+      },
+      "estimatedMiB": 16,
+      "variant": "full-again",
+      "luma": 53.3
+    },
+    {
+      "path": "webglQuay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2",
+      "frames": 19,
+      "fps": 3,
+      "interval": {
+        "p50": 333.4,
+        "p95": 350
+      },
+      "cpu": {
+        "p50": 334.6,
+        "p95": 341.6
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 329.4,
+        "p95": 336.8
+      },
+      "estimatedMiB": null,
+      "luma": 44
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 59,
+      "fps": 9.7,
+      "interval": {
+        "p50": 100,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 101.5,
+        "p95": 105.1
+      },
+      "estimatedMiB": 16,
+      "variant": "full",
+      "luma": 53.3
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 58,
+      "fps": 9.5,
+      "interval": {
+        "p50": 100,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 3.2
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 96.6,
+        "p95": 98.6
+      },
+      "estimatedMiB": 16,
+      "variant": "no-rooms",
+      "luma": 53.6
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 57,
+      "fps": 9.3,
+      "interval": {
+        "p50": 100.1,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.3,
+        "p95": 3.3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 100.4,
+        "p95": 103.8
+      },
+      "estimatedMiB": 16,
+      "variant": "no-glass",
+      "luma": 50.3
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 69,
+      "fps": 11.3,
+      "interval": {
+        "p50": 83.4,
+        "p95": 100.1
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 2.4
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 81.7,
+        "p95": 84.2
+      },
+      "estimatedMiB": 16,
+      "variant": "no-water",
+      "luma": 46.5
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 76,
+      "fps": 12.6,
+      "interval": {
+        "p50": 83.3,
+        "p95": 83.4
+      },
+      "cpu": {
+        "p50": 2.1,
+        "p95": 3
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 67.1,
+        "p95": 68.2
+      },
+      "estimatedMiB": 16,
+      "variant": "no-bloom",
+      "luma": 46.9
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 65,
+      "fps": 10.6,
+      "interval": {
+        "p50": 100,
+        "p95": 100.1
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 2.6
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 89.6,
+        "p95": 91.1
+      },
+      "estimatedMiB": 16,
+      "variant": "no-sky",
+      "luma": 58.4
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 133,
+      "fps": 22,
+      "interval": {
+        "p50": 50,
+        "p95": 50.1
+      },
+      "cpu": {
+        "p50": 2.2,
+        "p95": 3.2
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 38.3,
+        "p95": 39.5
+      },
+      "estimatedMiB": 16,
+      "variant": "floor",
+      "luma": 44.3
+    },
+    {
+      "path": "quay",
+      "shot": "motion",
+      "size": "native",
+      "canvas": [
+        1920,
+        1080
+      ],
+      "backend": "webgl2 · U26e",
+      "frames": 55,
+      "fps": 9,
+      "interval": {
+        "p50": 116.6,
+        "p95": 116.7
+      },
+      "cpu": {
+        "p50": 2.4,
+        "p95": 3.2
+      },
+      "gpu": null,
+      "interrupted": false,
+      "sync": {
+        "p50": 104.9,
+        "p95": 111
+      },
+      "estimatedMiB": 16,
+      "variant": "full-again",
+      "luma": 53.3
+    }
+  ],
+  "panes": {},
+  "contextLoss": {},
+  "switching": {},
+  "errors": [],
+  "label": "swiftshader-quay-cost-1920x1080",
+  "browser": "158.0.8127.88",
+  "consoleErrors": []
+}
