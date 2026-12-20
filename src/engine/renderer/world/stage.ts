@@ -23,7 +23,14 @@ export function bufferSize(w: number, h: number): [number, number] {
   return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
 }
 
+/** The stage size must hold this long before the renderer is rebuilt for it. */
+export const RESIZE_SETTLE_MS = 150;
+
 export interface WorldStageOptions {
+  /** called once after a resize settles, to draw the frame again */
+  redraw?: () => void;
+  /** milliseconds clock (tests) */
+  now?: () => number;
   config: ShowConfig;
   /** the production engine's timeline, which the world show must equal */
   durationMs: number;
@@ -36,6 +43,8 @@ export interface WorldStage {
   draw(ms: number, reducedMotion: boolean, ctx: CanvasRenderingContext2D, width: number, height: number): boolean;
   /** why this stage can never draw, once known */
   readonly unavailable: string | null;
+  /** how many times the GL renderer has been (re)built */
+  readonly rebuilds: number;
   destroy(): void;
 }
 
@@ -50,6 +59,11 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
   let renderer: WorldRenderer | null = null;
   let drawn: Entry | null = null;
   let lost = false;
+  let rebuilds = 0;
+  const now = o.now ?? (() => performance.now());
+  let wanted = "";
+  let changedAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   /** `page`: the GPU path itself is broken, so no show on this page will do better. */
   function fail(reason: string, page = true): void {
@@ -59,6 +73,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     release();
   }
   function release(): void {
+    clearTimeout(timer);
     renderer?.destroy();
     renderer = null;
     canvas = null;
@@ -100,6 +115,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     [canvas.width, canvas.height] = bufferSize(w, h);
     try {
       renderer = createRenderer(canvas);
+      rebuilds++;
       return true;
     } catch (e) {
       fail(`the context could not start (${e instanceof Error ? e.message : String(e)})`);
@@ -109,12 +125,24 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
 
   return {
     get unavailable() { return unavailable; },
+    get rebuilds() { return rebuilds; },
     draw(ms, reduced, ctx, w, h) {
       if (destroyed || unavailable || lost || !w || !h) return false;
       const entry = entries.get(reduced);
       if (!entry) { load(reduced); return false; }
       const [bw, bh] = bufferSize(w, h);
+      const key = `${w}x${h}`;
+      const t = now();
+      if (key !== wanted) { wanted = key; changedAt = t; }
       if (!renderer || !canvas || canvas.width !== bw || canvas.height !== bh) {
+        // A drag through many sizes would rebuild at every one: while the
+        // size is still changing the caller draws the frame, and it is asked
+        // to draw again once the size has held for RESIZE_SETTLE_MS.
+        if (renderer && t - changedAt < RESIZE_SETTLE_MS) {
+          clearTimeout(timer);
+          timer = setTimeout(() => { if (!destroyed) o.redraw?.(); }, RESIZE_SETTLE_MS - (t - changedAt) + 1);
+          return false;
+        }
         if (!build(w, h)) return false;
       }
       if (!renderer || !canvas) return false;

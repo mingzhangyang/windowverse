@@ -111,3 +111,57 @@ test("sustained slow frames hand the show back unless the renderer was asked for
   expect(r.slow.backend).not.toBe("world");
   expect(r.slow.why).toBe("frames stayed slow");
 });
+
+test("dragging the stage through many sizes rebuilds the renderer once, after the size settles", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?renderer=world");
+  test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
+  const r = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { createLetter, letterConfig } = await load("/src/letter/document.ts");
+    const letter = createLetter(["我想你了"], 20261129);
+    letter.cityId = "midnight-gold-v1";
+    letter.textFit = "1";
+    letter.camera.track = "2";
+    letter.sender = "北";
+    const cfg = letterConfig(letter);
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const make = async (w: number, h: number) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const engine = new CityLightEngineImpl(canvas, true);
+      await engine.load(cfg);
+      engine.renderAt(12000);
+      for (let waited = 0; engine.rendererBackend !== "world" && waited < 60000; waited += 250) { await sleep(250); engine.renderAt(12000); }
+      return { canvas, engine };
+    };
+    const a = await make(640, 360);
+    const out: Record<string, unknown> = { first: a.engine.world.rebuilds };
+    try {
+      const during: string[] = [];
+      for (const [w, h] of [[600, 338], [560, 315], [520, 293], [480, 270]] as const) {
+        a.engine.resize(w, h);
+        during.push(a.engine.rendererBackend);
+        await sleep(30);
+      }
+      out.during = during;
+      out.rebuiltDuringDrag = a.engine.world.rebuilds;
+      for (let waited = 0; a.engine.rendererBackend !== "world" && waited < 5000; waited += 50) await sleep(50);
+      out.after = a.engine.rendererBackend;
+      out.rebuilds = a.engine.world.rebuilds;
+      a.engine.renderAt(12000);
+      const settled = a.canvas.toDataURL();
+      const b = await make(480, 270);
+      out.same = settled === b.canvas.toDataURL();
+      b.engine.destroy();
+      return out;
+    } finally { a.engine.destroy(); }
+  });
+  expect(r.first).toBe(1);
+  expect(r.during).not.toContain("world");
+  expect(r.rebuiltDuringDrag).toBe(1);
+  expect(r.after).toBe("world");
+  expect(r.rebuilds).toBe(2);
+  expect(r.same).toBe(true);
+});

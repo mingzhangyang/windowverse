@@ -516,7 +516,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   private attachWorld(cfg: ShowConfig, revision: number): void {
     this.dropWorld();
     if (!this.renderer || !wantsWorld() || !worldEligible(cfg, { presentation: this.presentation, fullClock: this.clockMode === "2" })) return;
-    const options = { config: cfg, durationMs: this.durationMs, looping: this.looping };
+    const options = { config: cfg, durationMs: this.durationMs, looping: this.looping, redraw: () => { if (this.world && this.city) this.renderAt(this.elapsedMs); } };
     void loadWorldStage().then((m) => {
       if (m && revision === this.loadRevision && !this.world) this.world = m.createWorldStage(options);
     });
