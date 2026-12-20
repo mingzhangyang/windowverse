@@ -4,8 +4,8 @@ import { createBenchPlan } from "../../experiments/u26c-bench/plan";
 describe("U26c benchmark selection", () => {
   const plan = (query = "") => createBenchPlan(new URLSearchParams(query));
 
-  it("runs the four original paths plus U26e and its same-city reference by default", () => {
-    const paths = ["canvas", "webgl", "layers", "three", "webglQuay", "quay"];
+  it("runs the four original paths plus U26e, U26f and their same-city reference by default", () => {
+    const paths = ["canvas", "webgl", "layers", "three", "webglQuay", "quay", "world"];
     expect(plan()).toEqual({
       mode: "devices", costPath: null, paths,
       sizes: ["720p", "native"], shots: ["fixed", "motion"],
@@ -56,5 +56,17 @@ describe("U26c benchmark selection", () => {
     ]);
     // cost=three is an alias of the historical cost=1.
     expect(plan("cost=three")).toEqual(plan("cost=1"));
+  });
+
+  it("cost=world splits U26f with U26e's switches against the same reference", () => {
+    const p = plan("cost=world");
+    const quay = plan("cost=quay");
+    expect(p.mode).toBe("cost");
+    expect(p.costPath).toBe("world");
+    expect(p.paths).toEqual([]);
+    expect(p.sizes).toEqual(["native"]);
+    expect(p.cells[0]).toEqual({ path: "webglQuay" });
+    expect(p.cells.slice(1).map(c => c.path)).toEqual(Array(8).fill("world"));
+    expect(p.cells.slice(1).map(c => c.variant)).toEqual(quay.cells.slice(1).map(c => c.variant));
   });
 });
