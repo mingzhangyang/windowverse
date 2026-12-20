@@ -146,7 +146,9 @@ U26e 只有 16:9 机位，所以只在 16:9 对照。同画幅下 U26f 和 U26e 
 
 **9:16 暂时不走世界渲染器。** 生产版的竖幅把这封信分成两页，时间轴比世界城市的单页长，两条轴不能互换，舞台会因此退回生产渲染器。这是上面「已知问题」的另一面：竖幅要么放宽取景，要么让世界城市也分页，都需要负责人决定，所以这一步没有替它选。16:9、1:1、4:5 的时间轴与世界城市一致（1:1、4:5 只在 U27 把它们分成同样页数时成立，由舞台比较时长保证，不成立就回退）。
 
-没有做：慢帧自动回退（显式 `?renderer=world` 与 `?renderer=webgl` 一样不回退，设为默认前再做）、导出、其余五组主题。
+- **慢帧回退。** 播放器每帧把整帧耗时（含复制到播放器画布）交给引擎，口径与 WebGL2 后端的 `GlSlowFrameGuard` 相同：超过 34 毫秒的帧计一次，快帧抵两次，净慢帧超过 240 即放弃。世界渲染没有画质档位，每帧都按最低档计。放弃时整页关闭世界渲染，`engine.worldFallback` 写「frames stayed slow」，之后由生产渲染器画。显式 `?renderer=world` 与 `?renderer=webgl` 一样不回退（`worldExplicit()`）；将来默认启用时，把 `setWorldExplicit(false)` 或 `worldExplicit()` 的判据改掉即可打开回退。本阶段只在 SwiftShader 下用合成的耗时验证了这条逻辑，没有在真机上量过阈值是否合适。
+
+没有做：导出、其余五组主题。
 
 验收：[tests/e2e/u26f-world-stage.spec.ts](../../tests/e2e/u26f-world-stage.spec.ts)（16:9 画出世界渲染、同一时间两次逐像素相同、画面随时间变化；9:16 回退并写出原因；没有参数时不使用）和 [tests/unit/u26f-world-support.test.ts](../../tests/unit/u26f-world-support.test.ts)（资格判断）。
 

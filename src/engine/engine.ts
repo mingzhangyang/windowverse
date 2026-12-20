@@ -70,8 +70,8 @@ import { getTheme, type Theme } from "./themes/themes";
 import { letterCameraAt, openingZoom, cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
-import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
-import { loadWorldStage, wantsWorld, worldEligible } from "./renderer/world/support";
+import { GlSlowFrameGuard, prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
+import { disableWorld, loadWorldStage, wantsWorld, worldEligible, worldFramesTooSlow } from "./renderer/world/support";
 import type { WorldStage } from "./renderer/world/stage";
 
 /** U19c: longest the engine waits for the GPU renderer before a show starts. */
@@ -186,6 +186,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   /** U26f: the opt-in world-space renderer, when it draws this show */
   private world: WorldStage | null = null;
   private worldDrew = false;
+  private readonly worldSlow = new GlSlowFrameGuard();
   /** why the world renderer left this show to the production one, if it did */
   worldFallback: string | null = null;
 
@@ -524,6 +525,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.world?.destroy();
     this.world = null;
     this.worldDrew = false;
+    this.worldSlow.reset();
   }
 
   /** U9: the vertical band of the stage that ever carries text during this
@@ -839,6 +841,12 @@ export class CityLightEngineImpl implements CityLightEngine {
     const cost = Math.max(ms, this.renderer?.gpuFrameMs ?? 0);
     // the quality the frame was drawn with, before the scaler moves it
     this.renderer?.noteFrameCost(cost, this.quality.level);
+    if (!this.worldDrew) this.worldSlow.reset();
+    else if (worldFramesTooSlow(this.worldSlow, cost)) {
+      this.worldFallback = "frames stayed slow";
+      disableWorld("frames stayed slow");
+      this.dropWorld();
+    }
     return this.quality.update(cost);
   }
   /** U19e: the GPU's time for a recent frame (0 on Canvas 2D or when the

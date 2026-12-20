@@ -65,3 +65,49 @@ test("without the flag the world renderer is never used", async ({ page }) => {
   const r = await run(page, "16:9", [640, 360], 0);
   expect(r.backend).not.toBe("world");
 });
+
+test("sustained slow frames hand the show back unless the renderer was asked for by name", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?renderer=world");
+  test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
+  const r = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { createLetter, letterConfig } = await load("/src/letter/document.ts");
+    const { setWorldExplicit } = await load("/src/engine/renderer/world/support.ts");
+    const letter = createLetter(["我想你了"], 20261129);
+    letter.cityId = "midnight-gold-v1";
+    letter.textFit = "1";
+    letter.camera.track = "2";
+    letter.sender = "北";
+    const cfg = letterConfig(letter);
+    const canvas = document.createElement("canvas");
+    canvas.width = 640; canvas.height = 360;
+    const engine = new CityLightEngineImpl(canvas, true);
+    const settle = async () => {
+      for (let waited = 0; engine.rendererBackend !== "world" && waited < 60000; waited += 250) {
+        await new Promise((res) => setTimeout(res, 250));
+        engine.renderAt(5000);
+      }
+    };
+    try {
+      await engine.load(cfg);
+      engine.renderAt(5000);
+      await settle();
+      // Asked for by name: 600 slow frames change nothing.
+      for (let i = 0; i < 600; i++) engine.noteFrameDuration(200);
+      engine.renderAt(5000);
+      const named = { backend: engine.rendererBackend, why: engine.worldFallback };
+      // Chosen by default: the same frames hand the show back.
+      setWorldExplicit(false);
+      for (let i = 0; i < 600; i++) engine.noteFrameDuration(200);
+      engine.renderAt(5000);
+      const slow = { backend: engine.rendererBackend, why: engine.worldFallback };
+      setWorldExplicit(null);
+      return { named, slow };
+    } finally { engine.destroy(); }
+  });
+  expect(r.named).toEqual({ backend: "world", why: null });
+  expect(r.slow.backend).not.toBe("world");
+  expect(r.slow.why).toBe("frames stayed slow");
+});

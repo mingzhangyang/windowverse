@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { GOLD_LAYOUT, NEON_LAYOUT } from "../../src/engine/city/city";
-import { parseRendererPreference, resetGlSupport, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
-import { wantsWorld, worldEligible } from "../../src/engine/renderer/world/support";
+import { GL_SLOW_FRAME_MS, GL_SLOW_FRAMES, GlSlowFrameGuard, parseRendererPreference, resetGlSupport, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
+import { resetWorldSupport, setWorldExplicit, wantsWorld, worldEligible, worldExplicit, worldFramesTooSlow } from "../../src/engine/renderer/world/support";
 import { letterShow } from "../../experiments/u26f-world-city/show";
 import { createLetter, letterConfig } from "../../src/letter/document";
 
-afterEach(() => resetGlSupport());
+afterEach(() => { resetGlSupport(); resetWorldSupport(); });
 
 describe("U26f world renderer opt-in", () => {
   const candidate = { presentation: true, fullClock: true };
@@ -43,5 +43,44 @@ describe("U26f world renderer opt-in", () => {
     await engine.load(cfg);
     expect(engine.rendererBackend).toBe("canvas2d");
     expect(engine.worldFallback).toBeNull();
+  });
+});
+
+describe("U26f world renderer slow-frame fallback", () => {
+  const frames = (guard: GlSlowFrameGuard, ms: number, n: number) => {
+    let leave = false;
+    for (let i = 0; i < n; i++) leave = worldFramesTooSlow(guard, ms);
+    return leave;
+  };
+
+  it("hands the show back after sustained slow frames when not asked for by name", () => {
+    setWorldExplicit(false);
+    const g = new GlSlowFrameGuard();
+    expect(frames(g, GL_SLOW_FRAME_MS + 1, GL_SLOW_FRAMES)).toBe(false);
+    expect(frames(g, GL_SLOW_FRAME_MS + 1, 1)).toBe(true);
+  });
+
+  it("forgives bursts: each fast frame pays back two slow ones", () => {
+    setWorldExplicit(false);
+    const g = new GlSlowFrameGuard();
+    for (let i = 0; i < 20; i++) {
+      expect(frames(g, 60, GL_SLOW_FRAMES - 10)).toBe(false);
+      expect(frames(g, 10, GL_SLOW_FRAMES)).toBe(false);
+    }
+    expect(g.slowFrames).toBe(0);
+  });
+
+  it("never leaves when the renderer was asked for by name", () => {
+    setRendererPreference("world");
+    expect(worldExplicit()).toBe(true);
+    expect(frames(new GlSlowFrameGuard(), 500, GL_SLOW_FRAMES * 3)).toBe(false);
+    setWorldExplicit(false);
+    expect(worldExplicit()).toBe(false);
+    setWorldExplicit(null);
+    expect(worldExplicit()).toBe(true);
+  });
+
+  it("is not explicit by default", () => {
+    expect(worldExplicit()).toBe(false);
   });
 });
