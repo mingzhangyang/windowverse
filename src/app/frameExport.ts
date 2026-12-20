@@ -64,6 +64,9 @@ export async function renderFrameExportCanvas(
       engine.quality.level = settings.quality;
       engine.lowMotion = settings.reducedMotion;
     }
+    // `?renderer=world`: draw this frame in world space once the stage is
+    // ready; otherwise (the default) this resolves at once.
+    await engine.prepareWorld();
     engine.renderAt(timeMs);
   } finally {
     engine.destroy();

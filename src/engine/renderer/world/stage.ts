@@ -43,6 +43,9 @@ export interface WorldStage {
   draw(ms: number, reducedMotion: boolean, ctx: CanvasRenderingContext2D, width: number, height: number): boolean;
   /** why this stage can never draw, once known */
   readonly unavailable: string | null;
+  /** Resolves true once the world show for this motion preference is loaded
+   *  and the stage can draw, false when it never will. */
+  ready(reducedMotion: boolean): Promise<boolean>;
   /** how many times the GL renderer has been (re)built */
   readonly rebuilds: number;
   destroy(): void;
@@ -94,15 +97,20 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         // The stage's own frame shape paged or timed the letter differently.
         fail(`its timeline differs from this frame shape's (${Math.round(engine.durationMs)} ms against ${Math.round(o.durationMs)} ms)`, false);
         engine.destroy();
+        wake();
         return;
       }
       entries.set(reduced, { engine, track: createTrack(buildWorld(engine.city), scriptFrom(engine, MIDNIGHT_GOLD_V1)) });
+      wake();
     }, (e: unknown) => {
       pending.delete(reduced);
       engine.destroy();
       fail(`the world show failed to load (${e instanceof Error ? e.message : String(e)})`);
+      wake();
     });
   }
+  const waiters = new Set<() => void>();
+  const wake = () => { for (const w of [...waiters]) w(); };
   function build(w: number, h: number): boolean {
     renderer?.destroy();
     renderer = null;
@@ -126,6 +134,17 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
   return {
     get unavailable() { return unavailable; },
     get rebuilds() { return rebuilds; },
+    ready(reduced) {
+      return new Promise<boolean>((resolve) => {
+        const check = () => {
+          if (destroyed || unavailable) { waiters.delete(check); resolve(false); return; }
+          if (entries.has(reduced)) { waiters.delete(check); resolve(true); return; }
+          load(reduced);
+        };
+        waiters.add(check);
+        check();
+      });
+    },
     draw(ms, reduced, ctx, w, h) {
       if (destroyed || unavailable || lost || !w || !h) return false;
       const entry = entries.get(reduced);
@@ -166,6 +185,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     destroy() {
       destroyed = true;
       release();
+      wake();
     },
   };
 }

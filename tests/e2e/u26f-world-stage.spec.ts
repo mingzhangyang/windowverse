@@ -165,3 +165,89 @@ test("dragging the stage through many sizes rebuilds the renderer once, after th
   expect(r.rebuilds).toBe(2);
   expect(r.same).toBe(true);
 });
+
+test("an export draws the same frame as the player, in world space, and falls back where the player does", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/?renderer=world");
+  test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
+  const r = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { createLetter, letterConfig } = await load("/src/letter/document.ts");
+    const { renderFrameExportCanvas } = await load("/src/app/frameExport.ts");
+    const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const configFor = (aspect: string) => {
+      const letter = createLetter(["我想你了"], 20261129);
+      letter.cityId = "midnight-gold-v1";
+      letter.textFit = "1";
+      letter.camera.track = "2";
+      letter.sender = "北";
+      letter.aspectRatio = aspect;
+      return letterConfig(letter);
+    };
+    const settings = { quality: 0, reducedMotion: false, presentation: true };
+    // The player: an engine on a canvas, drawn once the world stage is up.
+    const player = async (aspect: string, w: number, h: number) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const engine = new CityLightEngineImpl(canvas, true);
+      await engine.load(configFor(aspect));
+      engine.quality.level = 0;
+      engine.renderAt(12000);
+      for (let waited = 0; engine.rendererBackend !== "world" && !engine.worldFallback && waited < 60000; waited += 250) { await sleep(250); engine.renderAt(12000); }
+      const backend = engine.rendererBackend;
+      const url = canvas.toDataURL();
+      engine.destroy();
+      return { backend, url };
+    };
+    const exported = async (aspect: string, w: number, h: number, scale: 1 | 2 = 1) =>
+      (await renderFrameExportCanvas(configFor(aspect), 12000, w, h, scale, settings)).toDataURL();
+    const wide = await player("16:9", 640, 360);
+    const wideExport = await exported("16:9", 640, 360);
+    const twice = await exported("16:9", 640, 360, 2);
+    const tall = await player("9:16", 360, 640);
+    const tallExport = await exported("9:16", 360, 640);
+    // The production frame at the same size, with the world renderer off.
+    disableWorld("test");
+    const reference = await player("16:9", 640, 360);
+    const referenceExport = await exported("16:9", 640, 360);
+    return {
+      wideBackend: wide.backend, wideSame: wide.url === wideExport, differsFromProduction: wideExport !== referenceExport,
+      twiceSize: twice.length > wideExport.length, tallBackend: tall.backend, tallSame: tall.url === tallExport,
+      referenceBackend: reference.backend, referenceSame: reference.url === referenceExport,
+    };
+  });
+  expect(r).toEqual({
+    wideBackend: "world", wideSame: true, differsFromProduction: true, twiceSize: true,
+    tallBackend: expect.not.stringMatching(/^world$/), tallSame: true,
+    referenceBackend: expect.not.stringMatching(/^world$/), referenceSame: true,
+  });
+});
+
+test("without the flag an export never loads the world renderer", async ({ page }) => {
+  test.setTimeout(120_000);
+  const requested: string[] = [];
+  page.on("request", (q) => { if (/world\/(stage|renderer|track)/.test(q.url())) requested.push(q.url()); });
+  await page.goto("/");
+  const r = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { createLetter, letterConfig } = await load("/src/letter/document.ts");
+    const letter = createLetter(["我想你了"], 20261129);
+    letter.cityId = "midnight-gold-v1";
+    letter.textFit = "1";
+    letter.camera.track = "2";
+    const canvas = document.createElement("canvas");
+    canvas.width = 320; canvas.height = 180;
+    const engine = new CityLightEngineImpl(canvas, true);
+    try {
+      await engine.load(letterConfig(letter));
+      const world = await engine.prepareWorld();
+      return { world, backend: engine.rendererBackend };
+    } finally { engine.destroy(); }
+  });
+  expect(r.world).toBe(false);
+  expect(r.backend).not.toBe("world");
+  expect(requested).toEqual([]);
+});
