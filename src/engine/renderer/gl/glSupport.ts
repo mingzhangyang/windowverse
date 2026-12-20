@@ -18,7 +18,9 @@
 import { getCanvasFactory } from "../canvasFactory";
 import type * as Backend from "./glBackend";
 
-export type RendererPreference = "auto" | "webgl" | "canvas2d";
+/** "world" is the opt-in U26f world-space renderer (`?renderer=world`); it
+ *  falls back to the WebGL2 and Canvas 2D paths below when it cannot draw. */
+export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world";
 export type RendererBackend = "webgl2" | "canvas2d";
 
 /** Stylised themes keep their Canvas 2D painters (brush skies, cobbles). */
@@ -29,6 +31,7 @@ export function parseRendererPreference(value: string | null | undefined): Rende
   switch ((value ?? "").trim().toLowerCase()) {
     case "2d": case "canvas": case "canvas2d": return "canvas2d";
     case "gl": case "webgl": case "webgl2": return "webgl";
+    case "world": return "world";
     case "auto": return "auto";
     default: return null;
   }

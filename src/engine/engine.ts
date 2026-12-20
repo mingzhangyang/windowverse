@@ -71,6 +71,8 @@ import { letterCameraAt, openingZoom, cameraAt, isCameraMode, IDENTITY_CAMERA, t
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
+import { loadWorldStage, wantsWorld, worldEligible } from "./renderer/world/support";
+import type { WorldStage } from "./renderer/world/stage";
 
 /** U19c: longest the engine waits for the GPU renderer before a show starts. */
 export const GL_PREPARE_WAIT_MS = 2500;
@@ -181,6 +183,11 @@ export class CityLightEngineImpl implements CityLightEngine {
   private minimumTextMean = 1;
   private clearTopRows?: ReadonlyMap<string, number>;
   private cameraEnvelope: Bounds | null = null;
+  /** U26f: the opt-in world-space renderer, when it draws this show */
+  private world: WorldStage | null = null;
+  private worldDrew = false;
+  /** why the world renderer left this show to the production one, if it did */
+  worldFallback: string | null = null;
 
   /** Presentation is opt-in for interactive players; raw content tools keep their original time axis. */
   singlePass = false;
@@ -328,6 +335,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;
+    this.dropWorld();
+    this.worldFallback = null;
     this.openingPane = undefined;
     this.autoFallbackNote = "";
     this.glyphCache.clear();
@@ -497,6 +506,24 @@ export class CityLightEngineImpl implements CityLightEngine {
       maxY: (lens.horizon - extent.top) / lens.scaleY,
     } : null;
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
+    this.attachWorld(cfg, revision);
+  }
+
+  /** U26f: `?renderer=world` draws qualifying shows in world space. The
+   *  chunk loads in the background; the production renderer draws until the
+   *  stage is ready and whenever it cannot draw a frame. */
+  private attachWorld(cfg: ShowConfig, revision: number): void {
+    this.dropWorld();
+    if (!this.renderer || !wantsWorld() || !worldEligible(cfg, { presentation: this.presentation, fullClock: this.clockMode === "2" })) return;
+    const options = { config: cfg, durationMs: this.durationMs, looping: this.looping };
+    void loadWorldStage().then((m) => {
+      if (m && revision === this.loadRevision && !this.world) this.world = m.createWorldStage(options);
+    });
+  }
+  private dropWorld(): void {
+    this.world?.destroy();
+    this.world = null;
+    this.worldDrew = false;
   }
 
   /** U9: the vertical band of the stage that ever carries text during this
@@ -743,7 +770,10 @@ export class CityLightEngineImpl implements CityLightEngine {
     const { frame } = this.frameAt(timeMs);
     this.lastFrame = frame;
     this.stats.framesRendered++;
-    if (this.renderer) {
+    if (this.renderer && this.world?.unavailable) { this.worldFallback = this.world.unavailable; this.dropWorld(); }
+    const world = this.world;
+    this.worldDrew = !!(this.renderer && world && this.renderer.present((ctx, w, h) => world.draw(timeMs, this.reducedMotion, ctx, w, h)));
+    if (this.renderer && !this.worldDrew) {
       const theme = this.theme;
       this.renderer.renderFrame(this.city, frame, {
         timeMs,
@@ -821,8 +851,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.renderer?.pollGpuTimingValidity();
   }
   /** U19c: which renderer drew the last frame ("webgl2" or "canvas2d"). */
-  get rendererBackend(): RendererBackend {
-    return this.renderer?.backend ?? "canvas2d";
+  get rendererBackend(): RendererBackend | "world" {
+    return this.worldDrew ? "world" : this.renderer?.backend ?? "canvas2d";
   }
   get rendererStats(): { staticBuilds: number; structureBuilds: number; framesDrawn: number } | null {
     return this.renderer ? { ...this.renderer.stats } : null;
@@ -830,6 +860,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   destroy(): void {
     ++this.loadRevision;
     this.playing = false;
+    this.dropWorld();
     this.renderer?.destroy();
     this.city = null;
     this.units = [];

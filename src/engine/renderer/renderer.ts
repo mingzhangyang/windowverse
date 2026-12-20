@@ -871,6 +871,16 @@ export class CanvasRenderer {
     ctx.translate(-W / 2, -horizon);
   }
 
+  /** U26f: show a frame another renderer draws (the world stage) on this
+   *  canvas. False, with nothing drawn, when that renderer cannot. */
+  present(draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => boolean): boolean {
+    const ctx = this.canvas.getContext("2d") as CanvasRenderingContext2D | null;
+    const { width: W, height: H } = this.canvas;
+    if (!ctx || !W || !H || !draw(ctx, W, H)) return false;
+    this.stats.framesDrawn++;
+    return true;
+  }
+
   cropOpening(key: string, zoom: number, glow = 1): void {
     const r = this.geom?.winGeom.get(key);
     if (!r || !this.geom || !this.lastCameraClamp || zoom <= 1) return;
