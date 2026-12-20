@@ -7,7 +7,7 @@
 // track. The result is copied onto the player's 2D canvas, exactly like the
 // production WebGL2 backend. Loaded lazily; see ./support.
 import { CityLightEngineImpl } from "../../engine";
-import { MIDNIGHT_GOLD_V1 } from "../../city/midnightGoldBlueprint";
+import { blueprintFor } from "../../city/blueprints";
 import type { ShowConfig } from "../../config/showConfig";
 import { createRenderer, type WorldRenderer } from "./renderer";
 import { disableWorld } from "./support";
@@ -100,7 +100,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         wake();
         return;
       }
-      entries.set(reduced, { engine, track: createTrack(buildWorld(engine.city), scriptFrom(engine, MIDNIGHT_GOLD_V1)) });
+      entries.set(reduced, { engine, track: createTrack(buildWorld(engine.city), scriptFrom(engine, blueprintFor(o.config.city.layout))) });
       wake();
     }, (e: unknown) => {
       pending.delete(reduced);

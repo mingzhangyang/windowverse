@@ -93,7 +93,7 @@ export function createTrack(world: World, script: Script): Track {
 
   /** Letter pose for a production camera transform, before fitting. */
   function letterPose(aspect: number, t: CameraTransform): Pose {
-    const { span, base } = framingFor(aspect);
+    const { span, base } = framingFor(aspect, world.textWidth);
     const focal = 2 * DISTANCE / span;
     const zoom = Math.max(1e-3, t.zoom);
     const d = DISTANCE / zoom;

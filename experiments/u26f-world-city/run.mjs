@@ -1,5 +1,8 @@
 // U26f acceptance run. From the repository root:
 //   node experiments/u26f-world-city/run.mjs
+// LAYOUT=winter|harbor|neon|noir|moon runs another city (stills and report in
+// test-results/u26f-<layout>/); a city that is not finished only warns when
+// its front contrast is below production, unless STRICT=1.
 // Forces SwiftShader unless HARDWARE=1; CHROMIUM picks the executable,
 // SHORT the canvas short side (default 720), SAMPLES the sync samples per
 // path and aspect (default 24, 0 skips timing). Writes
@@ -11,7 +14,10 @@ import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 
-const dir = "test-results/u26f";
+// LAYOUT=gold|winter|harbor|neon|noir|moon picks the city (default gold).
+const layout = process.env.LAYOUT || "gold";
+const strict = layout === "gold" || process.env.STRICT === "1";
+const dir = layout === "gold" ? "test-results/u26f" : `test-results/u26f-${layout}`;
 await mkdir(dir, { recursive: true });
 const bundle = {};
 for (const [name, entry] of [["u26e-golden-quay", "experiments/u26e-golden-quay/renderer.ts"], ["u26f-world-city", "src/engine/renderer/world/renderer.ts"]]) {
@@ -51,7 +57,7 @@ try {
       return live;
     };
   });
-  await page.goto(`${server.resolvedUrls.local[0]}experiments/u26f-world-city/?height=${short}`);
+  await page.goto(`${server.resolvedUrls.local[0]}experiments/u26f-world-city/?height=${short}&layout=${layout}`);
   await page.waitForFunction(() => window.u26f || /Error/.test(document.querySelector("p").textContent), null, { timeout: 90000 });
   if (!await page.evaluate(() => !!window.u26f)) throw Error(await page.locator("p").textContent());
 
@@ -175,12 +181,13 @@ try {
     const { canvas, city } = api;
     const { cityForShow } = await import("/src/engine/animation/schedule.ts");
     const { quayShow } = await import("/experiments/u26f-world-city/show.ts");
+    const { layout } = api;
     const { worldConfig } = await import("/src/engine/renderer/world/world.ts");
     const world = api.world, gl = world.gl;
     const frame = api.engine.frameAt(4000).frame;
     const live = [];
     for (let i = 1; i <= 10; i++) {
-      world.setCity(cityForShow(worldConfig(quayShow("16:9", i))));
+      world.setCity(cityForShow(worldConfig(quayShow("16:9", i, layout))));
       world.draw(frame, 4000, "fixed");
       live.push(window.liveGL());
     }
@@ -209,6 +216,7 @@ try {
     const ext = gl.getExtension("WEBGL_debug_renderer_info");
     return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   });
+  report.layout = layout;
   report.errors = errors;
   await writeFile(`${dir}/report.json`, JSON.stringify(report, null, 2) + "\n");
 
@@ -219,8 +227,15 @@ try {
     assert(a.seek.fixed && a.seek.film && a.rebuilt, `${aspect}: frames are not reproducible`);
     for (const m of Object.values(a.views)) assert(m.count >= 20 && m.coverage >= 0.8, `${aspect}: ${JSON.stringify(m)}`);
     const ref = a.views.reference4000, fix = a.views.fixed4000;
-    assert(fix.mean >= ref.mean && fix.coverage >= ref.coverage, `${aspect}: front contrast below production ${JSON.stringify([fix, ref])}`);
+    if (fix.mean < ref.mean || fix.coverage < ref.coverage) {
+      const gap = `${aspect}: front contrast below production ${JSON.stringify([fix, ref])}`;
+      // A city still being built records the gap; 鎏金 and STRICT=1 fail on it.
+      if (strict) assert.fail(gap);
+      console.warn("GAP", gap);
+      (report.gaps ??= []).push(gap);
+    }
   }
+  await writeFile(`${dir}/report.json`, JSON.stringify(report, null, 2) + "\n");
   const l = report.lifecycle;
   assert(l.stable && l.sameAfterRestore && JSON.stringify(l.restoredLive) === JSON.stringify(l.live));
   assert.equal(l.error + l.after, 0);
