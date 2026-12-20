@@ -6,7 +6,7 @@
 // photography) places the waterline. Frame shapes differ only in focal
 // length and shift. The aerial shot descends onto that pose and then
 // drifts slowly sideways.
-import type { World } from "./world";
+import { horizontalScale, type World } from "./world";
 
 export type View = "fixed" | "film";
 export type Shape = "landscape" | "square" | "portrait" | "poster";
@@ -34,6 +34,12 @@ export const FRAMINGS: Readonly<Record<Shape, Framing>> = {
   poster: { span: 680, base: 0.72 },
 };
 
+/** The message width, in world units, that the spans above were tuned for:
+ *  鎏金水岸's four message towers (blueprint x 504 to 1356). Every other
+ *  city sizes its narrow frames by the same ratio to its own message width,
+ *  so a pane keeps its on-screen size relative to the tower it belongs to. */
+export const REFERENCE_TEXT_WIDTH = 852 * horizontalScale({ worldWidth: 1880 }, 540);
+
 /** Same thresholds as framingForAspect and the blueprint poster rule. */
 export function shapeFor(aspect: number): Shape {
   if (!(aspect > 0)) throw RangeError("画幅无效");
@@ -41,10 +47,14 @@ export function shapeFor(aspect: number): Shape {
   if (aspect > 1 / 1.24) return "square";
   return aspect >= 0.75 ? "poster" : "portrait";
 }
-export function framingFor(aspect: number): Framing {
-  const f = FRAMINGS[shapeFor(aspect)];
+/** The frame for `aspect`. `textWidth` is the city's message width; leave it
+ *  out for 鎏金水岸. Landscape always shows the whole waterfront, which is
+ *  the same width in every blueprint (their world widths are normalised). */
+export function framingFor(aspect: number, textWidth = REFERENCE_TEXT_WIDTH): Framing {
+  const shape = shapeFor(aspect), f = FRAMINGS[shape];
   // Wider than 16:9 keeps the landscape frame height instead of shrinking it.
-  return shapeFor(aspect) === "landscape" ? { ...f, span: f.span * Math.max(1, aspect / (16 / 9)) } : f;
+  if (shape === "landscape") return { ...f, span: f.span * Math.max(1, aspect / (16 / 9)) };
+  return { ...f, span: f.span * textWidth / REFERENCE_TEXT_WIDTH };
 }
 
 const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
@@ -75,8 +85,8 @@ export class Camera {
   }
 
   /** Pose for a frame of `aspect` at show time `ms`. */
-  move(world: Pick<World, "cx" | "plane">, aspect: number, view: View, ms: number) {
-    const { span, base } = framingFor(aspect);
+  move(world: Pick<World, "cx" | "plane" | "textWidth">, aspect: number, view: View, ms: number) {
+    const { span, base } = framingFor(aspect, world.textWidth);
     const focalX = 2 * DISTANCE / span;
     const shiftY = 1 - 2 * base + EYE_Y * focalX * aspect / DISTANCE;
     const { cx, plane } = world;

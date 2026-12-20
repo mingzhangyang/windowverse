@@ -3,7 +3,7 @@
 // This module is in the main bundle and stays tiny: the renderer itself is
 // the lazily loaded ./stage chunk, fetched only when `?renderer=world` asks
 // for it and the show qualifies. Everything else keeps the production path.
-import { GOLD_LAYOUT } from "../../city/city";
+import { BLUEPRINT_THEMES, GOLD_LAYOUT, isBlueprintLayout } from "../../city/city";
 import type { ShowConfig } from "../../config/showConfig";
 import { glEnvironment, GlSlowFrameGuard, rendererPreference } from "../gl/glSupport";
 import type * as Stage from "./stage";
@@ -16,10 +16,18 @@ export interface WorldCandidate {
   fullClock: boolean;
 }
 
-/** Pure: can the world city draw this show? Only the midnight-gold blueprint
- *  exists in world space, and only on the U28b camera track. */
+/** The blueprint layouts the player may hand to the world city. Every
+ *  blueprint can be built in world space (the experiment page shows them
+ *  all), but a layout is listed here only once its world form has been
+ *  reviewed: a city joins this set in the change that finishes it. */
+export const WORLD_LAYOUTS: ReadonlySet<string> = new Set([GOLD_LAYOUT]);
+
+/** Pure: can the world city draw this show? Only a reviewed blueprint city,
+ *  and only on the U28b camera track. */
 export function worldEligible(cfg: ShowConfig, c: WorldCandidate): boolean {
-  return c.presentation && c.fullClock && cfg.theme === "midnight-gold" && cfg.city.layout === GOLD_LAYOUT
+  const layout = cfg.city.layout;
+  return c.presentation && c.fullClock && WORLD_LAYOUTS.has(layout)
+    && isBlueprintLayout(layout) && cfg.theme === BLUEPRINT_THEMES[layout]
     && cfg.city.textFit === "1" && cfg.camera.track === "2" && cfg.camera.mode === "auto";
 }
 

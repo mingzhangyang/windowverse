@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { GOLD_LAYOUT, NEON_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { GL_SLOW_FRAME_MS, GL_SLOW_FRAMES, GlSlowFrameGuard, parseRendererPreference, resetGlSupport, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
-import { resetWorldSupport, setWorldExplicit, wantsWorld, worldEligible, worldExplicit, worldFramesTooSlow } from "../../src/engine/renderer/world/support";
+import { WORLD_LAYOUTS, resetWorldSupport, setWorldExplicit, wantsWorld, worldEligible, worldExplicit, worldFramesTooSlow } from "../../src/engine/renderer/world/support";
 import { letterShow } from "../../experiments/u26f-world-city/show";
 import { createLetter, letterConfig } from "../../src/letter/document";
 
@@ -36,6 +36,16 @@ describe("U26f world renderer opt-in", () => {
     const plain = createLetter(["我想你了"], 1);
     expect(worldEligible(letterConfig(plain), candidate)).toBe(false);
     expect(cfg.city.layout).toBe(GOLD_LAYOUT);
+  });
+
+  it("lists a blueprint city only after its world form is reviewed", () => {
+    expect([...WORLD_LAYOUTS]).toEqual([GOLD_LAYOUT]);
+    for (const layout of [WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT] as const) {
+      // Even a letter whose theme matches its blueprint stays on production.
+      expect(worldEligible(letterShow("16:9", false, layout), candidate), layout).toBe(false);
+    }
+    // A listed layout still needs its own theme.
+    expect(worldEligible({ ...cfg, theme: "winter-letter" }, candidate)).toBe(false);
   });
 
   it("changes nothing for an engine on the default path", async () => {

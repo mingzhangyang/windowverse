@@ -1,10 +1,11 @@
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { prepareGl, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
 import type { City } from "../../src/engine/city/city";
-import { MIDNIGHT_GOLD_V1 } from "../../src/engine/city/midnightGoldBlueprint";
 import { FILM_MS, type View } from "../../src/engine/renderer/world/camera";
 import { createRenderer, type Shot, type WorldRenderer } from "../../src/engine/renderer/world/renderer";
-import { ASPECTS, canvasSize, letterShow, quayShow, type AspectId } from "./show";
+import { BLUEPRINT_THEMES } from "../../src/engine/city/city";
+import { blueprintFor } from "../../src/engine/city/blueprints";
+import { ASPECTS, LAYOUTS, canvasSize, letterShow, quayShow, type AspectId, type LayoutKey } from "./show";
 import { createTrack, scriptFrom, type Track } from "../../src/engine/renderer/world/track";
 import { buildWorld, worldConfig } from "../../src/engine/renderer/world/world";
 
@@ -20,6 +21,9 @@ const play = document.querySelector<HTMLButtonElement>("#play")!;
 const calm = document.querySelector<HTMLButtonElement>("#calm")!;
 const params = new URLSearchParams(location.search);
 const short = Math.min(1440, Math.max(360, Math.round(Number(params.get("height")) || 720)));
+/** `?layout=gold|winter|harbor|neon|noir|moon`: which blueprint city to show. */
+const layoutKey: LayoutKey = Object.hasOwn(LAYOUTS, params.get("layout") ?? "") ? params.get("layout") as LayoutKey : "gold";
+const layout = LAYOUTS[layoutKey];
 const MODES: readonly Mode[] = ["film", "fixed", "reference", "show", "show-reference"];
 const isLetter = (m: Mode) => m === "show" || m === "show-reference";
 const isReference = (m: Mode) => m === "reference" || m === "show-reference";
@@ -27,7 +31,7 @@ const isReference = (m: Mode) => m === "reference" || m === "show-reference";
 async function init() {
   // One world city for every frame shape: built once, at 16:9.
   const engine = new CityLightEngineImpl(undefined, true);
-  await engine.load(worldConfig(quayShow()));
+  await engine.load(worldConfig(quayShow("16:9", 0, layout)));
   const city = engine.city!;
   let reduced = params.get("calm") === "1";
   /** The letter on the presentation clock, in the same world city. */
@@ -36,8 +40,8 @@ async function init() {
     let entry = letters.get(low);
     if (!entry) {
       const e = new CityLightEngineImpl(undefined, true);
-      await e.load(worldConfig(letterShow("16:9", low)));
-      entry = { engine: e, track: createTrack(buildWorld(e.city!), scriptFrom(e, MIDNIGHT_GOLD_V1)) };
+      await e.load(worldConfig(letterShow("16:9", low, layout)));
+      entry = { engine: e, track: createTrack(buildWorld(e.city!), scriptFrom(e, blueprintFor(layout))) };
       letters.set(low, entry);
     }
     return entry;
@@ -51,7 +55,7 @@ async function init() {
       const [w, h] = canvasSize(aspect, short);
       const c = Object.assign(document.createElement("canvas"), { width: w, height: h, id: "ref" });
       const e = new CityLightEngineImpl(c, true);
-      await e.load(program === "letter" ? letterShow(aspect, low) : quayShow(aspect));
+      await e.load(program === "letter" ? letterShow(aspect, low, layout) : quayShow(aspect, 0, layout));
       references.set(id, ref = { engine: e, canvas: c });
     }
     return ref;
@@ -137,7 +141,7 @@ async function init() {
     if (isLetter(nextMode)) await letter();
     if (isReference(nextMode)) {
       setRendererPreference("webgl");
-      await prepareGl("midnight-gold");
+      await prepareGl(BLUEPRINT_THEMES[layout]);
       await reference(nextAspect, isLetter(nextMode) ? "letter" : "quay");
     }
     if (id !== request || lost) return;
@@ -155,6 +159,12 @@ async function init() {
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]")) b.onclick = () => void show(aspect, b.dataset.view as Mode);
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-aspect]")) b.onclick = () => void show(b.dataset.aspect as AspectId, mode);
   calm.onclick = () => { reduced = !reduced; void show(aspect, mode); };
+  press("data-layout", layoutKey);
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-layout]")) b.onclick = () => {
+    const next = new URLSearchParams(location.search);
+    next.set("layout", b.dataset.layout!);
+    location.search = next.toString();
+  };
   document.querySelector<HTMLButtonElement>("#full")!.onclick = () => void main.requestFullscreen();
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault(); ++request; stop(); lost = true; world?.destroy(); world = null;
@@ -166,7 +176,7 @@ async function init() {
   await show(aspect, mode);
   Object.assign(window, {
     u26f: {
-      draw, show, reference, letter, canvas, city, engine,
+      draw, show, reference, letter, canvas, city, engine, layout, layoutKey,
       get aspect() { return aspect; }, get world() { return world; }, get lost() { return lost; },
       get reduced() { return reduced; }, set reduced(v: boolean) { reduced = v; },
     },

@@ -57,7 +57,15 @@ export interface World {
   cx: number; plane: number;
   /** Extent of the message towers, including their crowns. */
   textLeft: number; textRight: number; textTop: number;
+  /** textRight − textLeft: what the narrow frame shapes are sized from. */
+  textWidth: number;
   lampSpacing: number; lampZ: number;
+}
+
+/** Height a building's authored crown adds above its roof line, whichever
+ *  theme's roof it carries. */
+export function crownRise(b: Building): number {
+  return (b.decoRoof ?? b.winterRoof ?? b.harborRoof ?? b.moonlitRoof ?? b.neonRoof)?.rise ?? 0;
 }
 
 export function buildWorld(city: City): World {
@@ -78,7 +86,7 @@ export function buildWorld(city: City): World {
   const plane = -Math.min(...shot.skyline.filter((p) => p.role === "display").map((p) => p.setback)) * K;
   const textLeft = Math.min(...display.map((b) => b.x)) * K;
   const textRight = Math.max(...display.map((b) => b.x + b.width)) * K;
-  const textTop = Math.max(...display.map((b) => b.height + (b.decoRoof?.rise ?? 0)));
+  const textTop = Math.max(...display.map((b) => b.height + crownRise(b)));
   const lampSpacing = 28, lampZ = plane / 2;
 
   city.buildings.forEach((b: Building, i) => {
@@ -169,7 +177,7 @@ export function buildWorld(city: City): World {
   }
   return {
     instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
-    textLeft, textRight, textTop, lampSpacing, lampZ,
+    textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }
 
