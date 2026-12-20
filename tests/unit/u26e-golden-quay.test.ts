@@ -95,3 +95,17 @@ it("keeps both bronze piers outside the message grid from 360p to 1440p",()=>{
     expect(count).toBe(4);
   }
 });
+
+it("compiles each cost switch in after the version line and nowhere else", async () => {
+  const shader = await import("../../experiments/u26e-golden-quay/shaders");
+  expect(shader.withCosts(shader.solidFS, {})).toBe(shader.solidFS);
+  const off = shader.withCosts(shader.finish, { water: false, bloom: false, rooms: true });
+  const lines = off.split("\n");
+  expect(lines.slice(0, 3)).toEqual(["#version 300 es", "#define NO_WATER", "#define NO_BLOOM"]);
+  expect(off.slice(off.indexOf("precision"))).toBe(shader.finish.slice(shader.finish.indexOf("precision")));
+  // Every switch has a branch in a shader it compiles into.
+  for (const [key, src] of [["rooms", shader.solidFS], ["glass", shader.solidFS], ["water", shader.finish], ["bloom", shader.finish]] as const) {
+    const name = shader.withCosts("x\n", { [key]: false }).split("\n")[1]!.slice(8);
+    expect(src).toContain(name);
+  }
+});

@@ -117,7 +117,7 @@ interface ShowPerformance {
 - **U26b 光照材质。** 分别开关室内层次、玻璃反射、墙面溢光、水波、曝光、景深和多尺度光晕。检查笔画粘连及亮部细节，隔离每项成本。
 - **U26c 决策。** 同设备、分辨率、质量档、种子、时间点和镜头做三方对照。提交静帧、连续片段、设备与浏览器、实际后端、帧耗时 p50/p95、资源占用和反复切场景结果。用 [U19e 设备测试](RENDERING.md#measuring-the-gpu-path-device-bench-and-visual-gates-u19e) 对照，单列 SwiftShader 数据。[评测与决定](archive/milestones/U26C-DECISION.md)：生产 WebGL2 画面可以接受，保留为现行方案。2.5D 数据最好，但画面提升有限，停止投入。3D 有潜力，但目前画面与 WebGL2 持平，核显上 GPU 耗时约为生产版两倍，加载体积超出预算 4 倍。生产 WebGL2 在 iPhone 13 上的窗格可读率只有 65%，另行排查。
 - **U26d 全三维对照。** [午夜鎏金 3D 实验](../experiments/u26d-city-3d/README.md) 在独立目录用 Three.js 和自定义着色器实现完整街区、航拍穿行、自由环视和水面反射。复用 U26 的城市与字形，在同一正面机位比较四种路径。分别评审三维运镜收益、文字窗格、加载成本及设备性能。
-- **U26e 三维第二轮。** [鎏金水岸 WebGL2 实验](../experiments/u26e-golden-quay/README.md)已接入 U27 蓝图，完成斜向运镜、室内进深、玻璃与石材立面、分层灯光、三级光晕和世界坐标水面波纹试验，移除 three.js、全屏多重采样和倒影重绘。已记录 SwiftShader 对照、斜视窗格可读率和资源释放结果。核显和手机真机验收、负责人画面评审仍待完成。通过标准：负责人评审画面明显超过生产 WebGL2，同一台核显原生画幅下帧率不低于生产版，手机不低于 30 FPS，窗格对比不低于生产版。进入生产前去掉 three.js，加载块不超过 32 KiB。
+- **U26e 三维第二轮。** [鎏金水岸 WebGL2 实验](../experiments/u26e-golden-quay/README.md)已接入 U27 蓝图，完成斜向运镜、室内进深、玻璃与石材立面、分层灯光、三级光晕和世界坐标水面波纹试验，移除 three.js、全屏多重采样和倒影重绘。已记录 SwiftShader 对照、斜视窗格可读率和资源释放结果。[U26c 测速页](../experiments/u26c-bench/README.md)已加入 U26e 及同城生产参照，SwiftShader [成本拆分](../experiments/u26e-golden-quay/README.md#成本拆分swiftshader)显示光晕、水面反射和天空三项全屏步骤约占六成耗时。核显和手机真机验收、负责人画面评审仍待完成。通过标准：负责人评审画面明显超过生产 WebGL2，同一台核显原生画幅下帧率不低于生产版，手机不低于 30 FPS，窗格对比不低于生产版。进入生产前去掉 three.js，加载块不超过 32 KiB。
 
 **验收与退出条件**　桌面 60 FPS、手机 30 FPS 为目标。对照文字窗格对比度、首屏体积、显存趋势、上下文丢失与导出一致性。若画面和性能均达标，可分步接入。若仅局部改善，移植该部分。若收益不足，保留现有 WebGL2 和 Canvas 2D，U27–U28 在其镜头能力内继续。实验代码不进入默认加载路径。 新 GPU 方案的帧率单独报告。U26c 还需保留可比的 Canvas 2D 对照，按 [U27 累计性能验收](#累计性能验收)记录两项历史成本。
 
@@ -134,12 +134,12 @@ interface ShowPerformance {
 
 ### 累计性能验收
 
-[U14g 复测](archive/milestones/U14G-COMPACT-COMPOSITION.md#performance-follow-up)和 [U16 验收](archive/milestones/U16-ACCEPTANCE.md)保留了以下两项待评审成本。表中为当时相对冻结 U13a（`2769765`）的帧耗时变化，当前版本仍需复测。
+[U14g 复测](archive/milestones/U14G-COMPACT-COMPOSITION.md#performance-follow-up)和 [U16 验收](archive/milestones/U16-ACCEPTANCE.md)保留了以下两项待评审成本，都是相对冻结 U13a（`2769765`）的帧耗时变化。[2026-12-19 复测](archive/milestones/U27-CUMULATIVE-PERF.md)在 `abecae4` 上确认两项仍是回归，成本主要来自 U19a 的 Canvas 2D 夜景层。复测还在其他 9 行确认了新的回归，需要负责人决定是否登记。
 
-| mixed-scroll 场景 | 历史数据 | 处置状态 |
-| --- | --- | --- |
-| 桌面 Midnight Gold（午夜鎏金） | 合并 p95 +17.6%，p50 +16.9% | 待处理 |
-| 移动 Harbor Lights（海港灯火） | 合并 p95 +10.3%，各轮 p95 变化中位数 +12.2% | 待处理 |
+| mixed-scroll 场景 | 历史数据 | 复测（`abecae4`） | 处置状态 |
+| --- | --- | --- | --- |
+| 桌面 Midnight Gold（午夜鎏金） | 合并 p95 +17.6%，p50 +16.9% | 帧合并 p95 +48.4%，中位数 +41.3%；导出合并 p95 +20.4%，中位数 +10.8% | 待处理 |
+| 移动 Harbor Lights（海港灯火） | 合并 p95 +10.3%，各轮 p95 变化中位数 +12.2% | 帧合并 p95 +12.8%，中位数 +13.8%；导出无回归 | 待处理 |
 
 1. 在可比的后端、画幅和场景上，使用[受控复测脚本](../scripts/u14-perf-repeat.mjs)分别对照相邻提交和冻结 U13a。同机交替测量，独立进程重复 5 轮，每侧每轮 30 帧、10 次 PNG 导出。帧耗时和导出耗时分别判定，合并样本的 p95 增幅与各轮 p95 增幅的中位数**均超过 10%** 时确认回归。保留原始样本和同帧工作量，噪声较大时补充 A/A 对照。
 2. 每项必须记录修复 PR 与复测通过的证据，或项目负责人明确接受该项成本的记录。只开性能 PR、变更基线、归档或达到绝对帧率目标均不能关闭该项。

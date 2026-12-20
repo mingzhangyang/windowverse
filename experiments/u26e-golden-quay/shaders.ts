@@ -1,5 +1,27 @@
 import { lampSpacing, lampZ, roomScale, waterY } from "./district";
 
+/** Parts of the pipeline the U26c bench can switch off one at a time to
+ *  isolate their cost. Every part is on unless set to false. */
+export interface Costs {
+  /** Ray-marched room depth, curtains and desks behind lit panes. */
+  rooms: boolean;
+  /** Sky gradient and neighbouring skyline approximated in the glazing. */
+  glass: boolean;
+  /** World-space ripples and the reprojected reflection on the river. */
+  water: boolean;
+  /** The three-level downsample chain and its glow in the composite. */
+  bloom: boolean;
+  /** The fullscreen sky pass with stars, moon and baked clouds. */
+  sky: boolean;
+}
+const DEFINES: Record<keyof Costs, string> = { rooms: "NO_ROOMS", glass: "NO_GLASS", water: "NO_WATER", bloom: "NO_BLOOM", sky: "NO_SKY" };
+/** Compile-time switches, so an off part costs nothing on the GPU. */
+export function withCosts(src: string, costs: Partial<Costs>): string {
+  const lines = (Object.keys(DEFINES) as (keyof Costs)[]).filter((k) => costs[k] === false).map((k) => `#define ${DEFINES[k]}\n`).join("");
+  const end = src.indexOf("\n") + 1;
+  return src.slice(0, end) + lines + src.slice(end);
+}
+
 // Scene storage is sqrt(linear / 4) in RGBA8. Keep extra
 // range above middle grey without float colour attachments or MSAA.
 export const full = `#version 300 es
@@ -189,14 +211,21 @@ void main(){
     // Approximate a neighbouring skyline in the glazing. Columns share a
     // reflected elevation but each pane has a slightly different tilt.
     vec2 ray=(pos.xy-eye.xy)*vec2(1.,-1.)/max(1.,eye.z-pos.z);
+#ifndef NO_GLASS
     float u=ray.x*19.;
     vec2 key=vec2(floor(u),shape.z);
     float column=mix(hash(key),hash(key+vec2(1,0)),smoothstep(.37,.63,fract(u)));
+#endif
     float panel=hash(id+pane.w);
+#ifdef NO_GLASS
+    float openSky=0.;
+    vec3 glass=vec3(.003,.009,.018);
+#else
     float openSky=smoothstep(-.045,.08,-ray.y+.115-.21*column+.026*panel);
     float sheen=sq(sin(9.*ray.x+ray.y*1.2+.09*panel));
     vec3 glass=vec3(.003,.009,.018)+vec3(.017,.052,.098)*openSky*(.24+.76*sheen);
     glass+=gold*.038*sq(column)*(1.-openSky);
+#endif
     float bay=abs(fract(cell.x*.25+.125)-.5);
     float rib=smoothstep(.412,.5,bay);
     float ledge=smoothstep(.25,.49,cell.y-id.y);
@@ -232,6 +261,9 @@ void main(){
       float level=power/${roomScale.toFixed(1)};
       float intensity=level*(.36+1.06*suite)*(.64+.66*panel);
       vec2 entry=q/size;
+#ifdef NO_ROOMS
+      float shade=.8;
+#else
       vec2 limit=(.5-sign(ray)*entry)/max(abs(ray),vec2(.001));
       float t=clamp(min(limit.x,limit.y),0.,.86);
       vec2 hit=entry+ray*t;
@@ -240,6 +272,7 @@ void main(){
       float blind=smoothstep(.04,.28,abs(entry.x+.36-panel*.72));
       float desk=smoothstep(.04,.28,hit.y)*step(hit.x,panel-.28);
       float shade=(.41+.45*back+.93*ceiling)*(.38+.62*blind)*(1.-.73*desk);
+#endif
       // Keep office whites cooler than homes without flattening their
       // highlights into a continuous stripe across the whole floor.
       vec3 glow=ink*mix(vec3(1.15,.69,.43),vec3(1.,.97,.91),suite)*intensity;
@@ -339,7 +372,11 @@ vec3 surface(float line){
     float visible=edge.x*min(edge.y,1.-smoothstep(.48,.5,abs(p.y-.5)));
     if(visible>0.){
       vec4 mirror=texture(scene,p);
+#ifdef NO_BLOOM
+      vec3 soft=vec3(.088);
+#else
       vec3 soft=2.*texture(mediumGlow,p).rgb+.088;
+#endif
       city=mix(soft*soft,4.*mirror.rgb*mirror.rgb,.225);
       city*=smoothstep(.54,.94,mirror.a)*visible;
     }
@@ -363,10 +400,18 @@ void main(){
   float line=river.x+river.y*(uv.x-.5);
   vec3 c;
   if(uv.y<line && raw.a>.8){
+#ifdef NO_WATER
+    c=vec3(.002,.009,.023);
+#else
     c=surface(line);
+#endif
   }else{
+#ifdef NO_BLOOM
+    vec3 wide=vec3(0.), bloom=vec3(0.);
+#else
     vec3 wide=texture(wideGlow,uv).rgb;
     vec3 bloom=texture(small,uv).rgb*.21+texture(mediumGlow,uv).rgb*.24+wide*.29;
+#endif
     c=raw.rgb*raw.rgb*4.;
     c+=bloom*bloom*1.16+bloom*vec3(.123,.079,.039);
     c+=gold*.21*exp(-abs(uv.y-line)*89.)*wide.r;
