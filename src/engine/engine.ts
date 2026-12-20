@@ -186,6 +186,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   /** U26f: the opt-in world-space renderer, when it draws this show */
   private world: WorldStage | null = null;
   private worldDrew = false;
+  private worldLoading: Promise<void> = Promise.resolve();
   private readonly worldSlow = new GlSlowFrameGuard();
   /** why the world renderer left this show to the production one, if it did */
   worldFallback: string | null = null;
@@ -517,9 +518,21 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.dropWorld();
     if (!this.renderer || !wantsWorld() || !worldEligible(cfg, { presentation: this.presentation, fullClock: this.clockMode === "2" })) return;
     const options = { config: cfg, durationMs: this.durationMs, looping: this.looping, redraw: () => { if (this.world && this.city) this.renderAt(this.elapsedMs); } };
-    void loadWorldStage().then((m) => {
+    this.worldLoading = loadWorldStage().then((m) => {
       if (m && revision === this.loadRevision && !this.world) this.world = m.createWorldStage(options);
     });
+  }
+
+  /** U26f: for tools that draw a single frame (export). Resolves once the
+   *  world stage, if this show uses one, can draw its frames, or has given
+   *  up; a frame drawn before that comes from the production renderer.
+   *  True when the next frame is drawn in world space. */
+  async prepareWorld(timeoutMs = 30000): Promise<boolean> {
+    const revision = this.loadRevision;
+    await this.worldLoading;
+    const stage = this.world;
+    if (!stage || revision !== this.loadRevision) return false;
+    return (await withTimeout(stage.ready(this.reducedMotion), timeoutMs)) === true;
   }
   private dropWorld(): void {
     this.world?.destroy();
