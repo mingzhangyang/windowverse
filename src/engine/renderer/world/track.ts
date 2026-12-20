@@ -16,11 +16,11 @@
 //            crane up; pitch stays zero, so facades stay vertical, and the lens
 //            shift keeps the towers' feet where the frame puts them.
 // Reduced motion holds the fixed frame throughout, as production does.
-import { letterCameraAt, openingZoom } from "../../src/engine/renderer/camera";
-import { FULL } from "../../src/engine/animation/presentation";
-import type { CameraTransform } from "../../src/engine/renderer/camera";
+import { letterCameraAt, openingZoom } from "../camera";
+import { FULL } from "../../animation/presentation";
+import type { CameraTransform } from "../camera";
 import { Camera, DISTANCE, EYE_Y, framingFor, shapeFor, type Shape } from "./camera";
-import type { CityBlueprint } from "../../src/engine/city/cityBlueprint";
+import type { CityBlueprint } from "../../city/cityBlueprint";
 import { nearBankZ, paneRect, type World } from "./world";
 
 /** What the track needs from a loaded presentation show. */

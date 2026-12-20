@@ -14,8 +14,8 @@ import assert from "node:assert/strict";
 const dir = "test-results/u26f";
 await mkdir(dir, { recursive: true });
 const bundle = {};
-for (const name of ["u26e-golden-quay", "u26f-world-city"]) {
-  const { outputFiles: [file] } = await build({ entryPoints: [`experiments/${name}/renderer.ts`],
+for (const [name, entry] of [["u26e-golden-quay", "experiments/u26e-golden-quay/renderer.ts"], ["u26f-world-city", "src/engine/renderer/world/renderer.ts"]]) {
+  const { outputFiles: [file] } = await build({ entryPoints: [entry],
     bundle: true, format: "esm", target: "es2022", minify: true, write: false });
   bundle[name] = { raw: file.contents.length, gzip: gzipSync(file.contents, { level: 9 }).length };
 }
@@ -175,7 +175,7 @@ try {
     const { canvas, city } = api;
     const { cityForShow } = await import("/src/engine/animation/schedule.ts");
     const { quayShow } = await import("/experiments/u26f-world-city/show.ts");
-    const { worldConfig } = await import("/experiments/u26f-world-city/world.ts");
+    const { worldConfig } = await import("/src/engine/renderer/world/world.ts");
     const world = api.world, gl = world.gl;
     const frame = api.engine.frameAt(4000).frame;
     const live = [];

@@ -6,10 +6,10 @@
 // as real depth, heights as authored. 16:9, 1:1, 9:16 and 4:5 only choose a
 // camera (camera.ts). Pane keys and their order follow City.windows, so the
 // engine's FrameResult drives the facades unchanged.
-import type { Building, City } from "../../src/engine/city/city";
-import { mulberry32 } from "../../src/engine/city/city";
-import type { CityComposition } from "../../src/engine/city/cityBlueprint";
-import type { ShowConfig } from "../../src/engine/config/showConfig";
+import type { Building, City } from "../../city/city";
+import { mulberry32 } from "../../city/city";
+import type { CityComposition } from "../../city/cityBlueprint";
+import type { ShowConfig } from "../../config/showConfig";
 
 /** The aspect the world city is generated at, whatever the output frame. */
 export const WORLD_ASPECT = "16:9";

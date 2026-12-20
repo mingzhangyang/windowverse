@@ -5,8 +5,8 @@
 // brightness: text linearly, rooms as sqrt(brightness) × roomScale so the
 // prologue's 1.38 peak fits with extra precision near black. `first`/`end`
 // bound the atlas rows that changed; an identical frame uploads nothing.
-import type { FrameResult } from "../../src/engine/renderer/renderer";
-import { hexToRgb } from "../../src/engine/renderer/renderMath";
+import type { FrameResult } from "../renderer";
+import { hexToRgb } from "../renderMath";
 import { atlasWidth } from "./world";
 
 export const roomScale = 100;
