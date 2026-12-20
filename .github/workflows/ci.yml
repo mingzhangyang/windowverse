@@ -65,6 +65,7 @@ jobs:
           npm ci --prefix experiments/u26d-city-3d --no-audit --no-fund
           npx tsc -p experiments/u26d-city-3d
           npx tsc -p experiments/u26e-golden-quay
+          npx tsc -p experiments/u26f-world-city
           npx tsc -p experiments/u26c-bench
       - name: Render U3 art direction review frames
         run: node scripts/render-u3.mjs

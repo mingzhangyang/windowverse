@@ -1,6 +1,6 @@
 import { rm, writeFile } from "node:fs/promises";
 
-const PATHS = ["canvas", "webgl", "layers", "three", "webglQuay", "quay"];
+const PATHS = ["canvas", "webgl", "layers", "three", "webglQuay", "quay", "world"];
 
 // Reusing a label replaces its artifact set, not just the files that happen
 // to be produced. In particular, skipped/fallback paths must not retain an

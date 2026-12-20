@@ -10,7 +10,8 @@
 //   - gpu: the timer query, or the fence lower bound, when there is one.
 // U26e (鎏金水岸) joined later with its own production reference on the
 // same blueprint city; `?cost=quay` splits its pipeline as `?cost=1` does
-// for U26d.
+// for U26d. U26f (世界城市) builds that city in world space and uses the
+// same reference; `?cost=world` applies U26e's switches to it.
 // It also measures pane contrast on this GPU, recovery from a lost context
 // and repeated scene switches. Results stay on the page and in
 // window.__u26c; nothing is sent anywhere.
@@ -27,19 +28,20 @@ import { messagePanePairs, paneContrast, type RgbaFrame } from "../../tests/e2e/
 import { createCity, defaults } from "../u26-cinematic-city/city";
 import { makeRenderer, type Costs } from "../u26d-city-3d/renderer";
 import { createRenderer as createQuay, type Costs as QuayCosts } from "../u26e-golden-quay/renderer";
+import { createRenderer as createWorld, type Costs as WorldCosts } from "../u26f-world-city/renderer";
 import { loseAndRestore, trackGlObjects, type GlObjectCounts } from "./guards";
 import { guardRun } from "./runValidity";
-import { createBenchPlan, QUAY_VARIANTS, VARIANTS, type PathId, type Shot, type SizeId, type Variant } from "./plan";
+import { createBenchPlan, QUAY_VARIANTS, VARIANTS, WORLD_VARIANTS, type PathId, type Shot, type SizeId, type Variant } from "./plan";
 
 type Stat = { p50: number; p95: number };
 
 const LABEL: Record<PathId, string> = {
   canvas: "Canvas 2D", webgl: "生产 WebGL2", layers: "U26 · 2.5D", three: "U26d · 3D",
-  webglQuay: "生产 WebGL2 · 水岸", quay: "U26e · 3D",
+  webglQuay: "生产 WebGL2 · 水岸", quay: "U26e · 3D", world: "U26f · 世界城市",
 };
 /** The backend each production path must draw with for its numbers and
  *  still to count; the two experiments have no fallback. */
-const EXPECTED: Record<PathId, string | null> = { canvas: "canvas2d", webgl: "webgl2", layers: null, three: null, webglQuay: "webgl2", quay: null };
+const EXPECTED: Record<PathId, string | null> = { canvas: "canvas2d", webgl: "webgl2", layers: null, three: null, webglQuay: "webgl2", quay: null, world: null };
 const THEME = "midnight-gold";
 const WARM_MS = 600;
 const STILL_MS = 4000;
@@ -77,8 +79,8 @@ export interface Cycle {
 export interface Report {
   version: "u26c-bench/1";
   mode: "devices" | "cost";
-  /** Cost mode: the experiment being split, U26d (`three`) or U26e (`quay`). */
-  costPath?: "three" | "quay";
+  /** Cost mode: the experiment being split, U26d (`three`), U26e (`quay`) or U26f (`world`). */
+  costPath?: "three" | "quay" | "world";
   url: string; userAgent: string; gpu: string; timerQuery: boolean;
   dpr: number; css: [number, number]; screen: [number, number];
   sizes: Partial<Record<SizeId, [number, number]>>;
@@ -279,6 +281,9 @@ interface Subject {
   contextLost?(): boolean;
   backend(): string;
   estimatedBytes?(): number;
+  /** Screen rectangles of the panes in the fixed front shot, for an
+   *  experiment that does not use the 2D scene geometry (U26f). */
+  paneRects?(): Map<string, { x: number; y: number; w: number; h: number }>;
   /** Free GPU handles while the context is lost; rebuild after restore. */
   release?(): void;
   rebuild?(): void;
@@ -424,8 +429,49 @@ function quay(shot: Shot, w: number, h: number, costs: Partial<QuayCosts> = {}):
   };
 }
 
+/** U26f on the same engine and letter as U26e. The world city does not
+ *  depend on the canvas: only its camera does. Motion plays the 15 s aerial
+ *  shot in the run, show time following the camera. */
+function world(shot: Shot, w: number, h: number, costs: Partial<WorldCosts> = {}): Subject {
+  const engine = engines.quay;
+  const canvas = stage(w, h);
+  const city = engine.city!;
+  const make = (): ReturnType<typeof createWorld> => {
+    const r = createWorld(canvas, costs);
+    r.setCity(city);
+    return r;
+  };
+  let renderer: ReturnType<typeof createWorld> | null = make();
+  const gl = renderer.gl;
+  let clock = new GpuClock(gl);
+  const render = (t: number, view: "fixed" | "film"): void => {
+    const { frame } = engine.frameAt(t);
+    clock.begin();
+    renderer!.draw(frame, t, view);
+    clock.end();
+  };
+  return {
+    canvas, gl, draw: shot === "fixed" ? (u) => render(showAt(u), "fixed") : (u) => render(15000 * u, "film"),
+    still: (t) => render(t, "fixed"),
+    gpuMs: () => clock.ms, gpuEpoch: () => clock.epoch,
+    pollGpuTiming: () => clock.pollTimingValidity(),
+    backend: () => "webgl2 · U26f",
+    estimatedBytes: () => renderer?.stats.targetBytes ?? 0,
+    paneRects: () => renderer!.paneRects("fixed", STILL_MS),
+    release: () => { renderer?.destroy(); renderer = null; },
+    rebuild: () => { renderer = make(); clock = new GpuClock(gl); },
+    destroy: () => {
+      clock.dispose();
+      renderer?.destroy();
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      canvas.remove();
+    },
+  };
+}
+
 function subject(path: PathId, shot: Shot, w: number, h: number, costs?: Variant["costs"]): Promise<Subject> | Subject {
   if (path === "canvas" || path === "webgl" || path === "webglQuay") return production(path, shot, w, h);
+  if (path === "world") return world(shot, w, h, costs as Partial<WorldCosts>);
   if (path === "quay") return quay(shot, w, h, costs as Partial<QuayCosts>);
   return path === "layers" ? layers(shot, w, h) : three(shot, w, h, costs as Partial<Costs>);
 }
@@ -502,7 +548,7 @@ function contextRoundTrip(s: Subject): Promise<void> | null {
  *  flat. The objects are counted on the context itself: three.js's own
  *  counters start from zero with every new renderer and cannot show what a
  *  disposed scene left behind. */
-async function switching(kind: "layers" | "three" | "quay"): Promise<Cycle[]> {
+async function switching(kind: "layers" | "three" | "quay" | "world"): Promise<Cycle[]> {
   const canvas = stage(1280, 720);
   const objects = trackGlObjects(WebGL2RenderingContext.prototype, (c) => (c as WebGL2RenderingContext).canvas === canvas);
   try {
@@ -512,8 +558,8 @@ async function switching(kind: "layers" | "three" | "quay"): Promise<Cycle[]> {
     canvas.remove();
   }
 }
-async function switchScenes(kind: "layers" | "three" | "quay", canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
-  if (kind === "quay") return switchQuay(canvas, objects);
+async function switchScenes(kind: "layers" | "three" | "quay" | "world", canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
+  if (kind === "quay" || kind === "world") return switchQuay(canvas, objects, kind);
   let gl: WebGL2RenderingContext | null = kind === "layers"
     ? canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true })
     : null;
@@ -556,11 +602,22 @@ async function switchScenes(kind: "layers" | "three" | "quay", canvas: HTMLCanva
   return cycles;
 }
 
-/** U26e swaps letters by replacing its city in one renderer, as its page
- *  does; the renderer itself is built once. `leftover` is read after the
- *  final dispose of the last cycle and while the next scene is up before. */
-async function switchQuay(canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>): Promise<Cycle[]> {
-  const world = createQuay(canvas);
+/** U26e and U26f swap letters by replacing the city in one renderer, as
+ *  their pages do; the renderer itself is built once. `leftover` is read
+ *  after the final dispose of the last cycle and while the next scene is up
+ *  before. */
+async function switchQuay(canvas: HTMLCanvasElement, objects: ReturnType<typeof trackGlObjects>, kind: "quay" | "world"): Promise<Cycle[]> {
+  const quayRenderer = kind === "quay" ? createQuay(canvas) : null;
+  const worldRenderer = kind === "world" ? createWorld(canvas) : null;
+  const world = {
+    gl: (quayRenderer?.gl ?? worldRenderer?.gl)!,
+    stats: (quayRenderer?.stats ?? worldRenderer?.stats)!,
+    setCity: (city: NonNullable<typeof engines.quay.city>, geom: ReturnType<typeof computeSceneGeometry>) =>
+      quayRenderer ? quayRenderer.setCity(city, geom) : worldRenderer!.setCity(city),
+    draw: (frame: Parameters<NonNullable<typeof worldRenderer>["draw"]>[0], t: number, view: "fixed") =>
+      quayRenderer ? quayRenderer.draw(frame, t, view) : worldRenderer!.draw(frame, t, view),
+    destroy: () => { quayRenderer?.destroy(); worldRenderer?.destroy(); },
+  };
   const gl = world.gl;
   const px = new Uint8Array(4);
   const cycles: Cycle[] = [];
@@ -597,9 +654,9 @@ const fmt = (s: Stat | null): string => (s ? `${s.p50}/${s.p95}` : "–").padSta
 /** padEnd that counts CJK characters as two columns. */
 const pad = (text: string, width: number): string =>
   text + " ".repeat(Math.max(0, width - [...text].reduce((n, ch) => n + (ch.codePointAt(0)! >= 0x2e80 ? 2 : 1), 0)));
-const variantLabel = (path: PathId, variant: Variant): string => `${path === "quay" ? "U26e" : "3D"} · ${variant.label}`;
+const variantLabel = (path: PathId, variant: Variant): string => `${path === "quay" ? "U26e" : path === "world" ? "U26f" : "3D"} · ${variant.label}`;
 const runLabel = (r: Run): string => {
-  const variant = (r.path === "quay" ? QUAY_VARIANTS : VARIANTS).find((v) => v.id === r.variant);
+  const variant = (r.path === "quay" ? QUAY_VARIANTS : r.path === "world" ? WORLD_VARIANTS : VARIANTS).find((v) => v.id === r.variant);
   return variant ? variantLabel(r.path, variant) : LABEL[r.path];
 };
 function table(report: Report): string {
@@ -631,7 +688,7 @@ async function run(): Promise<Report> {
   await engines.fixed.load(showConfig("fixed"));
   await engines.motion.load(showConfig("pan"));
   await engines.other.load(showConfig("fixed", 1));
-  const needQuay = plan.cells.some((c) => c.path === "quay" || c.path === "webglQuay");
+  const needQuay = plan.cells.some((c) => c.path === "quay" || c.path === "webglQuay" || c.path === "world");
   if (needQuay) {
     await engines.quay.load(showConfig("fixed", 0, true));
     await engines.quayOther.load(showConfig("fixed", 1, true));
@@ -655,9 +712,11 @@ async function run(): Promise<Report> {
   const pairs = messagePanePairs(unit.map.placements, computeSceneGeometry(engines.fixed.city!, 1280, 720, engines.fixed.theme).winGeom);
   // The blueprint city places the letter differently: its own pairs.
   let quayPairs = pairs;
+  let quayPlacements: Parameters<typeof messagePanePairs>[0] = [];
   if (needQuay) {
     const q = engines.quay.frameAt(STILL_MS).unit;
     if (q?.kind !== "unit") throw Error("Expected the U26e letter at 4 s");
+    quayPlacements = q.map.placements;
     quayPairs = messagePanePairs(q.map.placements, computeSceneGeometry(engines.quay.city!, 1280, 720, engines.quay.theme).winGeom);
   }
 
@@ -700,7 +759,10 @@ async function run(): Promise<Report> {
           guard = null;
           // The intentional context-loss experiment is separate from the timed run.
           if (before) {
-            report.panes[path] = paneContrast(before, path === "quay" || path === "webglQuay" ? quayPairs : pairs);
+            // U26f samples its own projected panes, the same keys as U26e.
+            const own = s.paneRects?.();
+            report.panes[path] = paneContrast(before, own ? messagePanePairs(quayPlacements, own)
+              : path === "quay" || path === "webglQuay" ? quayPairs : pairs);
             const restored = contextRoundTrip(s);
             if (restored) {
               await restored;
@@ -718,7 +780,7 @@ async function run(): Promise<Report> {
       }
     }
   }
-  for (const kind of ["layers", "three", "quay"] as const) {
+  for (const kind of ["layers", "three", "quay", "world"] as const) {
     if (!paths.includes(kind)) continue;
     say(`切换场景 · ${LABEL[kind]}`);
     try {
@@ -790,7 +852,7 @@ function start(): void {
 }
 if (params.get("auto") === "1") start();
 else {
-  const length = COST_MODE ? `${plan.costPath === "quay" ? "U26e" : "3D"} 成本拆分，约 2 分钟` : "测试约 4 分钟";
+  const length = COST_MODE ? `${plan.costPath === "quay" ? "U26e" : plan.costPath === "world" ? "U26f" : "3D"} 成本拆分，约 2 分钟` : "测试约 4 分钟";
   statusLine.textContent = innerHeight > innerWidth ? `建议先把手机横过来，再点开始。${length}，期间请勿切走页面。` : `${length}，期间请勿切走页面。`;
   const go = Object.assign(document.createElement("button"), { textContent: "开始" });
   go.onclick = start;
