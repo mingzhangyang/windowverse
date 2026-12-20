@@ -4,20 +4,24 @@ import { createBenchPlan } from "../../experiments/u26c-bench/plan";
 describe("U26c benchmark selection", () => {
   const plan = (query = "") => createBenchPlan(new URLSearchParams(query));
 
-  it("keeps the ordinary four-path device matrix by default", () => {
+  it("runs the four original paths plus U26e and its same-city reference by default", () => {
+    const paths = ["canvas", "webgl", "layers", "three", "webglQuay", "quay"];
     expect(plan()).toEqual({
-      mode: "devices", paths: ["canvas", "webgl", "layers", "three"],
+      mode: "devices", costPath: null, paths,
       sizes: ["720p", "native"], shots: ["fixed", "motion"],
-      cells: [{ path: "canvas" }, { path: "webgl" }, { path: "layers" }, { path: "three" }],
+      cells: paths.map(path => ({ path })),
     });
     expect(plan("cost=0&paths=layers&shots=motion&sizes=720p")).toEqual({
-      mode: "devices", paths: ["layers"], sizes: ["720p"], shots: ["motion"], cells: [{ path: "layers" }],
+      mode: "devices", costPath: null, paths: ["layers"], sizes: ["720p"], shots: ["motion"], cells: [{ path: "layers" }],
     });
+    // paths= keeps the canonical order, whatever order the query uses.
+    expect(plan("paths=quay,webglQuay").paths).toEqual(["webglQuay", "quay"]);
   });
 
   it("selects the reference and all eight historical cost variants in order", () => {
     const p = plan("cost=1&paths=canvas");
     expect(p.mode).toBe("cost");
+    expect(p.costPath).toBe("three");
     expect(p.paths).toEqual([]); // No scene-switch checks in cost mode.
     expect(p.sizes).toEqual(["native"]);
     expect(p.shots).toEqual(["fixed", "motion"]);
@@ -36,5 +40,21 @@ describe("U26c benchmark selection", () => {
     expect(p.shots).toEqual(["motion"]);
     expect(p.cells).toHaveLength(9);
     expect(plan("cost=true").mode).toBe("devices");
+  });
+
+  it("cost=quay splits U26e against production on the same blueprint city", () => {
+    const p = plan("cost=quay");
+    expect(p.mode).toBe("cost");
+    expect(p.costPath).toBe("quay");
+    expect(p.paths).toEqual([]);
+    expect(p.sizes).toEqual(["native"]);
+    expect(p.cells[0]).toEqual({ path: "webglQuay" });
+    expect(p.cells.slice(1).map(c => [c.path, c.variant?.id, c.variant?.costs])).toEqual([
+      ["quay", "full", {}], ["quay", "no-rooms", { rooms: false }], ["quay", "no-glass", { glass: false }],
+      ["quay", "no-water", { water: false }], ["quay", "no-bloom", { bloom: false }], ["quay", "no-sky", { sky: false }],
+      ["quay", "floor", { rooms: false, glass: false, water: false, bloom: false, sky: false }], ["quay", "full-again", {}],
+    ]);
+    // cost=three is an alias of the historical cost=1.
+    expect(plan("cost=three")).toEqual(plan("cost=1"));
   });
 });

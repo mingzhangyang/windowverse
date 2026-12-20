@@ -150,24 +150,3 @@ test("a clean final poll accepts a cell without waiting for pending queries", ()
     assert.equal(queue.length, 1);
   } finally { guard.dispose(); }
 });
-
-test("cost=quay splits U26e against production on the same blueprint city", async () => {
-  const { createBenchPlan, QUAY_VARIANTS } = await import("../experiments/u26c-bench/plan.ts");
-  const plan = createBenchPlan(new URLSearchParams("cost=quay"));
-  assert.equal(plan.mode, "cost");
-  assert.equal(plan.costPath, "quay");
-  assert.deepEqual(plan.sizes, ["native"]);
-  assert.deepEqual(plan.cells.map((c) => c.path), ["webglQuay", ...QUAY_VARIANTS.map(() => "quay")]);
-  assert.deepEqual(plan.cells.slice(1).map((c) => c.variant.id), QUAY_VARIANTS.map((v) => v.id));
-  const floor = QUAY_VARIANTS.find((v) => v.id === "floor");
-  assert.deepEqual(Object.keys(floor.costs).sort(), ["bloom", "glass", "rooms", "sky", "water"]);
-  // The historical U26d split keeps its query and cells.
-  for (const q of ["cost=1", "cost=three"]) {
-    const old = createBenchPlan(new URLSearchParams(q));
-    assert.equal(old.costPath, "three");
-    assert.deepEqual([...new Set(old.cells.map((c) => c.path))], ["webgl", "three"]);
-  }
-  // Device mode now carries U26e and its reference; paths= still selects.
-  assert.deepEqual(createBenchPlan(new URLSearchParams("")).paths, ["canvas", "webgl", "layers", "three", "webglQuay", "quay"]);
-  assert.deepEqual(createBenchPlan(new URLSearchParams("paths=quay,webglQuay")).paths, ["webglQuay", "quay"]);
-});
