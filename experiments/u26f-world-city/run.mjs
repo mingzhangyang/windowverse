@@ -13,9 +13,10 @@ import { createServer } from "vite";
 import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
+import { acceptanceLayout } from "./layouts.ts";
 
 // LAYOUT=gold|winter|harbor|neon|noir|moon picks the city (default gold).
-const layout = process.env.LAYOUT || "gold";
+const layout = acceptanceLayout(process.env.LAYOUT);
 const strict = layout === "gold" || process.env.STRICT === "1";
 const dir = layout === "gold" ? "test-results/u26f" : `test-results/u26f-${layout}`;
 await mkdir(dir, { recursive: true });
@@ -60,6 +61,7 @@ try {
   await page.goto(`${server.resolvedUrls.local[0]}experiments/u26f-world-city/?height=${short}&layout=${layout}`);
   await page.waitForFunction(() => window.u26f || /Error/.test(document.querySelector("p").textContent), null, { timeout: 90000 });
   if (!await page.evaluate(() => !!window.u26f)) throw Error(await page.locator("p").textContent());
+  assert.equal(await page.evaluate(() => window.u26f.layoutKey), layout, "Page loaded the wrong city");
 
   const report = { short, aspects: {}, bundle };
   for (const aspect of ["16:9", "1:1", "9:16", "4:5"]) {

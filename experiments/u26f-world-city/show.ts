@@ -4,12 +4,7 @@ import { BLUEPRINT_THEMES, GOLD_LAYOUT } from "../../src/engine/city/city";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { createLetter, letterConfig } from "../../src/letter/document";
 
-/** The six blueprint cities, by `?layout=` key. 午夜鎏金 is the default. */
-export const LAYOUTS = {
-  gold: GOLD_LAYOUT, winter: "winter-letter-v1", harbor: "harbor-lights-v1",
-  neon: "neon-future-v1", noir: "minimal-noir-v1", moon: "moonlit-city-v1",
-} as const satisfies Record<string, keyof typeof BLUEPRINT_THEMES>;
-export type LayoutKey = keyof typeof LAYOUTS;
+export { LAYOUTS, type LayoutKey } from "./layouts";
 
 export const ASPECTS = { "16:9": 16 / 9, "1:1": 1, "9:16": 9 / 16, "4:5": 4 / 5 } as const;
 export type AspectId = keyof typeof ASPECTS;
