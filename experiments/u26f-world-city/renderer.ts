@@ -5,6 +5,10 @@
 import type { City } from "../../src/engine/city/city";
 import type { FrameResult } from "../../src/engine/renderer/renderer";
 import { Camera, type View } from "./camera";
+import type { Track } from "./track";
+
+/** A named shot, or a track that poses the camera from the show clock. */
+export type Shot = View | Track;
 import { Lights } from "./lights";
 import { lookFromTheme, type Look } from "./look";
 import * as shader from "./shaders";
@@ -168,12 +172,12 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       gl.uniform4fv(sky.loc("moon"), nextLook.moon);
     }
 
-    function camera(view: View, ms: number) {
+    function camera(shot: Shot, ms: number) {
       if (!world) throw Error("场景未就绪");
-      return cam.move(world, aspect, view, ms);
+      return typeof shot === "function" ? shot(cam, aspect, ms) : cam.move(world, aspect, shot, ms);
     }
 
-    function draw(frame: FrameResult, ms: number, view: View) {
+    function draw(frame: FrameResult, ms: number, view: Shot) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
       const lens = [cam.focal[0]!, cam.focal[1]!, cam.shift[0]!, cam.shift[1]!] as const;
@@ -224,6 +228,8 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       gl.uniformMatrix3fv(post.loc("basis"), false, cam.basis);
       gl.uniform4f(post.loc("lens"), ...lens);
       gl.uniform1f(post.loc("seconds"), ms * 0.001);
+      const spot = typeof view === "function" ? view.spot(cam, aspect, ms) : null;
+      gl.uniform4f(post.loc("spot"), spot?.[0] ?? 0, spot?.[1] ?? 0, spot?.[2] ?? 0, aspect);
       triangle();
       stats.draws = 2 + (drawSky ? 1 : 0) + (bloom ? chain.length : 0);
       stats.triangles = stats.instances * 12 + stats.draws - 1;
@@ -231,7 +237,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
 
     /** Screen rectangles of panes for the camera at (view, ms), in this
      *  canvas's pixels, for geometry-pinned contrast samples. */
-    function paneRects(view: View, ms: number, keys: Iterable<string> = world?.indices.keys() ?? []) {
+    function paneRects(view: Shot, ms: number, keys: Iterable<string> = world?.indices.keys() ?? []) {
       camera(view, ms);
       const rects = new Map<string, { x: number; y: number; w: number; h: number }>();
       for (const key of keys) {

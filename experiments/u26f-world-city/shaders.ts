@@ -215,7 +215,7 @@ void main(){
     vec2 q=p-origin-size*.5;
     vec2 dist=abs(q)-size*.5;
     float sd=max(dist.x,dist.y);
-    float aa=max(.12,.52*fwidth(sd));
+    float aa=max(.02,.52*fwidth(sd));
     float inside=1.-smoothstep(-aa,aa,sd);
     bool valid=id.x>=0.&&id.x<pane.z&&id.y>=0.&&id.y<shape.w;
     int index=valid?int(pane.w+id.y*pane.z+id.x):0;
@@ -239,8 +239,11 @@ void main(){
     vec3 glass=wallTone*.3+cool*.098*openSky*(.24+.76*sheen);
     glass+=accent*.038*sq(column)*(1.-openSky);
 #endif
+    // A bronze rib every fourth column: a filtered line, so a close-up
+    // resolves it instead of magnifying a soft ramp. Same mean as the ramp.
     float bay=abs(fract(cell.x*.25+.125)-.5);
-    float rib=smoothstep(.412,.5,bay);
+    float ribAA=max(.004,fwidth(bay));
+    float rib=smoothstep(.456-ribAA,.456+ribAA,bay);
     float ledge=smoothstep(.25,.49,cell.y-id.y);
     float uplight=exp(-p.y*.033)+.62*exp(-pos.y*.05);
     if(kind==1) {
@@ -334,6 +337,8 @@ uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
 uniform float seconds;
+// Close-up shade around the opening pane: uv centre, strength, frame aspect.
+uniform vec4 spot;
 vec3 aces(vec3 x){
   return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
 }
@@ -410,5 +415,13 @@ void main(){
   }
   vec2 a=uv-.5;
   c*=1.-.75*dot(a,a);
-  pixel=vec4(sqrt(aces(c)),1.);
+  vec3 shown=sqrt(aces(c));
+  if(spot.z>0.){
+    // Production's crop shade: clear at the pane, .72 at 42% of the
+    // radius, .92 at its edge (0.48 of the longer side) and beyond.
+    float d=length((uv-spot.xy)*vec2(spot.w,1.))/(.48*max(spot.w,1.));
+    float shade=d<.42?.72*d/.42:mix(.72,.92,clamp((d-.42)/.58,0.,1.));
+    shown=mix(shown,sqrt(aces(skyTop*.35)),shade*spot.z);
+  }
+  pixel=vec4(shown,1.);
 }`;

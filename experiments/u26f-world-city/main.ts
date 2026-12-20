@@ -1,41 +1,65 @@
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { prepareGl, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
+import type { City } from "../../src/engine/city/city";
+import { MIDNIGHT_GOLD_V1 } from "../../src/engine/city/midnightGoldBlueprint";
 import { FILM_MS, type View } from "./camera";
-import { createRenderer, type WorldRenderer } from "./renderer";
-import { ASPECTS, canvasSize, quayShow, type AspectId } from "./show";
-import { worldConfig } from "./world";
+import { createRenderer, type Shot, type WorldRenderer } from "./renderer";
+import { ASPECTS, canvasSize, letterShow, quayShow, type AspectId } from "./show";
+import { createTrack, scriptFrom, type Track } from "./track";
+import { buildWorld, worldConfig } from "./world";
 
-type Mode = View | "reference";
+/** film / fixed / reference: the 15 s comparison shot (U26f phase 1).
+ *  show / show-reference: the U28b letter on its camera track (phase 2). */
+type Mode = View | "reference" | "show" | "show-reference";
 const main = document.querySelector("main")!;
 const canvas = document.querySelector<HTMLCanvasElement>("#city")!;
 const status = document.querySelector("p")!;
 const slider = document.querySelector("input")!;
 const output = document.querySelector("output")!;
 const play = document.querySelector<HTMLButtonElement>("#play")!;
+const calm = document.querySelector<HTMLButtonElement>("#calm")!;
 const params = new URLSearchParams(location.search);
 const short = Math.min(1440, Math.max(360, Math.round(Number(params.get("height")) || 720)));
+const MODES: readonly Mode[] = ["film", "fixed", "reference", "show", "show-reference"];
+const isLetter = (m: Mode) => m === "show" || m === "show-reference";
+const isReference = (m: Mode) => m === "reference" || m === "show-reference";
 
 async function init() {
   // One world city for every frame shape: built once, at 16:9.
   const engine = new CityLightEngineImpl(undefined, true);
   await engine.load(worldConfig(quayShow()));
   const city = engine.city!;
+  let reduced = params.get("calm") === "1";
+  /** The letter on the presentation clock, in the same world city. */
+  const letters = new Map<boolean, { engine: CityLightEngineImpl; track: Track }>();
+  async function letter(low = reduced) {
+    let entry = letters.get(low);
+    if (!entry) {
+      const e = new CityLightEngineImpl(undefined, true);
+      await e.load(worldConfig(letterShow("16:9", low)));
+      entry = { engine: e, track: createTrack(buildWorld(e.city!), scriptFrom(e, MIDNIGHT_GOLD_V1)) };
+      letters.set(low, entry);
+    }
+    return entry;
+  }
   /** Production WebGL2 on the same blueprint, one engine per frame shape. */
-  const references = new Map<AspectId, { engine: CityLightEngineImpl; canvas: HTMLCanvasElement }>();
-  async function reference(aspect: AspectId) {
-    let ref = references.get(aspect);
+  const references = new Map<string, { engine: CityLightEngineImpl; canvas: HTMLCanvasElement }>();
+  async function reference(aspect: AspectId, program: "quay" | "letter" = "quay", low = reduced) {
+    const id = `${program}:${aspect}:${program === "letter" && low}`;
+    let ref = references.get(id);
     if (!ref) {
       const [w, h] = canvasSize(aspect, short);
       const c = Object.assign(document.createElement("canvas"), { width: w, height: h, id: "ref" });
       const e = new CityLightEngineImpl(c, true);
-      await e.load(quayShow(aspect));
-      references.set(aspect, ref = { engine: e, canvas: c });
+      await e.load(program === "letter" ? letterShow(aspect, low) : quayShow(aspect));
+      references.set(id, ref = { engine: e, canvas: c });
     }
     return ref;
   }
   let aspect: AspectId = ASPECTS[params.get("aspect") as AspectId] ? params.get("aspect") as AspectId : "16:9";
-  let mode: Mode = params.get("view") === "fixed" ? "fixed" : "film";
+  let mode: Mode = MODES.includes(params.get("view") as Mode) ? params.get("view") as Mode : "film";
   let world: WorldRenderer | null = null;
+  let scene: City = city;
   let lost = false, clock = 0, request = 0;
   function build() {
     world?.destroy();
@@ -43,43 +67,61 @@ async function init() {
     canvas.width = w; canvas.height = h;
     canvas.style.aspectRatio = `${w}/${h}`;
     world = createRenderer(canvas);
-    world.setCity(city);
+    world.setCity(scene);
   }
+  /** The text fit may adjust the letter's city: load the one being shown. */
+  function useCity(next: City) {
+    if (next === scene) return;
+    scene = next;
+    world?.setCity(scene);
+  }
+  const current = (view: Mode = mode) => isReference(view)
+    ? references.get(`${isLetter(view) ? "letter" : "quay"}:${aspect}:${isLetter(view) && reduced}`)
+    : undefined;
+  const length = () => isLetter(mode) ? letters.get(reduced)?.engine.durationMs ?? FILM_MS : FILM_MS;
   build();
 
   function draw(ms: number, view: Mode = mode) {
     if (lost) throw Error("上下文丢失");
-    const sample = engine.frameAt(ms);
-    if (view === "reference") {
-      const ref = references.get(aspect);
+    if (isReference(view)) {
+      const ref = current(view);
       if (!ref) throw Error("参照未就绪");
       ref.engine.quality.level = 0;
       ref.engine.renderAt(ms);
       return ref.engine.frameAt(ms);
     }
-    world!.draw(sample.frame, ms, view);
+    let source = engine, shot: Shot = view as View;
+    if (view === "show") {
+      const entry = letters.get(reduced);
+      if (!entry) throw Error("演出未就绪");
+      source = entry.engine; shot = entry.track;
+    }
+    useCity(source.city!);
+    const sample = source.frameAt(ms);
+    world!.draw(sample.frame, ms, shot);
     return sample;
   }
   function refresh() {
     if (lost) return;
-    const ms = +slider.value;
+    const ms = Math.min(+slider.value, length());
     draw(ms);
     output.value = (ms / 1000).toFixed(2) + " s";
-    const ref = references.get(aspect);
+    const ref = current();
     const { instances, panes, draws } = world!.stats;
-    status.textContent = mode === "reference"
+    const phase = mode === "show" ? `　·　${letters.get(reduced)!.track.poseAt(canvas.width / canvas.height, ms).phase}` : "";
+    status.textContent = isReference(mode)
       ? `${aspect} · ${ref?.engine.rendererBackend === "webgl2" ? "生产 WebGL2" : "生产路径已回退 Canvas 2D"}（该画幅的蓝图构图）`
-      : `${aspect} · ${canvas.width} × ${canvas.height}　·　${instances} 个实体　·　${panes} 扇窗　·　${draws} 次绘制`;
+      : `${aspect} · ${canvas.width} × ${canvas.height}　·　${instances} 个实体　·　${panes} 扇窗　·　${draws} 次绘制${phase}`;
   }
   function stop() { cancelAnimationFrame(clock); clock = 0; play.textContent = "播放"; }
   play.onclick = () => {
     if (lost || clock) { stop(); return; }
-    if (+slider.value >= FILM_MS) slider.value = "0";
+    if (+slider.value >= length()) slider.value = "0";
     const start = performance.now() - Number(slider.value);
     play.textContent = "暂停";
     const step = (now: number) => {
-      slider.value = String(Math.min(FILM_MS, now - start)); refresh();
-      if (+slider.value >= FILM_MS) stop();
+      slider.value = String(Math.min(length(), now - start)); refresh();
+      if (+slider.value >= length()) stop();
       else clock = requestAnimationFrame(step);
     };
     clock = requestAnimationFrame(step);
@@ -92,35 +134,41 @@ async function init() {
   async function show(nextAspect: AspectId, nextMode: Mode) {
     stop();
     const id = ++request;
-    if (nextMode === "reference") {
+    if (isLetter(nextMode)) await letter();
+    if (isReference(nextMode)) {
       setRendererPreference("webgl");
       await prepareGl("midnight-gold");
-      await reference(nextAspect);
-      if (id !== request || lost) return;
+      await reference(nextAspect, isLetter(nextMode) ? "letter" : "quay");
     }
+    if (id !== request || lost) return;
     if (nextAspect !== aspect) { aspect = nextAspect; build(); }
+    if (isLetter(nextMode) !== isLetter(mode)) slider.value = isLetter(nextMode) ? "0" : "4200";
     mode = nextMode;
+    slider.max = String(length());
     press("data-view", mode); press("data-aspect", aspect);
-    const ref = references.get(aspect);
-    main.replaceChildren(mode === "reference" && ref ? ref.canvas : canvas);
+    calm.setAttribute("aria-pressed", String(reduced));
+    const ref = current();
+    main.replaceChildren(isReference(mode) && ref ? ref.canvas : canvas);
     if (ref) ref.canvas.style.aspectRatio = canvas.style.aspectRatio;
     refresh();
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-view]")) b.onclick = () => void show(aspect, b.dataset.view as Mode);
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-aspect]")) b.onclick = () => void show(b.dataset.aspect as AspectId, mode);
+  calm.onclick = () => { reduced = !reduced; void show(aspect, mode); };
   document.querySelector<HTMLButtonElement>("#full")!.onclick = () => void main.requestFullscreen();
   canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault(); ++request; stop(); lost = true; world?.destroy(); world = null;
     status.textContent = "上下文丢失，等待恢复…";
   });
   canvas.addEventListener("webglcontextrestored", () => {
-    world = createRenderer(canvas); world.setCity(city); lost = false; refresh();
+    world = createRenderer(canvas); world.setCity(scene); lost = false; refresh();
   });
   await show(aspect, mode);
   Object.assign(window, {
     u26f: {
-      draw, show, reference, canvas, city, engine,
+      draw, show, reference, letter, canvas, city, engine,
       get aspect() { return aspect; }, get world() { return world; }, get lost() { return lost; },
+      get reduced() { return reduced; }, set reduced(v: boolean) { reduced = v; },
     },
   });
 }
