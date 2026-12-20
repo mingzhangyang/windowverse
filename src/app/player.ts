@@ -29,7 +29,7 @@ export interface PlayerStatus {
   durationMs: number;
   phase: string;
   /** U19c: which renderer drew the last frame */
-  renderer?: "webgl2" | "canvas2d";
+  renderer?: "webgl2" | "canvas2d" | "world";
 }
 
 /** Owns the animation callback; the engine owns the running clock.

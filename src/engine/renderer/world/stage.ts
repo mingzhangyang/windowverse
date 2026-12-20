@@ -1,0 +1,143 @@
+// U26f · The world-space renderer as a stage the engine can draw into.
+//
+// The production engine keeps its own city, schedule and frames for the
+// stage's frame shape. The world city is the same letter in the blueprint's
+// landscape composition, so this stage loads it in a second engine (never
+// drawn by itself) and renders that engine's frames through the world camera
+// track. The result is copied onto the player's 2D canvas, exactly like the
+// production WebGL2 backend. Loaded lazily; see ./support.
+import { CityLightEngineImpl } from "../../engine";
+import { MIDNIGHT_GOLD_V1 } from "../../city/midnightGoldBlueprint";
+import type { ShowConfig } from "../../config/showConfig";
+import { createRenderer, type WorldRenderer } from "./renderer";
+import { disableWorld } from "./support";
+import { createTrack, scriptFrom, type Track } from "./track";
+import { buildWorld, worldConfig } from "./world";
+
+/** Largest drawing buffer; bigger stages are drawn at this size and scaled up. */
+export const WORLD_MAX_PIXELS = 3840 * 2160;
+
+/** The drawing buffer for a stage of w × h pixels. */
+export function bufferSize(w: number, h: number): [number, number] {
+  const scale = Math.min(1, Math.sqrt(WORLD_MAX_PIXELS / (w * h)));
+  return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+}
+
+export interface WorldStageOptions {
+  config: ShowConfig;
+  /** the production engine's timeline, which the world show must equal */
+  durationMs: number;
+  looping: boolean;
+}
+
+export interface WorldStage {
+  /** Draw the show at `ms` onto a 2D canvas; false when the caller should
+   *  draw this frame itself (still loading, context lost, show mismatch). */
+  draw(ms: number, reducedMotion: boolean, ctx: CanvasRenderingContext2D, width: number, height: number): boolean;
+  /** why this stage can never draw, once known */
+  readonly unavailable: string | null;
+  destroy(): void;
+}
+
+interface Entry { engine: CityLightEngineImpl; track: Track }
+
+export function createWorldStage(o: WorldStageOptions): WorldStage {
+  const entries = new Map<boolean, Entry>();
+  const pending = new Set<boolean>();
+  let unavailable: string | null = null;
+  let destroyed = false;
+  let canvas: HTMLCanvasElement | null = null;
+  let renderer: WorldRenderer | null = null;
+  let drawn: Entry | null = null;
+  let lost = false;
+
+  /** `page`: the GPU path itself is broken, so no show on this page will do better. */
+  function fail(reason: string, page = true): void {
+    if (unavailable) return;
+    unavailable = reason;
+    if (page) disableWorld(reason);
+    release();
+  }
+  function release(): void {
+    renderer?.destroy();
+    renderer = null;
+    canvas = null;
+    drawn = null;
+    for (const e of entries.values()) e.engine.destroy();
+    entries.clear();
+  }
+  /** The same letter in the world city, for one motion preference. */
+  function load(reduced: boolean): void {
+    if (pending.has(reduced) || entries.has(reduced) || unavailable) return;
+    pending.add(reduced);
+    const engine = new CityLightEngineImpl(undefined, true);
+    engine.lowMotion = reduced;
+    engine.load(worldConfig(o.config)).then(() => {
+      pending.delete(reduced);
+      if (destroyed || unavailable) { engine.destroy(); return; }
+      if (!engine.city?.blueprint || Math.abs(engine.durationMs - o.durationMs) > 1 || engine.looping !== o.looping) {
+        // The stage's own frame shape paged or timed the letter differently.
+        fail(`its timeline differs from this frame shape's (${Math.round(engine.durationMs)} ms against ${Math.round(o.durationMs)} ms)`, false);
+        engine.destroy();
+        return;
+      }
+      entries.set(reduced, { engine, track: createTrack(buildWorld(engine.city), scriptFrom(engine, MIDNIGHT_GOLD_V1)) });
+    }, (e: unknown) => {
+      pending.delete(reduced);
+      engine.destroy();
+      fail(`the world show failed to load (${e instanceof Error ? e.message : String(e)})`);
+    });
+  }
+  function build(w: number, h: number): boolean {
+    renderer?.destroy();
+    renderer = null;
+    drawn = null;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); lost = true; renderer?.destroy(); renderer = null; drawn = null; });
+      canvas.addEventListener("webglcontextrestored", () => { lost = false; });
+    }
+    [canvas.width, canvas.height] = bufferSize(w, h);
+    try {
+      renderer = createRenderer(canvas);
+      return true;
+    } catch (e) {
+      fail(`the context could not start (${e instanceof Error ? e.message : String(e)})`);
+      return false;
+    }
+  }
+
+  return {
+    get unavailable() { return unavailable; },
+    draw(ms, reduced, ctx, w, h) {
+      if (destroyed || unavailable || lost || !w || !h) return false;
+      const entry = entries.get(reduced);
+      if (!entry) { load(reduced); return false; }
+      const [bw, bh] = bufferSize(w, h);
+      if (!renderer || !canvas || canvas.width !== bw || canvas.height !== bh) {
+        if (!build(w, h)) return false;
+      }
+      if (!renderer || !canvas) return false;
+      try {
+        if (drawn !== entry) { renderer.setCity(entry.engine.city!); drawn = entry; }
+        renderer.draw(entry.engine.frameAt(ms).frame, ms, entry.track);
+      } catch (e) {
+        if (lost || canvas.getContext("webgl2")?.isContextLost()) return false;
+        fail(`a frame failed (${e instanceof Error ? e.message : String(e)})`);
+        return false;
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+      if (canvas.width !== w || canvas.height !== h) { ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; }
+      ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, w, h);
+      ctx.restore();
+      return true;
+    },
+    destroy() {
+      destroyed = true;
+      release();
+    },
+  };
+}
