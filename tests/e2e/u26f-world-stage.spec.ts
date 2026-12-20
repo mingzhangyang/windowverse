@@ -251,3 +251,119 @@ test("without the flag an export never loads the world renderer", async ({ page 
   expect(r.backend).not.toBe("world");
   expect(requested).toEqual([]);
 });
+
+// The show recording is `canvas.captureStream()` of the player's canvas, and the
+// world renderer is copied onto that canvas. Record the real player with the
+// real MediaRecorder, decode the file, and ask which renderer each frame is
+// closer to: the world frames at the same moments, or the production ones.
+test("a recording of the player holds the world renderer's frames", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto("/?renderer=world");
+  test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
+  const r = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { Player } = await load("/src/app/player.ts");
+    const { createLetter, letterConfig } = await load("/src/letter/document.ts");
+    const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
+    const mime = ["video/webm;codecs=vp8", "video/webm;codecs=vp9", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
+    if (!mime) return { unsupported: true } as const;
+    const letter = createLetter(["我想你了"], 20261129);
+    letter.cityId = "midnight-gold-v1";
+    letter.textFit = "1";
+    letter.camera.track = "2";
+    letter.sender = "北";
+    const cfg = letterConfig(letter);
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const W = 160, H = 90;
+    const small = (src: HTMLCanvasElement | HTMLVideoElement): Uint8ClampedArray => {
+      const c = document.createElement("canvas");
+      c.width = W; c.height = H;
+      const g = c.getContext("2d")!;
+      g.drawImage(src, 0, 0, W, H);
+      return g.getImageData(0, 0, W, H).data;
+    };
+    const dist = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+      let s = 0;
+      for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!);
+      return s / (a.length / 4) / 3;
+    };
+
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "width:640px;height:360px;display:block";
+    document.body.appendChild(canvas);
+    const player = new Player(canvas);
+    await player.load(cfg);
+    const engine = player.engine;
+    for (let waited = 0; engine.rendererBackend !== "world" && waited < 60000; waited += 250) { await sleep(250); engine.renderAt(12000); }
+    const start = engine.rendererBackend;
+    engine.seek(12000);
+    const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime });
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    const stopped = new Promise<void>((res) => { rec.onstop = () => res(); });
+    player.play();
+    rec.start(250);
+    const from = engine.elapsedMs;
+    const during: string[] = [];
+    for (let i = 0; i < 16; i++) { await sleep(250); during.push(engine.rendererBackend); }
+    const to = engine.elapsedMs;
+    rec.stop();
+    await stopped;
+    player.pause();
+    const blob = new Blob(chunks, { type: mime });
+
+    // Play the file back and keep a few frames.
+    const video = document.createElement("video");
+    video.muted = true;
+    video.src = URL.createObjectURL(blob);
+    const frames: Uint8ClampedArray[] = [];
+    await new Promise<void>((done) => {
+      let last = -1;
+      const tick = (_n: number, meta: { mediaTime: number }) => {
+        if (meta.mediaTime - last >= 0.4) { last = meta.mediaTime; frames.push(small(video)); }
+        (video as any).requestVideoFrameCallback(tick);
+      };
+      (video as any).requestVideoFrameCallback(tick);
+      video.onended = () => done();
+      video.onerror = () => done();
+      void video.play().catch(() => done());
+      setTimeout(done, 15000);
+    });
+
+    // Reference frames for the span that was recorded, drawn by each renderer.
+    const times: number[] = [];
+    for (let t = Math.max(0, from - 300); t <= to + 300; t += 100) times.push(t);
+    const world = times.map((t) => { engine.renderAt(t); return small(canvas); });
+    const worldRefs = times.map(() => engine.rendererBackend);
+    disableWorld("test");
+    const c2 = document.createElement("canvas");
+    c2.width = 640; c2.height = 360;
+    const e2 = new CityLightEngineImpl(c2, true);
+    await e2.load(cfg);
+    const prod = times.map((t) => { e2.renderAt(t); return small(c2); });
+    const prodBackend = e2.rendererBackend;
+    e2.destroy();
+    player.engine.destroy();
+
+    const nearest = (f: Uint8ClampedArray, refs: Uint8ClampedArray[]) => Math.min(...refs.map((g) => dist(f, g)));
+    return {
+      unsupported: false,
+      start, during, bytes: blob.size, span: [from, to], prodBackend, worldRefs: [...new Set(worldRefs)],
+      refGap: world.map((w, i) => dist(w, prod[i]!)),
+      toWorld: frames.map((f) => nearest(f, world)),
+      toProd: frames.map((f) => nearest(f, prod)),
+    };
+  });
+  test.skip(r.unsupported, "no MediaRecorder WebM support");
+  if (r.unsupported) return;
+  expect(r.start).toBe("world");
+  expect(r.during.every((b) => b === "world")).toBe(true);
+  expect(r.worldRefs).toEqual(["world"]);
+  expect(r.prodBackend).not.toBe("world");
+  expect(r.bytes).toBeGreaterThan(1000);
+  expect(r.toWorld.length).toBeGreaterThanOrEqual(3);
+  // The two renderers must be told apart at this size, or the test proves nothing.
+  expect(Math.min(...r.refGap)).toBeGreaterThan(2);
+  for (let i = 0; i < r.toWorld.length; i++) expect(r.toWorld[i]!).toBeLessThan(r.toProd[i]! / 2);
+});
