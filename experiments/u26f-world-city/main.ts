@@ -2,11 +2,11 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { prepareGl, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
 import type { City } from "../../src/engine/city/city";
 import { MIDNIGHT_GOLD_V1 } from "../../src/engine/city/midnightGoldBlueprint";
-import { FILM_MS, type View } from "./camera";
-import { createRenderer, type Shot, type WorldRenderer } from "./renderer";
+import { FILM_MS, type View } from "../../src/engine/renderer/world/camera";
+import { createRenderer, type Shot, type WorldRenderer } from "../../src/engine/renderer/world/renderer";
 import { ASPECTS, canvasSize, letterShow, quayShow, type AspectId } from "./show";
-import { createTrack, scriptFrom, type Track } from "./track";
-import { buildWorld, worldConfig } from "./world";
+import { createTrack, scriptFrom, type Track } from "../../src/engine/renderer/world/track";
+import { buildWorld, worldConfig } from "../../src/engine/renderer/world/world";
 
 /** film / fixed / reference: the 15 s comparison shot (U26f phase 1).
  *  show / show-reference: the U28b letter on its camera track (phase 2). */

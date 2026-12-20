@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { Camera, NEAR } from "../../experiments/u26f-world-city/camera";
+import { Camera, NEAR } from "../../src/engine/renderer/world/camera";
 import { ASPECTS, canvasSize, letterShow, type AspectId } from "../../experiments/u26f-world-city/show";
-import { createTrack, scriptFrom, SHORE_TOP, type Script, type Track } from "../../experiments/u26f-world-city/track";
-import { buildWorld, nearBankZ, stride, worldConfig, type World } from "../../experiments/u26f-world-city/world";
+import { createTrack, scriptFrom, SHORE_TOP, type Script, type Track } from "../../src/engine/renderer/world/track";
+import { buildWorld, nearBankZ, stride, worldConfig, type World } from "../../src/engine/renderer/world/world";
 import { letterCameraAt } from "../../src/engine/renderer/camera";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { MIDNIGHT_GOLD_V1 } from "../../src/engine/city/midnightGoldBlueprint";

@@ -28,7 +28,7 @@ import { messagePanePairs, paneContrast, type RgbaFrame } from "../../tests/e2e/
 import { createCity, defaults } from "../u26-cinematic-city/city";
 import { makeRenderer, type Costs } from "../u26d-city-3d/renderer";
 import { createRenderer as createQuay, type Costs as QuayCosts } from "../u26e-golden-quay/renderer";
-import { createRenderer as createWorld, type Costs as WorldCosts } from "../u26f-world-city/renderer";
+import { createRenderer as createWorld, type Costs as WorldCosts } from "../../src/engine/renderer/world/renderer";
 import { loseAndRestore, trackGlObjects, type GlObjectCounts } from "./guards";
 import { guardRun } from "./runValidity";
 import { createBenchPlan, QUAY_VARIANTS, VARIANTS, WORLD_VARIANTS, type PathId, type Shot, type SizeId, type Variant } from "./plan";

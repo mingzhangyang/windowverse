@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { Camera, EYE_Y, FILM_MS, FRAMINGS, LAND_MS, NEAR, shapeFor } from "../../experiments/u26f-world-city/camera";
-import { Lights } from "../../experiments/u26f-world-city/lights";
-import { LOOK_SLOTS, lookFromTheme } from "../../experiments/u26f-world-city/look";
-import { COST_KEYS, solidFS, finish, sky, withCosts } from "../../experiments/u26f-world-city/shaders";
+import { Camera, EYE_Y, FILM_MS, FRAMINGS, LAND_MS, NEAR, shapeFor } from "../../src/engine/renderer/world/camera";
+import { Lights } from "../../src/engine/renderer/world/lights";
+import { LOOK_SLOTS, lookFromTheme } from "../../src/engine/renderer/world/look";
+import { COST_KEYS, solidFS, finish, sky, withCosts } from "../../src/engine/renderer/world/shaders";
 import { ASPECTS, canvasSize, quayShow, type AspectId } from "../../experiments/u26f-world-city/show";
-import { buildWorld, horizontalScale, paneRect, stride, worldConfig } from "../../experiments/u26f-world-city/world";
+import { buildWorld, horizontalScale, paneRect, stride, worldConfig } from "../../src/engine/renderer/world/world";
 import { cityForShow } from "../../src/engine/animation/schedule";
 import { MIDNIGHT_GOLD_V1 } from "../../src/engine/city/midnightGoldBlueprint";
 import { CityLightEngineImpl } from "../../src/engine/engine";

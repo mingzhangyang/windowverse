@@ -2,8 +2,8 @@
 // solids (one instanced draw), sky, three glow reductions and the
 // composite with the river. RGBA8 scene in sqrt(linear / 4), 16-bit depth,
 // no multisampling. One renderer per canvas; setCity swaps data only.
-import type { City } from "../../src/engine/city/city";
-import type { FrameResult } from "../../src/engine/renderer/renderer";
+import type { City } from "../../city/city";
+import type { FrameResult } from "../renderer";
 import { Camera, type View } from "./camera";
 import type { Track } from "./track";
 

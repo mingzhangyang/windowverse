@@ -5,7 +5,7 @@
 // that cityFromBlueprint returns, including the blueprint's sky and haze
 // overrides. Only 午夜鎏金 is reviewed in phase 1, but any theme yields a
 // complete palette. Values are linear RGB.
-import type { Theme } from "../../src/engine/themes/themes";
+import type { Theme } from "../../themes/themes";
 
 export const LOOK_SLOTS = [
   "accent", "cool", "wallTone", "stoneTone", "skyTop", "skyUpper", "skyHorizon",
