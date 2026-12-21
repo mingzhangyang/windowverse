@@ -104,7 +104,7 @@ async function init() {
     }
     useCity(source.city!);
     const sample = source.frameAt(ms, view === "show" && ASPECTS[aspect] < 1 ? slidePage : undefined);
-    world!.draw(sample.frame, ms, shot);
+    world!.draw(sample.frame, ms, shot, reduced, source.effectiveWeather);
     return sample;
   }
   function refresh() {

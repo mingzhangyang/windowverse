@@ -59,6 +59,17 @@ export function lookFromTheme(theme: Theme): Look {
     waterSheen: scale(linear(theme.water.top), 2),
     warmRoom: scale(hue(mean, 1), 1.15),
   };
+  if (theme.id === "winter-letter") {
+    // The winter horizon keeps a narrow warm band under diffuse cloud.
+    // Use the sky as the source for both aerial perspective and snow light.
+    slots.skyTop = scale(slots.skyTop, .47);
+    slots.skyUpper = scale(slots.skyUpper, .74);
+    slots.skyHorizon = slots.skyHorizon.map((v, i) => v * .3 + slots.skyUpper[i]! * 1.4);
+    slots.hazeTone = slots.skyUpper.map((v, i) => v * .86 + slots.hazeTone[i]! * .14);
+    slots.cool = hue(linear(theme.sky.upper), 1.09);
+    slots.stoneTone = linear(theme.materials.glass.top);
+    slots.waterSheen = scale(slots.waterSheen, .54);
+  }
   const len = Math.hypot(MOON_AT.x, MOON_AT.y, 1);
   return {
     palette: new Float32Array(LOOK_SLOTS.flatMap((k) => slots[k])),

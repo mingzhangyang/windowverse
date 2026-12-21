@@ -2,6 +2,8 @@
 // solids (one instanced draw), sky, three glow reductions and the
 // composite with the river. RGBA8 scene in sqrt(linear / 4), 16-bit depth,
 // no multisampling. One renderer per canvas; setCity swaps data only.
+import { createSnow } from "./snow";
+import { trainOffset } from "./train";
 import type { City } from "../../city/city";
 import type { FrameResult } from "../renderer";
 import { Camera, type View } from "./camera";
@@ -146,9 +148,11 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
     let world: World | undefined, lights: Lights | undefined, look: Look | undefined;
     let allocatedRows = 0;
 
+    let snow: ReturnType<typeof createSnow> | undefined;
     function setCity(city: City) {
       const next = buildWorld(city);
       const nextLook = lookFromTheme(city.blueprint!.theme);
+      if (next.winter) snow ??= createSnow(gl, program);
       world = next; look = nextLook;
       lights = new Lights(next.indices);
       stats.instances = next.instances.length / stride;
@@ -165,6 +169,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       }
       for (const p of [sky, solid, post]) {
         p.use();
+        gl.uniform1f(p.loc("winter"), Number(next.winter));
         gl.uniform3fv(p.loc("look"), nextLook.palette);
         gl.uniform4f(p.loc("street"), next.lampSpacing, next.lampZ, next.plane, nearBankZ);
       }
@@ -177,9 +182,10 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       return typeof shot === "function" ? shot(cam, aspect, ms) : cam.move(world, aspect, shot, ms);
     }
 
-    function draw(frame: FrameResult, ms: number, view: Shot) {
+    function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
+      const time = world.winter && reduced ? 0 : ms;
       const lens = [cam.focal[0]!, cam.focal[1]!, cam.shift[0]!, cam.shift[1]!] as const;
       lights.update(frame);
       sample(0, atlas);
@@ -197,6 +203,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
       }
       solid.use();
+      if (world.winter) gl.uniform1f(solid.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
       gl.uniform3fv(solid.loc("eye"), cam.eye);
       gl.uniformMatrix3fv(solid.loc("basis"), false, cam.basis);
       gl.uniform4f(solid.loc("lens"), ...lens);
@@ -209,9 +216,11 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         sky.use(); sample(0, clouds.t);
         gl.uniformMatrix3fv(sky.loc("basis"), false, cam.basis);
         gl.uniform4f(sky.loc("lens"), ...lens);
-        gl.uniform3f(sky.loc("night"), look.moonHalo, look.stars, ms * 0.001);
+        gl.uniform3f(sky.loc("night"), look.moonHalo, look.stars, time * 0.001);
         triangle();
       }
+      const strength = weather ? (weather.kind === "snow" ? weather.intensity : 0) : .8;
+      const points = world.winter && snow ? snow(cam, lens, time, strength) : 0;
       gl.disable(gl.DEPTH_TEST);
       reduce.use();
       let src = scene;
@@ -227,12 +236,13 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       gl.uniform3fv(post.loc("eye"), cam.eye);
       gl.uniformMatrix3fv(post.loc("basis"), false, cam.basis);
       gl.uniform4f(post.loc("lens"), ...lens);
-      gl.uniform1f(post.loc("seconds"), ms * 0.001);
+      gl.uniform1f(post.loc("seconds"), time * 0.001);
       const spot = typeof view === "function" ? view.spot(cam, aspect, ms) : null;
       gl.uniform4f(post.loc("spot"), spot?.[0] ?? 0, spot?.[1] ?? 0, spot?.[2] ?? 0, aspect);
       triangle();
       stats.draws = 2 + (drawSky ? 1 : 0) + (bloom ? chain.length : 0);
       stats.triangles = stats.instances * 12 + stats.draws - 1;
+      if (points) stats.draws++;
     }
 
     /** Screen rectangles of panes for the camera at (view, ms), in this

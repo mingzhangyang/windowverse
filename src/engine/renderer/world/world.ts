@@ -1,11 +1,13 @@
 // U26f · One world-space city for every frame shape.
 //
-// The engine builds the 鎏金水岸 City from the blueprint's landscape
+// The engine builds the City from the blueprint's landscape
 // composition (`worldConfig` pins the show to 16:9). This module places that
 // City in world space once: x from the blueprint, setback and footprint depth
 // as real depth, heights as authored. 16:9, 1:1, 9:16 and 4:5 only choose a
 // camera (camera.ts). Pane keys and their order follow City.windows, so the
 // engine's FrameResult drives the facades unchanged.
+import { winterBuilding } from "./winterBuildings";
+import { addTrain } from "./train";
 import type { Building, City } from "../../city/city";
 import { mulberry32 } from "../../city/city";
 import type { CityComposition } from "../../city/cityBlueprint";
@@ -47,6 +49,7 @@ export interface Facade {
 }
 
 export interface World {
+  winter: boolean;
   instances: Float32Array;
   /** Pane key (`buildingId:row:col`) → atlas index, in City.windows order. */
   indices: Map<string, number>;
@@ -72,6 +75,7 @@ export function buildWorld(city: City): World {
   if (!plan || !plan.key.endsWith(":landscape")) {
     throw Error("U26f 需要蓝图城市的横幅构图（worldConfig）");
   }
+  const winter = plan.theme.id === "winter-letter";
   const shot = plan.composition;
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
   const K = horizontalScale(shot, city.worldHeight);
@@ -109,6 +113,10 @@ export function buildWorld(city: City): World {
     } else {
       box(x, h / 2, z, w, h, d, 7);
     }
+    if (winter && b.winterRoof) {
+      winterBuilding(boxes, x, h, z, w, d, b.winterRoof, plot.role === "landmark", i);
+      return;
+    }
     // Bronze piers within the blind margins, a cornice and a shallow lobby.
     const pier = Math.min(3.4, (first?.x ?? 4) * K * 0.8);
     const trim = b.isDisplay ? 1 : plot.material === "metal" ? 0.8 : 0.36;
@@ -142,7 +150,10 @@ export function buildWorld(city: City): World {
     const w = 60 + 55 * rnd(), tone = rnd();
     const z = back - 200 - row * 240;
     box(x, h / 2, z, w, h, 80, 5, tone);
-    if (tone > 0.6) box(x + w * 0.1, h + 6, z, w * 0.63, 12, 54, 5, tone);
+    if (winter) {
+      const rise = 10 + 20 * tone;
+      boxes.push(x, h + rise / 2, z, 14, w + 1, rise, 81, 0, .55, 1, 0, 0, 0, 0, 0, 0);
+    } else if (tone > 0.6) box(x + w * 0.1, h + 6, z, w * 0.63, 12, 54, 5, tone);
   }
   // Flank the blueprint skyline so wide and oblique shots never run out of city.
   const span = shot.worldWidth * K;
@@ -165,17 +176,21 @@ export function buildWorld(city: City): World {
   // The near promenade: a low wall, trees and lamps below the readable
   // region of every frame. The camera stands behind it, never over it.
   box(cx, -2.5, nearBankZ + 600, 9000, 9, 1200, 6);
-  box(cx, 1, nearBankZ, 9000, 2, 3, 4, 0.52);
-  for (let i = -12; i <= 12; i++) {
-    const x = cx + i * 58 + 10 * rnd();
-    box(x, 15, nearBankZ + 6, 1.2, 30, 1.2, 7);
-    box(x, 30, nearBankZ + 6, 3, 3, 3, 4, 2);
-    if (i % 2) continue;
-    box(x + 24, 8, nearBankZ + 12, 2.4, 16, 2.4, 7);
-    box(x + 25, 24, nearBankZ + 12, 18 + 8 * rnd(), 18 + 8 * rnd(), 15, 8);
+  if (winter) {
+    addTrain(boxes, cx, textRight - textLeft, nearBankZ);
+  } else {
+    box(cx, 1, nearBankZ, 9000, 2, 3, 4, 0.52);
+    for (let i = -12; i <= 12; i++) {
+      const x = cx + i * 58 + 10 * rnd();
+      box(x, 15, nearBankZ + 6, 1.2, 30, 1.2, 7);
+      box(x, 30, nearBankZ + 6, 3, 3, 3, 4, 2);
+      if (i % 2) continue;
+      box(x + 24, 8, nearBankZ + 12, 2.4, 16, 2.4, 7);
+      box(x + 25, 24, nearBankZ + 12, 18 + 8 * rnd(), 18 + 8 * rnd(), 15, 8);
+    }
   }
   return {
-    instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
+    winter, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }
