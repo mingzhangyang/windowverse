@@ -2,7 +2,7 @@
 // A single darker-to-lighter plane on the monolith's right fifth and a
 // thin catch-light along the top edge, as in the 2D painter.
 export const noirMaterials = `
-  if(kind>=40){
+  if(kind>=40 && kind<50){
     float lit=.55+.9*moonLit;
     c=vec3(.0105,.0105,.0115)*lit*(.8+.2*smoothstep(0.,60.,pos.y));
     if(kind==40 && n.z>.5) c*=1.+.5*step(.81,local.x/shape.x+.5);

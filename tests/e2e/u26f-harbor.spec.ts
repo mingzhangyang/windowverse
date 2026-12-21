@@ -39,5 +39,5 @@ test("harbour beam crosses the sky above the letter, seeks and parks under reduc
       draws: world.stats.draws,
     };
   });
-  expect(result).toEqual({ brighterLeft: true, brighterRight: true, seek: true, fog: true, still: true, draws: 6 });
+  expect(result).toEqual({ brighterLeft: true, brighterRight: true, seek: true, fog: true, still: true, draws: 11 });
 });

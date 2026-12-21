@@ -5,6 +5,7 @@
 import { neonMaterials } from "./neonShaders";
 import { noirMaterials } from "./noirShaders";
 import { harborAir, harborMaterials, harborVertex, harborWater } from "./harborShaders";
+import { airMaterials, carVertex, foliage, promenade, snowfield, streets } from "./streetShaders";
 import { lookDefines, LOOK_SLOTS } from "./look";
 import { roomScale } from "./lights";
 import { FAR, NEAR } from "./camera";
@@ -67,9 +68,28 @@ float noise(vec2 p){
   f=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
+// Interleaved gradient noise, one 8-bit step wide. A fixed pattern, so the
+// same frame is always the same pixels.
+float dither(){return (fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;}
+uniform vec4 moon; // direction, angular radius
+uniform vec2 night; // halo, stars
+// Clear air in a direction: the sky pass, aerial perspective, the glazing
+// and the river all read this one function, so they always agree.
+vec3 air(vec3 dir){
+  float e=max(dir.y,0.);
+  vec3 c=mix(skyHorizon,skyUpper,smoothstep(.0,.22,e));
+  c=mix(c,skyTop,smoothstep(.16,.62,e));
+  c+=hazeTone*.42*exp(-e*13.);
+  c+=accent*skyHorizon.b*.2*exp(-e*17.)*(1.-quiet);
+  vec3 d=dir-moon.xyz;
+  float r2=dot(d,d);
+  float halo=night.x*(.54/(1.+62.*r2)+.8/(1.+900.*r2));
+  return c+cool*skyHorizon.b*halo*4.6*(1.-.6*winter);
+}
 `;
 
-// Bake a wide cloud field once. Green and blue hold tileable wave slopes.
+// Bake once, tileable in both axes: red is cloud density, green and blue
+// hold wave slopes. The mip chain filters both.
 export const clouds = common + `
 in vec2 uv;
 vec2 slope(vec2 count){
@@ -78,11 +98,16 @@ vec2 slope(vec2 count){
   float a=hash(i), b=hash(vec2(j.x,i.y)), c=hash(vec2(i.x,j.y)), d=hash(j);
   return 30.*f*f*(1.-f)*(1.-f)*vec2(mix(b-a,d-c,w.y),mix(c-a,d-b,w.x));
 }
+float tiled(vec2 p,vec2 n){
+  vec2 i=mod(floor(p),n), j=mod(i+1.,n), f=fract(p);
+  f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(vec2(j.x,i.y)),f.x),mix(hash(vec2(i.x,j.y)),hash(j),f.x),f.y);
+}
 void main(){
-  vec2 p=uv*vec2(12,17);
-  p.y+=noise(p*.53)*2.9;
-  float f=0., a=.52;
-  for(int i=0;i<6;i++){ f+=noise(p)*a; a*=.505; p=p*2.08+3.71; }
+  vec2 n=vec2(9,6), p=uv*n;
+  p+=vec2(tiled(p+.7,n),tiled(p+3.1,n))*1.5;
+  float f=0., a=.51;
+  for(int i=0;i<7;i++){ f+=tiled(p,n)*a; a*=.5; p=p*2.+vec2(3,1); n*=2.; }
   vec2 gradient=slope(vec2(19,15))+.68*slope(vec2(39,29))+.42*slope(vec2(87,63));
   pixel=vec4(f,.5+.29*gradient,1.);
 }`;
@@ -91,41 +116,69 @@ void main(){
 // fixed to directions, so they hold still through lens shifts and turns.
 export const sky = common + harborAir + `
 uniform vec3 eye;
+uniform mat3 basis;
+uniform float seconds;
 in vec2 uv;
 in vec3 ray;
 uniform sampler2D vapor;
-uniform vec4 moon; // direction, angular radius
-uniform vec3 night; // halo, stars, seconds
+float density(vec2 st){ return textureLod(vapor,st,0.).r; }
+vec3 starField(vec3 dir,float scale,float rarity){
+  vec2 grid=vec2(atan(dir.x,-dir.z),dir.y)*scale, id=floor(grid);
+  float k=hash(id), tint=hash(id+7.3);
+  vec2 q=fract(grid)-vec2(.2+.6*hash(id+.58),.2+.6*hash(id+3.17));
+  // Magnitudes follow a steep curve: a few bright stars over many faint.
+  float power=pow(max(0.,(k-rarity)/(1.-rarity)),9.);
+  float size=scale*(.00046+.00036*power);
+  vec3 tone=mix(vec3(1.,.8,.62),vec3(.72,.84,1.),tint);
+  return tone*(.05+1.3*power)*step(rarity,k)*exp(-dot(q,q)/(size*size));
+}
 void main(){
   vec3 dir=normalize(ray);
   float e=dir.y;
-  float az=atan(dir.x,-dir.z);
-  vec3 c=mix(skyHorizon,skyUpper,smoothstep(.0,.22,e));
-  c=mix(c,skyTop,smoothstep(.16,.62,e));
-  c+=hazeTone*.75*exp(-max(e,0.)*16.);
-  float r=length(dir-moon.xyz);
-  float halo=night.x/(1.+125.*r*r);
-  c+=cool*.6*skyHorizon.b*halo*14.*(1.-.78*winter);
-  vec2 grid=vec2(az,e)*57.;
-  float k=hash(floor(grid));
-  vec2 star=fract(grid)-vec2(.2+.6*k,.2+.6*hash(floor(grid)+.58));
-  c+=vec3(.9)*night.y*smoothstep(.82,1.,k)*exp(-dot(star,star)*246.)*.35*smoothstep(.02,.12,e);
-  if(r<moon.w*1.1) {
-    vec2 q=(dir-moon.xyz).xy;
-    float crater=noise(q*185.)*.42+noise(q*352.)*.24;
-    c=mix(moonTone*(1.-crater*.47),c,smoothstep(moon.w*.88,moon.w*.93,r));
+  vec3 c=air(dir);
+  vec3 stars=starField(dir,46.,.62);
+  stars+=.6*starField(dir,97.,.5);
+  // The disc is measured in the image plane, so an off-axis or shifted lens
+  // keeps it round.
+  vec3 v=basis*dir, m=basis*moon.xyz;
+  vec2 q=v.xy/v.z-m.xy/max(.01,m.z);
+  float r=m.z>0.&&moon.w>0.?length(q)/moon.w:9.;
+  c+=stars*night.y*smoothstep(.015,.2,e)*smoothstep(1.,3.2,r);
+  if(r<1.04){
+    vec2 s=q/moon.w;
+    float limb=sqrt(max(0.,1.-dot(s,s)));
+    vec2 g=s/(.62+.38*limb);
+    // Broad maria, then highland mottling and two rayed craters.
+    vec2 m1=g+.22*vec2(noise(g*3.1+2.),noise(g*3.1+8.))-.11;
+    float maria=exp(-3.6*dot(m1-vec2(-.34,.3),m1-vec2(-.34,.3)))+.8*exp(-9.*dot(m1-vec2(.3,.34),m1-vec2(.3,.34)))
+      +.75*exp(-11.*dot(m1-vec2(.46,.02),m1-vec2(.46,.02)))+.6*exp(-7.*dot(m1-vec2(-.42,-.2),m1-vec2(-.42,-.2)));
+    maria=smoothstep(.36,.95,maria*(.72+.5*noise(g*5.3+9.)));
+    float rough=noise(g*9.)*.5+noise(g*21.)*.3+noise(g*43.)*.2;
+    float ray1=exp(-dot(g-vec2(-.12,-.68),g-vec2(-.12,-.68))*30.);
+    float ray2=exp(-dot(g-vec2(-.42,.12),g-vec2(-.42,.12))*90.);
+    float albedo=(1.-.47*maria)*(.8+.34*rough)+.2*ray1+.16*ray2;
+    c=mix(c,moonTone*.56*albedo*(.62+.38*limb),1.-smoothstep(.975,1.02,r));
   }
-  float f=texture(vapor,vec2(az*.23+.5+night.z*.001,clamp(e*.84+.36,.002,.998))).r;
+  // One cloud deck seen in perspective: banks flatten and close up towards
+  // the horizon. Density towards the moon shades each bank's far side.
+  float lift=max(e,0.)+.2;
+  vec2 st=vec2(dir.x,dir.z)/lift*vec2(.115,.17)+vec2(.31+seconds*.0011,.08);
+  float f=density(st)*.76+density(st*2.7+.37)*.24;
+  vec2 to=normalize(moon.xz/(moon.y+.2)-dir.xz/lift+1e-4)*vec2(.011,.017);
+  float beyond=density(st+to)*.76+density((st+to)*2.7+.37)*.24;
   if(winter>.5) f=mix(f,.56,.18);
-  f*=1.-.6*noir;
-  float edge=smoothstep(.41,.54,f)-smoothstep(.54,.65,f);
-  vec3 cloud=mix(hazeTone*1.1,skyUpper*1.4,smoothstep(.04,.3,e));
-  c=mix(c,(cloud+cool*halo*.04)*(.28+edge*.89),smoothstep(.45,.72,f)*.81*(1.-.8*noir)*smoothstep(-.02,.05,e));
+  float cover=smoothstep(.43,.66,f)*(1.-.86*noir)*smoothstep(.015,.19,e);
+  float thin=1.-smoothstep(.43,.62,f);
+  float glow=night.x*(.8/(1.+26.*dot(dir-moon.xyz,dir-moon.xyz)));
+  vec3 body=mix(hazeTone*.8+skyHorizon*.35,skyUpper*.95,smoothstep(.03,.34,e));
+  float rim=clamp((f-beyond)*7.+.32,0.,1.);
+  vec3 cloud=body*(.42+.5*rim)+cool*skyHorizon.b*glow*(1.1*rim+2.7*thin);
+  c=mix(c,cloud,cover*.86);
   if(beacon.y>0.){
     c=mix(c,skyHorizon,.51*sweep.z*exp(-max(0.,e)*4.));
     c+=harborAirlight(eye,dir,8000.);
   }
-  pixel=vec4(.5*sqrt(max(c,vec3(0.))),1.);
+  pixel=vec4(.5*sqrt(max(c,vec3(0.)))+dither(),.75);
 }`;
 
 export const solidVS = `#version 300 es
@@ -138,7 +191,7 @@ layout(location=5) in vec4 windowInfo;
 uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
-uniform float trainX;
+uniform float trainX, traffic;
 flat out vec4 shape, cells, pane;
 flat out vec3 n;
 flat out int kind;
@@ -160,7 +213,8 @@ void main(){
   ${harborVertex}
   pos=center.xyz+local;
   if(winterPart) pos.x+=trainX*windowInfo.x;
-  if(kind>=30) pos+=vec3(1.,windowInfo.y,0.)*trainX*windowInfo.x;
+  ${carVertex}
+  if(kind>=30 && kind<40) pos+=vec3(1.,windowInfo.y,0.)*trainX*windowInfo.x;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
 }`;
@@ -170,7 +224,9 @@ void main(){
 // 9 bronze pier and cornice, 10 shopfront, 11 river surface,
 // 12 masonry, 13 slate, 14 snow, 15 metal, 16 glazing,
 // 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20,
-// the neon guideway's at 30.
+// the neon guideway's at 30, noir masses at 40, street life at 50.
+// Two programs share this source. SHORE holds the camera's own bank and the
+// traffic, so the many window pixels never carry their materials.
 export const solidFS = common + harborAir + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
@@ -179,6 +235,10 @@ in vec3 pos, local;
 uniform vec3 eye;
 uniform sampler2D lamps;
 uniform float bustle;
+uniform vec4 lens;
+#ifdef SHORE
+${foliage}
+#endif
 void main(){
   if(kind==11){ pixel=vec4(.5*sqrt(waterDeep),0.); return; }
   vec2 wall=vec2(n.x==0.?local.x:local.z, -local.y);
@@ -188,8 +248,18 @@ void main(){
   float moonLit=max(0.,dot(n,vec3(.7,.58,.18)));
   float ground=1.-smoothstep(0.,65.,pos.y);
   float top=step(.5,n.y);
-  float haze=clamp((street.z-pos.z-100.)*.00082,0.,.78);
+  // Extinction reaches one, so the ground dissolves into the sky behind it.
+  float haze=1.-exp(-max(0.,street.z-pos.z-100.)*.00092);
+  vec3 toEye=normalize(eye-pos);
+  float roofEdge=min(shape.x*.5-abs(local.x),shape.z*.5-abs(local.z));
   vec3 c=wallTone*(.57+moonLit*1.3)*(1.-.77*ground);
+#ifdef SHORE
+  ${airMaterials} if(kind==8) c=leaves(local.xy/shape.xy,pos,shape.w,moonLit);
+  else {
+    ${snowfield}
+    ${promenade}
+  }
+#else
   ${noirMaterials}${neonMaterials}${harborMaterials} if(kind==14){
     // Moonlit powder, darker packed snow under the overhangs. Use the
     // surface normal for the key and two noise scales for wind ripples.
@@ -215,15 +285,13 @@ void main(){
     if(shape.w>2.) c=mix(accent,vec3(1.),.77)*shape.w;
   } else if(kind==19){
     c=stoneTone*(.75+.9*moonLit)+cool*.032*exp(-edge*2.);
-  } else if(kind==4) c=accent*shape.w;
-  else if(kind==8) {
-    vec2 branch=local.xy/shape.xy;
-    float leaves=noise(pos.xy*.65);
-    float outline=length(branch)+.16*(noise(pos.xy*.19)-.5)+.12*(leaves-.5);
-    if(outline>.44 || n.z<.5) discard;
-    c=wallTone*.4*(.36+leaves+moonLit);
-    c+=accent*.14*sq(leaves)*smoothstep(.17,.45,outline)*smoothstep(-.4,.32,branch.y-branch.x);
-  } else if(kind==7 && shape.w>0.){
+  } else if(kind==4) {
+    // Emitters: a hot core in the lamps; trim lights its edge, not its roof.
+    c=accent*shape.w;
+    if(shape.w>=1.6) c=mix(c,vec3(shape.w),.42*(1.-smoothstep(.0,.5,length(wall/span))));
+    if(top>.5) c*=.1+.9*exp(-max(0.,roofEdge)*.9);
+  }
+  else if(kind==7 && shape.w>0.){
     // Stone retaining wall, light falling off below the coping.
     vec2 tile=fract(vec2(pos.x/13.+floor(p.y*.24)*.5,p.y*.24));
     float seam=step(.06,tile.x)*step(.17,tile.y);
@@ -239,11 +307,17 @@ void main(){
     c+=wallTone*(.32+(1.-near)*smoothstep(-90.,0.,pos.z))+accent*(.82*pool*(1.-near)+.11*exp(-abs(pos.z-street.y)*.14))*(1.-.9*noir);
     c*=.65+.35*step(.07,min(tile.x,tile.y));
     if(quiet>.5) c=c*.51+cool*(.042+.051*noise(pos.xz*.063))*(1.-.47*near);
+    ${streets}
   } else if(kind==9) {
     float high=smoothstep(.3,.95,pos.y/span.y);
     float bevel=exp(-edge*1.85);
     c+=shape.w*(accent*(.032+.31*bevel+.081*moonLit)+cool*.084*high);
     c+=accent*shape.w*(.5*exp(-p.y*.042)+.24*ground);
+    if(top>.5){
+      // Roof deck: gravel inside a lit parapet.
+      c=wallTone*(.5+.5*moonLit)*(.8+.4*noise(pos.xz*.6))+cool*.02;
+      c+=accent*shape.w*.34*exp(-max(0.,roofEdge)*.8);
+    }
   } else if(top>.5){
     c+=cool*(.025+.095*step(3.0,float(kind))*exp(-edge*.61));
   } else if(kind==10){
@@ -285,15 +359,18 @@ void main(){
     float openSky=0.;
     vec3 glass=wallTone*.3;
 #else
-    // A neighbouring skyline in the glazing: columns share a reflected
-    // elevation, each pane tilts slightly.
-    float u=ray.x*19.;
-    vec2 key=vec2(floor(u),shape.z);
-    float column=mix(hash(key),hash(key+vec2(1,0)),smoothstep(.37,.63,fract(u)));
-    float openSky=smoothstep(-.045,.08,-ray.y+.115-.21*column+.026*panel);
-    float sheen=sq(sin(9.*ray.x+ray.y*1.2+.09*panel));
-    vec3 glass=wallTone*.3+cool*.098*openSky*(.24+.76*sheen);
-    glass+=accent*.038*sq(column)*(1.-openSky);
+    // The far bank and its sky mirrored in the glazing. Each pane sits a
+    // hair out of true, so the picture breaks along the mullions.
+    float u=ray.x*13.+shape.x*.07;
+    float column=mix(hash(vec2(floor(u),3.)),hash(vec2(floor(u)+1.,3.)),smoothstep(.42,.58,fract(u)));
+    float rise=-ray.y+.018*(panel-.5);
+    float openSky=smoothstep(-.03,.035,rise-.012-.1*column);
+    float cosine=clamp(dot(toEye,n),0.,1.);
+    float fresnel=.1+.9*sq(sq(1.-cosine))*(1.-cosine);
+    vec3 mirrored=air(normalize(vec3(ray.x,max(0.,rise)+.02,1.)));
+    float sheen=.72+.56*noise(vec2(ray.x*7.,rise*11.)+4.);
+    vec3 glass=wallTone*.3+mirrored*openSky*(.25+2.6*fresnel)*sheen;
+    glass+=(accent*.014*sq(column)+hazeTone*.05)*(1.-openSky);
 #endif
     // A bronze rib every fourth column: a filtered line, so a close-up
     // resolves it instead of magnifying a soft ramp. Same mean as the ramp.
@@ -351,12 +428,41 @@ void main(){
       float shade=(.41+.45*back+.93*ceiling)*(.38+.62*blind)*(1.-.73*desk);
 #endif
       vec3 glow=ink*mix(warmRoom,vec3(1.,.97,.91),suite)*intensity;
+      float seen=size.x/max(.0001,fwidth(p.x));
+      float close=smoothstep(.03,.062,size.x*lens.x/max(1.,eye.z-pos.z));
+      vec3 spill=glow;
+      if(close>0.) {
+        // Near enough to look in: someone at a desk, a lamp, drawn curtains.
+        // The room slides behind the frame as the camera moves.
+        vec2 room=vec2(entry.x+ray.x*.5,(entry.y+ray.y*.25)*size.y/size.x);
+        float px=1.5/seen, tall=.5*size.y/size.x;
+        vec2 bulb=room-vec2(.17,.36);
+        float light=1./(1.+dot(bulb,bulb)*9.);
+        vec3 inside=vec3(.2+1.5*light);
+        inside*=1.-.35*smoothstep(-.1,-.1-px,room.y+.52)*step(abs(room.x+.2),.13);
+        float shadeH=clamp((room.y-.2)/.17,0.,1.);
+        float lampshade=smoothstep(px,0.,abs(room.x-.17)-(.06+.07*shadeH))*step(.2,room.y)*step(room.y,.37);
+        inside=mix(inside,vec3(3.4),lampshade);
+        float person=min(length((room-vec2(-.13,.3))*vec2(1.12,1.))-.085,
+          max(length((room-vec2(-.15,.72))*vec2(1.,.72))-.235,room.y-.72));
+        inside=mix(inside,vec3(.075)+.42*exp(-abs(person)*42.)*step(-.13,room.x),smoothstep(px,-px,person));
+        inside*=1.-.88*smoothstep(.66-px,.66+px,room.y);
+        float hem=.31-.07*cos(room.y*1.7);
+        float cloth=smoothstep(hem-px,hem+px,abs(entry.x));
+        float fold=.62+.38*sin(abs(entry.x)*88.+2.*sin(entry.y*5.));
+        inside=mix(inside,vec3(.3+.5*light)*fold,cloth*.93);
+        vec2 bar=vec2(abs(entry.x),abs(entry.y+.24)*size.y/size.x);
+        float sash=max(smoothstep(.462-px,.462+px,bar.x),smoothstep(tall-.05-px,tall-.05+px,abs(entry.y)*size.y/size.x));
+        sash=max(sash,1.-smoothstep(.016,.016+px,min(bar.x,bar.y)));
+        inside=mix(inside,vec3(.09),sash);
+        glow=mix(glow,glow*inside/max(shade,.2)*(quiet>.5?4.2:2.1),close);
+      }
       if(quiet>.5){
         glow=mix(glow,cool*intensity*.28,step(.88,suite));
         glass+=glow*shade*(kind==1?.094+.18*bustle:.64);
       } else glass+=glow*shade*(kind==1?.18+.34*bustle:.72);
       float sill=smoothstep(.26,.52,entry.y)*step(abs(entry.x),.56);
-      c+=glow*(.049+.13*sill)/(1.+sq(2.*max(0.,sd)));
+      c+=spill*(.049+.13*sill)/(1.+sq(2.*max(0.,sd)));
     }
     c=mix(c,glass,inside);
     if(beacon.y==0.){
@@ -376,7 +482,7 @@ void main(){
     vec2 paneMask=1.-smoothstep(vec2(.19,.17),vec2(.45,.4),border);
     float mask=paneMask.x*paneMask.y;
     vec3 tone=mix(warmRoom*vec3(.87,.84,.65),cool*.75,step(.62,fract(suite*3.1+shape.w)));
-    c+=tone*mask*smoothstep(.78,.97,suite*.73+seed*.41)*(.06+.26*seed);
+    c+=tone*mask*smoothstep(.68,.95,suite*.73+seed*.41)*(.06+.26*seed);
     c+=cool*(.064*exp(-edge*.42)+.024*moonLit);
     if(kind<=2){
       float rib=step(.8,fract(bay.x*.25));
@@ -384,15 +490,21 @@ void main(){
       c+=accent*.1*ground*exp(-abs(local.z)*.044);
     }
   }
+#endif
+  vec3 farAir=haze>.004?air(normalize(vec3(-toEye.x,max(-toEye.y,.004),-toEye.z))):vec3(0.);
   if(quiet>.5){
     if(kind==5) c*=.66;
-    c=mix(c,skyUpper*1.4+hazeTone*ground*.38,haze);
-  } else if(beacon.y==0.) c=mix(c,skyHorizon*1.1+accent*.088*ground,haze);
+    c=mix(c,mix(skyUpper*1.4+hazeTone*ground*.38,farAir,smoothstep(.45,.95,haze)),haze);
+  } else if(beacon.y==0.) {
+    // City light scatters low between the blocks and thins with height.
+    float murk=haze*(1.-haze)*exp(-max(0.,pos.y)*.014);
+    c=mix(c,farAir,haze)+accent*.075*murk;
+  }
   else {
     if(kind==5) c*=.38;
     if(kind==2 || kind==1) c*=n.z>.5 ? 1. : .38;
     if(kind==6 && pos.z<0.) c*=.38;
-    if(kind==6 && pos.z>=street.w){
+    if(kind==6 && pos.z>=street.w){ // harbour quay
       float depth=pos.z-street.w;
       vec2 courses=vec2(pos.x/28.+floor(depth/13.)*.5,depth/13.);
       vec2 edge=min(fract(courses),1.-fract(courses));
@@ -409,19 +521,24 @@ void main(){
     c=mix(c,skyHorizon,(kind==1?.18:.58)*fog);
     if(pos.y>270. || pos.z<-200.) c+=harborAirlight(eye,normalize(pos-eye),length(pos-eye));
   }
-  // Alpha: 1 city, .5 near promenade (not mirrored), 0 river surface.
-  pixel=vec4(sqrt(max(c,vec3(0.)))*.5,pos.z>street.w-30.?.5:1.);
+  // Alpha: 1 city, .96 window grids (filtered here, so the composite leaves
+  // them alone), .75 sky, .5 near promenade (not mirrored), 0 river surface.
+  float mark=(kind==1||kind==2)&&n.z>.5?.96:1.;
+  pixel=vec4(sqrt(max(c,vec3(0.)))*.5+dither(),pos.z>street.w-30.?.5:mark);
 }`;
 
+export const shoreFS = solidFS.replace("\n", "\n#define SHORE\n");
+
+// Average light, not its encoding: thin bright strokes keep their energy.
 export const reduce = common + `
 in vec2 uv;
 uniform sampler2D source;
 uniform vec2 delta;
+vec4 tap(vec2 d){vec4 t=texture(source,uv+d); return vec4(t.rgb*t.rgb,t.a);}
 void main(){
   vec2 d=delta;
-  vec4 c=texture(source,uv+d)+texture(source,uv-d)
-    +texture(source,uv+vec2(d.x,-d.y))+texture(source,uv+vec2(-d.x,d.y));
-  pixel=vec4(max(vec3(0.),c.rgb*.25-.044*step(.9,c.a*.25)),c.a*.25);
+  vec4 c=.25*(tap(d)+tap(-d)+tap(vec2(d.x,-d.y))+tap(vec2(-d.x,d.y)));
+  pixel=vec4(sqrt(c.rgb)+dither(),c.a);
 }`;
 
 export const finish = common + harborAir + `
@@ -437,83 +554,82 @@ uniform vec4 spot;
 vec3 aces(vec3 x){
   return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
 }
-vec3 surface(){
+vec3 decode(vec3 c){return c*c*4.;}
+vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
+// The river is a backdrop: one slow swell, one soft mirror, the quay lamps.
+vec3 surface(vec3 rx,vec3 ry){
   vec3 view=normalize(ray);
-  vec3 hit=eye+ray*((${(-7).toFixed(1)}-eye.y)/min(-.0001,ray.y));
+  float down=min(-.0001,ray.y), t=(${(-7).toFixed(1)}-eye.y)/down;
+  vec3 hit=eye+ray*t;
   float reach=max(0.,hit.z);
-  vec2 st=hit.xz;
-  st.x+=st.y*.47;
-  st.y+=st.x*.12;
-  vec2 a=texture(weather,st/vec2(621,176)+seconds*vec2(.008,-.023)).gb-.5;
-  vec2 b=texture(weather,(st+st.yx*vec2(.53,-.29)+a*7.)/vec2(320,87)-seconds*vec2(.014,.036)).gb-.5;
-  vec2 slope=(a+.76*b)*(1.-.31*quiet);
-  vec3 normal=normalize(vec3(slope.x*.077,1.,slope.y*.18));
-  vec3 reflected=reflect(view,normal);
-  vec3 city=vec3(0.);
-#ifndef NO_WATER
-  // Intersect the reflected ray with the message plane and reproject that
-  // point, so reflections follow every camera move.
-  float toPlane=(street.z-hit.z)/min(-.0001,reflected.z);
-  vec3 v=basis*(hit+reflected*toPlane-eye);
-  if(reflected.z<0. && v.z>1.){
-    vec2 p=.5+.5*(v.xy/v.z*lens.xy+lens.zw);
-    vec2 inner=1.-smoothstep(vec2(.48),vec2(.5),abs(p-.5));
-    float visible=inner.x*inner.y;
-    if(visible>0.){
-      vec4 mirror=texture(scene,p);
-#ifdef NO_BLOOM
-      vec3 soft=vec3(.088);
+#ifdef NO_WATER
+  return waterDeep;
 #else
-      vec3 soft=2.*texture(mediumGlow,p).rgb+.088;
-#endif
-      city=mix(soft*soft,4.*mirror.rgb*mirror.rgb,.225);
-      city*=smoothstep(.54,.94,mirror.a)*visible;
-    }
-  }
-#endif
-  float grazing=clamp(1.+dot(view,normal),0.,1.);
-  float fresnel=.027+.973*sq(sq(grazing))*grazing;
-  vec3 water=mix(waterDeep,city+waterSheen,fresnel);
-#ifndef NO_WATER
-  // Break the row of quay lamps into vertical paths on the waves.
-  vec2 direction=reflected.xy/max(.12,-reflected.z);
-  float foot=hit.x+(hit.z-street.y)*direction.x;
-  float offset=lampOffset(foot);
-  float spread=2.8+reach*.016;
-  float path=1./(1.+sq(offset/spread));
-  float glint=sq(sq(max(0.,.39+1.26*slope.y)));
-  float lampPower=exp(-reach*.0048)*(.57+.34*sin((foot-offset)*.041));
-  if(beacon.y>0.) lampPower*=.36;
-  water+=accent*lampPower*(1.-.52*winter)*(1.-.85*noir)*(.01+path*(.032+2.3*glint));
-  water+=cool*.13*glint*(1.-.93*noir);
+  // The pixel's footprint picks the mip, so far waves fade instead of sparkling.
+  vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;
+  const vec2 tile=vec2(620,190);
+  vec2 slope=(textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.014),2.*dx/tile,2.*dy/tile).gb-.5)*vec2(.035,.055)*(1.-.3*quiet);
+  vec3 reflected=reflect(view,normalize(vec3(-slope.x,1.,-slope.y)));
+  reflected.y=abs(reflected.y);
+  vec3 image=air(reflected);
+  // Water beyond the towers looks away from them and mirrors only sky.
+  float facing=smoothstep(-4.,4.,hit.z-street.z);
+  vec2 p=onScreen(hit+reflected*(street.z-hit.z)/min(-.05,reflected.z));
+  vec2 inner=smoothstep(vec2(.5),vec2(.47),abs(p-.5));
+  vec4 mirror=.35*texture(mediumGlow,p)+.65*texture(wideGlow,p);
+  image=mix(image,.7*decode(mirror.rgb),facing*smoothstep(.55,.72,mirror.a)*inner.x*inner.y);
+  float grazing=clamp(1.+view.y,0.,1.);
+  vec3 water=waterDeep*.8+(image+waterSheen*.1)*(.05+.7*sq(sq(grazing))*grazing);
+  // Quay lamps: faint columns toward the viewer.
+  float foot=hit.x+(hit.z-street.y)*reflected.x/max(.12,-reflected.z);
+  float path=1./(1.+sq(lampOffset(foot)/(2.4+reach*.022)));
+  water+=accent*exp(-reach*.0052)*(beacon.y>0.?.36:1.)*(1.-.52*winter)*(1.-noir)*(.006+.07*path);
   ${harborWater}
-#endif
   return water;
+#endif
+}
+// Edge-directed smoothing of silhouettes. Window grids are already filtered
+// in the solid pass and stay untouched. Alpha is carried along, so a river
+// pixel on an edge knows how much of it the object covers.
+vec4 silhouette(vec4 mid){
+  vec2 px=1./vec2(textureSize(scene,0));
+  vec4 nw=texture(scene,uv+px*vec2(-.5,.5)*1.4), ne=texture(scene,uv+px*vec2(.5,.5)*1.4);
+  vec4 sw=texture(scene,uv+px*vec2(-.5,-.5)*1.4), se=texture(scene,uv+px*vec2(.5,-.5)*1.4);
+  vec4 marks=abs(vec4(nw.a,ne.a,sw.a,se.a)-.96);
+  if(abs(mid.a-.96)<.01 && max(max(marks.x,marks.y),max(marks.z,marks.w))<.01) return mid;
+  const vec4 luma=vec4(.35,.6,.12,.3);
+  float a=min(.7,dot(nw,luma)), b=min(.7,dot(ne,luma)), c=min(.7,dot(sw,luma)), d=min(.7,dot(se,luma)), m=min(.7,dot(mid,luma));
+  float lo=min(m,min(min(a,b),min(c,d))), hi=max(m,max(max(a,b),max(c,d)));
+  if(hi-lo<max(.018,hi*.09)) return mid;
+  vec2 dir=vec2(c+d-a-b,(a+c)-(b+d));
+  float fall=max((a+b+c+d)*.03,.004);
+  dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+fall),-7.,7.)*px;
+  vec4 inner=.5*(texture(scene,uv-dir/6.)+texture(scene,uv+dir/6.));
+  vec4 outer=.5*inner+.25*(texture(scene,uv-dir*.5)+texture(scene,uv+dir*.5));
+  float o=min(.7,dot(outer,luma));
+  return o<lo||o>hi?inner:outer;
 }
 void main(){
-  vec4 raw=texture(scene,uv);
-  vec3 c;
-#ifdef NO_BLOOM
-  vec3 wide=vec3(0.), bloom=vec3(0.);
-#else
-  vec3 wide=texture(wideGlow,uv).rgb;
-  vec3 bloom=texture(small,uv).rgb*.21+texture(mediumGlow,uv).rgb*.24+wide*.29;
-#endif
-  if(raw.a<.25){
-#ifdef NO_WATER
-    c=waterDeep;
-#else
-    c=surface();
-#endif
-    c+=accent*.21*wide.r*exp(-max(0.,-normalize(ray).y)*60.);
-    // Snow blends into the deep-water placeholder before reflection.
-    if(winter>.5) c+=max(vec3(0.),raw.rgb*raw.rgb*4.-waterDeep);
-  }else{
-    c=raw.rgb*raw.rgb*4.;
-    c+=(bloom*bloom*1.16+bloom*accent*.123)*(1.-.34*winter);
+  vec3 rx=dFdx(ray), ry=dFdy(ray);
+  vec4 raw=silhouette(texture(scene,uv));
+  vec3 c=decode(raw.rgb);
+  float river=1.-smoothstep(.0,.48,raw.a);
+  if(river>0.) {
+    // The solid pass left the deep-water tone here; swap it for the surface.
+    // Snow in front of the river stays in the difference.
+    c=max(vec3(0.),c+river*(surface(rx,ry)-waterDeep));
   }
+#ifndef NO_BLOOM
+  // Tight, middle and wide lobes, weighted like scatter in a lens.
+  vec3 wide=decode(texture(wideGlow,uv).rgb);
+  // On the window grids themselves the haze is held back: the dark streets
+  // between lit panes are what makes a letter legible.
+  float grid=1.-smoothstep(.0,.03,abs(raw.a-.96));
+  vec3 glow=decode(texture(small,uv).rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15;
+  c+=glow*(1.-.25*winter)*(1.-.72*grid);
+#endif
   vec2 a=uv-.5;
-  c*=1.-.75*dot(a,a);
+  c*=1.-.62*dot(a,a);
   vec3 shown=sqrt(aces(c));
   if(spot.z>0.){
     // Production's crop shade: clear at the pane, .72 at 42% of the
@@ -522,5 +638,5 @@ void main(){
     float shade=d<.42?.72*d/.42:mix(.72,.92,clamp((d-.42)/.58,0.,1.));
     shown=mix(shown,sqrt(aces(skyTop*.35)),shade*spot.z);
   }
-  pixel=vec4(shown,1.);
+  pixel=vec4(shown+dither(),1.);
 }`;
