@@ -556,15 +556,7 @@ vec3 aces(vec3 x){
 }
 vec3 decode(vec3 c){return c*c*4.;}
 vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
-vec2 waves(vec2 st,vec2 dx,vec2 dy,vec2 tile,vec2 drift){
-  return textureGrad(weather,st/tile+drift,2.5*dx/tile,2.5*dy/tile).gb-.5;
-}
-// Chance that a facet of the rough surface mirrors the direction to, for slope spread s.
-float facet(vec3 view,vec3 to,vec2 slope,vec2 s){
-  vec3 h=to-view;
-  vec2 q=(-h.xz/h.y-slope)/s;
-  return exp(-.5*dot(q,q));
-}
+// The river is a backdrop: one slow swell, one soft mirror, the quay lamps.
 vec3 surface(vec3 rx,vec3 ry){
   vec3 view=normalize(ray);
   float down=min(-.0001,ray.y), t=(${(-7).toFixed(1)}-eye.y)/down;
@@ -573,65 +565,25 @@ vec3 surface(vec3 rx,vec3 ry){
 #ifdef NO_WATER
   return waterDeep;
 #else
-  // Exact pixel footprint on the water. Waves below it leave the normal and
-  // widen the reflection instead, so the river never sparkles into noise.
+  // The pixel's footprint picks the mip, so far waves fade instead of sparkling.
   vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;
-  mat2 lay=mat2(1.,.12,.47,1.0564);
-  vec2 st=lay*hit.xz; dx=lay*dx; dy=lay*dy;
-  vec2 a=waves(st,dx,dy,vec2(740,233),seconds*vec2(.007,-.017));
-  vec2 b=waves(st+st.yx*vec2(.53,-.29)+a*9.,dx,dy,vec2(330,101),-seconds*vec2(.012,.029));
-  vec2 slope=(a+.7*b)*vec2(.05,.1)*(1.-.3*quiet);
-  float fine=clamp(length(dy)*.075,0.,1.);
-  vec2 spread=vec2(.013,.024)+vec2(.012,.026)*fine;
-  spread*=1.-.25*quiet;
-  vec3 normal=normalize(vec3(-slope.x,1.,-slope.y));
-  vec3 reflected=reflect(view,normal);
+  const vec2 tile=vec2(620,190);
+  vec2 slope=(textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.014),2.*dx/tile,2.*dy/tile).gb-.5)*vec2(.035,.055)*(1.-.3*quiet);
+  vec3 reflected=reflect(view,normalize(vec3(-slope.x,1.,-slope.y)));
   reflected.y=abs(reflected.y);
-  vec3 above=air(reflected);
-  // A rough mirror smears along the line of sight: integrate the scene over
-  // the vertical fan of facets, on the plane of the message towers.
-  vec3 city=vec3(0.); float total=0.;
-  float far=(street.z-hit.z)/min(-.05,reflected.z);
+  vec3 image=air(reflected);
   // Water beyond the towers looks away from them and mirrors only sky.
   float facing=smoothstep(-4.,4.,hit.z-street.z);
-  vec3 onPlane=hit+reflected*far;
-  float fan=2.*spread.y*abs(far)*1.25;
-  // Project the fan once; each facet is a step along it.
-  vec3 v=basis*(onPlane-eye), dv=basis[1]*fan;
-  for(int i=-2;i<=2;i++){
-    float k=float(i), w=exp(-.5*k*k);
-    vec3 q=v+dv*k;
-    vec2 p=.5+.5*(q.xy/max(1.,q.z)*lens.xy+lens.zw);
-    vec2 inner=smoothstep(vec2(.5),vec2(.47),abs(p-.5));
-    vec4 mirror=texture(mediumGlow,p);
-    if(i==0) mirror=mix(texture(small,p),mirror,.3+.5*fine);
-    float valid=facing*smoothstep(.55,.72,mirror.a)*inner.x*inner.y;
-    city+=w*mix(above,decode(mirror.rgb),valid);
-    total+=w;
-  }
-  city/=total;
-  float grazing=clamp(1.+dot(view,normal),0.,1.);
-  float fresnel=.02+.98*sq(sq(grazing))*grazing;
-  // Slopes facing the viewer lift the average reflectance of rough water.
-  vec3 water=waterDeep*.8+(city*1.25+waterSheen*.12)*(.05+fresnel*1.15);
-  // Moonlight on the facets, blocked where a tower stands in its way.
-  float glitter=moon.w>0.?facet(view,moon.xyz,slope*1.5,spread*vec2(2.1,1.5)):0.;
-  if(glitter>.002){
-    float open=1.;
-    vec2 p=onScreen(hit+moon.xyz*(street.z-hit.z)/min(-.05,moon.z));
-    if(p.x>0.&&p.x<1.&&p.y>0.&&p.y<1.) open=1.-smoothstep(.79,.92,texture(mediumGlow,p).a);
-    water+=moonTone*cool*open*glitter*.32*(1.-.4*winter);
-  }
-  // Quay lamps stretch into columns on the waves.
-  vec2 direction=reflected.xy/max(.12,-reflected.z);
-  float foot=hit.x+(hit.z-street.y)*direction.x;
-  float offset=lampOffset(foot);
-  float width=2.4+reach*.022;
-  float path=1./(1.+sq(offset/width));
-  float glint=smoothstep(.0,.055,slope.y+.02);
-  float lampPower=exp(-reach*.0052)*(.57+.34*sin((foot-offset)*.041));
-  if(beacon.y>0.) lampPower*=.36;
-  water+=accent*lampPower*(1.-.52*winter)*(1.-noir)*(.012+path*(.05+.3*glint));
+  vec2 p=onScreen(hit+reflected*(street.z-hit.z)/min(-.05,reflected.z));
+  vec2 inner=smoothstep(vec2(.5),vec2(.47),abs(p-.5));
+  vec4 mirror=.35*texture(mediumGlow,p)+.65*texture(wideGlow,p);
+  image=mix(image,.7*decode(mirror.rgb),facing*smoothstep(.55,.72,mirror.a)*inner.x*inner.y);
+  float grazing=clamp(1.+view.y,0.,1.);
+  vec3 water=waterDeep*.8+(image+waterSheen*.1)*(.05+.7*sq(sq(grazing))*grazing);
+  // Quay lamps: faint columns toward the viewer.
+  float foot=hit.x+(hit.z-street.y)*reflected.x/max(.12,-reflected.z);
+  float path=1./(1.+sq(lampOffset(foot)/(2.4+reach*.022)));
+  water+=accent*exp(-reach*.0052)*(beacon.y>0.?.36:1.)*(1.-.52*winter)*(1.-noir)*(.006+.07*path);
   ${harborWater}
   return water;
 #endif

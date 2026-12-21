@@ -86,10 +86,10 @@ export const harborMaterials = `
 // lens and reflected ray. It brightens when the beam sweeps over the eye.
 export const harborWater = `
   if(beacon.y>0.){
-    vec3 toLens=normalize(beacon-hit);
+    // The lamp's path on the water, brighter as the beam passes the viewer.
     float focus=pow(max(0.,dot(sweep.xy,normalize(eye.xz-beacon.xz))),12.);
-    float shine=facet(view,toLens,slope,spread*vec2(1.3,3.));
-    water+=accent*shine*(.05+.5*focus)*(.3+glint);
+    float across=hit.x+(hit.z-beacon.z)*reflected.x/max(.12,-reflected.z)-beacon.x;
+    water+=accent*(.03+.22*focus)/(1.+sq(across/(5.+reach*.03)))*facing;
     water=mix(water,skyHorizon,.29*sweep.z*exp(-reach*.008));
   }
 `;

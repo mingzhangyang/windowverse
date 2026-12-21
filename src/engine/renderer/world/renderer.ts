@@ -115,9 +115,6 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
     const clouds = target(1024, 384, false, 11);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    // Waves near the horizon are many times longer than wide on screen.
-    const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(2, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number));
     // Bind sets the viewport: a context reused after a rebuild keeps the
     // last viewport of the previous renderer, which would bake a corner only.
     gl.disable(gl.DEPTH_TEST);
