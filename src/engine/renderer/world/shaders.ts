@@ -2,6 +2,8 @@
 // a pane-light atlas, sqrt-encoded RGBA8, a three-level glow chain); the
 // scene is in world space, the sky and water follow the real camera ray,
 // and every hue arrives in `look[]` (look.ts).
+import { neonMaterials } from "./neonShaders";
+import { noirMaterials } from "./noirShaders";
 import { harborAir, harborMaterials, harborVertex, harborWater } from "./harborShaders";
 import { lookDefines, LOOK_SLOTS } from "./look";
 import { roomScale } from "./lights";
@@ -49,6 +51,8 @@ const common = `#version 300 es
 precision highp float;
 out vec4 pixel;
 uniform float winter;
+uniform float noir;
+#define quiet max(winter,noir)
 uniform vec3 look[${LOOK_SLOTS.length}];
 ${lookDefines}uniform vec4 street; // lamp spacing, lamp z, message plane z, near bank z
 float lampOffset(float x){return mod(x,street.x)-.5*street.x;}
@@ -113,9 +117,10 @@ void main(){
   }
   float f=texture(vapor,vec2(az*.23+.5+night.z*.001,clamp(e*.84+.36,.002,.998))).r;
   if(winter>.5) f=mix(f,.56,.18);
+  f*=1.-.6*noir;
   float edge=smoothstep(.41,.54,f)-smoothstep(.54,.65,f);
   vec3 cloud=mix(hazeTone*1.1,skyUpper*1.4,smoothstep(.04,.3,e));
-  c=mix(c,(cloud+cool*halo*.04)*(.28+edge*.89),smoothstep(.45,.72,f)*.81*smoothstep(-.02,.05,e));
+  c=mix(c,(cloud+cool*halo*.04)*(.28+edge*.89),smoothstep(.45,.72,f)*.81*(1.-.8*noir)*smoothstep(-.02,.05,e));
   if(beacon.y>0.){
     c=mix(c,skyHorizon,.51*sweep.z*exp(-max(0.,e)*4.));
     c+=harborAirlight(eye,dir,8000.);
@@ -155,6 +160,7 @@ void main(){
   ${harborVertex}
   pos=center.xyz+local;
   if(winterPart) pos.x+=trainX*windowInfo.x;
+  if(kind>=30) pos+=vec3(1.,windowInfo.y,0.)*trainX*windowInfo.x;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
 }`;
@@ -163,7 +169,8 @@ void main(){
 // lamp heads, 5 far district, 6 ground, 7 dark structure, 8 tree,
 // 9 bronze pier and cornice, 10 shopfront, 11 river surface,
 // 12 masonry, 13 slate, 14 snow, 15 metal, 16 glazing,
-// 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20.
+// 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20,
+// the neon guideway's at 30.
 export const solidFS = common + harborAir + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
@@ -183,7 +190,7 @@ void main(){
   float top=step(.5,n.y);
   float haze=clamp((street.z-pos.z-100.)*.00082,0.,.78);
   vec3 c=wallTone*(.57+moonLit*1.3)*(1.-.77*ground);
-  ${harborMaterials} if(kind==14){
+  ${noirMaterials}${neonMaterials}${harborMaterials} if(kind==14){
     // Moonlit powder, darker packed snow under the overhangs. Use the
     // surface normal for the key and two noise scales for wind ripples.
     vec2 st=local.xz+local.y*vec2(.53,.37);
@@ -221,7 +228,7 @@ void main(){
     vec2 tile=fract(vec2(pos.x/13.+floor(p.y*.24)*.5,p.y*.24));
     float seam=step(.06,tile.x)*step(.17,tile.y);
     c+=stoneTone*(.28+.72*seam);
-    c+=accent*(.48*exp(-p.y*.65)+.17/(1.+sq(lampOffset(pos.x)*.19)))*(.36+.64*seam);
+    c+=accent*(.48*exp(-p.y*.65)+.17/(1.+sq(lampOffset(pos.x)*.19)))*(.36+.64*seam)*(1.-.85*noir);
   } else if(kind==7) {
     c+=accent*(.014+.12*moonLit+.18*exp(-max(0.,80.-pos.y)*.18));
   } else if(kind==6){
@@ -229,9 +236,9 @@ void main(){
     float pool=1./(1.+dot(d,d)*.043);
     vec2 tile=fract(pos.xz/vec2(9.,6.));
     float near=step(street.w-20.,pos.z);
-    c+=wallTone*(.32+(1.-near)*smoothstep(-90.,0.,pos.z))+accent*(.82*pool*(1.-near)+.11*exp(-abs(pos.z-street.y)*.14));
+    c+=wallTone*(.32+(1.-near)*smoothstep(-90.,0.,pos.z))+accent*(.82*pool*(1.-near)+.11*exp(-abs(pos.z-street.y)*.14))*(1.-.9*noir);
     c*=.65+.35*step(.07,min(tile.x,tile.y));
-    if(winter>.5) c=c*.51+cool*(.042+.051*noise(pos.xz*.063))*(1.-.47*near);
+    if(quiet>.5) c=c*.51+cool*(.042+.051*noise(pos.xz*.063))*(1.-.47*near);
   } else if(kind==9) {
     float high=smoothstep(.3,.95,pos.y/span.y);
     float bevel=exp(-edge*1.85);
@@ -302,7 +309,7 @@ void main(){
       c*=.56+.44*smoothstep(-.48,.05,cell.y-id.y);
       glass*=.63;
     }
-    if(winter>.5){
+    if(quiet>.5){
       // Deep window reveals under snowy sills. Keep the display facade
       // quiet behind text; neighbouring dwellings catch more sky.
       c=wallTone*.64+stoneTone*(.33+.47*ledge+.18*panel);
@@ -344,7 +351,7 @@ void main(){
       float shade=(.41+.45*back+.93*ceiling)*(.38+.62*blind)*(1.-.73*desk);
 #endif
       vec3 glow=ink*mix(warmRoom,vec3(1.,.97,.91),suite)*intensity;
-      if(winter>.5){
+      if(quiet>.5){
         glow=mix(glow,cool*intensity*.28,step(.88,suite));
         glass+=glow*shade*(kind==1?.094+.18*bustle:.64);
       } else glass+=glow*shade*(kind==1?.18+.34*bustle:.72);
@@ -353,12 +360,12 @@ void main(){
     }
     c=mix(c,glass,inside);
     if(beacon.y==0.){
-      c+=accent*(.15*exp(-edge*.5)+.12*exp(-p.y*.15))*(1.-.92*winter);
+      c+=accent*(.15*exp(-edge*.5)+.12*exp(-p.y*.15))*(1.-.92*quiet);
       float beam=1./(1.+sq((abs(wall.x)-span.x*.385)/(.024*span.x+.19*p.y)));
-      c+=accent*(kind==1?.36:.14)*beam*exp(-p.y*.047)*(1.-winter);
+      c+=accent*(kind==1?.36:.14)*beam*exp(-p.y*.047)*(1.-quiet);
     }
     float dx=lampOffset(pos.x);
-    c+=accent*(beacon.y>0.?.08:.28)*ground/(1.+.009*(dx*dx+pos.y*pos.y));
+    c+=accent*(beacon.y>0.?.08:.28)*(1.-.9*noir)*ground/(1.+.009*(dx*dx+pos.y*pos.y));
   } else {
     // Far towers and side walls: lighting by floor and suite.
     vec2 bay=p/vec2(5.2+1.6*fract(shape.w),8.4);
@@ -377,7 +384,7 @@ void main(){
       c+=accent*.1*ground*exp(-abs(local.z)*.044);
     }
   }
-  if(winter>.5){
+  if(quiet>.5){
     if(kind==5) c*=.66;
     c=mix(c,skyUpper*1.4+hazeTone*ground*.38,haze);
   } else if(beacon.y==0.) c=mix(c,skyHorizon*1.1+accent*.088*ground,haze);
@@ -439,7 +446,7 @@ vec3 surface(){
   st.y+=st.x*.12;
   vec2 a=texture(weather,st/vec2(621,176)+seconds*vec2(.008,-.023)).gb-.5;
   vec2 b=texture(weather,(st+st.yx*vec2(.53,-.29)+a*7.)/vec2(320,87)-seconds*vec2(.014,.036)).gb-.5;
-  vec2 slope=(a+.76*b)*(1.-.31*winter);
+  vec2 slope=(a+.76*b)*(1.-.31*quiet);
   vec3 normal=normalize(vec3(slope.x*.077,1.,slope.y*.18));
   vec3 reflected=reflect(view,normal);
   vec3 city=vec3(0.);
@@ -477,8 +484,8 @@ vec3 surface(){
   float glint=sq(sq(max(0.,.39+1.26*slope.y)));
   float lampPower=exp(-reach*.0048)*(.57+.34*sin((foot-offset)*.041));
   if(beacon.y>0.) lampPower*=.36;
-  water+=accent*lampPower*(1.-.52*winter)*(.01+path*(.032+2.3*glint));
-  water+=cool*.13*glint;
+  water+=accent*lampPower*(1.-.52*winter)*(1.-.85*noir)*(.01+path*(.032+2.3*glint));
+  water+=cool*.13*glint*(1.-.93*noir);
   ${harborWater}
 #endif
   return water;

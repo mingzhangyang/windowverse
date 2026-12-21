@@ -137,9 +137,17 @@ try {
           const { createRenderer } = await import("/experiments/u26e-golden-quay/renderer.ts");
           const { computeSceneGeometry } = await import("/src/engine/renderer/sceneGeometry.ts");
           const c = Object.assign(document.createElement("canvas"), { width: api.canvas.width, height: api.canvas.height });
-          quay = createRenderer(c);
-          quay.setCity(ref.engine.city, computeSceneGeometry(ref.engine.city, c.width, c.height, ref.engine.theme));
-          paths.push("u26e");
+          try {
+            const q = createRenderer(c);
+            try {
+              q.setCity(ref.engine.city, computeSceneGeometry(ref.engine.city, c.width, c.height, ref.engine.theme));
+              quay = q; paths.push("u26e");
+            } catch (error) { q.destroy(); throw error; }
+          } catch (error) {
+            // U26e models only the golden districts (its district builder
+            // reads their roofs); other cities are timed without it.
+            console.warn(`${aspect}: u26e comparison skipped (${error.message})`);
+          }
         }
         const pixel = new Uint8Array(4);
         const out = Object.fromEntries(paths.map((p) => [p, []]));
