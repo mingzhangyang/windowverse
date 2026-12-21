@@ -96,6 +96,8 @@ function unitTextMean(unit: PlaybackUnit): number {
   return v;
 }
 
+type PageEntrance = (city: City, map: MapResult, progress: number) => MapResult;
+
 export interface PlaybackUnit {
   text: string;
   sceneIndex: number;
@@ -610,8 +612,8 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
 
   /** The animated frame at show-time t. Pure: identical t, identical frame. */
-  frameAt(timeMs: number): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
-    const result = this.rawFrameAt(timeMs);
+  frameAt(timeMs: number, entrance?: PageEntrance): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
+    const result = this.rawFrameAt(timeMs, entrance);
     if (this.clockMode !== "2" || !this.city) return result;
     const closing = !this.looping && timeMs >= this.durationMs - FULL.closing;
     if (!closing && timeMs >= this.openingMs) return result;
@@ -651,7 +653,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     return result;
   }
 
-  private rawFrameAt(timeMs: number): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
+  private rawFrameAt(timeMs: number, entrance?: PageEntrance): { phase: ScheduleAt; unit: PlaybackUnit | undefined; frame: FrameResult } {
     if (!this.config || !this.city || !this.schedule) throw new Error("engine not loaded");
     const cfg = this.config;
     const moment = this.momentAt(timeMs);
@@ -761,13 +763,21 @@ export class CityLightEngineImpl implements CityLightEngine {
       else triple = { ...triple, exit: "fade" };
     }
 
+    // A spatial entrance replaces the default reveal, never an authored
+    // paragraph effect, an incoming morph or a reduced-motion transition.
+    const sliding = entrance && !incomingMorph && !reduced && at.phase === "enter" &&
+      unit.kind === "unit" && cfg.playback.mode === "whole" && !cfg.scenes[unit.sceneIndex]?.enter;
+    if (sliding) {
+      map = entrance(this.city, map, at.progress);
+      triple = { ...triple, enter: "fade-in" };
+    }
     const frame = computeAnimatedFrame(this.city, {
       map,
       nextMap,
       phase: at.phase,
       writingCount: this.clockMode === "2" && !reduced && at.phase === "enter" &&
         triple.enter === "sunrise" && unit.kind === "unit" ? segmentGraphemes(at.segment.text).length : undefined,
-      progress: incomingMorph ? 1 : at.progress,
+      progress: incomingMorph || sliding ? 1 : at.progress,
       timeMs,
       triple,
       seed: cfg.seed,

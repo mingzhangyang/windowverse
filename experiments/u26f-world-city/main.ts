@@ -7,6 +7,7 @@ import { BLUEPRINT_THEMES } from "../../src/engine/city/city";
 import { blueprintFor } from "../../src/engine/city/blueprints";
 import { ASPECTS, LAYOUTS, canvasSize, letterShow, quayShow, type AspectId, type LayoutKey } from "./show";
 import { createTrack, scriptFrom, type Track } from "../../src/engine/renderer/world/track";
+import { slidePage } from "../../src/engine/renderer/world/slide";
 import { buildWorld, worldConfig } from "../../src/engine/renderer/world/world";
 
 /** film / fixed / reference: the 15 s comparison shot (U26f phase 1).
@@ -102,7 +103,7 @@ async function init() {
       source = entry.engine; shot = entry.track;
     }
     useCity(source.city!);
-    const sample = source.frameAt(ms);
+    const sample = source.frameAt(ms, view === "show" && ASPECTS[aspect] < 1 ? slidePage : undefined);
     world!.draw(sample.frame, ms, shot);
     return sample;
   }

@@ -9,8 +9,9 @@
 import { CityLightEngineImpl } from "../../engine";
 import { blueprintFor } from "../../city/blueprints";
 import type { Schedule } from "../../animation/schedule";
-import type { ShowConfig } from "../../config/showConfig";
+import { aspectRatioValue, type ShowConfig } from "../../config/showConfig";
 import { createRenderer, type WorldRenderer } from "./renderer";
+import { slidePage } from "./slide";
 import { disableWorld } from "./support";
 import { createTrack, scriptFrom, type Track } from "./track";
 import { buildWorld, worldConfig } from "./world";
@@ -56,6 +57,7 @@ export interface WorldStage {
 interface Entry { engine: CityLightEngineImpl; track: Track }
 
 export function createWorldStage(o: WorldStageOptions): WorldStage {
+  const entrance = aspectRatioValue(o.config.aspectRatio) < 1 ? slidePage : undefined;
   const entries = new Map<boolean, Entry>();
   const pending = new Set<boolean>();
   let unavailable: string | null = null;
@@ -176,7 +178,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
       if (!renderer || !canvas) return false;
       try {
         if (drawn !== entry) { renderer.setCity(entry.engine.city!); drawn = entry; }
-        renderer.draw(entry.engine.frameAt(ms).frame, ms, entry.track);
+        renderer.draw(entry.engine.frameAt(ms, entrance).frame, ms, entry.track);
       } catch (e) {
         if (lost || canvas.getContext("webgl2")?.isContextLost()) return false;
         fail(`a frame failed (${e instanceof Error ? e.message : String(e)})`);
