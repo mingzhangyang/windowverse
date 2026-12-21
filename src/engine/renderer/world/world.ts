@@ -21,9 +21,8 @@ export const waterY = -7;
 /** The near promenade the camera stands behind, measured from the water's edge. */
 export const nearBankZ = 700;
 
-/** The show the world city is built from: identical for every output aspect,
- *  so the director, mapping and FrameResult never see the frame shape. U27d
- *  text fitting (city.textFit) therefore runs once, in world space. */
+/** Keep the pages already directed for the output aspect. Only the city's
+ *  geometry and pane mapping use the landscape composition. */
 export function worldConfig(cfg: ShowConfig): ShowConfig {
   return { ...cfg, aspectRatio: WORLD_ASPECT };
 }

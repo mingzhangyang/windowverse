@@ -2,7 +2,8 @@
 // same show U26e and the U26c bench use for their production reference.
 import { BLUEPRINT_THEMES, GOLD_LAYOUT } from "../../src/engine/city/city";
 import { createDefaultShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
-import { createLetter, letterConfig } from "../../src/letter/document";
+import { directLetter } from "../../src/letter/director";
+import { createLetter } from "../../src/letter/document";
 
 export { LAYOUTS, type LayoutKey } from "./layouts";
 
@@ -30,8 +31,8 @@ export function quayShow(aspect: AspectId = "16:9", seedOffset = 0, layout: keyo
 }
 
 /** The U28b letter: “我想你了” from 午夜鎏金, signed 北, on the presentation
- *  clock (camera track 2, text fit 1). `aspect` only matters for the
- *  production reference; the world city always loads it through worldConfig. */
+ *  clock (camera track 2, text fit 1). `aspect` chooses the pages
+ *  before worldConfig selects the landscape city. */
 export function letterShow(aspect: AspectId = "16:9", lowMotion = false, layout: keyof typeof BLUEPRINT_THEMES = GOLD_LAYOUT): ShowConfig {
   const letter = createLetter(["我想你了"], 20261129);
   letter.theme = BLUEPRINT_THEMES[layout];
@@ -41,5 +42,5 @@ export function letterShow(aspect: AspectId = "16:9", lowMotion = false, layout:
   letter.sender = "北";
   letter.aspectRatio = aspect;
   letter.lowMotion = lowMotion;
-  return letterConfig(letter);
+  return directLetter(letter).config;
 }

@@ -50,13 +50,15 @@ test("the world renderer draws the letter in 16:9 and replays frames exactly", a
   expect(r.lit).toBeGreaterThan(0.2);
 });
 
-test("a frame shape whose letter is paged differently keeps the production renderer", async ({ page }) => {
+test("portrait scrolling follows the player clock on the wider world facade", async ({ page }) => {
   await page.goto("/?renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   test.setTimeout(120_000);
   const r = await run(page, "9:16", [360, 640]);
-  expect(r.backend).not.toBe("world");
-  expect(r.why).toMatch(/timeline differs/);
+  expect(r.backend).toBe("world");
+  expect(r.back).toBe("world");
+  expect(r.why).toBeNull();
+  expect(r.stable).toBe(true);
   expect(r.lit).toBeGreaterThan(0.1);
 });
 
@@ -177,6 +179,7 @@ test("an export draws the same frame as the player, in world space, and falls ba
     const { renderFrameExportCanvas } = await load("/src/app/frameExport.ts");
     const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
     const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const { directLetter } = await load("/src/letter/director.ts");
     const configFor = (aspect: string) => {
       const letter = createLetter(["我想你了"], 20261129);
       letter.cityId = "midnight-gold-v1";
@@ -184,43 +187,47 @@ test("an export draws the same frame as the player, in world space, and falls ba
       letter.camera.track = "2";
       letter.sender = "北";
       letter.aspectRatio = aspect;
-      return letterConfig(letter);
+      return aspect === "9:16" ? directLetter(letter).config : letterConfig(letter);
     };
     const settings = { quality: 0, reducedMotion: false, presentation: true };
     // The player: an engine on a canvas, drawn once the world stage is up.
-    const player = async (aspect: string, w: number, h: number) => {
+    const player = async (aspect: string, w: number, h: number, ms = 12000) => {
       const canvas = document.createElement("canvas");
       canvas.width = w; canvas.height = h;
       const engine = new CityLightEngineImpl(canvas, true);
       await engine.load(configFor(aspect));
       engine.quality.level = 0;
-      engine.renderAt(12000);
-      for (let waited = 0; engine.rendererBackend !== "world" && !engine.worldFallback && waited < 60000; waited += 250) { await sleep(250); engine.renderAt(12000); }
+      engine.renderAt(ms);
+      for (let waited = 0; engine.rendererBackend !== "world" && !engine.worldFallback && waited < 60000; waited += 250) { await sleep(250); engine.renderAt(ms); }
       const backend = engine.rendererBackend;
       const url = canvas.toDataURL();
       engine.destroy();
       return { backend, url };
     };
-    const exported = async (aspect: string, w: number, h: number, scale: 1 | 2 = 1) =>
-      (await renderFrameExportCanvas(configFor(aspect), 12000, w, h, scale, settings)).toDataURL();
+    const exported = async (aspect: string, w: number, h: number, scale: 1 | 2 = 1, ms = 12000) =>
+      (await renderFrameExportCanvas(configFor(aspect), ms, w, h, scale, settings)).toDataURL();
     const wide = await player("16:9", 640, 360);
     const wideExport = await exported("16:9", 640, 360);
     const twice = await exported("16:9", 640, 360, 2);
     const tall = await player("9:16", 360, 640);
     const tallExport = await exported("9:16", 360, 640);
+    const second = await player("9:16", 360, 640, 20000);
+    const secondExport = await exported("9:16", 360, 640, 1, 20000);
     // The production frame at the same size, with the world renderer off.
     disableWorld("test");
     const reference = await player("16:9", 640, 360);
     const referenceExport = await exported("16:9", 640, 360);
     return {
+      secondBackend: second.backend, secondSame: second.url === secondExport, changed: second.url !== tall.url,
       wideBackend: wide.backend, wideSame: wide.url === wideExport, differsFromProduction: wideExport !== referenceExport,
       twiceSize: twice.length > wideExport.length, tallBackend: tall.backend, tallSame: tall.url === tallExport,
       referenceBackend: reference.backend, referenceSame: reference.url === referenceExport,
     };
   });
   expect(r).toEqual({
+    secondBackend: "world", secondSame: true, changed: true,
     wideBackend: "world", wideSame: true, differsFromProduction: true, twiceSize: true,
-    tallBackend: expect.not.stringMatching(/^world$/), tallSame: true,
+    tallBackend: "world", tallSame: true,
     referenceBackend: expect.not.stringMatching(/^world$/), referenceSame: true,
   });
 });
