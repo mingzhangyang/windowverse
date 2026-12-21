@@ -2,6 +2,7 @@
 // a pane-light atlas, sqrt-encoded RGBA8, a three-level glow chain); the
 // scene is in world space, the sky and water follow the real camera ray,
 // and every hue arrives in `look[]` (look.ts).
+import { harborAir, harborMaterials, harborVertex, harborWater } from "./harborShaders";
 import { lookDefines, LOOK_SLOTS } from "./look";
 import { roomScale } from "./lights";
 import { FAR, NEAR } from "./camera";
@@ -83,7 +84,8 @@ void main(){
 
 // Only where the depth buffer is still empty. Stars, moon and clouds are
 // fixed to directions, so they hold still through lens shifts and turns.
-export const sky = common + `
+export const sky = common + harborAir + `
+uniform vec3 eye;
 in vec2 uv;
 in vec3 ray;
 uniform sampler2D vapor;
@@ -112,6 +114,10 @@ void main(){
   float edge=smoothstep(.41,.54,f)-smoothstep(.54,.65,f);
   vec3 cloud=mix(hazeTone*1.1,skyUpper*1.4,smoothstep(.04,.3,e));
   c=mix(c,(cloud+cool*halo*.04)*(.28+edge*.89),smoothstep(.45,.72,f)*.81*smoothstep(-.02,.05,e));
+  if(beacon.y>0.){
+    c=mix(c,skyHorizon,.51*sweep.z*exp(-max(0.,e)*4.));
+    c+=harborAirlight(eye,dir,8000.);
+  }
   pixel=vec4(.5*sqrt(max(c,vec3(0.))),1.);
 }`;
 
@@ -133,6 +139,7 @@ void main(){
   kind=int(center.w);
   shape=dimensions; cells=grid; pane=windowInfo;
   n=normal; local=vertex*dimensions.xyz;
+  ${harborVertex}
   pos=center.xyz+local;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
@@ -141,7 +148,7 @@ void main(){
 // Kinds: 1 message glass, 2 punched stone, 3 crown tier, 4 lit trim and
 // lamp heads, 5 far district, 6 ground, 7 dark structure, 8 tree,
 // 9 bronze pier and cornice, 10 shopfront, 11 river surface.
-export const solidFS = common + `
+export const solidFS = common + harborAir + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
 flat in int kind;
@@ -160,7 +167,7 @@ void main(){
   float top=step(.5,n.y);
   float haze=clamp((street.z-pos.z-100.)*.00082,0.,.78);
   vec3 c=wallTone*(.57+moonLit*1.3)*(1.-.77*ground);
-  if(kind==4) c=accent*shape.w;
+  ${harborMaterials} if(kind==4) c=accent*shape.w;
   else if(kind==8) {
     vec2 branch=local.xy/shape.xy;
     float leaves=noise(pos.xy*.65);
@@ -255,6 +262,10 @@ void main(){
     }
     c+=accent*(.043+.47*uplight)*rib;
     c*=.66+.34*smoothstep(2.,11.,edge);
+    if(beacon.y>0.) {
+      c=wallTone*(.68+.5*ledge+.28*rib)+cool*.012*openSky;
+      glass*=.39;
+    }
     if(text) {
       // Keep coverage inside the luminous pane: the one-pixel street
       // between strokes stays dark, even obliquely.
@@ -290,11 +301,13 @@ void main(){
       c+=glow*(.049+.13*sill)/(1.+sq(2.*max(0.,sd)));
     }
     c=mix(c,glass,inside);
-    c+=accent*(.15*exp(-edge*.5)+.12*exp(-p.y*.15));
-    float beam=1./(1.+sq((abs(wall.x)-span.x*.385)/(.024*span.x+.19*p.y)));
-    c+=accent*(kind==1?.36:.14)*beam*exp(-p.y*.047);
+    if(beacon.y==0.){
+      c+=accent*(.15*exp(-edge*.5)+.12*exp(-p.y*.15));
+      float beam=1./(1.+sq((abs(wall.x)-span.x*.385)/(.024*span.x+.19*p.y)));
+      c+=accent*(kind==1?.36:.14)*beam*exp(-p.y*.047);
+    }
     float dx=lampOffset(pos.x);
-    c+=accent*.28*ground/(1.+.009*(dx*dx+pos.y*pos.y));
+    c+=accent*(beacon.y>0.?.08:.28)*ground/(1.+.009*(dx*dx+pos.y*pos.y));
   } else {
     // Far towers and side walls: lighting by floor and suite.
     vec2 bay=p/vec2(5.2+1.6*fract(shape.w),8.4);
@@ -313,7 +326,28 @@ void main(){
       c+=accent*.1*ground*exp(-abs(local.z)*.044);
     }
   }
-  c=mix(c,skyHorizon*1.1+accent*.088*ground,haze);
+  if(beacon.y==0.) c=mix(c,skyHorizon*1.1+accent*.088*ground,haze);
+  else {
+    if(kind==5) c*=.38;
+    if(kind==2 || kind==1) c*=n.z>.5 ? 1. : .38;
+    if(kind==6 && pos.z<0.) c*=.38;
+    if(kind==6 && pos.z>=street.w){
+      float depth=pos.z-street.w;
+      vec2 courses=vec2(pos.x/28.+floor(depth/13.)*.5,depth/13.);
+      vec2 edge=min(fract(courses),1.-fract(courses));
+      float seam=smoothstep(.004,.024,min(edge.x,edge.y));
+      float wet=.61+.17*hash(floor(courses))+.22*noise(pos.xz*.092);
+      float dist=mod(local.x-62.+72.5,145.)-72.5;
+      float light=.22/(1.+sq(dist*.084)+sq((depth-14.)*.042));
+      c=(cool*.036*exp(-depth*.009)+accent*light)*wet*(.59+.41*seam);
+    }
+    if(kind==28) haze=0.;
+    c=mix(c,skyHorizon*1.24,haze*smoothstep(0.,1900.,-pos.z));
+    if(kind==7 || kind==4) c*=.38;
+    float fog=exp(-max(pos.y,0.)*.013)*sweep.z*smoothstep(200.,1450.,length(pos-eye));
+    c=mix(c,skyHorizon,(kind==1?.18:.58)*fog);
+    if(pos.y>270. || pos.z<-200.) c+=harborAirlight(eye,normalize(pos-eye),length(pos-eye));
+  }
   // Alpha: 1 city, .5 near promenade (not mirrored), 0 river surface.
   pixel=vec4(sqrt(max(c,vec3(0.)))*.5,pos.z>street.w-30.?.5:1.);
 }`;
@@ -329,7 +363,7 @@ void main(){
   pixel=vec4(max(vec3(0.),c.rgb*.25-.044*step(.9,c.a*.25)),c.a*.25);
 }`;
 
-export const finish = common + `
+export const finish = common + harborAir + `
 in vec2 uv;
 in vec3 ray;
 uniform sampler2D scene, small, mediumGlow, wideGlow, weather;
@@ -388,8 +422,10 @@ vec3 surface(){
   float path=1./(1.+sq(offset/spread));
   float glint=sq(sq(max(0.,.39+1.26*slope.y)));
   float lampPower=exp(-reach*.0048)*(.57+.34*sin((foot-offset)*.041));
+  if(beacon.y>0.) lampPower*=.36;
   water+=accent*lampPower*(.01+path*(.032+2.3*glint));
   water+=cool*.13*glint;
+  ${harborWater}
 #endif
   return water;
 }

@@ -19,7 +19,7 @@
 import { letterCameraAt, openingZoom } from "../camera";
 import { FULL } from "../../animation/presentation";
 import type { CameraTransform } from "../camera";
-import { Camera, DISTANCE, EYE_Y, framingFor, shapeFor, type Shape } from "./camera";
+import { Camera, DISTANCE, EYE_Y, cityFraming, shapeFor, type Shape } from "./camera";
 import type { CityBlueprint } from "../../city/cityBlueprint";
 import { nearBankZ, paneRect, type World } from "./world";
 
@@ -58,7 +58,7 @@ export interface Track {
   poseAt(aspect: number, ms: number): Pose & { phase: Phase; zoom: number };
   /** Text envelope points on their facades. */
   readonly envelope: readonly (readonly [number, number, number])[];
-  /** World x the letter frames are centred on: the middle of the text. */
+  /** World x the letter frames are centred on: text midpoint or harbour composition centre. */
   readonly centre: number;
   /** The opening pane's centre, if any. */
   readonly focus: readonly [number, number, number] | null;
@@ -83,17 +83,17 @@ export function createTrack(world: World, script: Script): Track {
   }
   const envelope: [number, number, number][] = [];
   for (const [z, [x0, y0, x1, y1]] of boxes) envelope.push([x0, y0, z], [x1, y0, z], [x0, y1, z], [x1, y1, z]);
-  // Aim at the text, not at the display towers: a letter may leave a tower
-  // dark, and a narrow frame has no room to spare on one side.
+  // The harbour keeps the beacon beside the letter. Elsewhere aim at
+  // the text, since a short page can leave whole display towers dark.
   const xs = envelope.map((p) => p[0]);
-  const centre = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : world.cx;
+  const centre = !world.beacon && xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : world.cx;
   const r = script.pane ? paneRect(world, script.pane) : null;
   const focus = r ? [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, r.z] as const : null;
   const probe = new Camera();
 
   /** Letter pose for a production camera transform, before fitting. */
   function letterPose(aspect: number, t: CameraTransform): Pose {
-    const { span, base } = framingFor(aspect, world.textWidth);
+    const { span, base } = cityFraming(world, aspect);
     const focal = 2 * DISTANCE / span;
     const zoom = Math.max(1e-3, t.zoom);
     const d = DISTANCE / zoom;
@@ -117,6 +117,11 @@ export function createTrack(world: World, script: Script): Track {
       const nx = p.x - 1, ny = 1 - p.y;
       if (Math.abs(nx) > 1 - MARGIN || Math.abs(ny) > 1 - MARGIN) return false;
       bottom = Math.min(bottom, ny);
+    }
+    if (world.beacon) {
+      const { x, y, z } = world.beacon;
+      const edge = probe.project(x + 36, y, z, 2, 2);
+      if (!edge || edge.x > 2 - MARGIN || edge.y < MARGIN) return false;
     }
     if (!envelope.length) return true;
     const shore = probe.project(pose.x, SHORE_TOP, SHORE_Z, 2, 2);

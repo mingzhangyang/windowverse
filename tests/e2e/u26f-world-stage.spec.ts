@@ -168,21 +168,24 @@ test("dragging the stage through many sizes rebuilds the renderer once, after th
   expect(r.same).toBe(true);
 });
 
-test("an export draws the same frame as the player, in world space, and falls back where the player does", async ({ page }) => {
+for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "an export draws the same frame as the player, in world space, and falls back where the player does", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/?renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
-  const r = await page.evaluate(async () => {
+  const r = await page.evaluate(async (harbor) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
     const { renderFrameExportCanvas } = await load("/src/app/frameExport.ts");
-    const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
+    const { disableWorld, WORLD_LAYOUTS } = await load("/src/engine/renderer/world/support.ts");
+    // Simulate approval only inside this page. Production stays gated.
+    if (harbor) WORLD_LAYOUTS.add("harbor-lights-v1");
     const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
     const { directLetter } = await load("/src/letter/director.ts");
     const configFor = (aspect: string) => {
       const letter = createLetter(["我想你了"], 20261129);
-      letter.cityId = "midnight-gold-v1";
+      letter.cityId = harbor ? "harbor-lights-v1" : "midnight-gold-v1";
+      if (harbor) letter.theme = "harbor-lights";
       letter.textFit = "1";
       letter.camera.track = "2";
       letter.sender = "北";
@@ -223,7 +226,7 @@ test("an export draws the same frame as the player, in world space, and falls ba
       twiceSize: twice.length > wideExport.length, tallBackend: tall.backend, tallSame: tall.url === tallExport,
       referenceBackend: reference.backend, referenceSame: reference.url === referenceExport,
     };
-  });
+  }, harbor);
   expect(r).toEqual({
     secondBackend: "world", secondSame: true, changed: true,
     wideBackend: "world", wideSame: true, differsFromProduction: true, twiceSize: true,
@@ -263,20 +266,23 @@ test("without the flag an export never loads the world renderer", async ({ page 
 // world renderer is copied onto that canvas. Record the real player with the
 // real MediaRecorder, decode the file, and ask which renderer each frame is
 // closer to: the world frames at the same moments, or the production ones.
-test("a recording of the player holds the world renderer's frames", async ({ page }) => {
+for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recording of the player holds the world renderer's frames", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/?renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
-  const r = await page.evaluate(async () => {
+  const r = await page.evaluate(async (harbor) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
     const { Player } = await load("/src/app/player.ts");
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
-    const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
+    const { disableWorld, WORLD_LAYOUTS } = await load("/src/engine/renderer/world/support.ts");
+    // Simulate approval only inside this page. Production stays gated.
+    if (harbor) WORLD_LAYOUTS.add("harbor-lights-v1");
     const mime = ["video/webm;codecs=vp8", "video/webm;codecs=vp9", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
     if (!mime) return { unsupported: true } as const;
     const letter = createLetter(["我想你了"], 20261129);
-    letter.cityId = "midnight-gold-v1";
+    letter.cityId = harbor ? "harbor-lights-v1" : "midnight-gold-v1";
+    if (harbor) letter.theme = "harbor-lights";
     letter.textFit = "1";
     letter.camera.track = "2";
     letter.sender = "北";
@@ -361,7 +367,7 @@ test("a recording of the player holds the world renderer's frames", async ({ pag
       toWorld: frames.map((f) => nearest(f, world)),
       toProd: frames.map((f) => nearest(f, prod)),
     };
-  });
+  }, harbor);
   test.skip(r.unsupported, "no MediaRecorder WebM support");
   if (r.unsupported) return;
   expect(r.start).toBe("world");

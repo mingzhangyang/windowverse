@@ -9,6 +9,7 @@ import type { Track } from "./track";
 
 /** A named shot, or a track that poses the camera from the show clock. */
 export type Shot = View | Track;
+import { beaconDirection } from "./harbor";
 import { Lights } from "./lights";
 import { lookFromTheme, type Look } from "./look";
 import * as shader from "./shaders";
@@ -165,6 +166,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       }
       for (const p of [sky, solid, post]) {
         p.use();
+        gl.uniform3f(p.loc("beacon"), next.beacon?.x ?? 0, next.beacon?.y ?? 0, next.beacon?.z ?? 0);
         gl.uniform3fv(p.loc("look"), nextLook.palette);
         gl.uniform4f(p.loc("street"), next.lampSpacing, next.lampZ, next.plane, nearBankZ);
       }
@@ -177,9 +179,12 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       return typeof shot === "function" ? shot(cam, aspect, ms) : cam.move(world, aspect, shot, ms);
     }
 
-    function draw(frame: FrameResult, ms: number, view: Shot) {
+    function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
+      const time = world.beacon && reduced ? 0 : ms;
+      const direction = world.beacon ? beaconDirection(ms, reduced) : null;
+      const fog = weather?.kind === "fog" ? weather.intensity : 0;
       const lens = [cam.focal[0]!, cam.focal[1]!, cam.shift[0]!, cam.shift[1]!] as const;
       lights.update(frame);
       sample(0, atlas);
@@ -197,6 +202,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
       }
       solid.use();
+      if (direction) gl.uniform3f(solid.loc("sweep"), ...direction, fog);
       gl.uniform3fv(solid.loc("eye"), cam.eye);
       gl.uniformMatrix3fv(solid.loc("basis"), false, cam.basis);
       gl.uniform4f(solid.loc("lens"), ...lens);
@@ -207,9 +213,13 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       gl.disable(gl.CULL_FACE);
       if (drawSky) {
         sky.use(); sample(0, clouds.t);
+        if (direction) {
+          gl.uniform3fv(sky.loc("eye"), cam.eye);
+          gl.uniform3f(sky.loc("sweep"), ...direction, fog);
+        }
         gl.uniformMatrix3fv(sky.loc("basis"), false, cam.basis);
         gl.uniform4f(sky.loc("lens"), ...lens);
-        gl.uniform3f(sky.loc("night"), look.moonHalo, look.stars, ms * 0.001);
+        gl.uniform3f(sky.loc("night"), look.moonHalo, look.stars, time * 0.001);
         triangle();
       }
       gl.disable(gl.DEPTH_TEST);
@@ -224,10 +234,11 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       post.use(); sample(0, scene.t);
       for (let i = 0; i < chain.length; i++) sample(i + 1, chain[i]!.t);
       sample(4, clouds.t);
+      if (direction) gl.uniform3f(post.loc("sweep"), ...direction, fog);
       gl.uniform3fv(post.loc("eye"), cam.eye);
       gl.uniformMatrix3fv(post.loc("basis"), false, cam.basis);
       gl.uniform4f(post.loc("lens"), ...lens);
-      gl.uniform1f(post.loc("seconds"), ms * 0.001);
+      gl.uniform1f(post.loc("seconds"), time * 0.001);
       const spot = typeof view === "function" ? view.spot(cam, aspect, ms) : null;
       gl.uniform4f(post.loc("spot"), spot?.[0] ?? 0, spot?.[1] ?? 0, spot?.[2] ?? 0, aspect);
       triangle();

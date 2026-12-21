@@ -6,6 +6,7 @@
 // as real depth, heights as authored. 16:9, 1:1, 9:16 and 4:5 only choose a
 // camera (camera.ts). Pane keys and their order follow City.windows, so the
 // engine's FrameResult drives the facades unchanged.
+import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
 import { mulberry32 } from "../../city/city";
 import type { CityComposition } from "../../city/cityBlueprint";
@@ -47,12 +48,13 @@ export interface Facade {
 }
 
 export interface World {
+  beacon?: Beacon;
   instances: Float32Array;
   /** Pane key (`buildingId:row:col`) → atlas index, in City.windows order. */
   indices: Map<string, number>;
   facades: Map<string, Facade>;
   scale: number;
-  /** Centre of the message towers and the plane of their front faces. */
+  /** Composition centre (including the lighthouse) and message facade plane. */
   cx: number; plane: number;
   /** Extent of the message towers, including their crowns. */
   textLeft: number; textRight: number; textTop: number;
@@ -76,6 +78,7 @@ export function buildWorld(city: City): World {
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
   const K = horizontalScale(shot, city.worldHeight);
   const boxes: number[] = [];
+  let beacon: Beacon | undefined;
   const indices = new Map<string, number>();
   const facades = new Map<string, Facade>();
   function box(x: number, y: number, z: number, w: number, h: number, d: number, kind: number, value = 0) {
@@ -109,6 +112,11 @@ export function buildWorld(city: City): World {
     } else {
       box(x, h / 2, z, w, h, d, 7);
     }
+    if (b.harborRoof) {
+      const lens = harborBuilding(boxes, x, h, z, w, d, b.harborRoof, K);
+      if (lens) beacon = lens;
+      return;
+    }
     // Bronze piers within the blind margins, a cornice and a shallow lobby.
     const pier = Math.min(3.4, (first?.x ?? 4) * K * 0.8);
     const trim = b.isDisplay ? 1 : plot.material === "metal" ? 0.8 : 0.36;
@@ -131,23 +139,23 @@ export function buildWorld(city: City): World {
     });
   });
 
-  const cx = (textLeft + textRight) / 2;
+  const cx = (textLeft + (beacon ? beacon.x + 36 : textRight)) / 2;
   // Far districts recede into haze behind the blueprint skyline. Their
   // windows are a filtered pattern on each wall, not panes.
   const rnd = mulberry32("u26f-world:background");
   const back = Math.min(...shot.skyline.map((p) => -(p.setback + p.footprintDepth) * K));
   for (let row = 0; row < 3; row++) for (let i = -13; i <= 13; i++) {
     const x = cx + i * 126 + 40 * rnd();
-    const h = 75 + (96 + row * 50) * rnd();
+    const h = beacon ? 34 + (66 + row * 48) * rnd() : 75 + (96 + row * 50) * rnd();
     const w = 60 + 55 * rnd(), tone = rnd();
-    const z = back - 200 - row * 240;
+    const z = back - 200 - row * 240 + (beacon ? 126 * (rnd() - .5) : 0);
     box(x, h / 2, z, w, h, 80, 5, tone);
     if (tone > 0.6) box(x + w * 0.1, h + 6, z, w * 0.63, 12, 54, 5, tone);
   }
   // Flank the blueprint skyline so wide and oblique shots never run out of city.
   const span = shot.worldWidth * K;
   for (const side of [-1, 1]) for (let i = 0; i < 12; i++) {
-    const h = 82 + 115 * rnd();
+    const h = beacon ? 44 + 56 * rnd() : 82 + 115 * rnd();
     const x = side < 0 ? -60 - 112 * i : span + 60 + 112 * i;
     box(x, h / 2, back - 60, 76, h, 98, 5, rnd());
   }
@@ -165,8 +173,9 @@ export function buildWorld(city: City): World {
   // The near promenade: a low wall, trees and lamps below the readable
   // region of every frame. The camera stands behind it, never over it.
   box(cx, -2.5, nearBankZ + 600, 9000, 9, 1200, 6);
-  box(cx, 1, nearBankZ, 9000, 2, 3, 4, 0.52);
-  for (let i = -12; i <= 12; i++) {
+  if (beacon) harborQuay(boxes, cx, nearBankZ, beacon);
+  else box(cx, 1, nearBankZ, 9000, 2, 3, 4, 0.52);
+  for (let i = -12; !beacon && i <= 12; i++) {
     const x = cx + i * 58 + 10 * rnd();
     box(x, 15, nearBankZ + 6, 1.2, 30, 1.2, 7);
     box(x, 30, nearBankZ + 6, 3, 3, 3, 4, 2);
@@ -175,7 +184,7 @@ export function buildWorld(city: City): World {
     box(x + 25, 24, nearBankZ + 12, 18 + 8 * rnd(), 18 + 8 * rnd(), 15, 8);
   }
   return {
-    instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
+    beacon, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }
