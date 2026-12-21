@@ -88,8 +88,8 @@ export const harborWater = `
   if(beacon.y>0.){
     vec3 toLens=normalize(beacon-hit);
     float focus=pow(max(0.,dot(sweep.xy,normalize(eye.xz-beacon.xz))),12.);
-    float shine=exp(-sq((reflected.x-toLens.x)*33.))*max(0.,dot(reflected,toLens));
-    water=water*.65+accent*shine*(.15+1.4*focus)*(.035+glint);
+    float shine=facet(view,toLens,slope,spread*vec2(1.3,3.));
+    water+=accent*shine*(.05+.5*focus)*(.3+glint);
     water=mix(water,skyHorizon,.29*sweep.z*exp(-reach*.008));
   }
 `;

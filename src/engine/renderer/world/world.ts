@@ -8,6 +8,7 @@
 // engine's FrameResult drives the facades unchanged.
 import { winterBuilding } from "./winterBuildings";
 import { addTrain } from "./train";
+import { addBeacons, addPromenade, addTraffic } from "./street";
 import { moonlitBuilding } from "./moonlit";
 import { neonBuilding, neonDeck, neonGuideway, type Station } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
@@ -59,6 +60,8 @@ export interface World {
   neon: boolean;
   beacon?: Beacon;
   instances: Float32Array;
+  /** Instances from here on belong to the shore program (SHORE). */
+  shoreStart: number;
   /** Pane key (`buildingId:row:col`) → atlas index, in City.windows order. */
   indices: Map<string, number>;
   facades: Map<string, Facade>;
@@ -226,18 +229,26 @@ export function buildWorld(city: City): World {
   } else if (beacon) {
     harborQuay(boxes, cx, nearBankZ, beacon);
   } else if (!noir) {
-    box(cx, 1, nearBankZ, 9000, 2, 3, 4, 0.52);
-    for (let i = -12; i <= 12; i++) {
-      const x = cx + i * 58 + 10 * rnd();
-      box(x, 15, nearBankZ + 6, 1.2, 30, 1.2, 7);
-      box(x, 30, nearBankZ + 6, 3, 3, 3, 4, 2);
-      if (i % 2) continue;
-      box(x + 24, 8, nearBankZ + 12, 2.4, 16, 2.4, 7);
-      box(x + 25, 24, nearBankZ + 12, 18 + 8 * rnd(), 18 + 8 * rnd(), 15, 8);
-    }
+    addPromenade(boxes, cx, nearBankZ);
+  }
+  if (!noir) addTraffic(boxes, cx, lampZ, winter ? 16 : beacon ? 14 : 46);
+  if (!noir && !winter && !beacon) {
+    addBeacons(boxes, city.buildings.map((b, i) => {
+      const plot = shot.skyline[i]!;
+      return { x: (b.x + b.width / 2) * K, y: b.isDisplay ? 0 : b.height + crownRise(b), z: -(plot.setback + plot.footprintDepth / 2) * K };
+    }));
+  }
+  // City first, then the near bank, its trees and the traffic.
+  const city3d: number[] = [], shore: number[] = [];
+  for (let i = 0; i < boxes.length; i += stride) {
+    const kind = boxes[i + 3]!;
+    const near = kind === 8 || kind >= 50 || (kind === 6 && boxes[i + 2]! > nearBankZ);
+    const list = near ? shore : city3d;
+    for (let k = 0; k < stride; k++) list.push(boxes[i + k]!);
   }
   return {
-    winter, noir, neon: neon && !!deck, beacon, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
+    shoreStart: city3d.length / stride,
+    winter, noir, neon: neon && !!deck, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }

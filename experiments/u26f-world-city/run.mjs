@@ -3,7 +3,7 @@
 // LAYOUT=winter|harbor|neon|noir|moon runs another city (stills and report in
 // test-results/u26f-<layout>/); a city that is not finished only warns when
 // its front contrast is below production, unless STRICT=1.
-// Forces SwiftShader unless HARDWARE=1; CHROMIUM picks the executable,
+// Forces SwiftShader unless HARDWARE=1 or GPU=d3d12 (WSL); CHROMIUM picks the executable,
 // SHORT the canvas short side (default 720), SAMPLES the sync samples per
 // path and aspect (default 24, 0 skips timing). Writes
 // test-results/u26f/report.json and the stills next to it.
@@ -32,8 +32,12 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 5187, hmr
 await server.listen();
 let browser;
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined,
-    args: process.env.HARDWARE ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  // GPU=d3d12: a window on WSLg, whose Mesa driver reaches the host GPU.
+  const wsl = process.env.GPU === "d3d12";
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, headless: !wsl,
+    env: wsl ? { ...process.env, GALLIUM_DRIVER: "d3d12", MESA_LOADER_DRIVER_OVERRIDE: "d3d12" } : undefined,
+    args: wsl ? ["--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu", "--ozone-platform=x11"]
+      : process.env.HARDWARE ? [] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));

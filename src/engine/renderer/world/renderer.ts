@@ -1,6 +1,6 @@
-// U26f · WebGL2 renderer for the world-space city. Six draws per frame:
-// solids (one instanced draw), sky, three glow reductions and the
-// composite with the river. RGBA8 scene in sqrt(linear / 4), 16-bit depth,
+// U26f · WebGL2 renderer for the world-space city. Eleven draws per
+// frame: solids (instanced, the city and the near shore), sky, five glow reductions, two passes that
+// widen the glow again, and the composite with the river and edge smoothing. RGBA8 scene in sqrt(linear / 4), 16-bit depth,
 // no multisampling. One renderer per canvas; setCity swaps data only.
 import { createSnow } from "./snow";
 import { trainOffset } from "./train";
@@ -77,9 +77,9 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     return t;
   }
-  function target(w: number, h: number, depth = false) {
+  function target(w: number, h: number, depth = false, levels = 1) {
     const t = texture(true);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
     const f = gl.createFramebuffer()!;
     release.push(() => gl.deleteFramebuffer(f));
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
@@ -109,43 +109,62 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
   function init() {
     const bake = program(shader.full, shader.clouds), sky = program(shader.full, shader.sky);
     const solid = program(shader.solidVS, withCosts(shader.solidFS, costs));
+    const shore = program(shader.solidVS, withCosts(shader.shoreFS, costs));
     const reduce = program(shader.full, shader.reduce), post = program(shader.full, withCosts(shader.finish, costs));
     const drawSky = costs.sky !== false, bloom = costs.bloom !== false;
-    const clouds = target(1024, 384);
+    const clouds = target(1024, 384, false, 11);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    // Waves near the horizon are many times longer than wide on screen.
+    const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(2, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) as number));
     // Bind sets the viewport: a context reused after a rebuild keeps the
     // last viewport of the previous renderer, which would bake a corner only.
     gl.disable(gl.DEPTH_TEST);
     clouds.bind();
     bake.use(); triangle();
+    sample(0, clouds.t);
+    gl.generateMipmap(gl.TEXTURE_2D);
     const scene = target(width, height, true);
-    const chain = [2, 4, 8].map((k) => target(Math.max(1, width / k | 0), Math.max(1, height / k | 0)));
+    const chain = [2, 4, 8, 16, 32].map((k) => target(Math.max(1, width / k | 0), Math.max(1, height / k | 0)));
     const atlas = texture(false);
-    const vao = gl.createVertexArray()!;
-    release.push(() => gl.deleteVertexArray(vao));
-    gl.bindVertexArray(vao);
     const mesh = cube();
-    buffer(gl.ELEMENT_ARRAY_BUFFER);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
-    buffer(gl.ARRAY_BUFFER);
+    const corners = buffer(gl.ARRAY_BUFFER);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
-    for (let i = 0; i < 2; i++) {
-      gl.enableVertexAttribArray(i);
-      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
-    }
     const batch = buffer(gl.ARRAY_BUFFER);
-    for (let i = 0; i < 4; i++) {
-      gl.enableVertexAttribArray(i + 2);
-      gl.vertexAttribPointer(i + 2, 4, gl.FLOAT, false, stride * 4, i * 16);
-      gl.vertexAttribDivisor(i + 2, 1);
+    function layout() {
+      const vao = gl.createVertexArray()!;
+      release.push(() => gl.deleteVertexArray(vao));
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, faces);
+      gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+      for (let i = 0; i < 2; i++) {
+        gl.enableVertexAttribArray(i);
+        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
+      }
+      for (let i = 0; i < 4; i++) {
+        gl.enableVertexAttribArray(i + 2);
+        gl.vertexAttribDivisor(i + 2, 1);
+      }
+      return vao;
     }
     gl.bindVertexArray(null);
+    const faces = buffer(gl.ELEMENT_ARRAY_BUFFER);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+    const cityArray = layout(), shoreArray = layout();
+    /** WebGL2 has no base instance: each range has its own offsets. */
+    function range(vao: WebGLVertexArrayObject, first: number) {
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, batch);
+      for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i + 2, 4, gl.FLOAT, false, stride * 4, first * stride * 4 + i * 16);
+      gl.bindVertexArray(null);
+    }
     post.use();
     ["scene", "small", "mediumGlow", "wideGlow", "weather"].forEach((key, i) => gl.uniform1i(post.loc(key), i));
     const cam = new Camera();
     const stats = {
       instances: 0, panes: 0, draws: 0, upload: 0, triangles: 0,
-      targetBytes: width * height * 6 + 4 * (clouds.w * clouds.h + chain.reduce((s, t) => s + t.w * t.h, 0)),
+      targetBytes: width * height * 6 + 4 * (clouds.w * clouds.h * 4 / 3 + chain.reduce((s, t) => s + t.w * t.h, 0)),
     };
     let world: World | undefined, lights: Lights | undefined, look: Look | undefined;
     let allocatedRows = 0;
@@ -161,6 +180,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       stats.panes = next.indices.size;
       gl.bindBuffer(gl.ARRAY_BUFFER, batch);
       gl.bufferData(gl.ARRAY_BUFFER, next.instances, gl.STATIC_DRAW);
+      range(cityArray, 0); range(shoreArray, next.shoreStart);
       sample(0, atlas);
       const rows = lights.rows;
       if (allocatedRows < rows) {
@@ -169,16 +189,16 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       } else {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, atlasWidth, rows, gl.RGBA, gl.UNSIGNED_BYTE, lights.bytes);
       }
-      for (const p of [sky, solid, post]) {
+      for (const p of [sky, solid, shore, post]) {
         p.use();
         gl.uniform1f(p.loc("winter"), Number(next.winter));
         gl.uniform1f(p.loc("noir"), Number(next.noir));
         gl.uniform3f(p.loc("beacon"), next.beacon?.x ?? 0, next.beacon?.y ?? 0, next.beacon?.z ?? 0);
         gl.uniform3fv(p.loc("look"), nextLook.palette);
         gl.uniform4f(p.loc("street"), next.lampSpacing, next.lampZ, next.plane, nearBankZ);
+        gl.uniform4fv(p.loc("moon"), nextLook.moon);
+        gl.uniform2f(p.loc("night"), nextLook.moonHalo, nextLook.stars);
       }
-      sky.use();
-      gl.uniform4fv(sky.loc("moon"), nextLook.moon);
     }
 
     function camera(shot: Shot, ms: number) {
@@ -208,16 +228,21 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         gl.clearColor(0.5 * Math.sqrt(up[0]!), 0.5 * Math.sqrt(up[1]!), 0.5 * Math.sqrt(up[2]!), 1);
         gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
       }
-      solid.use();
-      if (world.winter) gl.uniform1f(solid.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
-      else if (world.neon) gl.uniform1f(solid.loc("trainX"), neonTrainOffset(ms, reduced));
-      if (direction) gl.uniform3f(solid.loc("sweep"), ...direction, fog);
-      gl.uniform3fv(solid.loc("eye"), cam.eye);
-      gl.uniformMatrix3fv(solid.loc("basis"), false, cam.basis);
-      gl.uniform4f(solid.loc("lens"), ...lens);
-      gl.uniform1f(solid.loc("bustle"), frame.bustle ?? 0);
-      gl.bindVertexArray(vao);
-      gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_BYTE, 0, stats.instances);
+      const shoreCount = stats.instances - world.shoreStart;
+      for (const [p, vao, count] of [[solid, cityArray, world.shoreStart], [shore, shoreArray, shoreCount]] as const) {
+        if (!count) continue;
+        p.use();
+        if (world.winter) gl.uniform1f(p.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
+        else if (world.neon) gl.uniform1f(p.loc("trainX"), neonTrainOffset(ms, reduced));
+        gl.uniform1f(p.loc("traffic"), reduced ? 0 : ms * 0.001);
+        if (direction) gl.uniform3f(p.loc("sweep"), ...direction, fog);
+        gl.uniform3fv(p.loc("eye"), cam.eye);
+        gl.uniformMatrix3fv(p.loc("basis"), false, cam.basis);
+        gl.uniform4f(p.loc("lens"), ...lens);
+        gl.uniform1f(p.loc("bustle"), frame.bustle ?? 0);
+        gl.bindVertexArray(vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_BYTE, 0, count);
+      }
       gl.bindVertexArray(null);
       gl.disable(gl.CULL_FACE);
       if (drawSky) {
@@ -228,7 +253,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         }
         gl.uniformMatrix3fv(sky.loc("basis"), false, cam.basis);
         gl.uniform4f(sky.loc("lens"), ...lens);
-        gl.uniform3f(sky.loc("night"), look.moonHalo, look.stars, time * 0.001);
+        gl.uniform1f(sky.loc("seconds"), time * 0.001);
         triangle();
       }
       const strength = weather ? (weather.kind === "snow" ? weather.intensity : 0) : .8;
@@ -241,9 +266,23 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         gl.uniform2f(reduce.loc("delta"), 0.75 / src.w, 0.75 / src.h);
         triangle(); src = dst;
       }
+      if (bloom) {
+        // Fold the two coarsest levels back into the 1/8 one: a wide, soft
+        // lobe without the blocks a direct 1/32 lookup would show.
+        gl.enable(gl.BLEND);
+        gl.blendColor(0, 0, 0, 0.55);
+        gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+        for (const k of [3, 2]) {
+          const from = chain[k + 1]!;
+          chain[k]!.bind(); sample(0, from.t);
+          gl.uniform2f(reduce.loc("delta"), 0.75 / from.w, 0.75 / from.h);
+          triangle();
+        }
+        gl.disable(gl.BLEND);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, width, height);
       post.use(); sample(0, scene.t);
-      for (let i = 0; i < chain.length; i++) sample(i + 1, chain[i]!.t);
+      for (let i = 0; i < 3; i++) sample(i + 1, chain[i]!.t);
       sample(4, clouds.t);
       if (direction) gl.uniform3f(post.loc("sweep"), ...direction, fog);
       gl.uniform3fv(post.loc("eye"), cam.eye);
@@ -253,8 +292,8 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       const spot = typeof view === "function" ? view.spot(cam, aspect, ms) : null;
       gl.uniform4f(post.loc("spot"), spot?.[0] ?? 0, spot?.[1] ?? 0, spot?.[2] ?? 0, aspect);
       triangle();
-      stats.draws = 2 + (drawSky ? 1 : 0) + (bloom ? chain.length : 0);
-      stats.triangles = stats.instances * 12 + stats.draws - 1;
+      stats.draws = 2 + (shoreCount ? 1 : 0) + (drawSky ? 1 : 0) + (bloom ? chain.length + 2 : 0);
+      stats.triangles = stats.instances * 12 + stats.draws - (shoreCount ? 2 : 1);
       if (points) stats.draws++;
     }
 
