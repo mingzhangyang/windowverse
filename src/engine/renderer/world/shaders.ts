@@ -48,6 +48,7 @@ void main(){
 const common = `#version 300 es
 precision highp float;
 out vec4 pixel;
+uniform float winter;
 uniform vec3 look[${LOOK_SLOTS.length}];
 ${lookDefines}uniform vec4 street; // lamp spacing, lamp z, message plane z, near bank z
 float lampOffset(float x){return mod(x,street.x)-.5*street.x;}
@@ -100,7 +101,7 @@ void main(){
   c+=hazeTone*.75*exp(-max(e,0.)*16.);
   float r=length(dir-moon.xyz);
   float halo=night.x/(1.+125.*r*r);
-  c+=cool*.6*skyHorizon.b*halo*14.;
+  c+=cool*.6*skyHorizon.b*halo*14.*(1.-.78*winter);
   vec2 grid=vec2(az,e)*57.;
   float k=hash(floor(grid));
   vec2 star=fract(grid)-vec2(.2+.6*k,.2+.6*hash(floor(grid)+.58));
@@ -111,6 +112,7 @@ void main(){
     c=mix(moonTone*(1.-crater*.47),c,smoothstep(moon.w*.88,moon.w*.93,r));
   }
   float f=texture(vapor,vec2(az*.23+.5+night.z*.001,clamp(e*.84+.36,.002,.998))).r;
+  if(winter>.5) f=mix(f,.56,.18);
   float edge=smoothstep(.41,.54,f)-smoothstep(.54,.65,f);
   vec3 cloud=mix(hazeTone*1.1,skyUpper*1.4,smoothstep(.04,.3,e));
   c=mix(c,(cloud+cool*halo*.04)*(.28+edge*.89),smoothstep(.45,.72,f)*.81*smoothstep(-.02,.05,e));
@@ -131,6 +133,7 @@ layout(location=5) in vec4 windowInfo;
 uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
+uniform float trainX;
 flat out vec4 shape, cells, pane;
 flat out vec3 n;
 flat out int kind;
@@ -139,15 +142,28 @@ void main(){
   kind=int(center.w);
   shape=dimensions; cells=grid; pane=windowInfo;
   n=normal; local=vertex*dimensions.xyz;
+  // Collapse the top edge for gables or spires, then shear the
+  // snow/roof slab. Transform face normals by the inverse transpose.
+  bool winterPart=kind>=12 && kind<20;
+  if(winterPart){
+    if(vertex.y>0.) local.xz*=1.-grid.xy;
+    local.y+=dot(local.xz,grid.zw);
+    n.y+=dot(abs(n.xz)*grid.xy,dimensions.xz)*.5/dimensions.y;
+    n.xz-=n.y*grid.zw;
+    n=normalize(n);
+  }
   ${harborVertex}
   pos=center.xyz+local;
+  if(winterPart) pos.x+=trainX*windowInfo.x;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
 }`;
 
 // Kinds: 1 message glass, 2 punched stone, 3 crown tier, 4 lit trim and
 // lamp heads, 5 far district, 6 ground, 7 dark structure, 8 tree,
-// 9 bronze pier and cornice, 10 shopfront, 11 river surface.
+// 9 bronze pier and cornice, 10 shopfront, 11 river surface,
+// 12 masonry, 13 slate, 14 snow, 15 metal, 16 glazing,
+// 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20.
 export const solidFS = common + harborAir + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
@@ -167,7 +183,32 @@ void main(){
   float top=step(.5,n.y);
   float haze=clamp((street.z-pos.z-100.)*.00082,0.,.78);
   vec3 c=wallTone*(.57+moonLit*1.3)*(1.-.77*ground);
-  ${harborMaterials} if(kind==4) c=accent*shape.w;
+  ${harborMaterials} if(kind==14){
+    // Moonlit powder, darker packed snow under the overhangs. Use the
+    // surface normal for the key and two noise scales for wind ripples.
+    vec2 st=local.xz+local.y*vec2(.53,.37);
+    float drift=.78+.31*noise(st*.11)+.13*noise(st*.74);
+    float skyWeight=max(0.,n.y);
+    c=(cool*(.052+.079*skyWeight)+mix(cool,vec3(1.),.52)*.29*moonLit)*drift;
+    c*=.62+.38*smoothstep(-.7,.2,n.y);
+    c+=accent*.025*ground;
+  } else if(kind==12 || kind==13){
+    float patina=noise(wall*.22);
+    c+=(kind==12?stoneTone:wallTone)*(.35+.96*moonLit+.34*patina);
+    c*=.53+.47*smoothstep(0.,5.,p.y);
+  } else if(kind==15 || kind==16){
+    float rim=1.-abs(dot(n,normalize(eye-pos)));
+    c+=cool*(.018*moonLit+.08*sq(rim)+(kind==16?.032:.002));
+  } else if(kind==17){
+    c=mix(stoneTone,accent*vec3(.36,.073,.12),shape.w)*(.46+.84*moonLit);
+  } else if(kind==18){
+    float drape=smoothstep(-.48,-.17,wall.x/span.x);
+    c=warmRoom*shape.w*(.54+.32*drape+.27*wall.y/span.y);
+    if(shape.w<0.) c=accent*vec3(1.,.04,.03);
+    if(shape.w>2.) c=mix(accent,vec3(1.),.77)*shape.w;
+  } else if(kind==19){
+    c=stoneTone*(.75+.9*moonLit)+cool*.032*exp(-edge*2.);
+  } else if(kind==4) c=accent*shape.w;
   else if(kind==8) {
     vec2 branch=local.xy/shape.xy;
     float leaves=noise(pos.xy*.65);
@@ -190,6 +231,7 @@ void main(){
     float near=step(street.w-20.,pos.z);
     c+=wallTone*(.32+(1.-near)*smoothstep(-90.,0.,pos.z))+accent*(.82*pool*(1.-near)+.11*exp(-abs(pos.z-street.y)*.14));
     c*=.65+.35*step(.07,min(tile.x,tile.y));
+    if(winter>.5) c=c*.51+cool*(.042+.051*noise(pos.xz*.063))*(1.-.47*near);
   } else if(kind==9) {
     float high=smoothstep(.3,.95,pos.y/span.y);
     float bevel=exp(-edge*1.85);
@@ -260,7 +302,13 @@ void main(){
       c*=.56+.44*smoothstep(-.48,.05,cell.y-id.y);
       glass*=.63;
     }
-    c+=accent*(.043+.47*uplight)*rib;
+    if(winter>.5){
+      // Deep window reveals under snowy sills. Keep the display facade
+      // quiet behind text; neighbouring dwellings catch more sky.
+      c=wallTone*.64+stoneTone*(.33+.47*ledge+.18*panel);
+      c*=.59+.41*smoothstep(-.48,.12,cell.y-id.y);
+      glass*=kind==1?.25:.57;
+    } else c+=accent*(.043+.47*uplight)*rib;
     c*=.66+.34*smoothstep(2.,11.,edge);
     if(beacon.y>0.) {
       c=wallTone*(.68+.5*ledge+.28*rib)+cool*.012*openSky;
@@ -296,15 +344,18 @@ void main(){
       float shade=(.41+.45*back+.93*ceiling)*(.38+.62*blind)*(1.-.73*desk);
 #endif
       vec3 glow=ink*mix(warmRoom,vec3(1.,.97,.91),suite)*intensity;
-      glass+=glow*shade*(kind==1?.18+.34*bustle:.72);
+      if(winter>.5){
+        glow=mix(glow,cool*intensity*.28,step(.88,suite));
+        glass+=glow*shade*(kind==1?.094+.18*bustle:.64);
+      } else glass+=glow*shade*(kind==1?.18+.34*bustle:.72);
       float sill=smoothstep(.26,.52,entry.y)*step(abs(entry.x),.56);
       c+=glow*(.049+.13*sill)/(1.+sq(2.*max(0.,sd)));
     }
     c=mix(c,glass,inside);
     if(beacon.y==0.){
-      c+=accent*(.15*exp(-edge*.5)+.12*exp(-p.y*.15));
+      c+=accent*(.15*exp(-edge*.5)+.12*exp(-p.y*.15))*(1.-.92*winter);
       float beam=1./(1.+sq((abs(wall.x)-span.x*.385)/(.024*span.x+.19*p.y)));
-      c+=accent*(kind==1?.36:.14)*beam*exp(-p.y*.047);
+      c+=accent*(kind==1?.36:.14)*beam*exp(-p.y*.047)*(1.-winter);
     }
     float dx=lampOffset(pos.x);
     c+=accent*(beacon.y>0.?.08:.28)*ground/(1.+.009*(dx*dx+pos.y*pos.y));
@@ -326,7 +377,10 @@ void main(){
       c+=accent*.1*ground*exp(-abs(local.z)*.044);
     }
   }
-  if(beacon.y==0.) c=mix(c,skyHorizon*1.1+accent*.088*ground,haze);
+  if(winter>.5){
+    if(kind==5) c*=.66;
+    c=mix(c,skyUpper*1.4+hazeTone*ground*.38,haze);
+  } else if(beacon.y==0.) c=mix(c,skyHorizon*1.1+accent*.088*ground,haze);
   else {
     if(kind==5) c*=.38;
     if(kind==2 || kind==1) c*=n.z>.5 ? 1. : .38;
@@ -385,7 +439,7 @@ vec3 surface(){
   st.y+=st.x*.12;
   vec2 a=texture(weather,st/vec2(621,176)+seconds*vec2(.008,-.023)).gb-.5;
   vec2 b=texture(weather,(st+st.yx*vec2(.53,-.29)+a*7.)/vec2(320,87)-seconds*vec2(.014,.036)).gb-.5;
-  vec2 slope=a+.76*b;
+  vec2 slope=(a+.76*b)*(1.-.31*winter);
   vec3 normal=normalize(vec3(slope.x*.077,1.,slope.y*.18));
   vec3 reflected=reflect(view,normal);
   vec3 city=vec3(0.);
@@ -423,7 +477,7 @@ vec3 surface(){
   float glint=sq(sq(max(0.,.39+1.26*slope.y)));
   float lampPower=exp(-reach*.0048)*(.57+.34*sin((foot-offset)*.041));
   if(beacon.y>0.) lampPower*=.36;
-  water+=accent*lampPower*(.01+path*(.032+2.3*glint));
+  water+=accent*lampPower*(1.-.52*winter)*(.01+path*(.032+2.3*glint));
   water+=cool*.13*glint;
   ${harborWater}
 #endif
@@ -445,9 +499,11 @@ void main(){
     c=surface();
 #endif
     c+=accent*.21*wide.r*exp(-max(0.,-normalize(ray).y)*60.);
+    // Snow blends into the deep-water placeholder before reflection.
+    if(winter>.5) c+=max(vec3(0.),raw.rgb*raw.rgb*4.-waterDeep);
   }else{
     c=raw.rgb*raw.rgb*4.;
-    c+=bloom*bloom*1.16+bloom*accent*.123;
+    c+=(bloom*bloom*1.16+bloom*accent*.123)*(1.-.34*winter);
   }
   vec2 a=uv-.5;
   c*=1.-.75*dot(a,a);
