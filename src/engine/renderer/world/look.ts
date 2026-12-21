@@ -85,7 +85,16 @@ export function lookFromTheme(theme: Theme): Look {
     slots.hazeTone = [.012, .012, .013];
     slots.waterSheen = scale(slots.waterSheen, .5);
   }
-  const moon = theme.id === "harbor-lights" ? { x: -.235, y: .248 } : MOON_AT;
+  if (theme.id === "moonlit-city") {
+    // Dark glass, as in 2D: the facades catch less of the sky and the
+    // river keeps its text reflection rather than a field of glints.
+    slots.cool = scale(slots.cool, .72);
+    slots.waterSheen = scale(slots.waterSheen, .6);
+  }
+  // The 2D shot hangs the moon right of the stairs, above their
+  // upper courses, inside the portrait frame as well as the wide one.
+  const moon = theme.id === "harbor-lights" ? { x: -.235, y: .248 }
+    : theme.id === "moonlit-city" ? { x: .215, y: .235 } : MOON_AT;
   const len = Math.hypot(moon.x, moon.y, 1);
   return {
     palette: new Float32Array(LOOK_SLOTS.flatMap((k) => slots[k])),

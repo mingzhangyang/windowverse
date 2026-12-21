@@ -8,6 +8,7 @@
 // engine's FrameResult drives the facades unchanged.
 import { winterBuilding } from "./winterBuildings";
 import { addTrain } from "./train";
+import { moonlitBuilding } from "./moonlit";
 import { neonBuilding, neonDeck, neonGuideway, type Station } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
@@ -158,6 +159,10 @@ export function buildWorld(city: City): World {
       const interchange = plot.role === "landmark" ? { x, h, z, w, d, light: stations.length ? 0 : 2 } : null;
       if (interchange) stations.push(interchange);
       neonBuilding(boxes, x, h, z, w, d, b.neonRoof, interchange);
+      return;
+    }
+    if (b.moonlitRoof) {
+      moonlitBuilding(boxes, x, h, z, w, d, b.moonlitRoof);
       return;
     }
     const roof = b.decoRoof;
