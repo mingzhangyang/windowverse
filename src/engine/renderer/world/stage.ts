@@ -178,7 +178,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
       if (!renderer || !canvas) return false;
       try {
         if (drawn !== entry) { renderer.setCity(entry.engine.city!); drawn = entry; }
-        renderer.draw(entry.engine.frameAt(ms, entrance).frame, ms, entry.track);
+        renderer.draw(entry.engine.frameAt(ms, entrance).frame, ms, entry.track, reduced, entry.engine.effectiveWeather);
       } catch (e) {
         if (lost || canvas.getContext("webgl2")?.isContextLost()) return false;
         fail(`a frame failed (${e instanceof Error ? e.message : String(e)})`);
