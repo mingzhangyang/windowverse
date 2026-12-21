@@ -1,17 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-// Simulate review approval only in this page's module graph. Neither the
-// production allow-list nor the request for the world renderer is bypassed
-// for any other layout.
 test.beforeEach(async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/?renderer=world");
-  test.skip(!await page.evaluate(async () => {
-    const path = "/src/engine/renderer/world/support.ts";
-    const { WORLD_LAYOUTS } = await import(/* @vite-ignore */ path);
-    WORLD_LAYOUTS.add("neon-future-v1");
-    return !!document.createElement("canvas").getContext("webgl2");
-  }));
+  test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
 });
 
 test("neon portrait seeks, exports and recovers from real context loss", async ({ page }) => {
@@ -57,17 +49,15 @@ test("neon portrait seeks, exports and recovers from real context loss", async (
       await restored;
       const recovered = at(12000) === first;
       const back = engine.rendererBackend;
-      await engine.load(letterShow("9:16", false, LAYOUTS.harbor));
-      at(12000);
       return { backend, moves: first !== second, seek, paused, same: first === exported.toDataURL(),
-        fallback, recovered, back, harbor: engine.rendererBackend };
+        fallback, recovered, back };
     } finally {
       proto.drawElementsInstanced = draw;
       engine.destroy();
     }
   });
   expect(result).toEqual({ backend: "world", moves: true, seek: true, paused: true, same: true,
-    fallback: expect.not.stringMatching(/^world$/), recovered: true, back: "world", harbor: expect.not.stringMatching(/^world$/) });
+    fallback: expect.not.stringMatching(/^world$/), recovered: true, back: "world" });
 });
 
 test("the sky train seeks independently of the pane lights and parks under low motion", async ({ page }) => {

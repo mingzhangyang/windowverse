@@ -38,12 +38,15 @@ describe("U26f world renderer opt-in", () => {
     expect(cfg.city.layout).toBe(GOLD_LAYOUT);
   });
 
-  it("lists a blueprint city only after its world form is reviewed", () => {
-    expect([...WORLD_LAYOUTS]).toEqual([GOLD_LAYOUT]);
-    for (const layout of [WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT] as const) {
-      // Even a letter whose theme matches its blueprint stays on production.
-      expect(worldEligible(letterShow("16:9", false, layout), candidate), layout).toBe(false);
+  it("lists every reviewed blueprint city and no other", () => {
+    const all = [GOLD_LAYOUT, WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT] as const;
+    expect([...WORLD_LAYOUTS]).toEqual(all);
+    for (const layout of all) {
+      expect(worldEligible(letterShow("16:9", false, layout), candidate), layout).toBe(true);
+      // Each city still needs the presentation clock and its own theme.
+      expect(worldEligible(letterShow("16:9", false, layout), { ...candidate, fullClock: false }), layout).toBe(false);
     }
+    expect(worldEligible({ ...cfg, city: { ...cfg.city, layout: "not-a-city" } }, candidate)).toBe(false);
     // A listed layout still needs its own theme.
     expect(worldEligible({ ...cfg, theme: "winter-letter" }, candidate)).toBe(false);
   });

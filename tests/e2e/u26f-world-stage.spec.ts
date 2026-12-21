@@ -177,9 +177,7 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "an export
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
     const { renderFrameExportCanvas } = await load("/src/app/frameExport.ts");
-    const { disableWorld, WORLD_LAYOUTS } = await load("/src/engine/renderer/world/support.ts");
-    // Simulate approval only inside this page. Production stays gated.
-    if (harbor) WORLD_LAYOUTS.add("harbor-lights-v1");
+    const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
     const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
     const { directLetter } = await load("/src/letter/director.ts");
     const configFor = (aspect: string) => {
@@ -275,9 +273,7 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
     const { Player } = await load("/src/app/player.ts");
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
-    const { disableWorld, WORLD_LAYOUTS } = await load("/src/engine/renderer/world/support.ts");
-    // Simulate approval only inside this page. Production stays gated.
-    if (harbor) WORLD_LAYOUTS.add("harbor-lights-v1");
+    const { disableWorld } = await load("/src/engine/renderer/world/support.ts");
     const mime = ["video/webm;codecs=vp8", "video/webm;codecs=vp9", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
     if (!mime) return { unsupported: true } as const;
     const letter = createLetter(["我想你了"], 20261129);
