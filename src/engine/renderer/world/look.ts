@@ -70,11 +70,18 @@ export function lookFromTheme(theme: Theme): Look {
     slots.stoneTone = linear(theme.materials.glass.top);
     slots.waterSheen = scale(slots.waterSheen, .54);
   }
-  const len = Math.hypot(MOON_AT.x, MOON_AT.y, 1);
+  if (theme.id === "harbor-lights") {
+    slots.skyUpper = scale(slots.skyUpper, .52);
+    slots.skyHorizon = scale(slots.skyHorizon, .64);
+    slots.hazeTone = scale(slots.skyHorizon, .33);
+    slots.waterSheen = scale(slots.waterSheen, .58);
+  }
+  const moon = theme.id === "harbor-lights" ? { x: -.235, y: .248 } : MOON_AT;
+  const len = Math.hypot(moon.x, moon.y, 1);
   return {
     palette: new Float32Array(LOOK_SLOTS.flatMap((k) => slots[k])),
-    moon: new Float32Array([MOON_AT.x / len, MOON_AT.y / len, -1 / len, MOON_AT.radius * theme.moon.radius]),
-    moonHalo: theme.moon.visible ? theme.moon.haloAlpha / 0.35 : 0,
+    moon: new Float32Array([moon.x / len, moon.y / len, -1 / len, MOON_AT.radius * theme.moon.radius]),
+    moonHalo: theme.moon.visible ? theme.moon.haloAlpha / (theme.id === "harbor-lights" ? 1.05 : 0.35) : 0,
     stars: Math.min(1, theme.stars.maxAlpha / 0.75),
   };
 }

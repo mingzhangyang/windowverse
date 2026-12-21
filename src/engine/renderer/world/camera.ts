@@ -57,6 +57,17 @@ export function framingFor(aspect: number, textWidth = REFERENCE_TEXT_WIDTH): Fr
   return { ...f, span: f.span * textWidth / REFERENCE_TEXT_WIDTH };
 }
 
+type CameraCity = Pick<World, "cx" | "plane" | "textWidth" | "beacon">;
+
+/** The harbour entrance sits beyond the last display tower. Frame the
+ *  combined waterfront even in portrait, leaving room for the gallery. */
+export function cityFraming(world: CameraCity, aspect: number): Framing {
+  const frame = framingFor(aspect, world.textWidth);
+  if (!world.beacon) return frame;
+  const span = Math.max(frame.span, 2 * (world.beacon.x - world.cx + 60));
+  return { span, base: shapeFor(aspect) === "landscape" ? .66 : frame.base };
+}
+
 const smooth = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -85,8 +96,8 @@ export class Camera {
   }
 
   /** Pose for a frame of `aspect` at show time `ms`. */
-  move(world: Pick<World, "cx" | "plane" | "textWidth">, aspect: number, view: View, ms: number) {
-    const { span, base } = framingFor(aspect, world.textWidth);
+  move(world: CameraCity, aspect: number, view: View, ms: number) {
+    const { span, base } = cityFraming(world, aspect);
     const focalX = 2 * DISTANCE / span;
     const shiftY = 1 - 2 * base + EYE_Y * focalX * aspect / DISTANCE;
     const { cx, plane } = world;
@@ -109,7 +120,7 @@ export class Camera {
       focal = mix(focalX * 0.82, focalX, e);
     } else {
       const v = clamp01((ms - LAND_MS) / (FILM_MS - LAND_MS));
-      yaw = 0.2 * smooth(v);
+      yaw = (world.beacon ? .11 : .2) * smooth(v);
       dist = DISTANCE; height = EYE_Y; pitch = 0; shift = shiftY; focal = focalX;
     }
     this.set(cx - Math.sin(yaw) * dist, height, plane + Math.cos(yaw) * dist, yaw, pitch, focal, aspect, shift);
