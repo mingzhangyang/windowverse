@@ -4,6 +4,7 @@
 // no multisampling. One renderer per canvas; setCity swaps data only.
 import { createSnow } from "./snow";
 import { trainOffset } from "./train";
+import { neonTrainOffset } from "./neon";
 import type { City } from "../../city/city";
 import type { FrameResult } from "../renderer";
 import { Camera, type View } from "./camera";
@@ -187,7 +188,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
     function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
-      const time = reduced && (world.winter || world.beacon) ? 0 : ms;
+      const time = reduced && (world.winter || world.neon || world.beacon) ? 0 : ms;
       const direction = world.beacon ? beaconDirection(ms, reduced) : null;
       const fog = weather?.kind === "fog" ? weather.intensity : 0;
       const lens = [cam.focal[0]!, cam.focal[1]!, cam.shift[0]!, cam.shift[1]!] as const;
@@ -208,6 +209,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       }
       solid.use();
       if (world.winter) gl.uniform1f(solid.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
+      else if (world.neon) gl.uniform1f(solid.loc("trainX"), neonTrainOffset(ms, reduced));
       if (direction) gl.uniform3f(solid.loc("sweep"), ...direction, fog);
       gl.uniform3fv(solid.loc("eye"), cam.eye);
       gl.uniformMatrix3fv(solid.loc("basis"), false, cam.basis);

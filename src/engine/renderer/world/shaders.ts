@@ -2,6 +2,7 @@
 // a pane-light atlas, sqrt-encoded RGBA8, a three-level glow chain); the
 // scene is in world space, the sky and water follow the real camera ray,
 // and every hue arrives in `look[]` (look.ts).
+import { neonMaterials } from "./neonShaders";
 import { harborAir, harborMaterials, harborVertex, harborWater } from "./harborShaders";
 import { lookDefines, LOOK_SLOTS } from "./look";
 import { roomScale } from "./lights";
@@ -155,6 +156,7 @@ void main(){
   ${harborVertex}
   pos=center.xyz+local;
   if(winterPart) pos.x+=trainX*windowInfo.x;
+  if(kind>=30) pos+=vec3(1.,windowInfo.y,0.)*trainX*windowInfo.x;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
 }`;
@@ -163,7 +165,8 @@ void main(){
 // lamp heads, 5 far district, 6 ground, 7 dark structure, 8 tree,
 // 9 bronze pier and cornice, 10 shopfront, 11 river surface,
 // 12 masonry, 13 slate, 14 snow, 15 metal, 16 glazing,
-// 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20.
+// 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20,
+// the neon guideway's at 30.
 export const solidFS = common + harborAir + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
@@ -183,7 +186,7 @@ void main(){
   float top=step(.5,n.y);
   float haze=clamp((street.z-pos.z-100.)*.00082,0.,.78);
   vec3 c=wallTone*(.57+moonLit*1.3)*(1.-.77*ground);
-  ${harborMaterials} if(kind==14){
+  ${neonMaterials}${harborMaterials} if(kind==14){
     // Moonlit powder, darker packed snow under the overhangs. Use the
     // surface normal for the key and two noise scales for wind ripples.
     vec2 st=local.xz+local.y*vec2(.53,.37);

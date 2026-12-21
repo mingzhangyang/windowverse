@@ -8,6 +8,7 @@
 // engine's FrameResult drives the facades unchanged.
 import { winterBuilding } from "./winterBuildings";
 import { addTrain } from "./train";
+import { neonBuilding, neonDeck, neonGuideway, type Station } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
 import { mulberry32 } from "../../city/city";
@@ -51,6 +52,8 @@ export interface Facade {
 
 export interface World {
   winter: boolean;
+  /** 霓虹天轨: the guideway train rides trainX (neonTrainOffset). */
+  neon: boolean;
   beacon?: Beacon;
   instances: Float32Array;
   /** Pane key (`buildingId:row:col`) → atlas index, in City.windows order. */
@@ -78,6 +81,8 @@ export function buildWorld(city: City): World {
     throw Error("U26f 需要蓝图城市的横幅构图（worldConfig）");
   }
   const winter = plan.theme.id === "winter-letter";
+  const neon = plan.theme.id === "neon-future";
+  const stations: Station[] = [];
   const shot = plan.composition;
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
   const K = horizontalScale(shot, city.worldHeight);
@@ -127,14 +132,20 @@ export function buildWorld(city: City): World {
     }
     // Bronze piers within the blind margins, a cornice and a shallow lobby.
     const pier = Math.min(3.4, (first?.x ?? 4) * K * 0.8);
-    const trim = b.isDisplay ? 1 : plot.material === "metal" ? 0.8 : 0.36;
+    const trim = neon ? 0.22 : b.isDisplay ? 1 : plot.material === "metal" ? 0.8 : 0.36;
     for (const side of [-1, 1]) box(x + side * (w - pier) / 2, h / 2, front, pier, h + 2, 4, 9, trim);
-    box(x, h + 0.8, z, w + 3, 1.6, d + 3, 9, trim);
+    if (!neon) box(x, h + 0.8, z, w + 3, 1.6, d + 3, 9, trim);
     if (plot.role === "landmark") {
       box(x, 9, front + 6, w + 10, 18, 12, 10, 0.45);
       box(x, 18, front + 6.5, w + 12, 2, 14, 9, 0.53);
     } else if (b.isDisplay) {
       box(x, 4.5, front + 1.6, w - 2 * pier, 9, 3.2, 10, (i * 0.37) % 1);
+    }
+    if (neon && b.neonRoof) {
+      const interchange = plot.role === "landmark" ? { x, h, z, w, d, light: stations.length ? 0 : 2 } : null;
+      if (interchange) stations.push(interchange);
+      neonBuilding(boxes, x, h, z, w, d, b.neonRoof, interchange);
+      return;
     }
     const roof = b.decoRoof;
     if (!roof) return;
@@ -146,6 +157,9 @@ export function buildWorld(city: City): World {
       box(x, h + (k + 1) * rise, z, w * r + 1.2, 1.25, d * r + 1.2, 4, 0.54 + 0.31 * k);
     });
   });
+
+  const deck = neon ? neonDeck(stations) : null;
+  if (deck) neonGuideway(boxes, (textLeft + textRight) / 2, deck);
 
   const cx = (textLeft + (beacon ? beacon.x + 36 : textRight)) / 2;
   // Far districts recede into haze behind the blueprint skyline. Their
@@ -200,7 +214,7 @@ export function buildWorld(city: City): World {
     }
   }
   return {
-    winter, beacon, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
+    winter, neon: neon && !!deck, beacon, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }
