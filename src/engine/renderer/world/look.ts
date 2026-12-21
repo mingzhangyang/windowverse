@@ -76,13 +76,22 @@ export function lookFromTheme(theme: Theme): Look {
     slots.hazeTone = scale(slots.skyHorizon, .33);
     slots.waterSheen = scale(slots.waterSheen, .58);
   }
+  if (theme.id === "minimal-noir") {
+    // The 2D noir is a grey fog under a black sky: the horizon holds the
+    // only light, and the water barely repeats it.
+    slots.skyTop = [.002, .002, .0022];
+    slots.skyUpper = [.0075, .0075, .0082];
+    slots.skyHorizon = [.034, .034, .037];
+    slots.hazeTone = [.012, .012, .013];
+    slots.waterSheen = scale(slots.waterSheen, .5);
+  }
   const moon = theme.id === "harbor-lights" ? { x: -.235, y: .248 } : MOON_AT;
   const len = Math.hypot(moon.x, moon.y, 1);
   return {
     palette: new Float32Array(LOOK_SLOTS.flatMap((k) => slots[k])),
-    moon: new Float32Array([moon.x / len, moon.y / len, -1 / len, MOON_AT.radius * theme.moon.radius]),
+    moon: new Float32Array([moon.x / len, moon.y / len, -1 / len, theme.moon.visible ? MOON_AT.radius * theme.moon.radius : 0]),
     moonHalo: theme.moon.visible ? theme.moon.haloAlpha / (theme.id === "harbor-lights" ? 1.05 : 0.35) : 0,
-    stars: Math.min(1, theme.stars.maxAlpha / 0.75),
+    stars: Math.min(1, theme.stars.maxAlpha / 0.75) * (theme.id === "minimal-noir" ? .3 : 1),
   };
 }
 

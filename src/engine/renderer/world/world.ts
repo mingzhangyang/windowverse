@@ -52,6 +52,8 @@ export interface Facade {
 
 export interface World {
   winter: boolean;
+  /** 静夜留白: quiet materials, no far districts or promenade furniture. */
+  noir: boolean;
   /** 霓虹天轨: the guideway train rides trainX (neonTrainOffset). */
   neon: boolean;
   beacon?: Beacon;
@@ -82,6 +84,7 @@ export function buildWorld(city: City): World {
   }
   const winter = plan.theme.id === "winter-letter";
   const neon = plan.theme.id === "neon-future";
+  const noir = plan.theme.id === "minimal-noir";
   const stations: Station[] = [];
   const shot = plan.composition;
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
@@ -119,7 +122,17 @@ export function buildWorld(city: City): World {
         facade.paneW, facade.paneH, b.windowCols, indices.size);
       for (const win of b.windows) indices.set(`${b.id}:${win.row}:${win.col}`, indices.size);
     } else {
-      box(x, h / 2, z, w, h, d, 7);
+      box(x, h / 2, z, w, h, d, noir ? (plot.noirVolume === "monolith" ? 40 : 41) : 7);
+    }
+    if (noir) {
+      box(x, waterY / 2, z, w, -waterY, d, 41);
+      // Message towers carry one pale line down the left edge and one
+      // along the top, as the 2D painter does; nothing else is added.
+      if (b.isDisplay) {
+        box(x - w / 2 + 0.7, h / 2, z + d / 2 + 0.3, 1.4, h, 0.5, 4, 0.34);
+        box(x, h - 0.7, z + d / 2 + 0.3, w, 1.4, 0.5, 4, 0.34);
+      }
+      return;
     }
     if (winter && b.winterRoof) {
       winterBuilding(boxes, x, h, z, w, d, b.winterRoof, plot.role === "landmark", i);
@@ -166,7 +179,7 @@ export function buildWorld(city: City): World {
   // windows are a filtered pattern on each wall, not panes.
   const rnd = mulberry32("u26f-world:background");
   const back = Math.min(...shot.skyline.map((p) => -(p.setback + p.footprintDepth) * K));
-  for (let row = 0; row < 3; row++) for (let i = -13; i <= 13; i++) {
+  if (!noir) for (let row = 0; row < 3; row++) for (let i = -13; i <= 13; i++) {
     const x = cx + i * 126 + 40 * rnd();
     const h = beacon ? 34 + (66 + row * 48) * rnd() : 75 + (96 + row * 50) * rnd();
     const w = 60 + 55 * rnd(), tone = rnd();
@@ -179,17 +192,22 @@ export function buildWorld(city: City): World {
   }
   // Flank the blueprint skyline so wide and oblique shots never run out of city.
   const span = shot.worldWidth * K;
-  for (const side of [-1, 1]) for (let i = 0; i < 12; i++) {
+  if (!noir) for (const side of [-1, 1]) for (let i = 0; i < 12; i++) {
     const h = beacon ? 44 + 56 * rnd() : 82 + 115 * rnd();
     const x = side < 0 ? -60 - 112 * i : span + 60 + 112 * i;
     box(x, h / 2, back - 60, 76, h, 98, 5, rnd());
   }
   // Land behind the water's edge, the quay wall, the river and promenade lamps.
-  box(cx, -6, -3000, 12000, 12, 6000, 6);
-  box(cx, -4, 0, 9000, 8, 2, 7, 1);
-  box(cx, waterY - 1, nearBankZ / 2, 9000, 2, nearBankZ, 11);
+  // Noir stands in open water: the river reaches the horizon, with no
+  // land behind the towers, no quay wall and no promenade in front.
+  if (!noir) {
+    box(cx, -6, -3000, 12000, 12, 6000, 6);
+    box(cx, -4, 0, 9000, 8, 2, 7, 1);
+  }
+  if (noir) box(cx, waterY - 1, -2500, 12000, 2, 8000, 11);
+  else box(cx, waterY - 1, nearBankZ / 2, 9000, 2, nearBankZ, 11);
   const lamps = Math.ceil(3000 / lampSpacing);
-  for (let i = -lamps; i < lamps; i++) {
+  for (let i = -lamps; i < lamps && !noir; i++) {
     const lx = (i + 0.5) * lampSpacing;
     if (Math.abs(lx - cx) > 3000) continue;
     box(lx, 6, lampZ, 1, 12, 1, 7);
@@ -197,12 +215,12 @@ export function buildWorld(city: City): World {
   }
   // The near promenade: a low wall, trees and lamps below the readable
   // region of every frame. The camera stands behind it, never over it.
-  box(cx, -2.5, nearBankZ + 600, 9000, 9, 1200, 6);
+  if (!noir) box(cx, -2.5, nearBankZ + 600, 9000, 9, 1200, 6);
   if (winter) {
     addTrain(boxes, cx, textRight - textLeft, nearBankZ);
   } else if (beacon) {
     harborQuay(boxes, cx, nearBankZ, beacon);
-  } else {
+  } else if (!noir) {
     box(cx, 1, nearBankZ, 9000, 2, 3, 4, 0.52);
     for (let i = -12; i <= 12; i++) {
       const x = cx + i * 58 + 10 * rnd();
@@ -214,7 +232,7 @@ export function buildWorld(city: City): World {
     }
   }
   return {
-    winter, neon: neon && !!deck, beacon, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
+    winter, noir, neon: neon && !!deck, beacon, instances: new Float32Array(boxes), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }
