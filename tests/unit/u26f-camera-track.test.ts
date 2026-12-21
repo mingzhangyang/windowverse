@@ -173,3 +173,41 @@ describe("U26f camera track", () => {
     expect(loop.poseAt(16 / 9, script.openingMs + script.contentMs + 50).phase).toBe("letter");
   });
 });
+
+describe("U26f portrait pagination", () => {
+  it.each([false, true])("keeps both directed pages on screen (low motion %s)", async (low) => {
+    const cfg = letterShow("9:16", low);
+    expect(cfg.scenes.map(s => s.text)).toEqual(["我想", "你了"]);
+    const player = new CityLightEngineImpl(undefined, true);
+    const stage = new CityLightEngineImpl(undefined, true);
+    try {
+      await player.load(cfg);
+      await stage.load(worldConfig(cfg), player.schedule!);
+      expect(stage.schedule).toEqual(player.schedule);
+      const shot = createTrack(buildWorld(stage.city!), scriptFrom(stage, MIDNIGHT_GOLD_V1));
+      const cam = new Camera();
+      for (const page of player.schedule!.segments) {
+        const start = player.openingMs + page.startMs;
+        expect(stage.transportAt(start)?.unit?.text).toBe(page.text);
+        expect(stage.transportAt(player.openingMs + page.endMs - 1)?.unit?.text).toBe(page.text);
+        for (let ms = start; ms < player.openingMs + page.endMs; ms += 100) {
+          shot(cam, 9 / 16, ms);
+          for (const point of shot.envelope) expect(Math.abs(ndc(cam, point)![0])).toBeLessThan(0.9);
+        }
+      }
+    } finally { stage.destroy(); player.destroy(); }
+  });
+
+  it("keeps each scroll boundary even when the world facade is wider", async () => {
+    const cfg = letterShow("9:16");
+    cfg.playback.mode = "scroll";
+    const player = new CityLightEngineImpl(undefined, true);
+    const stage = new CityLightEngineImpl(undefined, true);
+    try {
+      await player.load(cfg);
+      await stage.load(worldConfig(cfg), player.schedule!);
+      expect(stage.units[0]!.scrollFacadeLen).toBeGreaterThan(player.units[0]!.scrollFacadeLen!);
+      expect(stage.schedule).toEqual(player.schedule);
+    } finally { stage.destroy(); player.destroy(); }
+  });
+});

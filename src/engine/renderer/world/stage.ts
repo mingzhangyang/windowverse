@@ -8,6 +8,7 @@
 // production WebGL2 backend. Loaded lazily; see ./support.
 import { CityLightEngineImpl } from "../../engine";
 import { blueprintFor } from "../../city/blueprints";
+import type { Schedule } from "../../animation/schedule";
 import type { ShowConfig } from "../../config/showConfig";
 import { createRenderer, type WorldRenderer } from "./renderer";
 import { disableWorld } from "./support";
@@ -33,6 +34,7 @@ export interface WorldStageOptions {
   now?: () => number;
   config: ShowConfig;
   /** the production engine's timeline, which the world show must equal */
+  schedule: Schedule;
   durationMs: number;
   looping: boolean;
 }
@@ -90,10 +92,17 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     pending.add(reduced);
     const engine = new CityLightEngineImpl(undefined, true);
     engine.lowMotion = reduced;
-    engine.load(worldConfig(o.config)).then(() => {
+    engine.load(worldConfig(o.config), o.schedule).then(() => {
       pending.delete(reduced);
       if (destroyed || unavailable) { engine.destroy(); return; }
-      if (!engine.city?.blueprint || Math.abs(engine.durationMs - o.durationMs) > 1 || engine.looping !== o.looping) {
+      // Equal total durations alone do not guarantee the same page at a seek.
+      const pages = engine.schedule!.segments;
+      const samePages = pages.length === o.schedule.segments.length && pages.every((page, i) => {
+        const source = o.schedule.segments[i]!;
+        return page.sceneIndex === source.sceneIndex && page.text === source.text && page.kind === source.kind
+          && page.startMs === source.startMs && page.endMs === source.endMs;
+      });
+      if (!engine.city?.blueprint || !samePages || Math.abs(engine.durationMs - o.durationMs) > 1 || engine.looping !== o.looping) {
         // The stage's own frame shape paged or timed the letter differently.
         fail(`its timeline differs from this frame shape's (${Math.round(engine.durationMs)} ms against ${Math.round(o.durationMs)} ms)`, false);
         engine.destroy();

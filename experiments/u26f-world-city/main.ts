@@ -35,14 +35,15 @@ async function init() {
   const city = engine.city!;
   let reduced = params.get("calm") === "1";
   /** The letter on the presentation clock, in the same world city. */
-  const letters = new Map<boolean, { engine: CityLightEngineImpl; track: Track }>();
-  async function letter(low = reduced) {
-    let entry = letters.get(low);
+  const letters = new Map<string, { engine: CityLightEngineImpl; track: Track }>();
+  async function letter(low = reduced, shape = aspect) {
+    const key = `${shape}:${low}`;
+    let entry = letters.get(key);
     if (!entry) {
       const e = new CityLightEngineImpl(undefined, true);
-      await e.load(worldConfig(letterShow("16:9", low, layout)));
+      await e.load(worldConfig(letterShow(shape, low, layout)));
       entry = { engine: e, track: createTrack(buildWorld(e.city!), scriptFrom(e, blueprintFor(layout))) };
-      letters.set(low, entry);
+      letters.set(key, entry);
     }
     return entry;
   }
@@ -82,7 +83,7 @@ async function init() {
   const current = (view: Mode = mode) => isReference(view)
     ? references.get(`${isLetter(view) ? "letter" : "quay"}:${aspect}:${isLetter(view) && reduced}`)
     : undefined;
-  const length = () => isLetter(mode) ? letters.get(reduced)?.engine.durationMs ?? FILM_MS : FILM_MS;
+  const length = () => isLetter(mode) ? letters.get(`${aspect}:${reduced}`)?.engine.durationMs ?? FILM_MS : FILM_MS;
   build();
 
   function draw(ms: number, view: Mode = mode) {
@@ -96,7 +97,7 @@ async function init() {
     }
     let source = engine, shot: Shot = view as View;
     if (view === "show") {
-      const entry = letters.get(reduced);
+      const entry = letters.get(`${aspect}:${reduced}`);
       if (!entry) throw Error("演出未就绪");
       source = entry.engine; shot = entry.track;
     }
@@ -112,7 +113,7 @@ async function init() {
     output.value = (ms / 1000).toFixed(2) + " s";
     const ref = current();
     const { instances, panes, draws } = world!.stats;
-    const phase = mode === "show" ? `　·　${letters.get(reduced)!.track.poseAt(canvas.width / canvas.height, ms).phase}` : "";
+    const phase = mode === "show" ? `　·　${letters.get(`${aspect}:${reduced}`)!.track.poseAt(canvas.width / canvas.height, ms).phase}` : "";
     status.textContent = isReference(mode)
       ? `${aspect} · ${ref?.engine.rendererBackend === "webgl2" ? "生产 WebGL2" : "生产路径已回退 Canvas 2D"}（该画幅的蓝图构图）`
       : `${aspect} · ${canvas.width} × ${canvas.height}　·　${instances} 个实体　·　${panes} 扇窗　·　${draws} 次绘制${phase}`;
@@ -138,7 +139,7 @@ async function init() {
   async function show(nextAspect: AspectId, nextMode: Mode) {
     stop();
     const id = ++request;
-    if (isLetter(nextMode)) await letter();
+    if (isLetter(nextMode)) await letter(reduced, nextAspect);
     if (isReference(nextMode)) {
       setRendererPreference("webgl");
       await prepareGl(BLUEPRINT_THEMES[layout]);

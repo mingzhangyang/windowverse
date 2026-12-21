@@ -322,7 +322,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     return this.drawnGlyphs.get(grapheme);
   }
 
-  async load(config: unknown): Promise<void> {
+  async load(config: unknown, scrollClock?: Schedule): Promise<void> {
     const v = validateShowConfig(config);
     if (!v.ok) throw new Error(`invalid ShowConfig: ${v.errors.join("; ")}`);
     const cfg = v.config;
@@ -461,7 +461,13 @@ export class CityLightEngineImpl implements CityLightEngine {
           for (const g of segmentGraphemes(scene.text)) pushStatic(g, sceneIndex, scene);
           return;
         }
-        const dur = scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen, scrollColsPerSec(cfg.typography.matrixSize));
+        // A world stage maps onto a wider facade, but must complete each
+        // strip at the player's page boundary. rawFrameAt uses hold progress
+        // for distance, so the strip still traverses this city's full grid.
+        const segment = scrollClock?.segments[items.length];
+        const dur = segment?.kind === "scroll" && segment.sceneIndex === sceneIndex && segment.text === scene.text
+          ? segment.holdMs
+          : scrollDurationMs(plan ? plan.nominalCols : stripLen, facadeLen, scrollColsPerSec(cfg.typography.matrixSize));
         units.push({
           text: scene.text, sceneIndex, kind: "scroll", map: EMPTY_MAP, fallback: "none",
           triple: resolveTriple(cfg, scene), strip, scrollDirection: direction, scrollFacadeLen: facadeLen,
@@ -517,7 +523,7 @@ export class CityLightEngineImpl implements CityLightEngine {
   private attachWorld(cfg: ShowConfig, revision: number): void {
     this.dropWorld();
     if (!this.renderer || !wantsWorld() || !worldEligible(cfg, { presentation: this.presentation, fullClock: this.clockMode === "2" })) return;
-    const options = { config: cfg, durationMs: this.durationMs, looping: this.looping, redraw: () => { if (this.world && this.city) this.renderAt(this.elapsedMs); } };
+    const options = { config: cfg, schedule: this.schedule!, durationMs: this.durationMs, looping: this.looping, redraw: () => { if (this.world && this.city) this.renderAt(this.elapsedMs); } };
     this.worldLoading = loadWorldStage().then((m) => {
       if (m && revision === this.loadRevision && !this.world) this.world = m.createWorldStage(options);
     });
