@@ -214,7 +214,6 @@ void main(){
   pos=center.xyz+local;
   if(winterPart) pos.x+=trainX*windowInfo.x;
   ${carVertex}
-  if(kind>=30 && kind<40) pos+=vec3(1.,windowInfo.y,0.)*trainX*windowInfo.x;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
 }`;
@@ -224,7 +223,7 @@ void main(){
 // 9 bronze pier and cornice, 10 shopfront, 11 river surface,
 // 12 masonry, 13 slate, 14 snow, 15 metal, 16 glazing,
 // 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20,
-// the neon guideway's at 30, noir masses at 40, street life at 50.
+// neon crowns at 30, noir masses at 40, street life at 50.
 // Two programs share this source. SHORE holds the camera's own bank and the
 // traffic, so the many window pixels never carry their materials.
 export const solidFS = common + harborAir + `

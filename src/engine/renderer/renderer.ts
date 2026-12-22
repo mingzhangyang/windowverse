@@ -29,7 +29,6 @@ import {
 } from "./weather";
 import type { FireworkFrame } from "./fireworks";
 import { ArchitecturePainter } from "./architecturePainter";
-import { neonRail, paintRailStrokes, stationFronts } from "./neonRail";
 import { harborBeamAnchor, paintHarborBeam } from "./harborBeam";
 import { paintHarborQuay } from "./harborArchitecturePainter";
 import { computeSceneGeometry, type SceneGeom, type ScreenWin } from "./sceneGeometry";
@@ -1021,8 +1020,6 @@ export class CanvasRenderer {
     // layers 3+4: structure + windows, with display parallax
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
-    const shot = city.blueprint?.composition;
-    if (shot?.rail) paintRailStrokes(ctx, neonRail(shot.rail, timeMs, W, H));
     // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
@@ -1048,7 +1045,6 @@ export class CanvasRenderer {
     ctx.save();
     this.applyLayer(ctx, effective, PARALLAX.display, W, horizon);
     this.drawLitWindows(ctx, frame, geom, quality, bloom);
-    if (shot?.rail) paintRailStrokes(ctx, stationFronts(shot, geom, W, H));
     // U19a: the far shore's lamps and traffic at the towers' feet.
     const street = bareShore ? null : this.nightLifeFor(city, geom, theme, W, H);
     if (street) drawStreetLife(ctx, street, this.lampStrip, timeMs, quality, 0.88 + 0.12 * bustleLevel);

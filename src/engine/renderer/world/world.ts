@@ -11,7 +11,7 @@ import { addDistrict } from "./district";
 import { addTrain } from "./train";
 import { addBeacons, addPromenade, addTraffic } from "./street";
 import { moonlitBuilding } from "./moonlit";
-import { neonBuilding, neonDeck, neonGuideway, type Station } from "./neon";
+import { neonBuilding } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
 import type { CityComposition } from "../../city/cityBlueprint";
@@ -56,8 +56,6 @@ export interface World {
   winter: boolean;
   /** 静夜留白: quiet materials, no far districts or promenade furniture. */
   noir: boolean;
-  /** 霓虹天轨: the guideway train rides trainX (neonTrainOffset). */
-  neon: boolean;
   beacon?: Beacon;
   instances: Float32Array;
   /** Instances from here on belong to the shore program (SHORE). */
@@ -89,7 +87,6 @@ export function buildWorld(city: City): World {
   const winter = plan.theme.id === "winter-letter";
   const neon = plan.theme.id === "neon-future";
   const noir = plan.theme.id === "minimal-noir";
-  const stations: Station[] = [];
   const shot = plan.composition;
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
   const K = horizontalScale(shot, city.worldHeight);
@@ -159,9 +156,7 @@ export function buildWorld(city: City): World {
       box(x, 4.5, front + 1.6, w - 2 * pier, 9, 3.2, 10, (i * 0.37) % 1);
     }
     if (neon && b.neonRoof) {
-      const interchange = plot.role === "landmark" ? { x, h, z, w, d, light: stations.length ? 0 : 2 } : null;
-      if (interchange) stations.push(interchange);
-      neonBuilding(boxes, x, h, z, w, d, b.neonRoof, interchange);
+      neonBuilding(boxes, x, h, z, w, d, b.neonRoof);
       return;
     }
     if (b.moonlitRoof) {
@@ -178,9 +173,6 @@ export function buildWorld(city: City): World {
       box(x, h + (k + 1) * rise, z, w * r + 1.2, 1.25, d * r + 1.2, 4, 0.3 + 0.16 * k);
     });
   });
-
-  const deck = neon ? neonDeck(stations) : null;
-  if (deck) neonGuideway(boxes, (textLeft + textRight) / 2, deck);
 
   const cx = (textLeft + (beacon ? beacon.x + 36 : textRight)) / 2;
   const back = Math.min(...shot.skyline.map((p) => -(p.setback + p.footprintDepth) * K));
@@ -231,7 +223,7 @@ export function buildWorld(city: City): World {
   }
   return {
     shoreStart: city3d.length / stride,
-    winter, noir, neon: neon && !!deck, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
+    winter, noir, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }

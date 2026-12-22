@@ -28,11 +28,7 @@ export interface CityPlot {
   readonly roof: "flat" | "stepped" | "crown";
 }
 
-/** Normalized guideway elevation at mid-frame and end-to-end grade. */
-export interface RailProfile { readonly y: number; readonly slope: number }
-
 export interface CityComposition {
-  readonly rail?: RailProfile;
   readonly worldWidth: number;
   /** Ground line measured from the top, in fractions of viewport height. */
   readonly horizon: number;
