@@ -40,23 +40,52 @@ export const streets = `if(pos.z<-40. && noir<.5 && kind==6){
       c+=accent*.022*life;
     }`;
 
+/** Kind 5: the background city. cells = (bay width, share of lit rooms, crown
+ *  light, seed). Rooms are lit by suite and floor. Once a pixel spans a bay
+ *  the pattern gives way to its mean, so distant windows do not sparkle. */
+export const district = `if(kind==5){
+      float seed=cells.w, up=pos.y;
+      vec2 bay=p/vec2(cells.x,7.6+1.8*seed), id=floor(bay);
+      vec2 width=fwidth(bay);
+      float wide=smoothstep(.3,.95,max(width.x,width.y));
+      float ribbon=step(.72,fract(seed*7.3));
+      vec2 q=abs(fract(bay)-.5);
+      vec2 pane2=mix(vec2(.27,.3),vec2(.47,.24),ribbon), soft=max(vec2(.05),width*.7);
+      vec2 open=1.-smoothstep(pane2-soft,pane2+soft,q);
+      float suite=hash(vec2(floor(id.x*mix(.5,.2,ribbon)),id.y)+seed*91.);
+      float room=hash(id+seed*37.);
+      float on=step(1.-cells.y,suite*.62+room*.38);
+      float level=mix(open.x*open.y*on*(.25+.95*room*room),cells.y*cells.y*.13,wide);
+      vec3 tone=mix(warmRoom,mix(cool,vec3(1.),.45),step(.7,fract(seed*3.7+.35*step(.8,suite))));
+      c=(wallTone*.6+stoneTone*.3)*(.35+1.2*moonLit)+cool*.012*(1.-quiet);
+      c*=.62+.38*smoothstep(0.,70.,up);
+      if(top>.5) c=wallTone*(.4+.6*moonLit)+cool*(.02+.03*exp(-max(0.,roofEdge)*.7));
+      else {
+        c+=tone*level*(quiet>.5?.3:.42);
+        // Floodlit crowns, and the street's light climbing the lower floors.
+        float drop=shape.y*.5-local.y;
+        c+=accent*cells.z*(.5*exp(-drop*.09)+.5*exp(-drop*.6))*(.7+.3*open.x);
+        c+=accent*(.17*exp(-up*.07)+.035*exp(-up*.018))*(quiet>.5?.4:1.);
+      }
+    } else `;
+
 /** Paving on the camera's bank: setts, damp patches and a pool of light
  *  under each lantern. street.x spaces the far lamps; these stand 58 apart. */
 export const promenade = `if(winter<.5 && beacon.y==0.){
       float depth=pos.z-street.w;
-      vec2 sett=vec2(pos.x/9.+floor(depth/5.)*.5,depth/5.);
+      vec2 sett=vec2(pos.x/13.+floor(depth/8.)*.5,depth/8.);
       vec2 lip=min(fract(sett),1.-fract(sett));
       vec2 soft=fwidth(sett);
-      float joint=smoothstep(.02,.02+soft.x*1.5,lip.x)*smoothstep(.03,.03+soft.y*1.5,lip.y);
+      float joint=smoothstep(.004,.012+soft.x*1.5,lip.x)*smoothstep(.006,.018+soft.y*1.5,lip.y);
       float damp=noise(pos.xz*vec2(.021,.05)+7.);
-      float stone=(.74+.3*hash(floor(sett)))*(.7+.45*noise(pos.xz*.21));
+      float stone=(.84+.18*hash(floor(sett)))*(.66+.3*noise(pos.xz*.21)+.24*noise(pos.xz*1.7));
       float along=mod(local.x,58.)-29.;
       float light=1./(1.+sq(along*.062)+sq((depth-9.)*.034));
       // A streak towards the eye where the stone is wet.
       float lampLine=eye.x+(pos.x-eye.x)*(eye.z-street.w-6.)/max(1.,eye.z-pos.z);
       float toward=mod(lampLine-pos.x+local.x,58.)-29.;
       float streak=exp(-sq(toward*(.2-.05*damp)))*exp(-depth*.011)*(.3+.7*smoothstep(.3,.75,damp));
-      c=(wallTone*.9+stoneTone*.5+cool*.012)*stone*(.5+.5*joint);
+      c=(wallTone*.9+stoneTone*.5+cool*.012)*stone*(.66+.34*joint);
       c+=accent*(.36*light*stone*(.45+.55*joint)+.24*streak*(.6+.4*joint));
       c+=air(vec3(0.,.3,.95))*.1*smoothstep(.4,.8,damp);
     }`;
