@@ -44,27 +44,29 @@ export const streets = `if(pos.z<-40. && noir<.5 && kind==6){
  *  light, seed). Rooms are lit by suite and floor. Once a pixel spans a bay
  *  the pattern gives way to its mean, so distant windows do not sparkle. */
 export const district = `if(kind==5){
-      float seed=cells.w, up=pos.y;
-      vec2 bay=p/vec2(cells.x,7.6+1.8*seed), id=floor(bay);
-      vec2 width=fwidth(bay);
-      float wide=smoothstep(.3,.95,max(width.x,width.y));
-      float ribbon=step(.72,fract(seed*7.3));
-      vec2 q=abs(fract(bay)-.5);
-      vec2 pane2=mix(vec2(.27,.3),vec2(.47,.24),ribbon), soft=max(vec2(.05),width*.7);
-      vec2 open=1.-smoothstep(pane2-soft,pane2+soft,q);
-      float suite=hash(vec2(floor(id.x*mix(.5,.2,ribbon)),id.y)+seed*91.);
-      float room=hash(id+seed*37.);
-      float on=step(1.-cells.y,suite*.62+room*.38);
-      float level=mix(open.x*open.y*on*(.25+.95*room*room),cells.y*cells.y*.13,wide);
-      vec3 tone=mix(warmRoom,mix(cool,vec3(1.),.45),step(.7,fract(seed*3.7+.35*step(.8,suite))));
-      c=(wallTone*.6+stoneTone*.3)*(.35+1.2*moonLit)+cool*.012*(1.-quiet);
-      c*=.62+.38*smoothstep(0.,70.,up);
       if(top>.5) c=wallTone*(.4+.6*moonLit)+cool*(.02+.03*exp(-max(0.,roofEdge)*.7));
       else {
+        float seed=cells.w, up=pos.y;
+        vec2 bay=p/vec2(cells.x,7.6+1.8*seed), id=floor(bay);
+        vec2 width=fwidth(bay);
+        float wide=smoothstep(.3,.95,max(width.x,width.y));
+        float ribbon=step(.72,fract(seed*7.3));
+        vec2 q=abs(fract(bay)-.5);
+        vec2 pane2=mix(vec2(.27,.3),vec2(.47,.24),ribbon), soft=max(vec2(.05),width*.7);
+        vec2 open=1.-smoothstep(pane2-soft,pane2+soft,q);
+        float suite=hash(vec2(floor(id.x*mix(.5,.2,ribbon)),id.y)+seed*91.);
+        float room=hash(id+seed*37.);
+        float on=step(1.-cells.y,suite*.62+room*.38);
+        float level=mix(open.x*open.y*on*(.25+.95*room*room),cells.y*cells.y*.13,wide);
+        vec3 tone=mix(warmRoom,mix(cool,vec3(1.),.45),step(.7,fract(seed*3.7+.35*step(.8,suite))));
+        c=(wallTone*.6+stoneTone*.3)*(.35+1.2*moonLit)+cool*.012*(1.-quiet);
+        c*=.62+.38*smoothstep(0.,70.,up);
         c+=tone*level*(quiet>.5?.3:.42);
         // Floodlit crowns, and the street's light climbing the lower floors.
-        float drop=shape.y*.5-local.y;
-        c+=accent*cells.z*(.5*exp(-drop*.09)+.5*exp(-drop*.6))*(.7+.3*open.x);
+        if(cells.z>0.){
+          float drop=shape.y*.5-local.y;
+          c+=accent*cells.z*(.5*exp(-drop*.09)+.5*exp(-drop*.6))*(.7+.3*open.x);
+        }
         c+=accent*(.17*exp(-up*.07)+.035*exp(-up*.018))*(quiet>.5?.4:1.);
       }
     } else `;

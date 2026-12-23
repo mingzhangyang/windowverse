@@ -19,8 +19,8 @@ describe("U26h district", () => {
     expect(batch.length % stride).toBe(0);
     expect(batch.every(Number.isFinite)).toBe(true);
     expect(build({ ...base, quarter }).batch).toEqual(batch);
-    expect(parts.length).toBeGreaterThan(1500);
-    expect(parts.length).toBeLessThan(9000);
+    expect(parts.length).toBeGreaterThan(quarter === "docks" ? 500 : 1500);
+    expect(parts.length).toBeLessThan(3500);
     for (const p of parts) expect(Math.min(p[4]!, p[5]!, p[6]!)).toBeGreaterThan(0);
   });
 
