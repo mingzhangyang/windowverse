@@ -60,7 +60,7 @@ test("neon portrait seeks, exports and recovers from real context loss", async (
     fallback: expect.not.stringMatching(/^world$/), recovered: true, back: "world" });
 });
 
-test("the sky train seeks independently of the pane lights and parks under low motion", async ({ page }) => {
+test("the neon river seeks, moves with the clock and stays reproducible under low motion", async ({ page }) => {
   await page.goto("/experiments/u26f-world-city/?layout=neon&height=360&view=fixed");
   await page.waitForFunction(() => "u26f" in window);
   const result = await page.evaluate(() => {
@@ -71,14 +71,11 @@ test("the sky train seeks independently of the pane lights and parks under low m
       renderer.draw(frame, ms, "fixed", reduced);
       return api.canvas.toDataURL();
     };
-    const parked = capture(0, true);
-    const base = renderer.stats.draws;
     return {
-      draws: renderer.stats.draws - base,
-      moves: capture(3000) !== capture(0) && capture(0) === parked,
+      moves: capture(3000) !== capture(0),
       seek: capture(3000) === (capture(9000), capture(3000)),
-      frozen: capture(4200, true) === parked && capture(8100, true) === parked,
+      calm: capture(4200, true) === (capture(8100, true), capture(4200, true)),
     };
   });
-  expect(result).toEqual({ draws: 0, moves: true, seek: true, frozen: true });
+  expect(result).toEqual({ moves: true, seek: true, calm: true });
 });

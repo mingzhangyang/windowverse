@@ -7,13 +7,13 @@
 // camera (camera.ts). Pane keys and their order follow City.windows, so the
 // engine's FrameResult drives the facades unchanged.
 import { winterBuilding } from "./winterBuildings";
+import { addDistrict } from "./district";
 import { addTrain } from "./train";
 import { addBeacons, addPromenade, addTraffic } from "./street";
 import { moonlitBuilding } from "./moonlit";
-import { neonBuilding, neonDeck, neonGuideway, type Station } from "./neon";
+import { neonBuilding } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
-import { mulberry32 } from "../../city/city";
 import type { CityComposition } from "../../city/cityBlueprint";
 import type { ShowConfig } from "../../config/showConfig";
 
@@ -56,8 +56,6 @@ export interface World {
   winter: boolean;
   /** 静夜留白: quiet materials, no far districts or promenade furniture. */
   noir: boolean;
-  /** 霓虹天轨: the guideway train rides trainX (neonTrainOffset). */
-  neon: boolean;
   beacon?: Beacon;
   instances: Float32Array;
   /** Instances from here on belong to the shore program (SHORE). */
@@ -89,7 +87,6 @@ export function buildWorld(city: City): World {
   const winter = plan.theme.id === "winter-letter";
   const neon = plan.theme.id === "neon-future";
   const noir = plan.theme.id === "minimal-noir";
-  const stations: Station[] = [];
   const shot = plan.composition;
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
   const K = horizontalScale(shot, city.worldHeight);
@@ -159,9 +156,7 @@ export function buildWorld(city: City): World {
       box(x, 4.5, front + 1.6, w - 2 * pier, 9, 3.2, 10, (i * 0.37) % 1);
     }
     if (neon && b.neonRoof) {
-      const interchange = plot.role === "landmark" ? { x, h, z, w, d, light: stations.length ? 0 : 2 } : null;
-      if (interchange) stations.push(interchange);
-      neonBuilding(boxes, x, h, z, w, d, b.neonRoof, interchange);
+      neonBuilding(boxes, x, h, z, w, d, b.neonRoof);
       return;
     }
     if (b.moonlitRoof) {
@@ -175,36 +170,16 @@ export function buildWorld(city: City): World {
     const rise = roof.rise / tiers.length;
     tiers.forEach((r, k) => {
       box(x, h + (k + 0.5) * rise, z, w * r, rise, d * r, 3, k);
-      box(x, h + (k + 1) * rise, z, w * r + 1.2, 1.25, d * r + 1.2, 4, 0.54 + 0.31 * k);
+      box(x, h + (k + 1) * rise, z, w * r + 1.2, 1.25, d * r + 1.2, 4, 0.3 + 0.16 * k);
     });
   });
 
-  const deck = neon ? neonDeck(stations) : null;
-  if (deck) neonGuideway(boxes, (textLeft + textRight) / 2, deck);
-
   const cx = (textLeft + (beacon ? beacon.x + 36 : textRight)) / 2;
-  // Far districts recede into haze behind the blueprint skyline. Their
-  // windows are a filtered pattern on each wall, not panes.
-  const rnd = mulberry32("u26f-world:background");
   const back = Math.min(...shot.skyline.map((p) => -(p.setback + p.footprintDepth) * K));
-  if (!noir) for (let row = 0; row < 3; row++) for (let i = -13; i <= 13; i++) {
-    const x = cx + i * 126 + 40 * rnd();
-    const h = beacon ? 34 + (66 + row * 48) * rnd() : 75 + (96 + row * 50) * rnd();
-    const w = 60 + 55 * rnd(), tone = rnd();
-    const z = back - 200 - row * 240 + (beacon ? 126 * (rnd() - .5) : 0);
-    box(x, h / 2, z, w, h, 80, 5, tone);
-    if (winter) {
-      const rise = 10 + 20 * tone;
-      boxes.push(x, h + rise / 2, z, 14, w + 1, rise, 81, 0, .55, 1, 0, 0, 0, 0, 0, 0);
-    } else if (tone > 0.6) box(x + w * 0.1, h + 6, z, w * 0.63, 12, 54, 5, tone);
-  }
-  // Flank the blueprint skyline so wide and oblique shots never run out of city.
-  const span = shot.worldWidth * K;
-  if (!noir) for (const side of [-1, 1]) for (let i = 0; i < 12; i++) {
-    const h = beacon ? 44 + 56 * rnd() : 82 + 115 * rnd();
-    const x = side < 0 ? -60 - 112 * i : span + 60 + 112 * i;
-    box(x, h / 2, back - 60, 76, h, 98, 5, rnd());
-  }
+  if (!noir) addDistrict(boxes, {
+    quarter: winter ? "gabled" : beacon ? "docks" : "highrise",
+    left: 0, right: shot.worldWidth * K, back, textLeft, textRight, textTop,
+  });
   // Land behind the water's edge, the quay wall, the river and promenade lamps.
   // Noir stands in open water: the river reaches the horizon, with no
   // land behind the towers, no quay wall and no promenade in front.
@@ -248,7 +223,7 @@ export function buildWorld(city: City): World {
   }
   return {
     shoreStart: city3d.length / stride,
-    winter, noir, neon: neon && !!deck, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
+    winter, noir, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }

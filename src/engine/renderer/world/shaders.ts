@@ -5,7 +5,7 @@
 import { neonMaterials } from "./neonShaders";
 import { noirMaterials } from "./noirShaders";
 import { harborAir, harborMaterials, harborVertex, harborWater } from "./harborShaders";
-import { airMaterials, carVertex, foliage, promenade, snowfield, streets } from "./streetShaders";
+import { airMaterials, carVertex, district, foliage, promenade, snowfield, streets } from "./streetShaders";
 import { lookDefines, LOOK_SLOTS } from "./look";
 import { roomScale } from "./lights";
 import { FAR, NEAR } from "./camera";
@@ -79,8 +79,8 @@ vec3 air(vec3 dir){
   float e=max(dir.y,0.);
   vec3 c=mix(skyHorizon,skyUpper,smoothstep(.0,.22,e));
   c=mix(c,skyTop,smoothstep(.16,.62,e));
-  c+=hazeTone*.42*exp(-e*13.);
-  c+=accent*skyHorizon.b*.2*exp(-e*17.)*(1.-quiet);
+  c+=hazeTone*.34*exp(-e*13.);
+  c+=accent*skyHorizon.b*.23*exp(-e*17.)*(1.-quiet);
   vec3 d=dir-moon.xyz;
   float r2=dot(d,d);
   float halo=night.x*(.54/(1.+62.*r2)+.8/(1.+900.*r2));
@@ -128,16 +128,16 @@ vec3 starField(vec3 dir,float scale,float rarity){
   vec2 q=fract(grid)-vec2(.2+.6*hash(id+.58),.2+.6*hash(id+3.17));
   // Magnitudes follow a steep curve: a few bright stars over many faint.
   float power=pow(max(0.,(k-rarity)/(1.-rarity)),9.);
-  float size=scale*(.00046+.00036*power);
+  float size=scale*(.00036+.0003*power);
   vec3 tone=mix(vec3(1.,.8,.62),vec3(.72,.84,1.),tint);
-  return tone*(.05+1.3*power)*step(rarity,k)*exp(-dot(q,q)/(size*size));
+  return tone*(.07+1.7*power)*step(rarity,k)*exp(-dot(q,q)/(size*size));
 }
 void main(){
   vec3 dir=normalize(ray);
   float e=dir.y;
   vec3 c=air(dir);
-  vec3 stars=starField(dir,46.,.62);
-  stars+=.6*starField(dir,97.,.5);
+  vec3 stars=starField(dir,46.,.8);
+  stars+=.55*starField(dir,97.,.66);
   // The disc is measured in the image plane, so an off-axis or shifted lens
   // keeps it round.
   vec3 v=basis*dir, m=basis*moon.xyz;
@@ -214,7 +214,6 @@ void main(){
   pos=center.xyz+local;
   if(winterPart) pos.x+=trainX*windowInfo.x;
   ${carVertex}
-  if(kind>=30 && kind<40) pos+=vec3(1.,windowInfo.y,0.)*trainX*windowInfo.x;
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
 }`;
@@ -224,7 +223,7 @@ void main(){
 // 9 bronze pier and cornice, 10 shopfront, 11 river surface,
 // 12 masonry, 13 slate, 14 snow, 15 metal, 16 glazing,
 // 17 carriage, 18 cabin light, 19 door. Harbour materials start at 20,
-// the neon guideway's at 30, noir masses at 40, street life at 50.
+// neon crowns at 30, noir masses at 40, street life at 50.
 // Two programs share this source. SHORE holds the camera's own bank and the
 // traffic, so the many window pixels never carry their materials.
 export const solidFS = common + harborAir + `
@@ -260,7 +259,7 @@ void main(){
     ${promenade}
   }
 #else
-  ${noirMaterials}${neonMaterials}${harborMaterials} if(kind==14){
+  ${noirMaterials}${neonMaterials}${harborMaterials} ${district}if(kind==14){
     // Moonlit powder, darker packed snow under the overhangs. Use the
     // surface normal for the key and two noise scales for wind ripples.
     vec2 st=local.xz+local.y*vec2(.53,.37);
@@ -311,7 +310,9 @@ void main(){
   } else if(kind==9) {
     float high=smoothstep(.3,.95,pos.y/span.y);
     float bevel=exp(-edge*1.85);
-    c+=shape.w*(accent*(.032+.31*bevel+.081*moonLit)+cool*.084*high);
+    // Floodlit from the cornice and from the street, dim between them.
+      float wash=.13+.95*exp(-p.y*.028)+.5*exp(-pos.y*.022);
+      c+=shape.w*(accent*((.032+.31*bevel)*wash+.081*moonLit)+cool*.084*high);
     c+=accent*shape.w*(.5*exp(-p.y*.042)+.24*ground);
     if(top>.5){
       // Roof deck: gravel inside a lit parapet.
@@ -330,13 +331,18 @@ void main(){
     c+=tone*frame*step(.23,q.y)*(.16+lamp*.6+room*.2)*(.27+room);
     c*=1.-.62*step(.6,q.y)*step(room,q.x);
   } else if(kind==3) {
-    float bay=abs(fract(wall.x/5.5+.5)-.5);
-    float flute=1.-smoothstep(.1,.27,bay);
-    float height=p.y/span.y;
-    float beacon=sq(1.-abs(wall.x)/span.x*1.9);
-    float glow=.14+.72*beacon+.52*exp(-edge*.22);
-    c+=accent*glow*((.065+flute*.76)*(.28+height)+.4*exp(-p.y*.61));
-    c*=.64+.36*n.z;
+    // Limestone fluting under floodlights on the ledge below: hot at the
+    // lamps, falling off upwards, with moonlight on the faces turned to it.
+    float bay=abs(fract(wall.x/5.5+.5)-.5), soft=fwidth(wall.x)/5.5;
+    float flute=1.-smoothstep(.16-soft,.24+soft,bay);
+    float rise=shape.y*.5+local.y;
+    float lampX=abs(fract(wall.x/11.+.5)-.5)*11.;
+    float pool=exp(-rise*.21)*(.55+.9*exp(-sq(lampX)*.1));
+    float wash=.09+.3*exp(-rise*.07)+.95*pool;
+    vec3 light=mix(accent,vec3(1.,.93,.8),(.12+.4*pool)*(1.-quiet));
+    c=(stoneTone*1.4+wallTone)*(.3+moonLit)+cool*.05*moonLit;
+    c+=light*wash*(.3+.7*flute)*(.55+.45*n.z);
+    c*=.7+.3*smoothstep(0.,.8,edge);
   } else if((kind==1||kind==2) && n.z>.5){
     vec2 cell=(p-cells.xy-.5*pane.xy)/cells.zw;
     vec2 id=floor(cell+.5);

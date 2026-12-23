@@ -3,22 +3,21 @@ import type { NeonRoof } from "./neonArchitecture";
 
 function tower(id: string, x: number, width: number, height: number, facing: -1 | 1,
   role: CityPlot["role"] = "support"): CityPlot {
-  const station = role === "landmark";
+  const landmark = role === "landmark";
   const display = role === "display";
   const neonRoof: NeonRoof = {
-    kind: station || id === "atrium" ? "split" : "blade",
-    rise: station ? 56 : display ? 28 : 38, facing,
+    kind: landmark || id === "atrium" ? "split" : "blade",
+    rise: landmark ? 56 : display ? 28 : 38, facing,
   };
   return {
-    id, role, district: station ? "interchange" : display ? "plaza" : "arcade",
-    x, width, height, setback: station ? 68 : 22, footprintDepth: 72,
+    id, role, district: landmark ? "tower" : display ? "plaza" : "arcade",
+    x, width, height, setback: landmark ? 68 : 22, footprintDepth: 72,
     type: "futuristic", material: display ? "glass" : "metal",
     facade: display ? "curtain-glass" : "banded", roof: "flat", neonRoof,
   };
 }
 
-// Opposing crowns frame the lower message plaza. The two stations stand
-// in front of the guideway so the cars disappear into each interchange.
+// Opposing crowns frame the lower message plaza.
 const camera = { maxZoom: 1.045, maxPanX: 0.014, maxPanY: 0.012 };
 export const NEON_FUTURE_V1 = {
   version: 1, revision: 1, theme: "neon-future", worldHeight: 540,
@@ -26,7 +25,7 @@ export const NEON_FUTURE_V1 = {
   reflectionAlpha: 0.39,
   compositions: {
     landscape: {
-      worldWidth: 1880, horizon: 0.77, camera, rail: { y: 0.225, slope: -0.056 },
+      worldWidth: 1880, horizon: 0.77, camera,
       skyline: [
         tower("club", 12, 94, 196, 1), tower("lab", 120, 76, 318, -1),
         tower("west", 228, 116, 408, 1, "landmark"), tower("gate", 360, 92, 226, 1),
@@ -37,7 +36,7 @@ export const NEON_FUTURE_V1 = {
       ],
     },
     square: {
-      worldWidth: 1060, horizon: 0.78, camera, rail: { y: 0.26, slope: -0.064 },
+      worldWidth: 1060, horizon: 0.78, camera,
       skyline: [
         tower("lab", 12, 66, 240, -1), tower("west", 94, 98, 410, 1, "landmark"),
         tower("prism", 220, 196, 314, -1, "display"), tower("atrium", 432, 196, 286, 1, "display"),
@@ -46,7 +45,7 @@ export const NEON_FUTURE_V1 = {
       ],
     },
     portrait: {
-      worldWidth: 600, horizon: 0.80, camera, rail: { y: 0.335, slope: -0.078 },
+      worldWidth: 600, horizon: 0.80, camera,
       skyline: [
         tower("west", 6, 82, 408, 1, "landmark"),
         tower("prism", 102, 192, 286, -1, "display"), tower("spire", 308, 192, 314, 1, "display"),
@@ -55,7 +54,7 @@ export const NEON_FUTURE_V1 = {
     },
   },
   poster: {
-    worldWidth: 840, horizon: 0.79, camera, rail: { y: 0.29, slope: -0.07 },
+    worldWidth: 840, horizon: 0.79, camera,
     skyline: [
       tower("lab", 10, 66, 254, -1), tower("west", 86, 94, 412, 1, "landmark"),
       tower("prism", 206, 204, 286, -1, "display"), tower("spire", 428, 204, 314, 1, "display"),

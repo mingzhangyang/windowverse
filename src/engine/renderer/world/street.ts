@@ -42,10 +42,11 @@ export function addPromenade(batch: number[], cx: number, nearZ: number) {
     if (((i % 3) + 3) % 3 !== 1) continue;
     const x = cx + i * NEAR_SPACING + 5 * (rnd() - .5), z = nearZ + 15;
     box(x, 2, z, 1.5, 12, 1.5, IRON);
-    for (let k = 0; k < 6; k++) {
-      const turn = 2.4 * k + rnd(), out = k ? 5.4 : 0, size = 11 + 4 * rnd();
-      box(x + 1.25 * out * Math.cos(turn), 16.5 + .62 * out * Math.sin(turn) - size * .36, z + 1.2 * k,
-        size * 1.2, size, .6, LEAVES, 1 + 9 * rnd());
+    // A broad, uneven crown: small clumps spread wide, the largest inside.
+    for (let k = 0; k < 11; k++) {
+      const turn = 2.4 * k + rnd(), out = 2.9 * Math.sqrt(k), size = 13 - .55 * k + 3 * rnd();
+      box(x + 1.1 * out * Math.cos(turn), 20 + .46 * out * Math.sin(turn) - size * .4, z + .7 * k,
+        size * 1.25, size, .6, LEAVES, 1 + 9 * rnd());
     }
     box(x + NEAR_SPACING, 5, nearZ + 21, 15, .8, 4, IRON);
     box(x + NEAR_SPACING, 7.4, nearZ + 19.2, 15, 3, .5, IRON);
