@@ -90,6 +90,5 @@ export const harborWater = `
     float focus=pow(max(0.,dot(sweep.xy,normalize(eye.xz-beacon.xz))),12.);
     float across=hit.x+(hit.z-beacon.z)*reflected.x/max(.12,-reflected.z)-beacon.x;
     water+=accent*(.03+.22*focus)/(1.+sq(across/(5.+reach*.03)))*facing;
-    water=mix(water,skyHorizon,.29*sweep.z*exp(-reach*.008));
   }
 `;

@@ -1,8 +1,10 @@
 // U26f · WebGL2 renderer for the world-space city. Eleven draws per
 // frame: solids (instanced, the city and the near shore), sky, five glow reductions, two passes that
-// widen the glow again, and the composite with the river and edge smoothing. RGBA8 scene in sqrt(linear / 4), 16-bit depth,
-// no multisampling. One renderer per canvas; setCity swaps data only.
+// widen the glow again, and the composite with the river and edge smoothing. RGBA8 scene in sqrt(linear / 4), 24-bit depth,
+// no multisampling. One renderer per canvas; setCity swaps data and resize swaps render targets only.
+import { createRain } from "./rain";
 import { createSnow } from "./snow";
+import { createSparks, type SkyView } from "./sparks";
 import { trainOffset } from "./train";
 import type { City } from "../../city/city";
 import type { FrameResult } from "../renderer";
@@ -35,13 +37,37 @@ function cube() {
   return { vertices: new Float32Array(vertices), indices: new Uint8Array(indices) };
 }
 
+/** The glow setting a new letter starts with; the bloom was tuned at it. */
+const DEFAULT_GLOW = .8;
+
+/** Compile, wait and start in one call (experiments, context restore). */
 export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> = {}) {
-  const context = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true });
+  return beginRenderer(canvas, costs).finish();
+}
+
+/** Start compiling without waiting. Drivers with KHR_parallel_shader_compile
+ *  work off the main thread: poll `compiled`, then call `finish` once.
+ *  `player`: frames are copied off the canvas as soon as they are drawn, so
+ *  the browser may drop the buffer afterwards.
+ *  `accept`: throws to turn the context down before anything is compiled. */
+export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> = {}, player = false, accept?: (gl: WebGL2RenderingContext) => void) {
+  const context = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: !player });
   if (!context) throw Error("需要 WebGL2");
   const gl = context;
-  const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
-  const aspect = width / height;
+  accept?.(gl);
+  let width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+  let aspect = width / height;
   const release: (() => void)[] = [];
+  /** Programs whose link result has not been read yet: reading it blocks. */
+  let unread: { p: WebGLProgram; shaders: WebGLShader[] }[] = [];
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  function check() {
+    for (const { p, shaders } of unread) {
+      if (gl.isContextLost() || gl.getProgramParameter(p, gl.LINK_STATUS)) continue;
+      throw Error(shaders.map((s) => gl.getShaderInfoLog(s)).find(Boolean) ?? gl.getProgramInfoLog(p) ?? "link failed");
+    }
+    unread = [];
+  }
   function destroy() {
     gl.useProgram(null);
     gl.bindVertexArray(null);
@@ -51,14 +77,14 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
   function program(vs: string, fs: string) {
     const p = gl.createProgram()!;
     release.push(() => gl.deleteProgram(p));
-    for (const [kind, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+    const shaders = ([[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const).map(([kind, src]) => {
       const s = gl.createShader(kind)!;
       gl.shaderSource(s, src); gl.compileShader(s);
       gl.attachShader(p, s); gl.deleteShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(s)!);
-    }
+      return s;
+    });
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw Error(gl.getProgramInfoLog(p)!);
+    unread.push({ p, shaders });
     const slots = new Map<string, WebGLUniformLocation | null>();
     return {
       use: () => gl.useProgram(p),
@@ -68,26 +94,29 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       },
     };
   }
-  function texture(linear: boolean) {
+  function texture(linear: boolean, owned = release) {
     const t = gl.createTexture()!;
-    release.push(() => gl.deleteTexture(t));
+    owned.push(() => gl.deleteTexture(t));
     gl.bindTexture(gl.TEXTURE_2D, t);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, linear ? gl.LINEAR : gl.NEAREST);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     return t;
   }
-  function target(w: number, h: number, depth = false, levels = 1) {
-    const t = texture(true);
+  /** `owned`: collects the disposers of a target that a resize replaces. */
+  function target(w: number, h: number, depth = false, levels = 1, owned = release) {
+    const t = texture(true, owned);
     gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
     const f = gl.createFramebuffer()!;
-    release.push(() => gl.deleteFramebuffer(f));
+    owned.push(() => gl.deleteFramebuffer(f));
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     if (depth) {
       const z = gl.createRenderbuffer()!;
-      release.push(() => gl.deleteRenderbuffer(z));
+      owned.push(() => gl.deleteRenderbuffer(z));
       gl.bindRenderbuffer(gl.RENDERBUFFER, z);
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+      // 24 bits: at the letter's distance 16 would step by half a unit,
+      // as much as thin trim stands out from its wall.
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, z);
     }
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Incomplete render target");
@@ -105,11 +134,13 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
   }
   function triangle() { gl.drawArrays(gl.TRIANGLES, 0, 3); }
 
+  const bake = program(shader.full, shader.clouds), sky = program(shader.full, shader.sky);
+  const solid = program(shader.solidVS, withCosts(shader.solidFS, costs));
+  const shore = program(shader.solidVS, withCosts(shader.shoreFS, costs));
+  const reduce = program(shader.full, shader.reduce), post = program(shader.full, withCosts(shader.finish, costs));
+
   function init() {
-    const bake = program(shader.full, shader.clouds), sky = program(shader.full, shader.sky);
-    const solid = program(shader.solidVS, withCosts(shader.solidFS, costs));
-    const shore = program(shader.solidVS, withCosts(shader.shoreFS, costs));
-    const reduce = program(shader.full, shader.reduce), post = program(shader.full, withCosts(shader.finish, costs));
+    check();
     const drawSky = costs.sky !== false, bloom = costs.bloom !== false;
     const clouds = target(1024, 384, false, 11);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
@@ -121,8 +152,18 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
     bake.use(); triangle();
     sample(0, clouds.t);
     gl.generateMipmap(gl.TEXTURE_2D);
-    const scene = target(width, height, true);
-    const chain = [2, 4, 8, 16, 32].map((k) => target(Math.max(1, width / k | 0), Math.max(1, height / k | 0)));
+    const sized: (() => void)[] = [];
+    release.push(freeSized);
+    function freeSized() { while (sized.length) sized.pop()!(); }
+    function allocate() {
+      freeSized();
+      return {
+        scene: target(width, height, true, 1, sized),
+        chain: [2, 4, 8, 16, 32].map((k) => target(Math.max(1, width / k | 0), Math.max(1, height / k | 0), false, 1, sized)),
+      };
+    }
+    let { scene, chain } = allocate();
+    const targetBytes = () => width * height * 8 + 4 * (clouds.w * clouds.h * 4 / 3 + chain.reduce((s, t) => s + t.w * t.h, 0));
     const atlas = texture(false);
     const mesh = cube();
     const corners = buffer(gl.ARRAY_BUFFER);
@@ -160,16 +201,39 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
     const cam = new Camera();
     const stats = {
       instances: 0, panes: 0, draws: 0, upload: 0, triangles: 0,
-      targetBytes: width * height * 6 + 4 * (clouds.w * clouds.h * 4 / 3 + chain.reduce((s, t) => s + t.w * t.h, 0)),
+      targetBytes: targetBytes(),
     };
     let world: World | undefined, lights: Lights | undefined, look: Look | undefined;
     let allocatedRows = 0;
 
+    /** A new drawing-buffer size: only the size-dependent targets change. */
+    function resize(w: number, h: number) {
+      if (w === width && h === height) return;
+      canvas.width = w; canvas.height = h;
+      width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
+      aspect = width / height;
+      ({ scene, chain } = allocate());
+      stats.targetBytes = targetBytes();
+    }
+
+    // Compiled when a letter first needs them; `expect` starts early.
     let snow: ReturnType<typeof createSnow> | undefined;
-    function setCity(city: City) {
-      const next = buildWorld(city);
+    let rain: ReturnType<typeof createRain> | undefined;
+    let sparks: ReturnType<typeof createSparks> | undefined;
+    /** This show will write in the sky or has falling weather: let the driver
+     *  compile now instead of holding up the frame that first needs it. */
+    function expect(words: boolean, kind: string) {
+      if (words) sparks ??= createSparks(gl, program, release);
+      if (kind === "snow") snow ??= createSnow(gl, program);
+      else if (kind.endsWith("rain")) rain ??= createRain(gl, program);
+    }
+    /** The sky at the message plane for a camera without a track. */
+    const skyView = (plane: number): SkyView => {
+      const d = cam.eye[2]! - plane;
+      return { x: cam.eye[0]!, half: d / cam.focal[0]!, top: cam.eye[1]! + (1 - cam.shift[1]!) * d / cam.focal[1]! };
+    };
+    function setCity(city: City, next = buildWorld(city)) {
       const nextLook = lookFromTheme(city.blueprint!.theme);
-      if (next.winter) snow ??= createSnow(gl, program);
       world = next; look = nextLook;
       lights = new Lights(next.indices);
       stats.instances = next.instances.length / stride;
@@ -193,7 +257,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         gl.uniform3fv(p.loc("look"), nextLook.palette);
         gl.uniform4f(p.loc("street"), next.lampSpacing, next.lampZ, next.plane, nearBankZ);
         gl.uniform4fv(p.loc("moon"), nextLook.moon);
-        gl.uniform2f(p.loc("night"), nextLook.moonHalo, nextLook.stars);
+        gl.uniform3f(p.loc("night"), nextLook.moonHalo, nextLook.stars, nextLook.moonPhase);
       }
     }
 
@@ -202,12 +266,17 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       return typeof shot === "function" ? shot(cam, aspect, ms) : cam.move(world, aspect, shot, ms);
     }
 
-    function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }) {
+    /** `weather`: left out, each city keeps the weather it was designed in.
+     *  `glow`: the letter's glow setting, 0–1. */
+    function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }, glow = DEFAULT_GLOW) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
       const time = reduced && (world.winter || world.noir || world.beacon) ? 0 : ms;
-      const direction = world.beacon ? beaconDirection(ms, reduced) : null;
-      const fog = weather?.kind === "fog" ? weather.intensity : 0;
+      const kind = weather?.kind ?? (world.winter ? "snow" : "clear"), amount = Math.min(1, weather?.intensity ?? .8);
+      const wet = kind === "heavy-rain" ? amount : kind === "light-rain" ? amount * .45 : 0;
+      // Rain and snow carry some mist of their own; winter's sky has it already.
+      const mist = kind === "fog" ? amount : kind === "snow" ? (world.winter ? 0 : .3 * amount) : .7 * wet;
+      const sweep = [...(world.beacon ? beaconDirection(ms, reduced) : [0, 0]), mist] as [number, number, number];
       const lens = [cam.focal[0]!, cam.focal[1]!, cam.shift[0]!, cam.shift[1]!] as const;
       lights.update(frame);
       sample(0, atlas);
@@ -230,7 +299,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
         p.use();
         if (world.winter) gl.uniform1f(p.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
         gl.uniform1f(p.loc("traffic"), reduced ? 0 : ms * 0.001);
-        if (direction) gl.uniform3f(p.loc("sweep"), ...direction, fog);
+        gl.uniform3f(p.loc("sweep"), ...sweep);
         gl.uniform3fv(p.loc("eye"), cam.eye);
         gl.uniformMatrix3fv(p.loc("basis"), false, cam.basis);
         gl.uniform4f(p.loc("lens"), ...lens);
@@ -242,17 +311,37 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       gl.disable(gl.CULL_FACE);
       if (drawSky) {
         sky.use(); sample(0, clouds.t);
-        if (direction) {
-          gl.uniform3fv(sky.loc("eye"), cam.eye);
-          gl.uniform3f(sky.loc("sweep"), ...direction, fog);
-        }
+        gl.uniform3fv(sky.loc("eye"), cam.eye);
+        gl.uniform3f(sky.loc("sweep"), ...sweep);
         gl.uniformMatrix3fv(sky.loc("basis"), false, cam.basis);
         gl.uniform4f(sky.loc("lens"), ...lens);
         gl.uniform1f(sky.loc("seconds"), time * 0.001);
         triangle();
       }
-      const strength = weather ? (weather.kind === "snow" ? weather.intensity : 0) : .8;
-      const points = world.winter && snow ? snow(cam, lens, time, strength) : 0;
+      const fw = frame.firework, falling = kind === "snow" || wet > 0;
+      let extra = 0;
+      if (fw || falling) {
+        expect(!!fw, kind);
+        check();
+        gl.depthMask(false);
+        gl.enable(gl.BLEND);
+        // Light adds up; flakes and drops cover. Both keep the marks in
+        // scene.a for the reflection pass.
+        if (fw && sparks) {
+          gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ZERO, gl.ONE);
+          sparks(cam, lens, fw, typeof view === "function" ? view.sky(aspect) : skyView(world.plane), world.scale, world.plane);
+          extra++;
+        }
+        gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+        if (kind === "snow" ? snow?.(cam, lens, reduced ? 0 : ms, amount) : wet) {
+          if (wet) rain?.(cam, lens, world, reduced ? 0 : ms, wet);
+          extra++;
+        }
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+      }
+      // Tile-based GPUs need not write the depth buffer back to memory.
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
       gl.disable(gl.DEPTH_TEST);
       reduce.use();
       let src = scene;
@@ -279,7 +368,9 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       post.use(); sample(0, scene.t);
       for (let i = 0; i < 3; i++) sample(i + 1, chain[i]!.t);
       sample(4, clouds.t);
-      if (direction) gl.uniform3f(post.loc("sweep"), ...direction, fog);
+      gl.uniform3f(post.loc("sweep"), ...sweep);
+      gl.uniform1f(post.loc("wet"), wet);
+      gl.uniform1f(post.loc("bloom"), (.35 + .65 * glow) / (.35 + .65 * DEFAULT_GLOW) * (1 + mist));
       gl.uniform3fv(post.loc("eye"), cam.eye);
       gl.uniformMatrix3fv(post.loc("basis"), false, cam.basis);
       gl.uniform4f(post.loc("lens"), ...lens);
@@ -289,7 +380,7 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       triangle();
       stats.draws = 2 + (shoreCount ? 1 : 0) + (drawSky ? 1 : 0) + (bloom ? chain.length + 2 : 0);
       stats.triangles = stats.instances * 12 + stats.draws - (shoreCount ? 2 : 1);
-      if (points) stats.draws++;
+      stats.draws += extra;
     }
 
     /** Screen rectangles of panes for the camera at (view, ms), in this
@@ -307,8 +398,16 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
       }
       return rects;
     }
-    return { setCity, draw, paneRects, destroy, stats, cam, gl, width, height, get world() { return world; } };
+    return {
+      setCity, expect, draw, resize, paneRects, destroy, stats, cam, gl,
+      get width() { return width; }, get height() { return height; }, get world() { return world; },
+    };
   }
-  try { return init(); } catch (error) { destroy(); throw error; }
+  return {
+    gl, destroy,
+    /** Can `finish` run without waiting for the driver? */
+    get compiled() { return !parallel || gl.isContextLost() || unread.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)); },
+    finish() { try { return init(); } catch (error) { destroy(); throw error; } },
+  };
 }
 export type WorldRenderer = ReturnType<typeof createRenderer>;

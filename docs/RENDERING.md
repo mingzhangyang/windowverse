@@ -1,5 +1,13 @@
 # Rendering (M3)
 
+**Which renderer draws a show**, in order:
+
+1. **World space** (`src/engine/renderer/world/`, the default since 2026-12-24) draws letters set in one of the six blueprint cities, with the city's text fit and the U28b camera track. It adapts its resolution to the GPU. See [U26f and U26i](../experiments/u26f-world-city/README.md#u26i--设为默认) (Chinese).
+2. **Light-first WebGL2** ([U19c](#the-light-first-renderer-in-the-app-u19c-renderer-050)) draws every other letter, and takes over when world space cannot draw or stays slow.
+3. **Canvas 2D** draws the rest: no WebGL2, a software rasterizer, the two painted themes. It is also the reference for tests, headless tools and the theme covers.
+
+`?renderer=webgl` and `?renderer=2d` skip world space. The sections below describe the production city of 2 and 3.
+
 ## Layers (§4.2, drawn back-to-front in CanvasRenderer.renderFrame)
 1. **Sky + celestial** — U14b theme-specific eased gradient, low horizon glow, continuous seeded cloud field, attenuated stars and a spherical phased moon. All baked into the existing static cache, keyed by seed, size and theme. Sky and celestial objects are drawn in separate procedural passes.
 2. **Far skyline silhouette** — seeded procedural rooftops/antennas in the theme's `farSkyline` color. Static cache.

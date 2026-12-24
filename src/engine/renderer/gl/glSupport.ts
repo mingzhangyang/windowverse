@@ -18,20 +18,26 @@
 import { getCanvasFactory } from "../canvasFactory";
 import type * as Backend from "./glBackend";
 
-/** "world" is the opt-in U26f world-space renderer (`?renderer=world`); it
- *  falls back to the WebGL2 and Canvas 2D paths below when it cannot draw. */
-export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world";
+/** "auto" draws blueprint cities with the U26f world-space renderer, which
+ *  adapts its resolution and hands slow shows back, and everything else with
+ *  the WebGL2 and Canvas 2D paths below. "world-auto" asks for the same even
+ *  if the default is switched off (WORLD_BY_DEFAULT in ../world/support);
+ *  "world" keeps that renderer whatever its frames cost. All of them fall
+ *  back to the paths below when it cannot draw. "webgl" and "canvas2d" never
+ *  use it. */
+export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world" | "world-auto";
 export type RendererBackend = "webgl2" | "canvas2d";
 
 /** Stylised themes keep their Canvas 2D painters (brush skies, cobbles). */
 export const CANVAS_ONLY_THEMES: ReadonlySet<string> = new Set(["painted-night", "starry-night"]);
 
-/** Read `?renderer=2d|webgl|auto` (also `canvas2d`, `gl`, `webgl2`). */
+/** Read `?renderer=2d|webgl|world|world-auto|auto` (also `canvas2d`, `gl`, `webgl2`). */
 export function parseRendererPreference(value: string | null | undefined): RendererPreference | null {
   switch ((value ?? "").trim().toLowerCase()) {
     case "2d": case "canvas": case "canvas2d": return "canvas2d";
     case "gl": case "webgl": case "webgl2": return "webgl";
     case "world": return "world";
+    case "world-auto": return "world-auto";
     case "auto": return "auto";
     default: return null;
   }

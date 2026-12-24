@@ -59,13 +59,12 @@ export async function renderFrameExportCanvas(
   const engine = new CityLightEngineImpl(canvas, settings?.presentation ?? false);
   engine.singlePass = settings?.singlePass ?? false;
   try {
+    // Before loading: the world city prepares the show for this preference.
+    if (settings) engine.lowMotion = settings.reducedMotion;
     await engine.load(config);
-    if (settings) {
-      engine.quality.level = settings.quality;
-      engine.lowMotion = settings.reducedMotion;
-    }
-    // `?renderer=world`: draw this frame in world space once the stage is
-    // ready; otherwise (the default) this resolves at once.
+    if (settings) engine.quality.level = settings.quality;
+    // Draw this frame in world space if the page does, however long the
+    // stage takes to be ready; otherwise this resolves at once.
     await engine.prepareWorld();
     engine.renderAt(timeMs);
   } finally {

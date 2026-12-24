@@ -67,9 +67,10 @@ const loadLetterFont = (text: string): Promise<boolean> => import("./app/letterF
   .then(font => font.loadLetterFont(text))
   .catch(() => false);
 
-// U19c: the light-first WebGL2 renderer draws the city where the GPU can;
-// `?renderer=2d` keeps Canvas 2D for this page, `?renderer=webgl` insists on
-// the GPU path even on a software rasterizer (for testing).
+// The world-space renderer draws blueprint cities, the U19c light-first WebGL2
+// renderer the others, where the GPU can. `?renderer=2d` keeps Canvas 2D for
+// this page; `?renderer=webgl` and `?renderer=world` insist on their GPU path
+// even on a software rasterizer (for testing).
 {
   const pref = parseRendererPreference(new URLSearchParams(location.search).get("renderer"));
   if (pref) setRendererPreference(pref);

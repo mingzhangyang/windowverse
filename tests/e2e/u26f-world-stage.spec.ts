@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-// U26f stage 3: `?renderer=world` draws the U28b letter in world space and
-// hands every other show (and every page without the flag) to the
-// production renderer.
+// U26f stage 3: the world renderer draws the U28b letter and leaves every
+// other show, and every page that asks for another renderer, to the
+// production one. `?renderer=world` lets it run on the software rasterizer
+// here; the default is covered by u26i-world-ready.spec.ts.
 async function run(page: import("@playwright/test").Page, aspect: string, size: [number, number], wait = 60000) {
   return page.evaluate(async ({ aspect, size, wait }) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -62,10 +63,13 @@ test("portrait scrolling follows the player clock on the wider world facade", as
   expect(r.lit).toBeGreaterThan(0.1);
 });
 
-test("without the flag the world renderer is never used", async ({ page }) => {
-  await page.goto("/");
+for (const other of ["webgl", "2d"]) test(`?renderer=${other} keeps the world renderer out`, async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?renderer=" + other);
   const r = await run(page, "16:9", [640, 360], 0);
   expect(r.backend).not.toBe("world");
+  // Not a fallback: it was never tried.
+  expect(r.why).toBeNull();
 });
 
 test("sustained slow frames hand the show back unless the renderer was asked for by name", async ({ page }) => {
@@ -114,7 +118,7 @@ test("sustained slow frames hand the show back unless the renderer was asked for
   expect(r.slow.why).toBe("frames stayed slow");
 });
 
-test("dragging the stage through many sizes rebuilds the renderer once, after the size settles", async ({ page }) => {
+test("dragging the stage through many sizes keeps drawing in world space with the one renderer", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/?renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
@@ -148,23 +152,19 @@ test("dragging the stage through many sizes rebuilds the renderer once, after th
         await sleep(30);
       }
       out.during = during;
-      out.rebuiltDuringDrag = a.engine.world.rebuilds;
-      for (let waited = 0; a.engine.rendererBackend !== "world" && waited < 5000; waited += 50) await sleep(50);
-      out.after = a.engine.rendererBackend;
-      out.rebuilds = a.engine.world.rebuilds;
       a.engine.renderAt(12000);
       const settled = a.canvas.toDataURL();
       const b = await make(480, 270);
       out.same = settled === b.canvas.toDataURL();
+      out.rebuilds = b.engine.world.rebuilds;
       b.engine.destroy();
       return out;
     } finally { a.engine.destroy(); }
   });
   expect(r.first).toBe(1);
-  expect(r.during).not.toContain("world");
-  expect(r.rebuiltDuringDrag).toBe(1);
-  expect(r.after).toBe("world");
-  expect(r.rebuilds).toBe(2);
+  expect(r.during).toEqual(["world", "world", "world", "world"]);
+  // Another player, and every size, draws through the same GL renderer.
+  expect(r.rebuilds).toBe(1);
   expect(r.same).toBe(true);
 });
 
@@ -233,11 +233,11 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "an export
   });
 });
 
-test("without the flag an export never loads the world renderer", async ({ page }) => {
+test("a page that asks for another renderer never loads the world one for an export", async ({ page }) => {
   test.setTimeout(120_000);
   const requested: string[] = [];
   page.on("request", (q) => { if (/world\/(stage|renderer|track)/.test(q.url())) requested.push(q.url()); });
-  await page.goto("/");
+  await page.goto("/?renderer=2d");
   const r = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");

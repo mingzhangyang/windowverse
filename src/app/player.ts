@@ -45,8 +45,6 @@ export class Player {
    *  view (the editor landing). The backing store then follows the displayed
    *  size; sized for the untransformed box it was stretched up to ~3.9×. */
   cover: { scale: number; viewW: number; viewH: number } | null = null;
-  /** When set, the adaptive quality scaler is pinned to this level. */
-  private qualityOverride: 0 | 1 | 2 | null = null;
   private raf: number | null = null;
   private wantsPlayback = false;
   private loading = false;
@@ -124,7 +122,7 @@ export class Player {
       const elapsed = this.engine.elapsedMs;
       this.engine.renderAt(elapsed);
       this.engine.noteFrameDuration(performance.now() - t0);
-      if (this.qualityOverride !== null) this.engine.quality.level = this.qualityOverride;
+      if (this.engine.qualityPin !== null) this.engine.quality.level = this.engine.qualityPin;
       if (!this.engine.looping && elapsed >= this.engine.durationMs) {
         this.wantsPlayback = false;
         this.stopLoop();
@@ -185,7 +183,7 @@ export class Player {
   /** Pin rendering quality (null = adaptive). Applies to the next frame and
    * re-renders the current one so the change is visible while paused. */
   setQualityOverride(level: 0 | 1 | 2 | null): void {
-    this.qualityOverride = level;
+    this.engine.qualityPin = level;
     if (level !== null) this.engine.quality.level = level;
     if (!this.loading && this.engine.city) this.engine.renderAt(this.engine.elapsedMs);
   }

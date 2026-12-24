@@ -1,28 +1,43 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
+import { CAMERA_MODES } from "../../src/engine/renderer/camera";
 import { GL_SLOW_FRAME_MS, GL_SLOW_FRAMES, GlSlowFrameGuard, parseRendererPreference, resetGlSupport, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
-import { WORLD_LAYOUTS, resetWorldSupport, setWorldExplicit, wantsWorld, worldEligible, worldExplicit, worldFramesTooSlow } from "../../src/engine/renderer/world/support";
+import { WORLD_LAYOUTS, disableWorld, resetWorldSupport, setWorldExplicit, wantsWorld, worldEligible, worldExplicit, worldFramesTooSlow } from "../../src/engine/renderer/world/support";
 import { letterShow } from "../../experiments/u26f-world-city/show";
 import { createLetter, letterConfig } from "../../src/letter/document";
 
 afterEach(() => { resetGlSupport(); resetWorldSupport(); });
 
-describe("U26f world renderer opt-in", () => {
+describe("U26f choosing the world renderer", () => {
   const candidate = { presentation: true, fullClock: true };
   const cfg = letterShow("16:9");
 
-  it("is selected only by ?renderer=world", () => {
+  it("is every page's choice unless it asks for another renderer", () => {
     expect(parseRendererPreference("world")).toBe("world");
+    expect(parseRendererPreference("world-auto")).toBe("world-auto");
     expect(parseRendererPreference("auto")).toBe("auto");
     expect(parseRendererPreference("webgl")).toBe("webgl");
     // Even when asked for, a host without WebGL2 (Node) never wants it.
     setRendererPreference("world");
     expect(wantsWorld()).toBe(false);
+    vi.stubGlobal("WebGL2RenderingContext", class {});
+    vi.stubGlobal("OffscreenCanvas", class {});
+    try {
+      const wants = (["auto", "world", "world-auto", "webgl", "canvas2d"] as const).filter((p) => { setRendererPreference(p); return wantsWorld(); });
+      expect(wants).toEqual(["auto", "world", "world-auto"]);
+      disableWorld("test");
+      setRendererPreference("auto");
+      expect(wantsWorld()).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("qualifies the U28b midnight-gold letter on an interactive player", () => {
     expect(worldEligible(cfg, candidate)).toBe(true);
+  });
+
+  it("keeps a letter's own camera move in the world city", () => {
+    for (const mode of CAMERA_MODES) expect(worldEligible({ ...cfg, camera: { ...cfg.camera, mode } }, candidate), mode).toBe(true);
   });
 
   it("leaves every other show to the production renderer", () => {
@@ -32,7 +47,6 @@ describe("U26f world renderer opt-in", () => {
     expect(worldEligible({ ...cfg, city: { ...cfg.city, layout: NEON_LAYOUT } }, candidate)).toBe(false);
     expect(worldEligible({ ...cfg, city: { ...cfg.city, textFit: undefined } }, candidate)).toBe(false);
     expect(worldEligible({ ...cfg, camera: { ...cfg.camera, track: "1" } }, candidate)).toBe(false);
-    expect(worldEligible({ ...cfg, camera: { ...cfg.camera, mode: "fixed" } }, candidate)).toBe(false);
     const plain = createLetter(["我想你了"], 1);
     expect(worldEligible(letterConfig(plain), candidate)).toBe(false);
     expect(cfg.city.layout).toBe(GOLD_LAYOUT);

@@ -2,7 +2,7 @@
 // the show clock completely describe its trajectory, even after a seek.
 import { type Camera, FAR, NEAR } from "./camera";
 
-type Program = (vs: string, fs: string) => {
+export type Program = (vs: string, fs: string) => {
   use(): void;
   loc(key: string): WebGLUniformLocation | null;
 };
@@ -55,7 +55,7 @@ void main(){
   pixel=vec4(.45,.5,.56,opacity*coverage);
 }`;
 
-/** One point draw. The renderer owns the program and releases it on destroy. */
+/** One point draw. The renderer owns the program and sets the blending. */
 export function createSnow(gl: WebGL2RenderingContext, program: Program) {
   const snow = program(vertex, fragment);
   return (cam: Camera, lens: readonly number[], ms: number, intensity: number): number => {
@@ -69,13 +69,7 @@ export function createSnow(gl: WebGL2RenderingContext, program: Program) {
     gl.uniform1f(snow.loc("seconds"), ms * .001);
     gl.uniform1f(snow.loc("pixels"), gl.drawingBufferHeight * lens[1]! * .5);
     gl.uniform1f(snow.loc("strength"), Math.sqrt(strength));
-    gl.depthMask(false);
-    gl.enable(gl.BLEND);
-    // Keep the water flag in scene.a for the reflection pass.
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     gl.drawArrays(gl.POINTS, 0, count);
-    gl.disable(gl.BLEND);
-    gl.depthMask(true);
     return count;
   };
 }
