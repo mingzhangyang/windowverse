@@ -34,6 +34,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
+import { ImageSaver, type RenderedImage, type SaveImageResult } from "./app/saveImage";
 import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate, finalizeRecordingBlob } from "./app/recorder";
 import {
   type PlaybackMode,
@@ -683,6 +684,7 @@ let shareLinks: ShareLinks | null = null;
 let shareRevision = 0;
 let shareCopyRevision = 0;
 let shareReturnFocus: HTMLElement | null = null;
+const imageSaver = new ImageSaver();
 
 function isCurrentShare(revision: number): boolean {
   return revision === shareRevision && !$("shareSheet").hidden;
@@ -732,6 +734,7 @@ function captureShareArtwork(links: ShareLinks): void {
 }
 
 function clearShareData(): void {
+  imageSaver.reset();
   shareLinks = null;
   clearShareArtwork();
   setShareActionsReady(false);
@@ -938,19 +941,39 @@ async function nativeShare(): Promise<void> {
   }
 }
 
+/** Report how an image save ended, unless another tap or sheet owns the status. */
+function reportImageSave(result: SaveImageResult, revision: number, saved: MessageKey, ready: MessageKey): void {
+  if (result === "ignored" || !isCurrentShare(revision)) return;
+  $("shareStatus").textContent = result === "saved" ? t(saved) : result === "needsTap" ? t(ready) : "";
+}
+
 async function savePoster(): Promise<void> {
   const revision = shareRevision;
-  if (!shareLinks || !isCurrentShare(revision)) return;
+  const links = shareLinks;
+  if (!links || !isCurrentShare(revision)) return;
   const artwork = $("shareArtwork") as HTMLCanvasElement;
   if (artwork.hidden) { $("shareStatus").textContent = t("posterFailed"); return; }
-  const shareConfig = shareLinks.config;
   const sizeId = select("posterSize").value as PosterSizeId;
+  try {
+    const result = await imageSaver.save(`poster:${revision}:${sizeId}`,
+      () => renderSharePoster(links, artwork, sizeId, revision));
+    reportImageSave(result, revision, "posterSaved", "posterReady");
+  } catch {
+    if (isCurrentShare(revision)) $("shareStatus").textContent = t("posterFailed");
+  }
+}
+
+/** Null when the sheet closed or moved on to another show meanwhile. */
+async function renderSharePoster(
+  links: ShareLinks, artwork: HTMLCanvasElement, sizeId: PosterSizeId, revision: number,
+): Promise<RenderedImage | null> {
+  const shareConfig = links.config;
   const poster = document.createElement("canvas");
   try {
     const [{ POSTER_SIZES, drawPoster }, { encodeQr }] = await Promise.all([
       import("./sharing/poster"), import("./sharing/qr/qr"),
     ]);
-    if (!isCurrentShare(revision)) return;
+    if (!isCurrentShare(revision)) return null;
     const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
     poster.width = size.width;
     poster.height = size.height;
@@ -959,22 +982,18 @@ async function savePoster(): Promise<void> {
     const theme = getTheme(shareConfig.theme);
     const headline = posterHeadline(shareConfig.scenes.map(s => s.text).join(""));
     await loadLetterFont(headline + (shareConfig.sender ?? ""));
-    if (!isCurrentShare(revision)) return;
+    if (!isCurrentShare(revision)) return null;
     let qr = null;
-    try { qr = encodeQr(shareLinks.letterUrl); } catch { /* oversized URL */ }
+    try { qr = encodeQr(links.letterUrl); } catch { /* oversized URL */ }
     drawPoster(ctx, {
       frame: artwork, width: size.width, height: size.height,
       text: headline, sender: shareConfig.sender,
       bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
       accent: shareConfig.textColor ?? theme.textColor, qr,
-      siteLabel: new URL(shareLinks.letterUrl).host,
+      siteLabel: new URL(links.letterUrl).host,
     });
     const blob = await canvasToBlob(poster, "png");
-    if (!isCurrentShare(revision)) return;
-    downloadBlob(blob, `skyletter-poster-${sizeId.replace(":", "x")}.png`);
-    $("shareStatus").textContent = t("posterSaved");
-  } catch {
-    if (isCurrentShare(revision)) $("shareStatus").textContent = t("posterFailed");
+    return isCurrentShare(revision) ? { blob, name: `skyletter-poster-${sizeId.replace(":", "x")}.png` } : null;
   } finally {
     poster.width = poster.height = 1;
   }
@@ -991,21 +1010,24 @@ async function saveFrameImage(): Promise<void> {
   const shareConfig = shareLinks.config;
   const scale = Number(select("exportScale").value) as FrameExportScale;
   const format = select("exportFormat").value as FrameExportFormat;
-  $("shareStatus").textContent = t("frameExporting");
   try {
-    const off = await renderFrameExportCanvas(
-      shareConfig,
-      player.engine.elapsedMs,
-      canvas.width,
-      canvas.height,
-      scale === 2 ? 2 : 1,
-      { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion,
-        presentation: player.engine.presentation, singlePass: player.engine.singlePass },
-    );
-    const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
-    if (!isCurrentShare(revision)) return;
-    downloadBlob(blob, exportFileName(state.text, shareConfig.theme, format));
-    $("shareStatus").textContent = t("frameSaved");
+    // The key leaves out the time on purpose: the show plays on, and a second
+    // tap must save the frame that the first one chose.
+    const result = await imageSaver.save(`frame:${revision}:${scale}:${format}`, async () => {
+      $("shareStatus").textContent = t("frameExporting");
+      const off = await renderFrameExportCanvas(
+        shareConfig,
+        player.engine.elapsedMs,
+        canvas.width,
+        canvas.height,
+        scale === 2 ? 2 : 1,
+        { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion,
+          presentation: player.engine.presentation, singlePass: player.engine.singlePass },
+      );
+      const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
+      return isCurrentShare(revision) ? { blob, name: exportFileName(state.text, shareConfig.theme, format) } : null;
+    });
+    reportImageSave(result, revision, "frameSaved", "frameReady");
   } catch {
     if (!isCurrentShare(revision)) return;
     $("shareStatus").textContent = t("frameFailed");
@@ -1346,6 +1368,12 @@ function wireShareControls(): void {
   });
   $("sharePoster").addEventListener("click", () => void savePoster());
   $("shareFrame").addEventListener("click", () => void saveFrameImage());
+  // An image for the old choice, kept or rendering, retires with its prompt.
+  for (const [id, kind] of [["posterSize", "poster:"], ["exportScale", "frame:"], ["exportFormat", "frame:"]] as const) {
+    $(id).addEventListener("change", () => {
+      if (imageSaver.drop(kind)) $("shareStatus").textContent = "";
+    });
+  }
   $("shareRecord").addEventListener("click", () => void startRecording());
   $("recordCancel").addEventListener("click", cancelRecording);
 

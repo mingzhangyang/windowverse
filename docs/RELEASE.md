@@ -21,6 +21,7 @@
 | 可访问性：控件名称、地标、h1、`aria-pressed`、键盘可操作的抽屉把手与坏链接提示 | `release-regressions.spec.ts`；发布前另用 axe-core 扫过五个视图，零违规 |
 | 控制台零错误 / 零警告（编辑器、分享面板、播放页） | `release-regressions.spec.ts` |
 | 分享链接、二维码、海报、帧图、录制（含 WebM 时长元数据）、坏链接友好报错 | `smoke.spec.ts`、`m6-regressions.spec.ts`、`release-regressions.spec.ts` |
+| iPhone / iPad 存图走分享面板（模拟）：取消、再点一次、退回下载 | `save-to-photos.spec.ts`、`save-image.test.ts` |
 | 真实构建 + `_headers`：安全头与缓存头、CSP 零违规（本地服务，无 Cloudflare 边缘注入）、canonical 与绝对 `og:image`、SW 注册后**断网**重开编辑器与播放页 | `dist-release.spec.mjs` |
 | SW 在 `/index.html` → `/` 重定向的主机上首次离线启动 | `sw-offline.spec.mjs` |
 
@@ -47,9 +48,19 @@
 - [ ] Chrome 桌面：录完的 `.webm` 用 VLC / 系统播放器 / Chrome 打开，显示总时长、可拖动；画面与舞台一致、无黑帧。
 - [ ] Firefox 桌面：同上。
 - [ ] 分别导出有声和无声版本，核对音轨、点灯同步和回退提示。反复暂停、跳转、重播和切后台后，听检残音、重复配乐和爆音。
-- [ ] Safari 16+（macOS 与 iOS）：得到 `.mp4`，能在「照片」/ QuickTime 播放。
+- [ ] Safari 16+（macOS 与 iOS）：得到 `.mp4`，能用 QuickTime 播放。iOS 上文件在「文件」App，确认可手动存入「照片」。
 - [ ] 老版 Safari（无 MediaRecorder）：「录制演出」按钮禁用并显示说明，帧图 / 海报照常可用。
 - [ ] 上传到常用渠道（微信、微博、X 等）一次，确认能被接收且有时长。
+
+#### iPhone / iPad 存图到「照片」
+
+e2e 只用模拟的分享面板验证了代码路径，面板本身需要真机确认。
+
+- [ ] 寄出面板「保存海报」（4:5、1:1）和「导出当前帧」（PNG、JPG，×1、×2）：弹出系统分享面板，点「存储图像」后图片在「照片」里，画面完整。
+- [ ] 收信页看完一封信后「保存海报」：同上。
+- [ ] 取消面板：没有「已保存」提示，「文件」里没有新图片。
+- [ ] 出现「请再点一次」时：再点一次即弹出面板。「导出当前帧」存下的是第一次点击时的那一帧。
+- [ ] iPad（默认的桌面版网站模式）重复一次海报保存。
 
 ### 2.3 线上 Service Worker 与离线
 
