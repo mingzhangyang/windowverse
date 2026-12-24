@@ -129,8 +129,11 @@ test("the extension continues the stage's own edge colours", async ({ page }) =>
     return {
       stageZ: Number(getComputedStyle(stage).zIndex),
       bleedZ: Number(getComputedStyle(bleed).zIndex),
-      // The bleed layer must not replace even the first/last stage rows.
-      interiorAlpha: [Math.round(s.y), Math.round(s.bottom) - 1].map(y => ctx.getImageData(x, y, 1, 1).data[3]),
+      // The bleed layer stays out from under the stage, but for one opaque
+      // row at the rim: scaled up on a dense screen, a bare rim would blend
+      // into the row above it and draw a dark line along the seam.
+      rimAlpha: [Math.round(s.y), Math.round(s.bottom) - 1].map(y => ctx.getImageData(x, y, 1, 1).data[3]),
+      interiorAlpha: [Math.round(s.y) + 1, Math.round(s.bottom) - 2].map(y => ctx.getImageData(x, y, 1, 1).data[3]),
       stageTop: avg(stage, 1),
       bleedAbove: avg(bleed, Math.max(0, Math.round(s.y) - 2)),
       stageBottom: avg(stage, stage.height - 2),
@@ -139,6 +142,7 @@ test("the extension continues the stage's own edge colours", async ({ page }) =>
     };
   });
   expect(seam.stageZ).toBeGreaterThan(seam.bleedZ);
+  expect(seam.rimAlpha).toEqual([255, 255]);
   expect(seam.interiorAlpha).toEqual([0, 0]);
   for (let k = 0; k < 3; k++) {
     expect(Math.abs(seam.stageTop[k]! - seam.bleedAbove[k]!)).toBeLessThan(10);

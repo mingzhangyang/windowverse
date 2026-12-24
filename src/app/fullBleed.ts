@@ -266,8 +266,8 @@ export class StageBleed {
     const y0 = r.y;
     const y1 = r.y + r.height;
     // Sides first (full height of the stage), then corners, then top/bottom.
-    if (x0 > 0) ctx.drawImage(this.left.canvas, 0, 0, 1, SAMPLES, 0, y0, x0, r.height);
-    if (x1 < W) ctx.drawImage(this.right.canvas, 0, 0, 1, SAMPLES, x1, y0, W - x1, r.height);
+    if (x0 > 0) ctx.drawImage(this.left.canvas, 0, 0, 1, SAMPLES, 0, y0, x0 + 1, r.height);
+    if (x1 < W) ctx.drawImage(this.right.canvas, 0, 0, 1, SAMPLES, x1 - 1, y0, W - x1 + 1, r.height);
     // Top and bottom: the edge colours right at the seam, melting within a
     // short distance into one averaged colour, so that a star, a reflection
     // or a lamp on the edge row never becomes a streak across the screen.
@@ -305,8 +305,10 @@ export class StageBleed {
       ctx.fillStyle = g;
       ctx.fillRect(x1, 0, W - x1, H);
     }
-    // Mask all extensions (including rounded blits and stars) to the exterior.
-    ctx.clearRect(x0, y0, r.width, r.height);
+    // Mask all extensions (including rounded blits and stars) to the exterior,
+    // but for one pixel under the stage's rim: this 1× canvas is scaled up on
+    // dense screens, and a bare rim would darken the seam into a line.
+    ctx.clearRect(x0 + 1, y0 + 1, r.width - 2, r.height - 2);
   }
 
   /** Fill the band between the seam at `seamY` and the screen edge. For
@@ -320,13 +322,13 @@ export class StageBleed {
     ctx.drawImage(avg.canvas, 0, 0, 1, 1, 0, y, W, h);
     const reach = Math.min(h, blend);
     const steps = 16;
-    for (let i = 0; i < steps; i++) {
-      const a = 1 - i / steps;
-      const near = (reach * i) / steps;
-      const far = (reach * (i + 1)) / steps;
-      const top = dir < 0 ? seamY - far : seamY + near;
-      ctx.globalAlpha = a;
-      ctx.drawImage(edge.canvas, 0, 0, SAMPLES, 1, x0, Math.floor(top), width, Math.ceil(far - near) + 1);
+    // Whole rows, each drawn once: a row two steps share would be a stripe.
+    // The first step reaches one row under the stage.
+    for (let i = 0, near = -1; i < steps; i++) {
+      const far = Math.round((reach * (i + 1)) / steps);
+      ctx.globalAlpha = 1 - i / steps;
+      if (far > near) ctx.drawImage(edge.canvas, 0, 0, SAMPLES, 1, x0, dir < 0 ? seamY - far : seamY + near, width, far - near);
+      near = Math.max(near, far);
     }
     ctx.globalAlpha = 1;
   }
