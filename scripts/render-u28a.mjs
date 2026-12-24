@@ -12,7 +12,8 @@ try {
         const { createLetter } = await import("/src/letter/document.ts");
         const { directLetter } = await import("/src/letter/director.ts");
         const { CityLightEngineImpl } = await import("/src/engine/engine.ts");
-        const letter = createLetter([example === "en" ? "Through the lights, I miss you." : "萬家燈火想念你"], 20261129);
+        // The U28a samples are paged letters (director "1").
+        const letter = { ...createLetter([example === "en" ? "Through the lights, I miss you." : "萬家燈火想念你"], 20261129), directorVersion: "1" };
         letter.cityId = "midnight-gold-v1";
         letter.textFit = "1";
         letter.camera.track = "1";

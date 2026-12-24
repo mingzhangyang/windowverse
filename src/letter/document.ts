@@ -11,9 +11,17 @@ export interface Paragraph extends Scene {
   // Scene.durationMs is an explicit hold per displayed page, in show time.
 }
 
+/** Director "1" pages letters that are not all Latin, a few glyphs per
+ * screen. Director "2" lets every letter ride in from the right, one strip
+ * per paragraph. New letters use "2"; a letter sent with "1" keeps paging
+ * exactly as it did when it was sent. */
+export const DIRECTOR_VERSIONS = ["1", "2"] as const;
+export type DirectorVersion = typeof DIRECTOR_VERSIONS[number];
+export const DIRECTOR_VERSION: DirectorVersion = "2";
+
 interface Direction {
   version: 1;
-  directorVersion: "1";
+  directorVersion: DirectorVersion;
   cityVersion: "1";
   mood: Mood;
   recipient?: string;
@@ -36,7 +44,7 @@ export class UnsupportedLetterVersion extends Error {}
 export function createLetter(texts: string[], seed: number, mood: Mood = "longing"): Letter {
   const { theme, aspectRatio, lighting, typography, camera, weather, city } = createDefaultShowConfig();
   return {
-    version: 1, directorVersion: "1", cityVersion: "1", mood, seed, theme, aspectRatio,
+    version: 1, directorVersion: DIRECTOR_VERSION, cityVersion: "1", mood, seed, theme, aspectRatio,
     lighting, typography, camera, weather, cityId: city.layout, buildingCount: city.buildingCount,
     loop: false, lowMotion: false,
     paragraphs: texts.map((text, i) => ({ id: 'p' + (i + 1), text })),
@@ -53,7 +61,7 @@ export function reorderParagraphs(letter: Letter, ids: string[]): Letter {
 
 function checkDirection(letter: Letter): Direction {
   const { version, directorVersion, cityVersion, mood, recipient, overrides } = letter;
-  if (version !== 1 || directorVersion !== "1" || cityVersion !== "1") {
+  if (version !== 1 || !DIRECTOR_VERSIONS.includes(directorVersion) || cityVersion !== "1") {
     throw new UnsupportedLetterVersion("unsupported letter, director or city version");
   }
   if (!MOODS.includes(mood) || (!isCityLayout(letter.cityId, letter.theme) && letter.cityId !== "auto") ||

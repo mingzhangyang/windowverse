@@ -13,7 +13,8 @@ const example = () => {
 
 describe("U23b deterministic direction", () => {
   it("paces the six moods, respects manual changes and reserves reading time", () => {
-    const shows = MOODS.map(mood => directLetter(createLetter(["我想你了♡"], 5, mood)));
+    // Page dwells and per-paragraph effects belong to paged letters (director "1").
+    const shows = MOODS.map(mood => directLetter({ ...createLetter(["我想你了♡"], 5, mood), directorVersion: "1" }));
     const [longing, love, birthday, goodnight, gratitude, memorial] = shows.map(show => show.config.playback);
     expect(longing?.enter).toBe("sunrise");
     expect(love?.hold).toBe("heartbeat");
@@ -23,7 +24,7 @@ describe("U23b deterministic direction", () => {
     expect(gratitude?.enter).toBe("city-relay");
     expect(memorial!.holdMs).toBeGreaterThan(longing!.holdMs);
     expect(shows[5]!.tracks.camera.mode).toBe("fixed");
-    const letter = example();
+    const letter = { ...example(), directorVersion: "1" as const };
     expect(directLetter(letter).config.scenes.at(-1)?.durationMs).toBe(3700);
     letter.camera.mode = "rise";
     letter.overrides = { enterMs: 750, holdMs: 2001 };

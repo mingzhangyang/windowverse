@@ -82,11 +82,13 @@ export function directLetter(letter: Letter): ShowPerformance {
   // An all-Latin letter rides in like a train: one continuous strip per
   // paragraph, letters packed by word, instead of short facade pages that
   // treat every letter as a Chinese character and split words apart.
-  const latin = isLatinLetter(letter);
+  // From director "2" every letter rides in this way, so a short line such
+  // as 圣诞快乐！ is never split across two pages with a dark gap between.
+  const rides = isLatinLetter(letter) || letter.directorVersion !== "1";
   // Try shorter lines before accepting the engine's per-character fallback.
   // Keep paragraph identity and obey the existing 32-scene budget.
   let pages = pagesFor(letter, LIMITS.textLength);
-  const maxColumns = latin ? 0 : aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
+  const maxColumns = rides ? 0 : aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
   for (let columns = maxColumns; columns >= 1; columns--) {
     const candidate = pagesFor(letter, columns);
     if (candidate.length > LIMITS.scenes) break;
@@ -95,14 +97,14 @@ export function directLetter(letter: Letter): ShowPerformance {
     pages = candidate;
     if (planSchedule(layout).segments.length === pages.length) break;
   }
-  if (mode === "2" && letter.mood === "longing" && !latin) {
+  if (mode === "2" && letter.mood === "longing" && !rides) {
     // Keep the long breath for a single line. Split screens need a second reading pause.
     if (pages.length === 1 && pages[0]!.length <= 5)
       Object.assign(style, { enterMs: 5000, holdMs: 4000, exitMs: 4000 });
     else if (pages.length === 2)
       Object.assign(style, { enterMs: 2500, holdMs: 2600, exitMs: 1400 });
   }
-  if (mode === "2" && !latin && pages.length <= 2) {
+  if (mode === "2" && !rides && pages.length <= 2) {
     // Give short messages room for the mood's gesture, without multiplying
     // the slower timings across a long letter.
     switch (letter.mood) {
@@ -127,7 +129,7 @@ export function directLetter(letter: Letter): ShowPerformance {
       (mode === "2" && letter.mood === "memorial"))) lens.mode = camera;
   const config: ShowConfig = {
     ...base, scenes, camera: lens,
-    playback: latin
+    playback: rides
       ? { ...base.playback, mode: "scroll", scrollDirection: "rtl", latinUnits: "word", ...timing, ...letter.overrides }
       : { ...base.playback, mode: "whole", ...timing, ...letter.overrides },
     ...(letter.mood === "love" ? { finale: "city" as const } : {}),

@@ -47,6 +47,11 @@ describe("U24 authoring", () => {
     expect(() => restoreComposition(JSON.stringify(restored))).toThrow();
   });
 
+  it("plays a restored draft with the current director: a draft has not been sent", () => {
+    const draft = compose({ ...createLetter(["圣诞快乐！"], 24), directorVersion: "1" });
+    expect(restoreComposition(JSON.stringify(draft)).letter.directorVersion).toBe("2");
+  });
+
   it("rejects unknown versions, invalid positions and duplicate IDs", () => {
     const draft = compose(createLetter(["早","晚"], 24));
     expect(() => restoreComposition(JSON.stringify({...draft,active:2}))).toThrow();
