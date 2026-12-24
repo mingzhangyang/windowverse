@@ -18,10 +18,13 @@
 import { getCanvasFactory } from "../canvasFactory";
 import type * as Backend from "./glBackend";
 
-/** "world" is the U26f world-space renderer by name, kept whatever its frames
- *  cost; "world-auto" is that renderer as a default would run it, adapting
- *  its resolution and handing slow shows back (see ../world/support). Both
- *  fall back to the WebGL2 and Canvas 2D paths below when it cannot draw. */
+/** "auto" draws blueprint cities with the U26f world-space renderer, which
+ *  adapts its resolution and hands slow shows back, and everything else with
+ *  the WebGL2 and Canvas 2D paths below. "world-auto" asks for the same even
+ *  if the default is switched off (WORLD_BY_DEFAULT in ../world/support);
+ *  "world" keeps that renderer whatever its frames cost. All of them fall
+ *  back to the paths below when it cannot draw. "webgl" and "canvas2d" never
+ *  use it. */
 export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world" | "world-auto";
 export type RendererBackend = "webgl2" | "canvas2d";
 

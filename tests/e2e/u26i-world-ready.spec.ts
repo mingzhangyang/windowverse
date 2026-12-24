@@ -3,9 +3,19 @@ import { letterShow } from "../../experiments/u26f-world-city/show";
 import { LAYOUTS } from "../../experiments/u26f-world-city/layouts";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 
-// U26i: what the world renderer needs before it can be every letter's first
-// choice. These run on a software rasterizer, so they cover behaviour, never
-// speed: a GPU's cost is played in through `gpuMs`.
+// U26i: the world renderer as every blueprint letter's first choice. These run
+// on a software rasterizer, so they cover behaviour, never speed: a GPU's cost
+// is played in through `gpuMs`, and its name through `gpuName`.
+
+/** The rasterizer here answers with a GPU's name; everything else is real. */
+async function gpuName(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const own = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (this: WebGL2RenderingContext, name: number) {
+      return name === 0x9246 || name === this.RENDERER ? "ANGLE (Test GPU)" : own.call(this, name);
+    };
+  });
+}
 
 /** Shared page-side helpers, installed as `window.u26i`. */
 async function open(page: Page, query: string): Promise<void> {
@@ -54,8 +64,15 @@ test("the first frame after loading is already the world city's, and nothing els
   expect(r.again).toEqual({ backend: "world", builds: r.first.builds });
 });
 
-test("as a default it refuses a software rasterizer and leaves the show to production", async ({ page }) => {
-  await open(page, "?renderer=world-auto");
+test("the default refuses a software rasterizer before compiling anything and leaves the show to production", async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = WebGL2RenderingContext.prototype.compileShader;
+    WebGL2RenderingContext.prototype.compileShader = function (this: WebGL2RenderingContext, s: WebGLShader) {
+      (window as any).compiled = ((window as any).compiled ?? 0) + 1;
+      return own.call(this, s);
+    };
+  });
+  await open(page, "");
   const software = await page.evaluate(async () => {
     const { softwareRasterizer } = await (window as any).u26i.load("/src/engine/renderer/gl/softwareGpu.ts");
     return softwareRasterizer(document.createElement("canvas").getContext("webgl2"));
@@ -65,24 +82,19 @@ test("as a default it refuses a software rasterizer and leaves the show to produ
     const { make, letterShow } = (window as any).u26i;
     const a = await make(640, 360, letterShow());
     a.at(12000);
-    const out = { backend: a.engine.rendererBackend, why: a.engine.worldFallback, drawn: a.engine.rendererStats.framesDrawn };
+    const out = { backend: a.engine.rendererBackend, why: a.engine.worldFallback, drawn: a.engine.rendererStats.framesDrawn, compiled: (window as any).compiled ?? 0 };
     a.engine.destroy();
     return out;
   });
   expect(r.backend).not.toBe("world");
   expect(r.why).toContain("software rasterizer");
   expect(r.drawn).toBeGreaterThan(0);
+  expect(r.compiled).toBe(0);
 });
 
-test("as a default on a GPU it draws every blueprint city, adapts, and can be asked for full quality", async ({ page }) => {
-  // The rasterizer here answers with a GPU's name; everything else is real.
-  await page.addInitScript(() => {
-    const own = WebGL2RenderingContext.prototype.getParameter;
-    WebGL2RenderingContext.prototype.getParameter = function (this: WebGL2RenderingContext, name: number) {
-      return name === 0x9246 || name === this.RENDERER ? "ANGLE (Test GPU)" : own.call(this, name);
-    };
-  });
-  await open(page, "?renderer=world-auto");
+for (const query of ["", "?renderer=world-auto"]) test(`${query || "no parameter"}: a GPU draws every blueprint city in world space, and adapts`, async ({ page }) => {
+  await gpuName(page);
+  await open(page, query);
   const r = await page.evaluate(async () => {
     const { make, letterShow, LAYOUTS, support } = (window as any).u26i;
     const out: any[] = [];
@@ -332,4 +344,26 @@ for (const aspect of ["9:16", "16:9"] as const) test(`a phone reads the ${aspect
     expect(kinks.length).toBeGreaterThan(50);
     expect(Math.max(...kinks)).toBeLessThan(1.5);
   }
+});
+
+test("a recipient on a GPU opens a blueprint letter in world space and any other letter as before", async ({ page }) => {
+  test.setTimeout(90_000);
+  await gpuName(page);
+  const chunks: string[] = [];
+  page.on("request", (q) => { if (/world\/stage/.test(q.url())) chunks.push(q.url()); });
+  const plain = letterShow("16:9", false, LAYOUTS.gold);
+  plain.city = { layout: "skyline", buildingCount: plain.city.buildingCount };
+  delete plain.camera.track;
+  const show = async (cfg: typeof plain): Promise<string | null> => {
+    await page.goto("about:blank");
+    await page.goto("/#p=" + encodeURIComponent(await encodeShowConfig(cfg)));
+    await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/, { timeout: 60_000 });
+    await expect(page.locator("#stage")).toHaveAttribute("data-renderer", /./);
+    return page.locator("#stage").getAttribute("data-renderer");
+  };
+  expect(await show(plain)).not.toBe("world");
+  expect(chunks).toEqual([]);
+  test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
+  expect(await show(letterShow("16:9", false, LAYOUTS.gold))).toBe("world");
+  expect(chunks.length).toBeGreaterThan(0);
 });

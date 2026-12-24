@@ -85,9 +85,10 @@ export function startGpu(): Promise<boolean> {
   return starting ??= (async () => {
     const g = gpu = newCanvas();
     try {
-      const next = beginRenderer(g.canvas, {}, true);
-      const software = worldExplicit() ? null : softwareRasterizer(next.gl);
-      if (software) throw Error(`only a software rasterizer (${software})`);
+      const next = beginRenderer(g.canvas, {}, true, (gl) => {
+        const software = worldExplicit() ? null : softwareRasterizer(gl);
+        if (software) throw Error(`only a software rasterizer (${software})`);
+      });
       while (gpu === g && !g.lost && !next.compiled) await new Promise((r) => setTimeout(r, 8));
       if (gpu !== g) { next.destroy(); return false; }
       // Lost while compiling: `currentGpu` builds it once it is restored.

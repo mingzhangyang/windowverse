@@ -48,11 +48,13 @@ export function createRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> 
 /** Start compiling without waiting. Drivers with KHR_parallel_shader_compile
  *  work off the main thread: poll `compiled`, then call `finish` once.
  *  `player`: frames are copied off the canvas as soon as they are drawn, so
- *  the browser may drop the buffer afterwards. */
-export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> = {}, player = false) {
+ *  the browser may drop the buffer afterwards.
+ *  `accept`: throws to turn the context down before anything is compiled. */
+export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> = {}, player = false, accept?: (gl: WebGL2RenderingContext) => void) {
   const context = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: !player });
   if (!context) throw Error("需要 WebGL2");
   const gl = context;
+  accept?.(gl);
   let width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
   let aspect = width / height;
   const release: (() => void)[] = [];

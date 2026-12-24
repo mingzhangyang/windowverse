@@ -37,12 +37,11 @@ let disabled: string | null = null;
 let stage: typeof Stage | null = null;
 let loading: Promise<typeof Stage | null> | null = null;
 
-/** The switch. False: only `?renderer=world` and `?renderer=world-auto` draw
- *  in world space. True: every page does, exactly as `world-auto` runs now.
- *  It waits for frame rates from real devices (experiments/u26f-world-city/
- *  README.md: integrated graphics no slower than production, a phone at 30
- *  frames per second or more). */
-export const WORLD_BY_DEFAULT: boolean = false;
+/** The switch, on since 2026-12-24: every page draws qualifying shows in
+ *  world space, and `?renderer=webgl` or `?renderer=2d` keeps it out. Set it
+ *  to false to go back to the production renderer everywhere; then only
+ *  `?renderer=world` and `?renderer=world-auto` draw in world space. */
+export const WORLD_BY_DEFAULT: boolean = true;
 
 /** Does this page draw qualifying shows in world space? */
 export function wantsWorld(): boolean {
