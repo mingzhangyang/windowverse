@@ -21,6 +21,8 @@ export interface Look {
   /** Moon halo strength and star visibility, 0–1. */
   moonHalo: number;
   stars: number;
+  /** Angle between the sun and the viewer seen from the moon: 0 is full. */
+  moonPhase: number;
 }
 
 /** Where the moon hangs, as tangents from the fixed camera's axis. One
@@ -100,6 +102,7 @@ export function lookFromTheme(theme: Theme): Look {
     palette: new Float32Array(LOOK_SLOTS.flatMap((k) => slots[k])),
     moon: new Float32Array([moon.x / len, moon.y / len, -1 / len, theme.moon.visible ? MOON_AT.radius * theme.moon.radius : 0]),
     moonHalo: theme.moon.visible ? theme.moon.haloAlpha / (theme.id === "harbor-lights" ? 1.05 : 0.35) : 0,
+    moonPhase: Math.PI * Math.min(1, Math.max(0, theme.moon.phase)),
     stars: Math.min(1, theme.stars.maxAlpha / 0.75) * (theme.id === "minimal-noir" ? .3 : 1),
   };
 }

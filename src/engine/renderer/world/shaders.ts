@@ -72,7 +72,7 @@ float noise(vec2 p){
 // same frame is always the same pixels.
 float dither(){return (fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;}
 uniform vec4 moon; // direction, angular radius
-uniform vec2 night; // halo, stars
+uniform vec3 night; // halo, stars, phase of the moon
 // Clear air in a direction: the sky pass, aerial perspective, the glazing
 // and the river all read this one function, so they always agree.
 vec3 air(vec3 dir){
@@ -86,6 +86,8 @@ vec3 air(vec3 dir){
   float halo=night.x*(.54/(1.+62.*r2)+.8/(1.+900.*r2));
   return c+cool*skyHorizon.b*halo*4.6*(1.-.6*winter);
 }
+// What fog and driven rain are made of: the horizon's light and the city's.
+vec3 fogTone(){return skyHorizon+hazeTone*.45+accent*.02*(1.-noir);}
 `;
 
 // Bake once, tileable in both axes: red is cloud density, green and blue
@@ -157,7 +159,9 @@ void main(){
     float ray1=exp(-dot(g-vec2(-.12,-.68),g-vec2(-.12,-.68))*30.);
     float ray2=exp(-dot(g-vec2(-.42,.12),g-vec2(-.42,.12))*90.);
     float albedo=(1.-.47*maria)*(.8+.34*rough)+.2*ray1+.16*ray2;
-    c=mix(c,moonTone*.56*albedo*(.62+.38*limb),1.-smoothstep(.975,1.02,r));
+    // The terminator, and earthshine on the night side.
+    float day=dot(vec3(s,limb),vec3(-sin(night.z),0.,cos(night.z)));
+    c=mix(c,moonTone*.56*albedo*(.62+.38*limb)*mix(.05,1.,smoothstep(-.05,.3,day)),1.-smoothstep(.975,1.02,r));
   }
   // One cloud deck seen in perspective: banks flatten and close up towards
   // the horizon. Density towards the moon shades each bank's far side.
@@ -174,10 +178,8 @@ void main(){
   float rim=clamp((f-beyond)*7.+.32,0.,1.);
   vec3 cloud=body*(.42+.5*rim)+cool*skyHorizon.b*glow*(1.1*rim+2.7*thin);
   c=mix(c,cloud,cover*.86);
-  if(beacon.y>0.){
-    c=mix(c,skyHorizon,.51*sweep.z*exp(-max(0.,e)*4.));
-    c+=harborAirlight(eye,dir,8000.);
-  }
+  c=mix(c,fogTone(),sweep.z*(.22+.62*exp(-max(0.,e)*5.)));
+  if(beacon.y>0.) c+=harborAirlight(eye,dir,8000.);
   pixel=vec4(.5*sqrt(max(c,vec3(0.)))+dither(),.75);
 }`;
 
@@ -523,9 +525,13 @@ void main(){
     if(kind==28) haze=0.;
     c=mix(c,skyHorizon*1.24,haze*smoothstep(0.,1900.,-pos.z));
     if(kind==7 || kind==4) c*=.38;
-    float fog=exp(-max(pos.y,0.)*.013)*sweep.z*smoothstep(200.,1450.,length(pos-eye));
-    c=mix(c,skyHorizon,(kind==1?.18:.58)*fog);
     if(pos.y>270. || pos.z<-200.) c+=harborAirlight(eye,normalize(pos-eye),length(pos-eye));
+  }
+  // Fog lies on the water and thins with height; the message facades keep
+  // most of their contrast.
+  if(sweep.z>0.) {
+    float fog=sweep.z*(1.-exp(-max(0.,length(pos-eye)-260.)*.0012))*(.22+.78*exp(-max(pos.y,0.)*.006));
+    c=mix(c,fogTone(),(kind==1?.2:.86)*fog);
   }
   // Alpha: 1 city, .96 window grids (filtered here, so the composite leaves
   // them alone), .75 sky, .5 near promenade (not mirrored), 0 river surface.
@@ -554,7 +560,7 @@ uniform sampler2D scene, small, mediumGlow, wideGlow, weather;
 uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
-uniform float seconds;
+uniform float seconds, wet, bloom; // rain on the water, glow setting
 // Close-up shade around the opening pane: uv centre, strength, frame aspect.
 uniform vec4 spot;
 vec3 aces(vec3 x){
@@ -574,7 +580,7 @@ vec3 surface(vec3 rx,vec3 ry){
   // The pixel's footprint picks the mip, so far waves fade instead of sparkling.
   vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;
   const vec2 tile=vec2(620,190);
-  vec2 slope=(textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.014),2.*dx/tile,2.*dy/tile).gb-.5)*vec2(.035,.055)*(1.-.3*quiet);
+  vec2 slope=(textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.014),2.*dx/tile,2.*dy/tile).gb-.5)*vec2(.035,.055)*(1.-.3*quiet)*(1.+1.5*wet);
   vec3 reflected=reflect(view,normalize(vec3(-slope.x,1.,-slope.y)));
   reflected.y=abs(reflected.y);
   vec3 image=air(reflected);
@@ -591,7 +597,7 @@ vec3 surface(vec3 rx,vec3 ry){
   float path=1./(1.+sq(lampOffset(foot)/(2.4+reach*.022)));
   water+=accent*exp(-reach*.0052)*(beacon.y>0.?.36:1.)*(1.-.52*winter)*(1.-noir)*(.006+.07*path);
   ${harborWater}
-  return water;
+  return mix(water,fogTone(),.5*sweep.z*exp(-reach*.005));
 #endif
 }
 // Edge-directed smoothing of silhouettes. Window grids are already filtered
@@ -632,7 +638,7 @@ void main(){
   // between lit panes are what makes a letter legible.
   float grid=1.-smoothstep(.0,.03,abs(raw.a-.96));
   vec3 glow=decode(texture(small,uv).rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15;
-  c+=glow*(1.-.25*winter)*(1.-.72*grid);
+  c+=glow*bloom*(1.-.25*winter)*(1.-.72*grid);
 #endif
   vec2 a=uv-.5;
   c*=1.-.62*dot(a,a);

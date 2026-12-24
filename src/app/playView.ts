@@ -208,8 +208,18 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   const bleed = new StageBleed(bleedCanvas, { seed: cfg.seed, starCount: theme.stars.count, starAlpha: theme.stars.maxAlpha });
   const bleedMq = window.matchMedia(FULL_BLEED_QUERY);
   let bleeding = false;
-  player.engine.afterRender = () => { if (bleeding) bleed.paint(canvas); };
+  // The world city frames the text through its own lens: settle the stage
+  // again when it takes the show, or hands it back.
+  let world = false;
+  player.engine.afterRender = () => {
+    if (ready && world !== (player.engine.rendererBackend === "world")) {
+      world = !world;
+      requestAnimationFrame(applyLayout);
+    }
+    if (bleeding) bleed.paint(canvas);
+  };
   const applyLayout = (): void => {
+    world = player.engine.rendererBackend === "world";
     bleeding = bleedMq.matches || document.fullscreenElement === stageWrap;
     // Always measure the floating layout first, including when recovering
     // from a short, scrollable viewport. ResizeObserver sees the final layout.

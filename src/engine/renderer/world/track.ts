@@ -15,13 +15,19 @@
 //   letter:  the push is a dolly, the pan a truck along the bank, the rise a
 //            crane up; pitch stays zero, so facades stay vertical, and the lens
 //            shift keeps the towers' feet where the frame puts them.
-// Reduced motion holds the fixed frame throughout, as production does.
-import { letterCameraAt, openingZoom } from "../camera";
+// A letter with a camera of its own (push-in, pan, fixed …) keeps that move and
+// has no pane close-up; reduced motion holds the fixed frame. Both as in production.
+import { cameraAt, isCameraMode, letterCameraAt, openingZoom, type CameraMode } from "../camera";
 import { FULL } from "../../animation/presentation";
 import type { CameraTransform } from "../camera";
 import { Camera, DISTANCE, EYE_Y, cityFraming, shapeFor, type Shape } from "./camera";
+import type { City } from "../../city/city";
 import type { CityBlueprint } from "../../city/cityBlueprint";
-import { nearBankZ, paneRect, type World } from "./world";
+import { alignedRowStarts } from "../../mapping/rows";
+import { facadeColumns, widestDisplayBuilding, type GlyphStrip } from "../../mapping/scroll";
+import type { FireworkBounds, FireworkPlan } from "../fireworks";
+import { fitSky, type SkyView } from "./sparks";
+import { horizontalScale, nearBankZ, paneRect, type World } from "./world";
 
 /** What the track needs from a loaded presentation show. */
 export interface Script {
@@ -37,6 +43,10 @@ export interface Script {
   limits: Readonly<Record<Shape, Limits>>;
   /** Every pane that carries text at some point of the letter. */
   text: Iterable<string>;
+  /** Words written in the sky: their bounds in world units. */
+  skies?: readonly FireworkBounds[];
+  /** The letter's own camera move instead of the U28 track. */
+  move?: { mode: CameraMode; amount: number } | undefined;
 }
 
 export interface Limits { maxZoom: number; maxPanX: number; maxPanY: number }
@@ -60,6 +70,11 @@ export interface Track {
   readonly envelope: readonly (readonly [number, number, number])[];
   /** World x the letter frames are centred on: text midpoint or harbour composition centre. */
   readonly centre: number;
+  /** The sky a resting frame of `aspect` shows at the message plane. */
+  sky(aspect: number): SkyView;
+  /** Where the text ever is in a frame of `aspect` while the letter plays,
+   *  as fractions of the frame from its top left. Null without any text. */
+  extent(aspect: number): { top: number; bottom: number; left: number; right: number } | null;
   /** The opening pane's centre, if any. */
   readonly focus: readonly [number, number, number] | null;
   /** Close-up shade for a camera already posed at `ms`: the pane's uv
@@ -154,12 +169,53 @@ export function createTrack(world: World, script: Script): Track {
   }
 
   const identity = { zoom: 1, panX: 0, panY: 0 };
+  /** The camera at `p` of the letter, within this frame shape's limits. */
+  function letterAt(aspect: number, p: number): Pose {
+    const limits = script.limits[shapeFor(aspect)];
+    if (!script.move) return fitted(aspect, letterCameraAt(p, limits, script.loop));
+    const t = cameraAt(script.move.mode, p, script.move.amount);
+    const within = (v: number, most: number) => Math.max(-most, Math.min(most, v));
+    return fitted(aspect, {
+      zoom: Math.max(1, Math.min(limits.maxZoom, t.zoom)), panX: within(t.panX, limits.maxPanX), panY: within(t.panY, limits.maxPanY),
+    });
+  }
+  function sky(aspect: number): SkyView {
+    const pose = script.reduced ? letterPose(aspect, identity) : letterAt(aspect, 0);
+    const half = (pose.z - world.plane) / pose.focal, left = pose.x - half;
+    // The lighthouse stands taller than the harbour's roofs: keep clear of it.
+    const right = Math.min(pose.x + half, world.beacon ? world.beacon.x - 30 : Infinity);
+    return { x: (left + right) / 2, half: (right - left) / 2, top: pose.y + (1 - pose.shift) * half / aspect };
+  }
+  function extent(aspect: number) {
+    const points: (readonly [number, number, number])[] = [...envelope];
+    for (const b of script.skies ?? []) {
+      const f = fitSky(b, sky(aspect));
+      const w = (b.maxX - b.minX) / 2 * f.scale, h = (b.maxY - b.minY) / 2 * f.scale;
+      points.push([f.toX - w, f.toY - h, world.plane], [f.toX + w, f.toY + h, world.plane]);
+    }
+    if (!points.length) return null;
+    const box = { top: Infinity, bottom: -Infinity, left: Infinity, right: -Infinity };
+    for (let i = 0; i <= 16; i++) {
+      apply(probe, script.reduced ? letterPose(aspect, identity) : letterAt(aspect, i / 16), aspect);
+      for (const [x, y, z] of points) {
+        const p = probe.project(x, y, z, 1, 1);
+        if (!p) continue;
+        box.top = Math.min(box.top, p.y); box.bottom = Math.max(box.bottom, p.y);
+        box.left = Math.min(box.left, p.x); box.right = Math.max(box.right, p.x);
+      }
+    }
+    return box;
+  }
   function poseAt(aspect: number, ms: number): Pose & { phase: Phase; zoom: number } {
     const { openingMs, contentMs, loop } = script;
-    const limits = script.limits[shapeFor(aspect)];
     if (script.reduced || contentMs <= 0) return { ...letterPose(aspect, identity), phase: "fixed", zoom: 1 };
     const t = Math.max(0, ms);
-    const letter = (p: number) => fitted(aspect, letterCameraAt(p, limits, loop));
+    const letter = (p: number) => letterAt(aspect, p);
+    if (script.move) {
+      const local = t - openingMs;
+      const p = local < 0 ? 0 : (loop ? local % contentMs : Math.min(local, contentMs)) / contentMs;
+      return { ...letter(p), phase: local < 0 ? "opening" : loop || local < contentMs ? "letter" : "closing", zoom: 1 };
+    }
     if (t < openingMs) {
       // Production: openingZoom((t − 2 s) / 8.5 s) on the full clock.
       const zoom = openingZoom((t - 2000) / 8500);
@@ -184,14 +240,49 @@ export function createTrack(world: World, script: Script): Track {
   }
 
   const track = ((cam: Camera, aspect: number, ms: number) => apply(cam, poseAt(aspect, ms), aspect)) as Track;
-  return Object.assign(track, { poseAt, envelope, centre, focus, spot });
+  return Object.assign(track, { poseAt, envelope, centre, focus, spot, extent, sky });
+}
+
+interface TextUnit {
+  kind: "unit" | "scroll" | "firework";
+  map: { placements: readonly { buildingId: string; row: number; col: number }[] };
+  strip?: GlyphStrip;
+  firework?: FireworkPlan;
+}
+
+/** Every pane the resting text of `units` can light: a page's own panes, and
+ *  for a scroll each facade cell some part of its strip passes over. */
+export function textPanes(city: City, units: readonly TextUnit[]): Set<string> {
+  const keys = new Set<string>();
+  for (const { kind, map, strip } of units) {
+    for (const p of map.placements) keys.add(`${p.buildingId}:${p.row}:${p.col}`);
+    if (kind !== "scroll" || !strip) continue;
+    const lit = (line: readonly number[]) => line.some((v) => v > 0.05);
+    const add = (id: string, row: number, col: number, rows: number) => { if (row >= 0 && row < rows) keys.add(`${id}:${row}:${col}`); };
+    if (strip.horizontal) {
+      const { buildings } = facadeColumns(city), starts = alignedRowStarts(buildings, strip.rows);
+      strip.data.forEach((line, y) => {
+        if (lit(line)) for (const b of buildings) for (let col = 0; col < b.windowCols; col++) add(b.id, starts.get(b.id)! + y, col, b.windowRows);
+      });
+      continue;
+    }
+    const b = widestDisplayBuilding(city);
+    if (!b) continue;
+    const left = Math.floor((b.windowCols - strip.cols) / 2);
+    for (let x = 0; x < strip.cols; x++) {
+      if (left + x < 0 || left + x >= b.windowCols || !lit(strip.data.map((line) => line[x]!))) continue;
+      for (let row = 0; row < b.windowRows; row++) add(b.id, row, left + x, b.windowRows);
+    }
+  }
+  return keys;
 }
 
 /** Read a Script from a loaded presentation engine. The opening pane is the
  *  one the engine lights first: it alone shines before the relay begins. */
 export function scriptFrom(engine: {
   readonly openingMs: number; readonly durationMs: number; readonly looping: boolean; readonly reducedMotion: boolean;
-  readonly city: { blueprint?: { composition: { camera: Limits } } } | null;
+  readonly city: City | null; readonly units: readonly TextUnit[];
+  readonly config: { camera: { mode: string } } | null; readonly theme: { camera: { amount: number } };
   frameAt(ms: number): { frame: { lit: Map<string, { brightness: number; isText: boolean }> } };
 }, blueprint?: Pick<CityBlueprint, "compositions" | "poster">): Script {
   const { openingMs, durationMs, looping: loop } = engine;
@@ -200,10 +291,7 @@ export function scriptFrom(engine: {
   for (const [key, light] of engine.frameAt(2500).frame.lit) {
     if (light.brightness > best) { best = light.brightness; pane = key; }
   }
-  const text = new Set<string>();
-  for (let ms = openingMs; ms < openingMs + contentMs; ms += 100) {
-    for (const [key, light] of engine.frameAt(ms).frame.lit) if (light.isText) text.add(key);
-  }
+  const mode = engine.config?.camera.mode ?? "auto";
   const own = engine.city?.blueprint?.composition.camera ?? { maxZoom: 1, maxPanX: 0, maxPanY: 0 };
   const shots = blueprint?.compositions;
   const limits = {
@@ -212,5 +300,12 @@ export function scriptFrom(engine: {
     portrait: shots?.portrait.camera ?? own,
     poster: (blueprint?.poster ?? shots?.portrait)?.camera ?? own,
   };
-  return { openingMs, contentMs, loop, reduced: engine.reducedMotion, pane, limits, text };
+  const K = engine.city?.blueprint ? horizontalScale(engine.city.blueprint.composition, engine.city.worldHeight) : 1;
+  const skies = engine.units.flatMap(({ firework: f }) => f ? f.pages ?? [f] : [])
+    .map(({ bounds: b }) => ({ minX: b.minX * K, maxX: b.maxX * K, minY: b.minY, maxY: b.maxY }));
+  return {
+    skies, openingMs, contentMs, loop, reduced: engine.reducedMotion, pane, limits,
+    text: engine.city ? textPanes(engine.city, engine.units) : [],
+    move: isCameraMode(mode) ? { mode, amount: engine.theme.camera.amount } : undefined,
+  };
 }

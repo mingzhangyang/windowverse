@@ -18,20 +18,23 @@
 import { getCanvasFactory } from "../canvasFactory";
 import type * as Backend from "./glBackend";
 
-/** "world" is the opt-in U26f world-space renderer (`?renderer=world`); it
- *  falls back to the WebGL2 and Canvas 2D paths below when it cannot draw. */
-export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world";
+/** "world" is the U26f world-space renderer by name, kept whatever its frames
+ *  cost; "world-auto" is that renderer as a default would run it, adapting
+ *  its resolution and handing slow shows back (see ../world/support). Both
+ *  fall back to the WebGL2 and Canvas 2D paths below when it cannot draw. */
+export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world" | "world-auto";
 export type RendererBackend = "webgl2" | "canvas2d";
 
 /** Stylised themes keep their Canvas 2D painters (brush skies, cobbles). */
 export const CANVAS_ONLY_THEMES: ReadonlySet<string> = new Set(["painted-night", "starry-night"]);
 
-/** Read `?renderer=2d|webgl|auto` (also `canvas2d`, `gl`, `webgl2`). */
+/** Read `?renderer=2d|webgl|world|world-auto|auto` (also `canvas2d`, `gl`, `webgl2`). */
 export function parseRendererPreference(value: string | null | undefined): RendererPreference | null {
   switch ((value ?? "").trim().toLowerCase()) {
     case "2d": case "canvas": case "canvas2d": return "canvas2d";
     case "gl": case "webgl": case "webgl2": return "webgl";
     case "world": return "world";
+    case "world-auto": return "world-auto";
     case "auto": return "auto";
     default: return null;
   }

@@ -65,17 +65,20 @@ import {
   type FrameResult,
   type CityLightEngine,
 } from "./renderer/renderer";
-import type { CanvasLike } from "./renderer/canvasFactory";
+import { createCanvas, type CanvasLike } from "./renderer/canvasFactory";
 import { getTheme, type Theme } from "./themes/themes";
 import { letterCameraAt, openingZoom, cameraAt, isCameraMode, IDENTITY_CAMERA, type Bounds, type CameraTransform } from "./renderer/camera";
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
-import { GlSlowFrameGuard, prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
-import { disableWorld, loadWorldStage, wantsWorld, worldEligible, worldFramesTooSlow } from "./renderer/world/support";
+import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
+import { disableWorld, loadWorldStage, wantsWorld, worldEligible } from "./renderer/world/support";
 import type { WorldStage } from "./renderer/world/stage";
 
 /** U19c: longest the engine waits for the GPU renderer before a show starts. */
 export const GL_PREPARE_WAIT_MS = 2500;
+/** U26f: the same for the world city: its chunk, shaders and show. */
+export const WORLD_PREPARE_WAIT_MS = 5000;
+const HANDOVER_MS = 600;
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | false> {
   return new Promise((resolve) => {
     const t = setTimeout(() => resolve(false), ms);
@@ -185,11 +188,17 @@ export class CityLightEngineImpl implements CityLightEngine {
   private minimumTextMean = 1;
   private clearTopRows?: ReadonlyMap<string, number>;
   private cameraEnvelope: Bounds | null = null;
-  /** U26f: the opt-in world-space renderer, when it draws this show */
+  /** U26f: the world-space renderer, when it draws this show */
   private world: WorldStage | null = null;
   private worldDrew = false;
-  private worldLoading: Promise<void> = Promise.resolve();
-  private readonly worldSlow = new GlSlowFrameGuard();
+  /** loaded, but still waiting for the renderer its first frame belongs to */
+  private settling = false;
+  /** did the world city draw the last frame of this show? null: none yet */
+  private drawnByWorld: boolean | null = null;
+  /** the last frame of a renderer that handed a playing show over */
+  private leaving: { image: CanvasLike; at: number } | null = null;
+  /** A quality tier the user fixed (null: adapt to the device). */
+  qualityPin: 0 | 1 | 2 | null = null;
   /** why the world renderer left this show to the production one, if it did */
   worldFallback: string | null = null;
 
@@ -333,14 +342,18 @@ export class CityLightEngineImpl implements CityLightEngine {
     // frame is drawn by the renderer the show keeps. Wait a bounded time: a
     // slow shader compile must not hold the show back (Canvas 2D draws until
     // the GPU is ready, then the GPU takes over).
-    const [fontStatus] = await Promise.all([
+    const production = () => withTimeout(prepareGl(cfg.theme).catch(() => false), GL_PREPARE_WAIT_MS);
+    const worldFits = !!this.renderer && wantsWorld()
+      && worldEligible(cfg, { presentation: this.presentation, fullClock: this.presentation && presentationFor(cfg) === "2" });
+    const [fontStatus, stages] = await Promise.all([
       detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? "")),
-      this.renderer ? withTimeout(prepareGl(cfg.theme).catch(() => false), GL_PREPARE_WAIT_MS) : Promise.resolve(false),
+      worldFits ? loadWorldStage().then((m) => { void m?.prepareGpu(); return m; }) : null,
+      this.renderer && !worldFits ? production() : null,
     ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;
     this.dropWorld();
-    this.worldFallback = null;
+    this.worldFallback = this.drawnByWorld = this.leaving = null;
     this.openingPane = undefined;
     this.autoFallbackNote = "";
     this.glyphCache.clear();
@@ -515,20 +528,24 @@ export class CityLightEngineImpl implements CityLightEngine {
       minY: (lens.horizon - extent.bottom) / lens.scaleY,
       maxY: (lens.horizon - extent.top) / lens.scaleY,
     } : null;
+    if (stages) {
+      // U26f: this show belongs to the world city. Wait for it, so the first
+      // frame is already drawn there; past the limit, or if it cannot draw,
+      // the production renderer takes the show and the world city takes over
+      // when it is ready.
+      this.world = stages.createWorldStage({
+        config: cfg, schedule, durationMs: this.durationMs, looping: this.looping, startStep: this.quality.startLevel,
+        redraw: () => { if (this.world && this.city && !this.settling) this.renderAt(this.elapsedMs); },
+      });
+      this.settling = true;
+      const up = await withTimeout(this.world.ready(this.reducedMotion), WORLD_PREPARE_WAIT_MS);
+      if (revision === this.loadRevision && !up) await production();
+      if (revision !== this.loadRevision) return;
+      this.settling = false;
+      if (up) return;
+    } else if (worldFits) await production();
+    if (revision !== this.loadRevision) return;
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
-    this.attachWorld(cfg, revision);
-  }
-
-  /** U26f: `?renderer=world` draws qualifying shows in world space. The
-   *  chunk loads in the background; the production renderer draws until the
-   *  stage is ready and whenever it cannot draw a frame. */
-  private attachWorld(cfg: ShowConfig, revision: number): void {
-    this.dropWorld();
-    if (!this.renderer || !wantsWorld() || !worldEligible(cfg, { presentation: this.presentation, fullClock: this.clockMode === "2" })) return;
-    const options = { config: cfg, schedule: this.schedule!, durationMs: this.durationMs, looping: this.looping, redraw: () => { if (this.world && this.city) this.renderAt(this.elapsedMs); } };
-    this.worldLoading = loadWorldStage().then((m) => {
-      if (m && revision === this.loadRevision && !this.world) this.world = m.createWorldStage(options);
-    });
   }
 
   /** U26f: for tools that draw a single frame (export). Resolves once the
@@ -537,7 +554,6 @@ export class CityLightEngineImpl implements CityLightEngine {
    *  True when the next frame is drawn in world space. */
   async prepareWorld(timeoutMs = 30000): Promise<boolean> {
     const revision = this.loadRevision;
-    await this.worldLoading;
     const stage = this.world;
     if (!stage || revision !== this.loadRevision) return false;
     return (await withTimeout(stage.ready(this.reducedMotion), timeoutMs)) === true;
@@ -546,7 +562,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.world?.destroy();
     this.world = null;
     this.worldDrew = false;
-    this.worldSlow.reset();
+    this.settling = false;
   }
 
   /** U9: the vertical band of the stage that ever carries text during this
@@ -560,6 +576,9 @@ export class CityLightEngineImpl implements CityLightEngine {
   textExtent(unclamped = false): { top: number; bottom: number; left: number; right: number } | null {
     const city = this.city;
     if (!city || !this.config || !this.units.length) return null;
+    // The world city frames the same letter through its own lens, and there
+    // the camera's travel is already counted.
+    if (this.worldDrew && this.world && !unclamped) return this.world.extent(this.reducedMotion);
     // Recipient chrome uses exactly the same normalized lens as the stage.
     const aspect = aspectRatioValue(this.config.aspectRatio);
     const projection = sceneProjection(city, aspect, 1, this.theme.water.band);
@@ -797,13 +816,23 @@ export class CityLightEngineImpl implements CityLightEngine {
   }
 
   renderAt(timeMs: number): void {
-    if (!this.config || !this.city) return;
-    const { frame } = this.frameAt(timeMs);
-    this.lastFrame = frame;
+    if (!this.config || !this.city || this.settling) return;
     this.stats.framesRendered++;
-    if (this.renderer && this.world?.unavailable) { this.worldFallback = this.world.unavailable; this.dropWorld(); }
+    if (this.world?.unavailable) { this.worldFallback = this.world.unavailable; this.dropWorld(); }
     const world = this.world;
+    if (world) world.pin = this.qualityPin;
+    // Another renderer takes over a playing show: dissolve, never cut.
+    if (this.playing && this.drawnByWorld === !world?.canDraw(this.reducedMotion)) {
+      this.renderer?.present((ctx, w, h) => {
+        const image = createCanvas(w, h);
+        image.getContext("2d").drawImage(ctx.canvas, 0, 0);
+        this.leaving = { image, at: performance.now() };
+        return true;
+      });
+    }
     this.worldDrew = !!(this.renderer && world && this.renderer.present((ctx, w, h) => world.draw(timeMs, this.reducedMotion, ctx, w, h)));
+    // The world city has frames of its own; this city's are not needed then.
+    const frame = this.lastFrame = this.worldDrew ? world!.frame! : this.frameAt(timeMs).frame;
     if (this.renderer && !this.worldDrew) {
       const theme = this.theme;
       this.renderer.renderFrame(this.city, frame, {
@@ -829,6 +858,16 @@ export class CityLightEngineImpl implements CityLightEngine {
         if (this.openingPane) this.renderer.cropOpening(this.openingPane, zoom, full ? easeInOut(timeMs / 1800) : 1);
       }
     }
+    this.drawnByWorld = this.worldDrew;
+    if (this.leaving) this.renderer?.present((ctx, w, h) => {
+      const { image, at } = this.leaving!, left = 1 - (performance.now() - at) / HANDOVER_MS;
+      if (left <= 0) { this.leaving = null; return false; }
+      ctx.save();
+      ctx.globalAlpha = left;
+      ctx.drawImage(image as HTMLCanvasElement, 0, 0, w, h);
+      ctx.restore();
+      return true;
+    });
     this.afterRender?.();
   }
 
@@ -842,6 +881,8 @@ export class CityLightEngineImpl implements CityLightEngine {
     if (!this.playing) return;
     this.pausedElapsed = this.elapsedMs;
     this.playing = false;
+    // A paused frame is one renderer's, never a dissolve between two.
+    if (this.leaving) { this.leaving = null; this.renderAt(this.pausedElapsed); }
   }
   replay(): void {
     this.seek(0);
@@ -854,12 +895,13 @@ export class CityLightEngineImpl implements CityLightEngine {
       ? Math.max(0, timeMs)
       : Math.min(this.durationMs, Math.max(0, timeMs));
     if (this.playing) this.startStamp = performance.now();
+    this.leaving = this.drawnByWorld = null;
     this.renderAt(this.pausedElapsed);
   }
   resize(w: number, h: number): void {
     this.renderer?.resize(w, h);
     if (this.city && this.config) {
-      this.renderer?.setScene(this.city, this.config.theme);
+      if (!this.world) this.renderer?.setScene(this.city, this.config.theme);
       this.renderAt(this.elapsedMs);
     }
   }
@@ -867,21 +909,28 @@ export class CityLightEngineImpl implements CityLightEngine {
   noteFrameDuration(ms: number): 0 | 1 | 2 {
     // U19c: a GPU frame costs what the GPU spent on it, not the CPU time
     // it took to submit.
+    if (this.worldDrew && this.world) {
+      // The world city adapts by itself (./renderer/world/pacer).
+      const state = this.world.note(ms);
+      if (state === "leave") {
+        disableWorld(this.worldFallback = "frames stayed slow");
+        this.dropWorld();
+      } else {
+        // Have its successor ready before it has to give up.
+        if (state === "struggling" && this.config) void prepareGl(this.config.theme);
+        this.quality.level = this.qualityPin ?? this.world.tier;
+      }
+      return this.quality.level;
+    }
     const cost = Math.max(ms, this.renderer?.gpuFrameMs ?? 0);
     // the quality the frame was drawn with, before the scaler moves it
     this.renderer?.noteFrameCost(cost, this.quality.level);
-    if (!this.worldDrew) this.worldSlow.reset();
-    else if (worldFramesTooSlow(this.worldSlow, cost)) {
-      this.worldFallback = "frames stayed slow";
-      disableWorld("frames stayed slow");
-      this.dropWorld();
-    }
     return this.quality.update(cost);
   }
   /** U19e: the GPU's time for a recent frame (0 on Canvas 2D or when the
    *  browser does not say); the device bench reports it. */
   get gpuFrameMs(): number {
-    return this.renderer?.gpuFrameMs ?? 0;
+    return (this.worldDrew ? this.world?.gpuMs : this.renderer?.gpuFrameMs) ?? 0;
   }
   /** Check for GPU timer invalidation after the benchmark's last draw/readback. */
   pollGpuTimingValidity(): void {

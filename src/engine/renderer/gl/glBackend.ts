@@ -43,6 +43,7 @@ import * as SH from "./glShaders";
 import { cssLinear, hexLinear, kelvin, lookFor, tripletLinear, type Look, type RGB } from "./glLook";
 import { disableGl } from "./glSupport";
 import { fitGlDrawingBuffer } from "./glDrawingBuffer";
+import { softwareRasterizer } from "./softwareGpu";
 import { pollTimerQueries } from "./timerQueries";
 import { harborBeam } from "../harborBeam";
 import { winterTrain } from "../winterTrain";
@@ -140,7 +141,6 @@ type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
 const BUSY_STALE_MS = 250;
 const BUSY_MAX_MS = 100;
 const now = (): number => (globalThis as any).performance?.now?.() ?? Date.now();
-const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render driver/i;
 
 class GlContext {
   readonly progs = new Map<string, Prog>();
@@ -265,10 +265,9 @@ export async function prepareContext(force = false): Promise<boolean> {
       disableGl("no floating-point render targets");
       return null;
     }
-    const info = gl.getExtension("WEBGL_debug_renderer_info");
-    const renderer = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-    if (!force && SOFTWARE.test(renderer)) {
-      disableGl(`only a software rasterizer (${renderer})`);
+    const software = force ? null : softwareRasterizer(gl);
+    if (software) {
+      disableGl(`only a software rasterizer (${software})`);
       return null;
     }
     const ctx = new GlContext(made.canvas, gl);
