@@ -5,7 +5,7 @@ import { getTheme } from "../engine/themes/themes";
 import { drawPoster, posterHeadline, POSTER_SIZES } from "../sharing/poster";
 import { encodeQr } from "../sharing/qr/qr";
 import { aspectValue } from "./editorState";
-import { renderFrameExportCanvas, canvasToBlob, downloadBlob } from "./frameExport";
+import { renderFrameExportCanvas, canvasToBlob } from "./frameExport";
 import { loadLetterFont } from "./letterFont";
 
 // All cues use the existing presentation clock. A scrolling strip has no
@@ -33,7 +33,7 @@ export function letterChapter(elapsed: number, duration: number, cues: ReturnTyp
 
 /** The final city has gone dark. Render the peak offscreen, so a late
  * download or a running loop never substitutes a blank or unrelated frame. */
-export async function saveLetterPoster(cfg: ShowConfig, peak: number, reducedMotion: boolean, url: string) {
+export async function renderLetterPoster(cfg: ShowConfig, peak: number, reducedMotion: boolean, url: string) {
   const size = POSTER_SIZES["4:5"];
   const ratio = aspectValue(cfg.aspectRatio);
   const theme = getTheme(cfg.theme);
@@ -53,5 +53,5 @@ export async function saveLetterPoster(cfg: ShowConfig, peak: number, reducedMot
     ...size, frame, text, qr, sender: cfg.sender, siteLabel: location.host,
     bgTop: theme.sky.top, bgBottom: theme.sky.bottom, accent: cfg.textColor ?? theme.textColor,
   });
-  downloadBlob(await canvasToBlob(poster, "png"), "skyletter-letter.png");
+  return { blob: await canvasToBlob(poster, "png"), name: "skyletter-letter.png" };
 }

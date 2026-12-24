@@ -20,6 +20,7 @@ export interface RecorderDeps {
   getStream: () => CaptureStreamLike;
   createRecorder: (stream: CaptureStreamLike, mimeType: string | undefined) => MediaRecorderLike;
   isTypeSupported: (mimeType: string) => boolean;
+  mp4First?: boolean;
   onFinalize?: (blob: Blob, mimeType: string) => void;
   onStateChange?: (state: RecorderState) => void;
   onError?: (error: unknown) => void;
@@ -45,8 +46,14 @@ const AUDIO_MIME_CANDIDATES = [
   "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
 ];
 
-export function pickMimeType(isTypeSupported: (mimeType: string) => boolean, audio = false): string | undefined {
-  for (const candidate of audio ? AUDIO_MIME_CANDIDATES : MIME_CANDIDATES) {
+/** `mp4First` is for iPhone and iPad: recent versions can record WebM too,
+ *  but Photos only takes MP4. */
+export function pickMimeType(
+  isTypeSupported: (mimeType: string) => boolean, audio = false, mp4First = false,
+): string | undefined {
+  const webmFirst = audio ? AUDIO_MIME_CANDIDATES : MIME_CANDIDATES;
+  const mp4 = audio ? AUDIO_MIME_CANDIDATES.filter(m => m.startsWith("video/mp4")) : ["video/mp4"];
+  for (const candidate of mp4First ? [...mp4, ...webmFirst] : webmFirst) {
     try {
       if (isTypeSupported(candidate)) return candidate;
     } catch { /* a throwing probe counts as unsupported */ }
@@ -96,7 +103,7 @@ export class ShowRecorder {
     this.discarding = false;
     try {
       this.stream = this.deps.getStream();
-      const recorder = this.deps.createRecorder(this.stream, pickMimeType(this.deps.isTypeSupported));
+      const recorder = this.deps.createRecorder(this.stream, pickMimeType(this.deps.isTypeSupported, false, this.deps.mp4First));
       this.recorder = recorder;
       recorder.ondataavailable = (e) => {
         if (this.recorder === recorder && !this.discarding && e.data.size > 0) this.chunks.push(e.data);

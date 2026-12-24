@@ -34,6 +34,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
+import { ImageSaver, savesThroughShareSheet, shareFile, videoForPhotos, type RenderedImage, type SaveImageResult } from "./app/saveImage";
 import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate, finalizeRecordingBlob } from "./app/recorder";
 import {
   type PlaybackMode,
@@ -683,6 +684,7 @@ let shareLinks: ShareLinks | null = null;
 let shareRevision = 0;
 let shareCopyRevision = 0;
 let shareReturnFocus: HTMLElement | null = null;
+const imageSaver = new ImageSaver();
 
 function isCurrentShare(revision: number): boolean {
   return revision === shareRevision && !$("shareSheet").hidden;
@@ -732,6 +734,8 @@ function captureShareArtwork(links: ShareLinks): void {
 }
 
 function clearShareData(): void {
+  imageSaver.reset();
+  recorded = null;
   shareLinks = null;
   clearShareArtwork();
   setShareActionsReady(false);
@@ -938,19 +942,39 @@ async function nativeShare(): Promise<void> {
   }
 }
 
+/** Report how an image save ended, unless another tap or sheet owns the status. */
+function reportImageSave(result: SaveImageResult, revision: number, saved: MessageKey, ready: MessageKey): void {
+  if (result === "ignored" || !isCurrentShare(revision)) return;
+  $("shareStatus").textContent = result === "saved" ? t(saved) : result === "needsTap" ? t(ready) : "";
+}
+
 async function savePoster(): Promise<void> {
   const revision = shareRevision;
-  if (!shareLinks || !isCurrentShare(revision)) return;
+  const links = shareLinks;
+  if (!links || !isCurrentShare(revision)) return;
   const artwork = $("shareArtwork") as HTMLCanvasElement;
   if (artwork.hidden) { $("shareStatus").textContent = t("posterFailed"); return; }
-  const shareConfig = shareLinks.config;
   const sizeId = select("posterSize").value as PosterSizeId;
+  try {
+    const result = await imageSaver.save(`poster:${revision}:${sizeId}`,
+      () => renderSharePoster(links, artwork, sizeId, revision));
+    reportImageSave(result, revision, "posterSaved", "posterReady");
+  } catch {
+    if (isCurrentShare(revision)) $("shareStatus").textContent = t("posterFailed");
+  }
+}
+
+/** Null when the sheet closed or moved on to another show meanwhile. */
+async function renderSharePoster(
+  links: ShareLinks, artwork: HTMLCanvasElement, sizeId: PosterSizeId, revision: number,
+): Promise<RenderedImage | null> {
+  const shareConfig = links.config;
   const poster = document.createElement("canvas");
   try {
     const [{ POSTER_SIZES, drawPoster }, { encodeQr }] = await Promise.all([
       import("./sharing/poster"), import("./sharing/qr/qr"),
     ]);
-    if (!isCurrentShare(revision)) return;
+    if (!isCurrentShare(revision)) return null;
     const size = POSTER_SIZES[sizeId] ?? POSTER_SIZES["4:5"];
     poster.width = size.width;
     poster.height = size.height;
@@ -959,22 +983,18 @@ async function savePoster(): Promise<void> {
     const theme = getTheme(shareConfig.theme);
     const headline = posterHeadline(shareConfig.scenes.map(s => s.text).join(""));
     await loadLetterFont(headline + (shareConfig.sender ?? ""));
-    if (!isCurrentShare(revision)) return;
+    if (!isCurrentShare(revision)) return null;
     let qr = null;
-    try { qr = encodeQr(shareLinks.letterUrl); } catch { /* oversized URL */ }
+    try { qr = encodeQr(links.letterUrl); } catch { /* oversized URL */ }
     drawPoster(ctx, {
       frame: artwork, width: size.width, height: size.height,
       text: headline, sender: shareConfig.sender,
       bgTop: theme.sky.top, bgBottom: theme.sky.bottom,
       accent: shareConfig.textColor ?? theme.textColor, qr,
-      siteLabel: new URL(shareLinks.letterUrl).host,
+      siteLabel: new URL(links.letterUrl).host,
     });
     const blob = await canvasToBlob(poster, "png");
-    if (!isCurrentShare(revision)) return;
-    downloadBlob(blob, `skyletter-poster-${sizeId.replace(":", "x")}.png`);
-    $("shareStatus").textContent = t("posterSaved");
-  } catch {
-    if (isCurrentShare(revision)) $("shareStatus").textContent = t("posterFailed");
+    return isCurrentShare(revision) ? { blob, name: `skyletter-poster-${sizeId.replace(":", "x")}.png` } : null;
   } finally {
     poster.width = poster.height = 1;
   }
@@ -991,21 +1011,24 @@ async function saveFrameImage(): Promise<void> {
   const shareConfig = shareLinks.config;
   const scale = Number(select("exportScale").value) as FrameExportScale;
   const format = select("exportFormat").value as FrameExportFormat;
-  $("shareStatus").textContent = t("frameExporting");
   try {
-    const off = await renderFrameExportCanvas(
-      shareConfig,
-      player.engine.elapsedMs,
-      canvas.width,
-      canvas.height,
-      scale === 2 ? 2 : 1,
-      { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion,
-        presentation: player.engine.presentation, singlePass: player.engine.singlePass },
-    );
-    const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
-    if (!isCurrentShare(revision)) return;
-    downloadBlob(blob, exportFileName(state.text, shareConfig.theme, format));
-    $("shareStatus").textContent = t("frameSaved");
+    // The key leaves out the time on purpose: the show plays on, and a second
+    // tap must save the frame that the first one chose.
+    const result = await imageSaver.save(`frame:${revision}:${scale}:${format}`, async () => {
+      $("shareStatus").textContent = t("frameExporting");
+      const off = await renderFrameExportCanvas(
+        shareConfig,
+        player.engine.elapsedMs,
+        canvas.width,
+        canvas.height,
+        scale === 2 ? 2 : 1,
+        { quality: player.engine.quality.level, reducedMotion: player.engine.reducedMotion,
+          presentation: player.engine.presentation, singlePass: player.engine.singlePass },
+      );
+      const blob = await canvasToBlob(off as unknown as HTMLCanvasElement, format);
+      return isCurrentShare(revision) ? { blob, name: exportFileName(state.text, shareConfig.theme, format) } : null;
+    });
+    reportImageSave(result, revision, "frameSaved", "frameReady");
   } catch {
     if (!isCurrentShare(revision)) return;
     $("shareStatus").textContent = t("frameFailed");
@@ -1016,6 +1039,9 @@ const recordSupported =
   typeof (globalThis as any).MediaRecorder !== "undefined" &&
   typeof (canvas as any).captureStream === "function";
 let recorder: ShowRecorder | null = null;
+/** A finished video waiting for its own tap (iPhone, iPad). It stays until the
+ *  sheet closes or another recording starts: redoing it takes a whole show. */
+let recorded: { file: File; silent: boolean } | null = null;
 let recordTimer: number | undefined;
 
 function setRecordUi(): void {
@@ -1023,6 +1049,8 @@ function setRecordUi(): void {
   ($("shareRecord") as HTMLButtonElement).disabled = !recordSupported || active || !shareLinks;
   input("recordAudio").disabled = !recordSupported || active;
   $("recordCancel").hidden = !active;
+  $("recordSave").hidden = active || !recorded;
+  ($("recordSave") as HTMLButtonElement).disabled = false;
   if (!active) $("recordProgress").textContent = "";
 }
 
@@ -1053,6 +1081,25 @@ function finishRecordingUi(session: ShowRecorder, revision: number, msg: string)
   $("shareStatus").textContent = msg;
 }
 
+/** Recording ends long after its tap, so the share sheet needs a new one.
+ *  Nothing may be awaited before shareFile. */
+async function saveRecording(): Promise<void> {
+  const video = recorded;
+  const btn = $("recordSave") as HTMLButtonElement;
+  if (!video || btn.disabled) return;
+  btn.disabled = true;
+  imageSaver.reset(); // an image still rendering must not ask for a second sheet
+  const result = await shareFile(navigator, video.file);
+  if (recorded !== video) return;
+  btn.disabled = false;
+  if (result === "cancelled") {
+    $("shareStatus").textContent = t(video.silent ? "recordSilentReady" : "recordReady");
+    return;
+  }
+  if (result !== "shared") downloadBlob(video.file, video.file.name);
+  $("shareStatus").textContent = t(video.silent ? "recordSilentSaved" : "recordSaved");
+}
+
 async function startRecording(fallback = false): Promise<void> {
   if (!recordSupported || !shareLinks || recorder || !isCurrentShare(shareRevision)) return;
   const revision = shareRevision;
@@ -1061,7 +1108,8 @@ async function startRecording(fallback = false): Promise<void> {
   let startedAt = 0;
   let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
   const requested = !fallback && input("recordAudio").checked;
-  const audioMime = requested ? pickMimeType(m => MediaRecorder.isTypeSupported(m), true) : undefined;
+  const mp4First = savesThroughShareSheet();
+  const audioMime = requested ? pickMimeType(m => MediaRecorder.isTypeSupported(m), true, mp4First) : undefined;
   let audio: MediaStreamTrack | undefined;
   const session = new ShowRecorder({
     getStream: () => canvas.captureStream(RECORD_FPS),
@@ -1073,6 +1121,7 @@ async function startRecording(fallback = false): Promise<void> {
       });
     },
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
+    mp4First,
     onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;
       const ext = fileExtensionForMime(mimeType);
@@ -1080,6 +1129,12 @@ async function startRecording(fallback = false): Promise<void> {
       try {
         const file = await finalizeRecordingBlob(blob, mimeType, recordedMs);
         if (!isCurrentRecording(session, revision)) return;
+        const video = videoForPhotos(file, name);
+        if (video) {
+          recorded = { file: video, silent: fallback };
+          finishRecordingUi(session, revision, t(fallback ? "recordSilentReady" : "recordReady"));
+          return;
+        }
         downloadBlob(file, name);
         finishRecordingUi(session, revision, t(fallback ? "recordSilentSaved" : "recordSaved"));
       } catch {
@@ -1094,6 +1149,7 @@ async function startRecording(fallback = false): Promise<void> {
     },
   });
   recorder = session;
+  recorded = null;
   setRecordUi();
   $("recordProgress").textContent = t("recordPreparing");
   // The sheet has already flushed and loaded the exact directed preview.
@@ -1346,8 +1402,15 @@ function wireShareControls(): void {
   });
   $("sharePoster").addEventListener("click", () => void savePoster());
   $("shareFrame").addEventListener("click", () => void saveFrameImage());
+  // An image for the old choice, kept or rendering, retires with its prompt.
+  for (const [id, kind] of [["posterSize", "poster:"], ["exportScale", "frame:"], ["exportFormat", "frame:"]] as const) {
+    $(id).addEventListener("change", () => {
+      if (imageSaver.drop(kind)) $("shareStatus").textContent = "";
+    });
+  }
   $("shareRecord").addEventListener("click", () => void startRecording());
   $("recordCancel").addEventListener("click", cancelRecording);
+  $("recordSave").addEventListener("click", () => void saveRecording());
 
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return; // focused control or IME handled it

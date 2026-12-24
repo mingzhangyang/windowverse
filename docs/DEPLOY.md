@@ -46,7 +46,7 @@
 
 - [ ] 打开站点：默认演出自动播放（午夜鎏金，我想你了♡）。
 - [ ] 分享一篇：复制播放链接 → 无痕窗口打开 → 进入播放页且字形一致。
-- [ ] 海报与当前帧导出各下载一次，检查文件名与画面。
+- [ ] 海报与当前帧各保存一次（iPhone / iPad 会弹出分享面板），检查文件名与画面。
 - [ ] DevTools → Application → Manifest：名称「天际来信 · SkyLetter」、图标可加载（icon.svg 至少应 200）。
 - [ ] Application → Service Workers：`sw.js` 已 activated；刷新页面后 Network 中 `/assets/*` 出现 `(ServiceWorker)` / 磁盘缓存命中。
 - [ ] 安全头：`curl -sI https://skyletter.orangely.xyz/` 应含 `content-security-policy`（脚本只允许同源和 `https://static.cloudflareinsights.com`，`object-src 'none'`、`frame-ancestors 'none'`）、`x-content-type-options: nosniff`、`x-frame-options: DENY`。控制台里唯一允许出现的 CSP 报错是 Bot Fight Mode 注入的 `/cdn-cgi/challenge-platform` 内联脚本被拦截（见下文「Cloudflare 区域设置」）。

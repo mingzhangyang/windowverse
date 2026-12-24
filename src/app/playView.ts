@@ -11,7 +11,8 @@ import { enlargedPixelBudget, fullBleedLayout, StageBleed } from "./fullBleed";
 import { getTheme } from "../engine/themes/themes";
 import { loadLetterFont } from "./letterFont";
 import { applyChromeTheme } from "./chromeTheme";
-import { letterChapter, revealCues, saveLetterPoster } from "./letterReveal";
+import { letterChapter, revealCues, renderLetterPoster } from "./letterReveal";
+import { ImageSaver } from "./saveImage";
 import { openLetterDraft } from "./letterReply";
 import { LetterSound } from "./sound";
 
@@ -44,6 +45,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   const chapter = $("playChapter");
   const sender = $("playSender");
   let cues: ReturnType<typeof revealCues> | undefined;
+  const imageSaver = new ImageSaver();
   let dragging = false;
   let resumeAfterDrag = false;
   let ready = false;
@@ -330,10 +332,16 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     if (!ready || !revealed || !cues || saveBtn.disabled) return;
     saveBtn.disabled = true;
     const status = $("playSaveStatus");
-    status.textContent = t("savingPoster");
+    const { peak } = cues;
+    const { reducedMotion } = player.engine;
     try {
-      await saveLetterPoster(cfg, cues.peak, player.engine.reducedMotion, urls.letterUrl);
-      status.textContent = revealed ? t("posterSaved") : "";
+      // The letter never changes on this page; its motion preference may.
+      const result = await imageSaver.save(`letter:${reducedMotion}`, () => {
+        status.textContent = t("savingPoster");
+        return renderLetterPoster(cfg, peak, reducedMotion, urls.letterUrl);
+      });
+      status.textContent = !revealed ? "" : result === "saved" ? t("posterSaved")
+        : result === "needsTap" ? t("posterReady") : "";
     } catch {
       status.textContent = revealed ? t("posterFailed") : "";
     } finally {
@@ -374,6 +382,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
 
   function destroy(): void {
     ready = false;
+    imageSaver.reset();
     ro.disconnect();
     document.removeEventListener("fullscreenchange", applyLayout);
     motion.removeEventListener("change", motionChange);
