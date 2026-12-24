@@ -1,6 +1,6 @@
-// Saving an image where the visitor expects to find it. iPhone and iPad
+// Saving an image or a video where the visitor expects to find it. iPhone and iPad
 // browsers put an `<a download>` image in the Files app; only the system
-// share sheet offers "Save Image", which adds it to Photos.
+// share sheet offers "Save Image" or "Save Video", which adds it to Photos.
 
 import { downloadBlob } from "./frameExport";
 
@@ -20,8 +20,16 @@ export function savesThroughShareSheet(nav: ShareNavigator = navigator): boolean
   }
 }
 
-/** Open the share sheet with the image alone: no title, text or link. */
-async function shareFile(nav: ShareNavigator, file: File): Promise<"shared" | "cancelled" | "needsTap" | "failed"> {
+/** A recording as a file that the share sheet can save to Photos, or null
+ *  where it should be downloaded: other devices, and WebM. */
+export function videoForPhotos(blob: Blob, name: string, nav: ShareNavigator = navigator): File | null {
+  if (!name.endsWith(".mp4") || !savesThroughShareSheet(nav)) return null;
+  const file = new File([blob], name, { type: "video/mp4" });
+  try { return nav.canShare!({ files: [file] }) ? file : null; } catch { return null; }
+}
+
+/** Open the share sheet with the file alone: no title, text or link. */
+export async function shareFile(nav: ShareNavigator, file: File): Promise<"shared" | "cancelled" | "needsTap" | "failed"> {
   try {
     if (!nav.canShare!({ files: [file] })) return "failed";
     await nav.share!({ files: [file] });

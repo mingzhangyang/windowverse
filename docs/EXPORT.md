@@ -4,7 +4,7 @@ M6 的导出都从分享面板进入，分三类：海报（M5）、当前帧图
 
 ## 图片存到哪里
 
-海报、当前帧和收信页海报都经过 `src/app/saveImage.ts` 的 `ImageSaver`。
+海报、当前帧和收信页海报都经过 `src/app/saveImage.ts` 的 `ImageSaver`，录像见下方[演出录像](#演出录像webm--mp4)。
 
 - 电脑和安卓：普通下载。
 - iPhone / iPad（含把自己报成 Mac 的 iPad）：`<a download>` 的图片只会进「文件」，所以改为打开系统分享面板，由用户点「存储图像」存进「照片」。只传图片文件，不带标题、文字或链接。`canShare` 不确认能分享文件时仍走下载。
@@ -13,7 +13,7 @@ M6 的导出都从分享面板进入，分三类：海报（M5）、当前帧图
 - 保留的图片只用于同一份内容：关闭寄出面板，或更换海报尺寸、帧图倍率、格式后作废。
 - 分享面板不会告诉网页用户选了哪一项，选「拷贝」等操作后也会显示已保存。
 
-以上行为由 `save-to-photos.spec.ts` 用模拟的分享面板覆盖，真机核对见 [RELEASE.md](RELEASE.md)。录像仍是普通下载，在 iPhone / iPad 上会进「文件」。
+以上行为由 `save-to-photos.spec.ts` 用模拟的分享面板覆盖，真机核对见 [RELEASE.md](RELEASE.md)。
 
 ## 当前帧图片（PNG / JPG）
 
@@ -24,9 +24,10 @@ M6 的导出都从分享面板进入，分三类：海报（M5）、当前帧图
 
 ## 演出录像（WebM / MP4）
 
-- 入口：分享面板「录制演出」。流程：演出从 0 重播 → `canvas.captureStream(60)`（`RECORD_FPS`） + `MediaRecorder` 实时录制 → 进度以 `录制中 x.xs / y.ys` 显示，可「取消录制」（丢弃，不产出文件）→ 演完自动停止并下载。循环演出录满一个周期。
+- 入口：分享面板「录制演出」。流程：演出从 0 重播 → `canvas.captureStream(60)`（`RECORD_FPS`） + `MediaRecorder` 实时录制 → 进度以 `录制中 x.xs / y.ys` 显示，可「取消录制」（丢弃，不产出文件）→ 演完自动停止并下载（iPhone / iPad 见下条）。循环演出录满一个周期。
+- iPhone / iPad：录完时离点击已经很久，打不开分享面板，所以显示「保存录像」按钮，点它再打开面板，由用户点「存储视频」存进「照片」。取消后按钮保留，可以再试；面板被拒绝或出错时退回下载。录像保留到关闭寄出面板或重新录制为止，未保存就关闭会丢失。「照片」不收 WebM，而较新的 iOS 两种格式都能录，所以这里优先录 MP4；只能录 WebM 时照旧直接下载。
 - 状态机（`src/app/recorder.ts`）：`idle → arming → recording → finalizing → idle`，全部浏览器能力以依赖注入，单测用 fake 覆盖 MIME 协商、chunk 拼装、取消丢弃与失败回滚。
-- 无声录像的 MIME 偏好：`video/webm;codecs=vp9` → `vp8` → `video/webm` → 浏览器默认；文件扩展名按录制器实际 `mimeType` 决定（webm / mp4）。
+- 无声录像的 MIME 偏好（iPhone / iPad 先试 `video/mp4`）：`video/webm;codecs=vp9` → `vp8` → `video/webm` → 浏览器默认；文件扩展名按录制器实际 `mimeType` 决定（webm / mp4）。
 - 时长与体积：录像是实时录制，一场 30 秒的演出就录 30 秒；码率不再用浏览器默认值，而由 `recordingBitrate(宽, 高)` 按舞台像素 × 60 fps 计算，限定在 12–60 Mbit/s（1080p 约 15 Mbit/s，4K 达到 60 Mbit/s 上限）。1080p 级舞台一分钟约 110 MB。
 - 时长元数据：`MediaRecorder` 边录边写 WebM，Segment›Info 里没有 Duration，许多播放器因此不显示总时长、无法拖动，部分上传通道会拒收。录制结束后 `src/app/webmDuration.ts` 把录制时长（在请求停止的那一刻冻结，不含之后的封装与文件读写耗时）写进 Info（封装器已写入有效时长则保留，为 0 时覆盖；结构不认识时原样返回，不会因此丢文件）。MP4（Safari）不经过这一步。实测：Chromium 录 15 秒演出 → 450 帧 VP9，ffprobe 时长 15.05s。
 
@@ -57,7 +58,7 @@ M6 的导出都从分享面板进入，分三类：海报（M5）、当前帧图
 
 每次打开面板都默认无声录像。勾选「录入演出声音」后点「录制演出」，即使预览静音，也可以只录入文件。页面只采集 Web Audio 合成的声音，无需麦克风权限。海报和帧图保持原样。
 
-- 优先选择 WebM（VP9 或 VP8 搭配 Opus），其次是 MP4（H.264 搭配 AAC）。音频不可用或录制器拒绝音视频组合时，面板提示并从头录制无声视频。
+- 优先选择 WebM（VP9 或 VP8 搭配 Opus），其次是 MP4（H.264 搭配 AAC），iPhone / iPad 则先选 MP4。音频不可用或录制器拒绝音视频组合时，面板提示并从头录制无声视频。
 - 录制沿用面板打开时已加载的分镜，循环作品也只录一轮，含开场和收尾。完成、取消或关闭面板会释放录音轨道。
 - [同步实测和复测方法](archive/milestones/U25-SYNC.md)记录了实时与导出偏差。
 

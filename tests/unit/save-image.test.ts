@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ImageSaver, savesThroughShareSheet, type ShareNavigator } from "../../src/app/saveImage";
+import { pickMimeType } from "../../src/app/recorder";
+import { ImageSaver, savesThroughShareSheet, videoForPhotos, type ShareNavigator } from "../../src/app/saveImage";
 
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1";
 const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15";
@@ -119,5 +120,24 @@ describe("ImageSaver", () => {
     expect(nav.share).not.toHaveBeenCalled();
     expect(await saver.save("a", async () => null)).toBe("ignored");
     expect(download).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("recordings for Photos", () => {
+  it("prefers MP4 only when asked, and falls back to what the recorder has", () => {
+    expect(pickMimeType(() => true, false, true)).toBe("video/mp4");
+    expect(pickMimeType(() => true, true, true)).toBe("video/mp4;codecs=avc1.42E01E,mp4a.40.2");
+    expect(pickMimeType(m => m.includes("webm"), false, true)).toBe("video/webm;codecs=vp9");
+    expect(pickMimeType(m => m.includes("webm"), true, true)).toBe("video/webm;codecs=vp9,opus");
+    expect(pickMimeType(() => true)).toBe("video/webm;codecs=vp9");
+  });
+
+  it("offers an MP4 on iPhone alone, with a plain type", () => {
+    const blob = new Blob(["film"], { type: "video/mp4;codecs=avc1" });
+    expect(videoForPhotos(blob, "a.mp4", device())).toMatchObject({ name: "a.mp4", type: "video/mp4", size: 4 });
+    expect(videoForPhotos(blob, "a.webm", device())).toBeNull();
+    expect(videoForPhotos(blob, "a.mp4", device({ userAgent: ANDROID, platform: "Linux armv8l" }))).toBeNull();
+    const imagesOnly = ({ files }: ShareData = {}) => files![0]!.type === "image/png";
+    expect(videoForPhotos(blob, "a.mp4", device({ canShare: imagesOnly }))).toBeNull();
   });
 });

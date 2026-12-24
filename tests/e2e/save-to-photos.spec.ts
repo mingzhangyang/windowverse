@@ -183,6 +183,91 @@ test("a received letter stays quiet when its sheet is dismissed", async ({ page 
   expect(downloads).toEqual([]);
 });
 
+/** A recorder that claims `supported` types and writes a small file at once. */
+async function stubRecorder(page: Page, supported: string) {
+  await page.addInitScript((pattern) => {
+    class FakeRecorder {
+      static isTypeSupported(type: string) { return new RegExp(pattern).test(type); }
+      state = "inactive";
+      mimeType: string;
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(_: unknown, options: { mimeType: string }) { this.mimeType = options.mimeType; }
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["film"], { type: this.mimeType }) });
+        this.onstop?.();
+      }
+    }
+    Object.assign(window, { MediaRecorder: FakeRecorder });
+  }, supported);
+}
+async function record(page: Page) {
+  const base = createDefaultShowConfig();
+  const payload = await encodeShowConfig({ ...base, title: "A", scenes: [{ text: "A" }],
+    playback: { ...base.playback, loop: false, enterMs: 300, holdMs: 300, exitMs: 300, speed: 2 } });
+  await page.goto("/?classic#c=" + payload);
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareRecord")).toBeEnabled();
+  await page.locator("#shareRecord").click();
+}
+const videoReady = "录像已生成，请点「保存录像」";
+
+test("a recording waits for its own tap, as an MP4 that Photos can take", async ({ page }) => {
+  const downloads = await stubShareSheet(page, "strict");
+  await stubRecorder(page, "."); // like recent Safari: WebM is offered too
+  await record(page);
+  const status = page.locator("#shareStatus"), save = page.locator("#recordSave");
+  await expect(status).toHaveText(videoReady, slow);
+  expect(await callCount(page)).toBe(0);
+  await save.click();
+  await expect(status).toHaveText("录像已保存");
+  const [video] = await calls(page);
+  expect(video).toMatchObject({ keys: ["files"], name: expect.stringMatching(/^skyletter-A-.+\.mp4$/), type: "video/mp4" });
+  expect(await callCount(page)).toBe(1);
+  expect(downloads).toEqual([]);
+  await page.locator("#shareClose").click();
+  await page.locator("#btnShare").click();
+  await expect(page.locator("#shareRecord")).toBeEnabled();
+  await expect(save).toBeHidden(); // the video left with its sheet
+});
+
+test("a dismissed video sheet keeps the recording for another try", async ({ page }) => {
+  const downloads = await stubShareSheet(page, "cancel");
+  await stubRecorder(page, "mp4");
+  await record(page);
+  const save = page.locator("#recordSave");
+  for (const n of [1, 2]) {
+    await expect(save).toBeEnabled(slow);
+    await save.click();
+    await expect.poll(() => callCount(page)).toBe(n);
+    await page.waitForTimeout(300); // time for a wrong download or message
+    await expect(page.locator("#shareStatus")).toHaveText(videoReady);
+  }
+  expect(downloads).toEqual([]);
+});
+
+test("a refused video sheet downloads the recording", async ({ page }) => {
+  await stubShareSheet(page, "deny");
+  await stubRecorder(page, "mp4");
+  await record(page);
+  await expect(page.locator("#shareStatus")).toHaveText(videoReady, slow);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#recordSave").click()]);
+  expect(download.suggestedFilename()).toMatch(/\.mp4$/);
+  await expect(page.locator("#shareStatus")).toHaveText("录像已保存");
+});
+
+test("a WebM, which Photos cannot take, still downloads by itself", async ({ page }) => {
+  await stubShareSheet(page, "allow");
+  await stubRecorder(page, "webm");
+  const download = page.waitForEvent("download", slow);
+  await record(page);
+  expect((await download).suggestedFilename()).toMatch(/\.webm$/);
+  await expect(page.locator("#recordSave")).toBeHidden();
+  expect(await callCount(page)).toBe(0);
+});
+
 test.describe("English", () => {
   test.use({ locale: "en-US" });
   test("asks for the second tap in English", async ({ page }) => {
@@ -207,6 +292,15 @@ test.describe("Android", () => {
     await openEndedLetter(page);
     const [letter] = await Promise.all([page.waitForEvent("download", slow), page.locator("#playSave").click()]);
     expect(letter.suggestedFilename()).toBe("skyletter-letter.png");
+    expect(await callCount(page)).toBe(0);
+  });
+  test("still records WebM first and downloads it by itself", async ({ page }) => {
+    await stubShareSheet(page, "allow");
+    await stubRecorder(page, ".");
+    const download = page.waitForEvent("download", slow);
+    await record(page);
+    expect((await download).suggestedFilename()).toMatch(/\.webm$/);
+    await expect(page.locator("#recordSave")).toBeHidden();
     expect(await callCount(page)).toBe(0);
   });
 });

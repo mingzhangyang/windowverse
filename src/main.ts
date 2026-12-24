@@ -34,7 +34,7 @@ import {
   type FrameExportFormat,
   type FrameExportScale,
 } from "./app/frameExport";
-import { ImageSaver, type RenderedImage, type SaveImageResult } from "./app/saveImage";
+import { ImageSaver, savesThroughShareSheet, shareFile, videoForPhotos, type RenderedImage, type SaveImageResult } from "./app/saveImage";
 import { pickMimeType, ShowRecorder, fileExtensionForMime, RECORD_FPS, recordingBitrate, finalizeRecordingBlob } from "./app/recorder";
 import {
   type PlaybackMode,
@@ -735,6 +735,7 @@ function captureShareArtwork(links: ShareLinks): void {
 
 function clearShareData(): void {
   imageSaver.reset();
+  recorded = null;
   shareLinks = null;
   clearShareArtwork();
   setShareActionsReady(false);
@@ -1038,6 +1039,9 @@ const recordSupported =
   typeof (globalThis as any).MediaRecorder !== "undefined" &&
   typeof (canvas as any).captureStream === "function";
 let recorder: ShowRecorder | null = null;
+/** A finished video waiting for its own tap (iPhone, iPad). It stays until the
+ *  sheet closes or another recording starts: redoing it takes a whole show. */
+let recorded: { file: File; silent: boolean } | null = null;
 let recordTimer: number | undefined;
 
 function setRecordUi(): void {
@@ -1045,6 +1049,8 @@ function setRecordUi(): void {
   ($("shareRecord") as HTMLButtonElement).disabled = !recordSupported || active || !shareLinks;
   input("recordAudio").disabled = !recordSupported || active;
   $("recordCancel").hidden = !active;
+  $("recordSave").hidden = active || !recorded;
+  ($("recordSave") as HTMLButtonElement).disabled = false;
   if (!active) $("recordProgress").textContent = "";
 }
 
@@ -1075,6 +1081,25 @@ function finishRecordingUi(session: ShowRecorder, revision: number, msg: string)
   $("shareStatus").textContent = msg;
 }
 
+/** Recording ends long after its tap, so the share sheet needs a new one.
+ *  Nothing may be awaited before shareFile. */
+async function saveRecording(): Promise<void> {
+  const video = recorded;
+  const btn = $("recordSave") as HTMLButtonElement;
+  if (!video || btn.disabled) return;
+  btn.disabled = true;
+  imageSaver.reset(); // an image still rendering must not ask for a second sheet
+  const result = await shareFile(navigator, video.file);
+  if (recorded !== video) return;
+  btn.disabled = false;
+  if (result === "cancelled") {
+    $("shareStatus").textContent = t(video.silent ? "recordSilentReady" : "recordReady");
+    return;
+  }
+  if (result !== "shared") downloadBlob(video.file, video.file.name);
+  $("shareStatus").textContent = t(video.silent ? "recordSilentSaved" : "recordSaved");
+}
+
 async function startRecording(fallback = false): Promise<void> {
   if (!recordSupported || !shareLinks || recorder || !isCurrentShare(shareRevision)) return;
   const revision = shareRevision;
@@ -1083,7 +1108,8 @@ async function startRecording(fallback = false): Promise<void> {
   let startedAt = 0;
   let recordedMs = 0; // frozen when stop is requested, before any Blob I/O
   const requested = !fallback && input("recordAudio").checked;
-  const audioMime = requested ? pickMimeType(m => MediaRecorder.isTypeSupported(m), true) : undefined;
+  const mp4First = savesThroughShareSheet();
+  const audioMime = requested ? pickMimeType(m => MediaRecorder.isTypeSupported(m), true, mp4First) : undefined;
   let audio: MediaStreamTrack | undefined;
   const session = new ShowRecorder({
     getStream: () => canvas.captureStream(RECORD_FPS),
@@ -1095,6 +1121,7 @@ async function startRecording(fallback = false): Promise<void> {
       });
     },
     isTypeSupported: (m) => (globalThis as any).MediaRecorder.isTypeSupported(m),
+    mp4First,
     onFinalize: (blob, mimeType) => void (async () => {
       if (!isCurrentRecording(session, revision)) return;
       const ext = fileExtensionForMime(mimeType);
@@ -1102,6 +1129,12 @@ async function startRecording(fallback = false): Promise<void> {
       try {
         const file = await finalizeRecordingBlob(blob, mimeType, recordedMs);
         if (!isCurrentRecording(session, revision)) return;
+        const video = videoForPhotos(file, name);
+        if (video) {
+          recorded = { file: video, silent: fallback };
+          finishRecordingUi(session, revision, t(fallback ? "recordSilentReady" : "recordReady"));
+          return;
+        }
         downloadBlob(file, name);
         finishRecordingUi(session, revision, t(fallback ? "recordSilentSaved" : "recordSaved"));
       } catch {
@@ -1116,6 +1149,7 @@ async function startRecording(fallback = false): Promise<void> {
     },
   });
   recorder = session;
+  recorded = null;
   setRecordUi();
   $("recordProgress").textContent = t("recordPreparing");
   // The sheet has already flushed and loaded the exact directed preview.
@@ -1376,6 +1410,7 @@ function wireShareControls(): void {
   }
   $("shareRecord").addEventListener("click", () => void startRecording());
   $("recordCancel").addEventListener("click", cancelRecording);
+  $("recordSave").addEventListener("click", () => void saveRecording());
 
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return; // focused control or IME handled it
