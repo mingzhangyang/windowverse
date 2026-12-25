@@ -149,6 +149,21 @@ export function airRgb(theme: Theme): [number, number, number] {
   return [mix(hr, lr), mix(hg, lg), mix(hb, lb)];
 }
 
+/** Material grain is noise evaluated per texel, a third of the work of
+ *  building a city. Every saved image and video starts a fresh engine for the
+ *  city already on the stage, so the last two cities' tiles are remembered
+ *  (one material is at most 0.6 MB). Same inputs, same bytes. */
+const GRAIN_MEMORY = 6;
+const grainMemory = new Map<string, Uint8ClampedArray>();
+function sharedGrain(kind: MaterialKind, seed: number, size: number, strength: number): Uint8ClampedArray {
+  const key = `${kind}|${seed}|${size}|${strength}`;
+  const pixels = grainMemory.get(key) ?? grainTilePixels(kind, seed, size, strength);
+  grainMemory.delete(key);
+  grainMemory.set(key, pixels);
+  if (grainMemory.size > GRAIN_MEMORY) grainMemory.delete(grainMemory.keys().next().value!);
+  return pixels;
+}
+
 /** Cached static architecture only: no mapping, animation, or light effects.
  * Draw in the original city order, with geometry supplied by sceneGeometry.
  * The caller owns the structure-layer cache and invalidation. */
@@ -600,7 +615,7 @@ export class ArchitecturePainter {
         const cx = c.getContext("2d");
         if (typeof cx?.createImageData !== "function" || typeof cx.putImageData !== "function") return null;
         const img = cx.createImageData(size, size);
-        img.data.set(grainTilePixels(kind, seed, size, strength));
+        img.data.set(sharedGrain(kind, seed, size, strength));
         cx.putImageData(img, 0, 0);
         tiles[kind] = c;
       }

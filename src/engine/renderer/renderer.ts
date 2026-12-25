@@ -8,7 +8,7 @@ import { paintCinematicDepth, paintDistantLights } from "./cinematography";
 import { paintAtmosphericSky, paintCelestial } from "./atmosphere";
 import { spillExposure } from "./lighting";
 import { localHaloCompression, localHaloLimits } from "./textOptics";
-import { waterMotion, waterDepth, waterShift, reflectionBands, paintReflectionSlices, waterVeil, paintMoonPath, paintWaterSurface, type WaterMotion } from "./water";
+import { waterMotion, waterDepth, waterShift, reflectionBands, paintPaneSlices, paintReflectionSlices, waterVeil, paintMoonPath, paintWaterSurface, type WaterMotion } from "./water";
 import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
@@ -405,6 +405,26 @@ export function structureCacheKey(city: City, w: number, h: number, theme: strin
   return `struct|${city.seed}|${city.layout}|${city.worldWidth}x${city.worldHeight}|${city.buildings.length}|${w}x${h}|${theme}`;
 }
 
+/** Peak strength of the city's glow on the sky, at the skyline. */
+const citySkyGlowAlpha = (theme: Theme) => theme.id === "minimal-noir" ? 0.07 : 0.16;
+
+/** Stage rows that can hold painted architecture. Crowns, masts and roof
+ *  signs rise above a tower's plain rectangle (at most ~11% of the frame in
+ *  the smallest covers), painterly edges reach a few pixels under the ground
+ *  line; both margins are wider than that. Everything outside is transparent
+ *  in the structure layer, so the frame does not pay to composite it. */
+export function structureRows(city: City, geom: SceneGeom, H: number): { top: number; bottom: number } {
+  let top = geom.horizon;
+  for (const b of city.buildings) {
+    const rect = geom.buildingRects.get(b.id);
+    if (rect) top = Math.min(top, rect.top - Math.max(0, b.antennaHeight) * geom.scaleY);
+  }
+  return {
+    top: Math.max(0, Math.floor(top - H * 0.1 - 8)),
+    bottom: Math.min(H, Math.ceil(geom.horizon + H * 0.02 + 8)),
+  };
+}
+
 /** Compare the deterministic architecture and actual window geometry, not
  * animated brightness. Only needed when a new City collides on the coarse
  * key, so neither fresh exports nor the per-frame path scan the windows. */
@@ -516,6 +536,8 @@ export class CanvasRenderer {
   private structureCache: CanvasLike | null = null;
   /** 1× copy of a supersampled structure cache, for the (blurred) reflection. */
   private structureReflect: CanvasLike | null = null;
+  /** The rows of both that hold paint; the rest is not composited. */
+  private structureBand: { top: number; bottom: number } | null = null;
   private structureKey = "";
   private geom: SceneGeom | null = null;
   private cityRef: City | null = null;
@@ -655,6 +677,9 @@ export class CanvasRenderer {
     this.geom = null;
     this.vignetteCache = null;
     this.vignetteKey = "";
+    this.grainFrame = null;
+    this.citySkyGlowCache = null;
+    this.backdrop = null;
     this.foregroundCache = null;
   }
 
@@ -681,6 +706,7 @@ export class CanvasRenderer {
         (this.cityRef !== city && (!this.cityRef || !sameCityStructure(this.cityRef, city)));
     if (changed) {
       this.geom = computeSceneGeometry(city, W, H, th);
+      this.structureBand = structureRows(city, this.geom, H);
       this.structureCache = null;
       this.structureReflect = null;
       // The quay plan also depends on display bounds; the coarse key can collide.
@@ -697,7 +723,9 @@ export class CanvasRenderer {
         if (rc && typeof rc.drawImage === "function") {
           rc.imageSmoothingEnabled = true;
           rc.imageSmoothingQuality = "high";
-          rc.drawImage(this.structureCache, 0, 0, W, H);
+          const { top, bottom } = this.structureBand!;
+          const { width: cw, height: ch } = this.structureCache;
+          rc.drawImage(this.structureCache, 0, (top / H) * ch, cw, ((bottom - top) / H) * ch, 0, top, W, bottom - top);
           this.structureReflect = r;
         }
       }
@@ -793,6 +821,17 @@ export class CanvasRenderer {
       ctx.fillRect(Math.floor(rnd() * 128), Math.floor(rnd() * 128), 1, 1);
     }
     this.grainTile = c;
+    return c;
+  }
+
+  /** The grain at frame size, enlarged once: stretching the small tile over
+   *  the whole frame on every frame was one of its costliest steps. */
+  private grainFrame: CanvasLike | null = null;
+  private grainFrameFor(W: number, H: number): CanvasLike {
+    if (this.grainFrame && this.grainFrame.width === W && this.grainFrame.height === H) return this.grainFrame;
+    const c = createCanvas(W, H);
+    c.getContext("2d").drawImage(this.grainTileFor(), 0, 0, W, H);
+    this.grainFrame = c;
     return c;
   }
 
@@ -996,12 +1035,6 @@ export class CanvasRenderer {
     // (by key: a cache left from an earlier theme may still be set).
     if (gpu) this.setScene(city, theme.id);
 
-    // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
-    if (this.staticCache) ctx.drawImage(this.staticCache, 0, 0);
-    // Starry Night: stars breathe in the sky, behind the city.
-    if (this.starrySky && theme.id === STARRY_THEME && quality < 2) drawStarPulse(ctx, this.starrySky, timeMs);
-    // Clouds are already baked behind the distant skyline; no per-frame cloud blits.
-    // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     const screenHorizon = horizon + layerTransform(effective, PARALLAX.display, W, H).ty;
     // U18a: a busy city lights its own sky — a warm dome behind the skyline.
     // U19a: and it never goes fully dark. The far city keeps a share of its
@@ -1009,11 +1042,30 @@ export class CanvasRenderer {
     const life = ART_DIRECTION[theme.id].nightLife;
     const bustleLevel = frame.bustle && frame.bustle > 0.005 ? frame.bustle : 0;
     const skyGlow = Math.max(bustleLevel, life.skyGlow);
-    if (skyGlow > 0.005 && quality < 2) this.drawCitySkyGlow(ctx, theme, W, H, screenHorizon, skyGlow);
+    const glowing = skyGlow > 0.005 && quality < 2;
     // ...and the far city twinkles with thousands of rooms (static-cache space).
     const distant = Math.max(bustleLevel, life.distant);
     const bareShore = city.blueprint && theme.silhouette;
-    if (!bareShore && distant > 0.005) this.drawDistantLights(ctx, city, theme, W, H, horizon, distant);
+    const twinkling = !bareShore && distant > 0.005;
+    // Starry Night: stars breathe in the sky, behind the city.
+    const stars = theme.id === STARRY_THEME && quality < 2 ? this.starrySky : null;
+    const paintBackdrop = (c: any) => {
+      // layers 1+2 (static: sky, celestial, far skyline, haze, water base)
+      // Clouds are already baked behind the distant skyline; no per-frame cloud blits.
+      if (this.staticCache) c.drawImage(this.staticCache, 0, 0);
+      if (stars) drawStarPulse(c, stars, timeMs);
+      if (glowing) this.drawCitySkyGlow(c, theme, W, H, screenHorizon, skyGlow);
+      if (twinkling) this.drawDistantLights(c, city, theme, W, H, horizon, distant);
+    };
+    // Between the prologue's fades and the camera's moves these layers do not
+    // change for seconds on end; then one opaque copy stands in for them.
+    const backdrop = stars || !this.staticCache || !(glowing || twinkling) ? null : this.backdropFor(
+      `${this.staticKey}|${theme.id}|${glowing ? `${skyGlow}@${Math.floor(screenHorizon)}` : ""}|${twinkling ? `${distant}@${city.seed}|${horizon.toFixed(1)}` : ""}`,
+      W, H, paintBackdrop);
+    if (backdrop) ctx.drawImage(backdrop, 0, 0);
+    else paintBackdrop(ctx);
+    if (glowing) this.drawCitySkyGlowFoot(ctx, theme, W, screenHorizon, skyGlow);
+    // fog back pass (§8.4): bands veil the skyline, buildings stay in front
     const particles = weatherParticlesAt(field, timeMs, W, H, WEATHER_STYLES[theme.id], effective);
     if (field.kind === "fog") this.drawFog(ctx, field, W, H, 1, timeMs, screenHorizon);
     if (particles.length) this.drawWeather(ctx, city, field, geom, W, H, timeMs, effective, "far", particles);
@@ -1023,7 +1075,14 @@ export class CanvasRenderer {
     // U7 firework: sparks sit in the sky BEHIND the city (shells rise from
     // the streets between the towers); the burst flash lights the facades.
     if (frame.firework && !frame.firework.foreground) this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, false);
-    if (this.structureCache) this.blitStructure(ctx, this.structureCache, W, H);
+    if (this.structureCache) {
+      // Under a resting camera the 2× layer lands on exact 2×2 blocks, whose
+      // average is the 1× copy the water already uses: copy that instead.
+      const lens = layerTransform(effective, PARALLAX.display, W, H);
+      const resting = lens.s === 1 && Number.isInteger(lens.tx) && Number.isInteger(lens.ty)
+        && this.structureCache.width === W * 2 && this.structureCache.height === H * 2;
+      this.blitStructure(ctx, (resting && this.structureReflect) || this.structureCache, W, H);
+    }
     if (city.blueprint?.theme.id === "harbor-lights") {
       // Skip the beam, rather than throw, if the lighthouse has no projected rectangle.
       const lens = harborBeamAnchor(city.buildings, geom);
@@ -1128,7 +1187,7 @@ export class CanvasRenderer {
       ctx.save();
       ctx.globalAlpha = theme.post.grain * 0.6;
       const off = (Math.floor(timeMs / 120) % 3) - 1;
-      ctx.drawImage(this.grainTileFor(), off, off, W, H);
+      ctx.drawImage(this.grainFrameFor(W, H), off, off);
       ctx.restore();
       ctx.globalAlpha = 1;
     }
@@ -1234,25 +1293,61 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
+  /** Sky, glow and far lights as one opaque bitmap. Built only when two
+   *  frames in a row ask for the same picture, so a saved image or a moving
+   *  light pays nothing for it; the pixels are the same either way. */
+  private backdrop: { asked: string; key: string; canvas: CanvasLike | null } | null = null;
+  private backdropFor(key: string, W: number, H: number, paint: (c: any) => void): CanvasLike | null {
+    const b = this.backdrop ??= { asked: "", key: "", canvas: null };
+    if (b.canvas && b.key === key) return b.canvas;
+    const again = b.asked === key;
+    b.asked = key;
+    if (!again) return null;
+    b.canvas ??= createCanvas(W, H);
+    const c: any = b.canvas.getContext("2d");
+    paint(c); // starts with the opaque static layer: nothing shows through
+    b.key = key;
+    return b.canvas;
+  }
+
   /** U18a city sky glow: a soft vertical gradient in the theme glow colour,
-   *  densest at the skyline, cached per (theme, size, horizon). */
-  private citySkyGlowCache: { key: string; grad: any } | null = null;
+   *  densest at the skyline. U19a keeps it lit all night, so it is baked once
+   *  as a strip that follows the camera in whole pixels. */
+  private citySkyGlowCache: { key: string; canvas: CanvasLike } | null = null;
   private drawCitySkyGlow(ctx: any, theme: Theme, W: number, H: number, horizon: number, level: number): void {
-    const top = Math.max(0, horizon - H * 0.5);
-    const key = `${theme.id}|${W}|${H}|${horizon.toFixed(1)}`;
+    const foot = Math.floor(horizon);
+    const top = Math.max(0, foot - Math.round(H * 0.5));
+    const h = foot - top;
+    if (h <= 0) return;
+    const key = `${theme.id}|${theme.glowColor}|${W}|${h}`;
     if (!this.citySkyGlowCache || this.citySkyGlowCache.key !== key) {
       const [r, g, b] = hexToRgb(theme.glowColor);
-      const a = theme.id === "minimal-noir" ? 0.07 : 0.16;
-      const grad = ctx.createLinearGradient(0, horizon, 0, top);
+      const a = citySkyGlowAlpha(theme);
+      const canvas = createCanvas(W, h);
+      const c: any = canvas.getContext("2d");
+      const grad = c.createLinearGradient(0, h, 0, 0);
       grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
       grad.addColorStop(0.35, `rgba(${r},${g},${b},${(a * 0.45).toFixed(3)})`);
       grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      this.citySkyGlowCache = { key, grad };
+      c.fillStyle = grad;
+      c.fillRect(0, 0, W, h);
+      this.citySkyGlowCache = { key, canvas };
     }
     ctx.save();
     ctx.globalAlpha = Math.min(1, level);
-    ctx.fillStyle = this.citySkyGlowCache.grad;
-    ctx.fillRect(0, top, W, horizon - top);
+    ctx.drawImage(this.citySkyGlowCache.canvas, 0, top);
+    ctx.restore();
+  }
+
+  /** The glow's last, partly covered row: with it the edge still glides
+   *  between pixels while the camera rises. */
+  private drawCitySkyGlowFoot(ctx: any, theme: Theme, W: number, horizon: number, level: number): void {
+    const foot = Math.floor(horizon);
+    if (horizon <= foot) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, level);
+    ctx.fillStyle = `rgba(${hexToRgb(theme.glowColor).join(",")},${citySkyGlowAlpha(theme)})`;
+    ctx.fillRect(0, foot, W, horizon - foot);
     ctx.restore();
   }
 
@@ -1307,16 +1402,26 @@ export class CanvasRenderer {
     ctx.globalCompositeOperation = prev;
   }
 
-  /** Draw a structure bitmap (1× or supersampled) into the W×H stage space. */
+  /** Draw a structure bitmap (1× or supersampled) into the W×H stage space.
+   *  Only the rows that hold architecture: the open sky and the water are
+   *  about half of the bitmap and used to cost as much as the city. */
   private blitStructure(ctx: any, cache: CanvasLike, W: number, H: number): void {
-    if (cache.width === W && cache.height === H) { ctx.drawImage(cache, 0, 0); return; }
+    const k = cache.height / H;
+    const band = this.structureBand;
+    const y0 = band ? Math.max(0, Math.floor(band.top * k)) : 0;
+    const y1 = band ? Math.min(cache.height, Math.ceil(band.bottom * k)) : cache.height;
+    const blit = () => {
+      if (y1 - y0 >= cache.height || y1 <= y0) ctx.drawImage(cache, 0, 0);
+      else ctx.drawImage(cache, 0, y0, cache.width, y1 - y0, 0, y0, cache.width, y1 - y0);
+    };
+    if (cache.width === W && cache.height === H) { blit(); return; }
     // Bilinear from a 2× source is a near box filter at ~0.5 scale:
     // sharper (and cheaper) than the mipmapped "high" path.
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "low";
     ctx.scale(W / cache.width, H / cache.height);
-    ctx.drawImage(cache, 0, 0);
+    blit();
     ctx.restore();
   }
 
@@ -1819,7 +1924,8 @@ export class CanvasRenderer {
     }
     // Mirrored lit windows still use THIS frame's actual lit map and
     // camera. Each pane, halo and glint uses the structure strip transport;
-    // crossing primitives are clipped to the same band edges. Diffuse pillars
+    // crossing primitives are cut at the same band edges: a plain pane by
+    // arithmetic, a lit letter's halo, body and glint by a clip. Pillars
     // and fireworks still follow the continuous water field.
     // At near-water depths the reflected pane flattens and widens, while
     // the calibrated body/glow alpha and ambient air fade stay unchanged.
@@ -1842,13 +1948,11 @@ export class CanvasRenderer {
         ? g.w * (quality === 0 ? 3.3 : 2.4) * (0.55 + 0.65 * bloom) : 0;
       const extent = Math.max(rh, gs);
       if (!fw.isText) {
-        paintReflectionSlices(ctx, bands, horizon, W, y + (rh - extent) / 2, extent, dx => {
-          // Same air (and tone) as the facade: keeps the ambient
-          // reflection-to-facade ratio at 0.6 × strength.
-          ctx.globalAlpha = Math.min(1, ambientPaneAlpha(fw.brightness, g.fade, g.room) * 0.6 * strength);
-          ctx.fillStyle = fw.color;
-          ctx.fillRect(baseX + dx, y, rw, rh);
-        });
+        // Same air (and tone) as the facade: keeps the ambient
+        // reflection-to-facade ratio at 0.6 × strength.
+        ctx.globalAlpha = Math.min(1, ambientPaneAlpha(fw.brightness, g.fade, g.room) * 0.6 * strength);
+        ctx.fillStyle = fw.color;
+        paintPaneSlices(bands, horizon, y, rh, (dx, top, h) => ctx.fillRect(baseX + dx, top, rw, h));
         continue;
       }
       // Text colour, brightness and shimmer are invariant across slices.
@@ -2257,6 +2361,9 @@ export class CanvasRenderer {
     this.bloomBufs = null;
     this.glowSprites.clear();
     this.vignetteCache = null;
+    this.grainFrame = null;
+    this.citySkyGlowCache = null;
+    this.backdrop = null;
     this.weatherField = null;
     this.weatherKey = "";
     this.glScene?.destroy();

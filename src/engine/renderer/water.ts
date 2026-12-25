@@ -82,6 +82,23 @@ export function paintReflectionSlices(
   }
 }
 
+/** The same transport for one plain rectangle. Cutting it at the band edges
+ * covers what clipping it there would, without a clip per ambient window:
+ * a busy city has hundreds of them on the seams in every frame. */
+export function paintPaneSlices(
+  bands: readonly ReflectionBand[], horizon: number, y: number, height: number,
+  paint: (dx: number, y: number, height: number) => void,
+): void {
+  if (!bands.length) { paint(0, y, height); return; }
+  const bottom = y + height;
+  for (let i = 0; i < bands.length; i++) {
+    const band = bands[i]!;
+    const lo = i === 0 ? y : Math.max(y, horizon + band.start);
+    const hi = i === bands.length - 1 ? bottom : Math.min(bottom, horizon + band.end);
+    if (hi > lo) paint(band.dx, lo, hi - lo);
+  }
+}
+
 /** Distance-dependent transparency of the water itself, independent of
  * calibrated emission alpha (the reflection regression contract). */
 export function waterVeil(theme: Theme, depth: number): number {
