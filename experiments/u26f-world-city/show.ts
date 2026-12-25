@@ -34,7 +34,8 @@ export function quayShow(aspect: AspectId = "16:9", seedOffset = 0, layout: keyo
  *  clock (camera track 2, text fit 1). `aspect` chooses the pages
  *  before worldConfig selects the landscape city. */
 export function letterShow(aspect: AspectId = "16:9", lowMotion = false, layout: keyof typeof BLUEPRINT_THEMES = GOLD_LAYOUT): ShowConfig {
-  const letter = createLetter(["我想你了"], 20261129);
+  // The reference show is the paged U28b letter (director "1").
+  const letter = { ...createLetter(["我想你了"], 20261129), directorVersion: "1" as const };
   letter.theme = BLUEPRINT_THEMES[layout];
   letter.cityId = layout;
   letter.textFit = "1";

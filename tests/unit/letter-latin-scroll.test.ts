@@ -70,12 +70,40 @@ describe("all-Latin letters ride in like a train", () => {
     } finally { engine.destroy(); still.destroy(); }
   });
 
-  it("keeps paging Chinese and mixed letters as before", () => {
-    const zh = directLetter(letterOf("北京今天下雪了。"));
+  it("keeps paging Chinese and mixed letters sent with director 1", () => {
+    const v1 = (...texts: string[]) => ({ ...letterOf(...texts), directorVersion: "1" as const });
+    const zh = directLetter(v1("北京今天下雪了。"));
     expect(zh.config.playback.mode).toBe("whole");
     expect(zh.config.playback.latinUnits).toBeUndefined();
     expect(zh.config.scenes.length).toBeGreaterThan(1);
-    expect(directLetter(letterOf("hello 我想你")).config.playback.mode).toBe("whole");
+    expect(directLetter(v1("hello 我想你")).config.playback.mode).toBe("whole");
+    expect(directLetter(v1("圣诞快乐！")).schedule.segments.map(s => s.text)).toEqual(["圣诞快", "乐！"]);
+  });
+
+  it("lets new Chinese and mixed letters ride in whole from the right", () => {
+    expect(letterOf("圣诞快乐！").directorVersion).toBe("2");
+    for (const aspectRatio of ["16:9", "9:16", "4:5", "1:1"]) {
+      const show = directLetter({ ...letterOf("圣诞快乐！"), aspectRatio });
+      expect(show.config.playback).toMatchObject({ mode: "scroll", scrollDirection: "rtl" });
+      expect(show.schedule.segments.map(s => [s.kind, s.text])).toEqual([["scroll", "圣诞快乐！"]]);
+    }
+    const mixed = directLetter(letterOf("北京今天下雪了。", "hello 我想你"));
+    expect(mixed.schedule.segments.map(s => [s.kind, s.text])).toEqual([["scroll", "北京今天下雪了。"], ["scroll", "hello 我想你"]]);
+    expect(mixed.shots.map(s => s.paragraphId)).toEqual(["p1", "p2"]);
+  });
+
+  it.each(["16:9", "9:16"])("matches the engine clock for a Chinese letter on %s", async aspectRatio => {
+    const show = directLetter({ ...letterOf("圣诞快乐！", "新年见。"), aspectRatio });
+    const engine = new CityLightEngineImpl(undefined, true);
+    try {
+      await engine.load(show.config);
+      expect(engine.schedule).toEqual(show.schedule);
+      expect(engine.durationMs).toEqual(show.durationMs);
+      expect(engine.units.map(u => u.kind)).toEqual(["scroll", "scroll"]);
+      const shot = show.shots[0]!;
+      const lit = [...engine.frameAt((shot.startMs + shot.exitAtMs) / 2).frame.lit.values()].filter(w => w.isText);
+      expect(lit.length).toBeGreaterThan(0);
+    } finally { engine.destroy(); }
   });
 
   it.each(["16:9", "9:16", "4:5", "1:1"])("matches the engine clock on %s", async aspectRatio => {

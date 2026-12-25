@@ -1,5 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
-import { createLetter, validateLetterDraft, reorderParagraphs, type Letter } from "../letter/document";
+import { createLetter, validateLetterDraft, reorderParagraphs, DIRECTOR_VERSION, type Letter } from "../letter/document";
 import { directLetter } from "../letter/director";
 import { starterShowConfig } from "./editorState";
 
@@ -29,6 +29,8 @@ export function restoreComposition(raw: string): Composition {
     if (typeof p.text !== "string") throw new Error("invalid paragraph");
     return { ...p, text: "A" };
   }) });
+  // A draft has not been sent, so it plays with the current director.
+  draft.letter.directorVersion = DIRECTOR_VERSION;
   return draft;
 }
 

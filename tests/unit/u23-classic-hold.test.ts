@@ -8,7 +8,7 @@ import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { decodeSharedShow } from "../../src/sharing/letter";
 
 it("replaces directed page dwells only on an explicit classic hold edit", async () => {
-  const letter = createLetter(["春", "夏"], 7, "longing");
+  const letter = { ...createLetter(["春", "夏"], 7, "longing"), directorVersion: "1" as const };
   Object.assign(letter.paragraphs[1]!, { emphasis: true, durationMs: 3700, enter: "domino" });
   const base = directLetter(letter).config;
   const state = stateFromConfig(base);

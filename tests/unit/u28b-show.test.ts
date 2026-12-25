@@ -7,7 +7,8 @@ import { directLetter, performanceAt } from "../../src/letter/director";
 import { mapWord } from "../../src/engine/mapping/mapper";
 
 function score(mood: Mood, aspectRatio = "16:9") {
-  const letter = createLetter(["我想你了"], 20261129, mood);
+  // The full show pages its glyphs: a letter sent with director "1".
+  const letter = { ...createLetter(["我想你了"], 20261129, mood), directorVersion: "1" as const };
   letter.cityId = GOLD_LAYOUT;
   letter.textFit = "1";
   letter.camera.track = "2";
