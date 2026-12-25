@@ -24,10 +24,10 @@ describe("U23a author document", () => {
     for (const key of ["version", "cityVersion", "directorVersion"]) {
       expect(() => readLetter({ ...cfg, skyLetter: { ...cfg.skyLetter, [key]: 9 } } as typeof cfg)).toThrow(UnsupportedLetterVersion);
     }
-    for (const directorVersion of ["1", "2"]) {
+    for (const directorVersion of ["1", "2", "3"]) {
       expect(readLetter({ ...cfg, skyLetter: { ...cfg.skyLetter, directorVersion } } as typeof cfg)?.directorVersion).toBe(directorVersion);
     }
-    expect(() => readLetter({ ...cfg, skyLetter: { ...cfg.skyLetter, directorVersion: "3" } } as unknown as typeof cfg)).toThrow(UnsupportedLetterVersion);
+    expect(() => readLetter({ ...cfg, skyLetter: { ...cfg.skyLetter, directorVersion: "4" } } as unknown as typeof cfg)).toThrow(UnsupportedLetterVersion);
     expect(() => readLetter({ ...cfg, scenes: [cfg.scenes[0]!, cfg.scenes[0]!] })).toThrow();
     expect(() => letterConfig({ ...createLetter(["春"], 1), overrides: { holdMs: 0 } })).toThrow();
   });
