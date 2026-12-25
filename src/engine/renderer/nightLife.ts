@@ -204,7 +204,7 @@ export function drawStreetLife(ctx: any, plan: NightLifePlan, strip: LampStrip |
 /** Each lamp's broken streak down the water: dashes that widen, sway with
  *  the shared wave field and fade with distance. Water layer, additive,
  *  after the reflection pass (behind the near shore). */
-export function drawStreetStreaks(ctx: any, plan: NightLifePlan, motion: WaterMotion, squash: number, timeMs: number, H: number, level = 1): void {
+export function drawStreetStreaks(ctx: any, plan: NightLifePlan, motion: WaterMotion, squash: number, timeMs: number, H: number, level: number, [left, right]: readonly [number, number, number]): void {
   if (!plan.lamps.length) return;
   const d = plan.dot;
   const horizon = motion.horizon;
@@ -213,6 +213,12 @@ export function drawStreetStreaks(ctx: any, plan: NightLifePlan, motion: WaterMo
   const prev = ctx.globalCompositeOperation ?? "source-over";
   ctx.globalCompositeOperation = "lighter";
   let style = "";
+  // The shore runs past the stage on both sides: skip dashes out of view.
+  const dash = (alpha: number, x: number, y: number, w: number, h: number) => {
+    if (x > right || x + w < left) return;
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(x, y, w, h);
+  };
   for (const l of plan.lamps) {
     const len = reach * l.streak;
     const k = quiet(plan, l.x, 0.28) * level;
@@ -226,8 +232,7 @@ export function drawStreetStreaks(ctx: any, plan: NightLifePlan, motion: WaterMo
       const crest = Math.sin(timeMs / 520 - y0 / H * 90 + l.phase);
       const w = d * (0.9 + 2.4 * v) * 0.92 * (0.8 + 0.3 * Math.max(0, crest));
       const sway = waterShift(motion, y0) + Math.sin(timeMs / 760 + y0 / H * 59 + l.phase) * d * 0.3;
-      ctx.globalAlpha = Math.min(1, l.alpha * 0.66 * k * 0.93 * (0.68 + 0.32 * crest));
-      ctx.fillRect(l.x - w / 2 + sway, y0, w, Math.max(0.6, near * 0.94));
+      dash(Math.min(1, l.alpha * 0.66 * k * 0.93 * (0.68 + 0.32 * crest)), l.x - w / 2 + sway, y0, w, Math.max(0.6, near * 0.94));
     }
     let s = near;
     for (let i = 0; i < 32 && s < len; i++) {
@@ -243,10 +248,7 @@ export function drawStreetStreaks(ctx: any, plan: NightLifePlan, motion: WaterMo
       const sway = waterShift(motion, y) + Math.sin(timeMs / 760 + y / H * 59 + l.phase) * d * (0.3 + 1.8 * depth);
       const a = Math.min(1, l.alpha * 0.66 * k * Math.pow(1 - depth, 1.2) * (0.68 + 0.32 * crest));
       // A dash this faint cannot move an 8-bit pixel; skip the draw call.
-      if (a >= 1.5 / 255) {
-        ctx.globalAlpha = a;
-        ctx.fillRect(l.x - w / 2 + sway, y, w, Math.max(0.6, step * fill));
-      }
+      if (a >= 1.5 / 255) dash(a, l.x - w / 2 + sway, y, w, Math.max(0.6, step * fill));
       s += step;
     }
   }

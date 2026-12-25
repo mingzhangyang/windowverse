@@ -102,6 +102,13 @@ export function layerTransform(
   };
 }
 
+/** Where the stage ends in a layer's own coordinates (left, right, bottom),
+ *  plus a pixel of antialiasing: anything beyond is invisible. */
+export function layerView(cam: CameraTransform, factor: number, W: number, H: number, horizon: number): [number, number, number] {
+  const { s, tx, ty } = layerTransform(cam, factor, W, H), half = (W / 2 + 1) / s, mid = W / 2 - tx / s;
+  return [mid - half, mid + half, horizon + (H + 1 - horizon - ty) / s];
+}
+
 export function transformBounds(
   b: Bounds,
   t: LayerTransform,

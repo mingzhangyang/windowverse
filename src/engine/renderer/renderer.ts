@@ -13,6 +13,7 @@ import {
   cameraFromLayerTransform,
   fitLayerTransformToBounds,
   layerTransform,
+  layerView,
   transformBounds,
   type Bounds,
   type CameraTransform,
@@ -1122,7 +1123,8 @@ export class CanvasRenderer {
       const motion = waterMotion(theme, (cityGeometrySeed(city) % 7) * 0.9, H, horizon, timeMs, weatherWaveForce(this.weatherField));
       ctx.save();
       this.applyLayer(ctx, effective, PARALLAX.water, W, horizon);
-      drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel));
+      drawStreetStreaks(ctx, street, motion, theme.water.squash, timeMs, H, Math.min(1.25, theme.water.reflectionAlpha / 0.5) * (1 + 0.2 * bustleLevel),
+        layerView(effective, PARALLAX.water, W, H, horizon));
       ctx.restore();
     }
     if (city.blueprint?.composition.moon) {
@@ -1439,10 +1441,30 @@ export class CanvasRenderer {
     let rawTextColor: string | undefined;
     let textColor = "";
     const fill = (c: string) => { if (c !== style) { ctx.fillStyle = c; style = c; } };
+    // Ambient panes do not overlap (in a thumbnail neighbours may share an
+    // edge pixel), so paint them by colour: a city has only a handful. The
+    // order counts within a pane: ceiling light over body, curtain over both.
+    type Pane = [alpha: number, x: number, y: number, w: number, h: number];
+    const layers = [0, 1, 2].map(() => new Map<string, Pane[]>());
+    const add = (layer: number, color: string, ...pane: Pane) => {
+      const to = layers[layer]!, list = to.get(color);
+      if (list) list.push(pane); else to.set(color, [pane]);
+    };
+    const paintAmbient = () => {
+      for (const layer of layers) {
+        for (const [color, panes] of layer) {
+          fill(color);
+          for (const [alpha, x, y, w, h] of panes) { ctx.globalAlpha = alpha; ctx.fillRect(x, y, w, h); }
+        }
+        layer.clear();
+      }
+    };
     for (const [key, fw] of frame.lit) {
       const g = geom.winGeom.get(key);
       if (!g) continue;
       if (fw.isText) {
+        // A letter's halo does reach its neighbours: keep it in order.
+        paintAmbient();
         if (fw.color !== rawTextColor) {
           rawTextColor = fw.color;
           textColor = windowLightColor(fw.color);
@@ -1475,30 +1497,23 @@ export class CanvasRenderer {
         // Bustle lights may exceed brightness 1 (cool office floors reach
         // ~1.38); Canvas ignores alpha > 1 and would keep the previous pane's.
         const alpha = ambientPaneAlpha(fw.brightness, g.fade, g.room);
-        ctx.globalAlpha = alpha;
-        fill(fw.color);
-        ctx.fillRect(g.x, g.y, g.w, g.h);
+        add(0, fw.color, alpha, g.x, g.y, g.w, g.h);
         // U19a: a lit room is not flat paint. Its ceiling light makes the
         // head of the pane brighter, and some rooms show a drawn curtain or
         // a blind half down. Only where a pane is big enough to show it.
         if (quality === 0 && g.room && g.h >= 4 && g.w >= 3) {
           const r = hash01(Math.round(g.x * 7.3) ^ Math.imul(Math.round(g.y * 3.1) + 1, 0x9e3779b1));
-          ctx.globalAlpha = alpha * 0.5;
-          fill(ceilingColor(fw.color));
-          ctx.fillRect(g.x, g.y, g.w, Math.max(1, Math.round(g.h * 0.36)));
+          add(1, ceilingColor(fw.color), alpha * 0.5, g.x, g.y, g.w, Math.max(1, Math.round(g.h * 0.36)));
           if (r < 0.22) {
-            ctx.globalAlpha = Math.min(1, alpha * 0.55);
-            fill("#000000");
             const cw = Math.max(1, Math.round(g.w * (0.3 + r)));
-            ctx.fillRect(r < 0.11 ? g.x : g.x + g.w - cw, g.y, cw, g.h);
+            add(2, "#000000", Math.min(1, alpha * 0.55), r < 0.11 ? g.x : g.x + g.w - cw, g.y, cw, g.h);
           } else if (r > 0.86) {
-            ctx.globalAlpha = Math.min(1, alpha * 0.5);
-            fill("#000000");
-            ctx.fillRect(g.x, g.y, g.w, Math.max(1, Math.round(g.h * (r - 0.62) * 1.6)));
+            add(2, "#000000", Math.min(1, alpha * 0.5), g.x, g.y, g.w, Math.max(1, Math.round(g.h * (r - 0.62) * 1.6)));
           }
         }
       }
     }
+    paintAmbient();
     ctx.globalAlpha = 1;
   }
 
@@ -1807,6 +1822,7 @@ export class CanvasRenderer {
     strength = 1,
     timeMs = 0,
     motion?: WaterMotion,
+    bottom?: number,
   ): void {
     const pitch = Math.max(0.8, fw.pitchY * geom.scaleY);
     const glowScale = quality === 0 ? 2.6 : quality === 1 ? 1.9 : 0;
@@ -1820,8 +1836,10 @@ export class CanvasRenderer {
         x += motion ? waterShift(motion, y) : Math.sin(timeMs / 620 + x * 0.045) * 1.2;
       }
       const a = Math.min(1, sp.a) * k;
+      const gs = sprite ? pitch * glowScale * sp.r * (0.55 + 0.65 * bloom) : 0;
+      // Most of a high burst mirrors below the stage: nothing to draw there.
+      if (y - gs - pitch * sp.r - 1 > bottom!) return;
       if (sprite) {
-        const gs = pitch * glowScale * sp.r * (0.55 + 0.65 * bloom);
         ctx.globalAlpha = a * 0.7;
         ctx.drawImage(sprite, x - gs / 2, y - gs / 2, gs, gs);
       }
@@ -1899,7 +1917,7 @@ export class CanvasRenderer {
     if (frame.firework) {
       ctx.save();
       ctx.globalAlpha = 1;
-      this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, true, squash, strength, timeMs, motion);
+      this.drawFireworkSparks(ctx, frame.firework, geom, quality, bloom, true, squash, strength, timeMs, motion, layerView(cam, PARALLAX.water, W, H, horizon)[2]);
       this.drawFireworkFlash(ctx, frame.firework, geom, true, squash, strength, motion);
       ctx.restore();
     }
