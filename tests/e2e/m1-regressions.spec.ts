@@ -4,6 +4,7 @@ import { decodeLink, editorReady, editorShareLink, openFresh, openEditorPane } f
 
 test("canvas glyph source renders arbitrary Latin glyphs; only the bundled font is registered", async ({ page }) => {
   await page.goto("/?classic");
+  await editorReady(page); // the app registers the faces while it boots
   const result = await page.evaluate(async () => {
     const path = "/src/engine/glyph/glyph.ts";
     const { detectFont, CanvasGlyphSource, EmbeddedGlyphSource } = await import(path);
