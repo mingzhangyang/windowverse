@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
-import { CanvasRenderer, structureRows, type FrameResult } from "../../src/engine/renderer/renderer";
+import { CanvasRenderer, PARALLAX, structureRows, type FrameResult } from "../../src/engine/renderer/renderer";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { cityForShow } from "../../src/engine/animation/schedule";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { BLUEPRINT_THEMES, CityGenerator, GOLD_LAYOUT, LAYOUT_MODES, isBlueprintLayout } from "../../src/engine/city/city";
+import { layerTransform, layerView } from "../../src/engine/renderer/camera";
+import { drawStreetStreaks } from "../../src/engine/renderer/nightLife";
 import { computeSceneGeometry } from "../../src/engine/renderer/sceneGeometry";
 import { getTheme, THEMES } from "../../src/engine/themes/themes";
 import { paintPaneSlices, paintReflectionSlices, reflectionBands, waterMotion } from "../../src/engine/renderer/water";
@@ -143,5 +145,70 @@ describe("U27 Canvas 2D layer reuse", () => {
     const whole: number[][] = [];
     paintPaneSlices([], horizon, 5, 8, (...a) => whole.push(a));
     expect(whole).toEqual([[0, 5, 8]]);
+  });
+
+  it("paints ambient windows by colour exactly as one by one", () => {
+    const W = 1920, H = 1080, theme = getTheme("midnight-gold");
+    const city = new CityGenerator().generate(172, 18, "skyline", 16, W / H);
+    const geom = computeSceneGeometry(city, W, H, theme), lit: FrameResult["lit"] = new Map();
+    const colors = ["#ffd98a", "#fff1cf", "#9fc4ff"];
+    // Two letters among the panes: their halos must keep their place in the order.
+    [...geom.winGeom.keys()].slice(0, 900).forEach((key, i) => lit.set(key, { color: colors[i % 3]!, brightness: .3 + (i % 7) / 10, isText: i === 300 || i === 301 }));
+    for (const [i, g] of [...geom.winGeom.values()].entries()) { g.room = i % 2 === 0; }
+    const paint = (frames: FrameResult["lit"][]) => {
+      const canvas = createCanvas(W, H), ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#13273b"; ctx.fillRect(0, 0, W, H);
+      const r = new CanvasRenderer(createCanvas(W, H) as never) as any;
+      let styles = 0, curtains = 0, last: unknown;
+      const spy = new Proxy(ctx, { get: (t, p) => { const v = Reflect.get(t, p, t); return typeof v === "function" ? v.bind(t) : v; },
+        set: (t, p, v) => { if (p === "fillStyle") { styles++; last = v; if (v === "#000000") curtains++; } return Reflect.set(t, p, v, t); } });
+      for (const part of frames) {
+        const before = curtains;
+        r.drawLitWindows(spy, { ...quiet, lit: part }, geom, 0, theme.post.bloom);
+        if (curtains > before) expect(last).toBe("#000000"); // a curtain hangs in front of the ceiling light
+      }
+      r.destroy();
+      return { data: pixels(canvas), styles, curtains };
+    };
+    const together = paint([lit]), single = paint([...lit].map(entry => new Map([entry])));
+    expect(worst(together.data, single.data)).toBe(0);
+    expect(together.styles).toBeLessThan(40);
+    expect(single.styles).toBeGreaterThan(900);
+    expect(single.curtains).toBeGreaterThan(20);
+  });
+
+  it("skips street and firework reflections only where the stage ends", () => {
+    const W = 480, H = 270, theme = getTheme("midnight-gold");
+    const cam = { zoom: 1.2, panX: .03, panY: -.02 }, horizon = H * (1 - theme.water.band);
+    const view = layerView(cam, PARALLAX.water, W, H, horizon);
+    const motion = waterMotion(theme, .9, H, horizon, 1847);
+    const all: typeof view = [-Infinity, Infinity, Infinity];
+    const paint = (draw: (ctx: any) => void) => {
+      const canvas = createCanvas(W, H), ctx = canvas.getContext("2d"), t = layerTransform(cam, PARALLAX.water, W, H);
+      let calls = 0;
+      const spy = new Proxy(ctx, { get: (o, p) => { const v = Reflect.get(o, p, o); return typeof v !== "function" ? v : (...a: unknown[]) => { if (p === "fillRect" || p === "drawImage") calls++; return v.apply(o, a); }; },
+        set: (o, p, v) => Reflect.set(o, p, v, o) });
+      ctx.fillStyle = "#13273b"; ctx.fillRect(0, 0, W, H);
+      ctx.translate(W / 2 + t.tx, horizon + t.ty); ctx.scale(t.s, t.s); ctx.translate(-W / 2, -horizon);
+      draw(spy);
+      return { data: pixels(canvas), calls };
+    };
+    const lamps = Array.from({ length: 60 }, (_, i) => ({ x: -120 + i * 12.3, rgb: "255,214,150", alpha: .8, streak: 1, phase: i * .37 }));
+    const plan = { lamps, cars: [], dot: 2, lampY: horizon - 6, keep: [] } as any;
+    const streaks = (v: typeof all) => paint(ctx => drawStreetStreaks(ctx, plan, motion, theme.water.squash, 1847, H, 1, v));
+    const r = new CanvasRenderer(createCanvas(W, H) as never) as any;
+    const sparks = Array.from({ length: 80 }, (_, i) => ({ x: 20 + i * 5.5, y: i * 9, a: .9, r: 1 + (i % 3) / 2 }));
+    const geom = { horizon, scaleX: 1, scaleY: 1, offsetX: 0 };
+    const burst = (v: typeof all) => paint(ctx => r.drawFireworkSparks(ctx, { rockets: [], sparks, flashes: [], color: "#ffd98a", pitchY: 6 }, geom, 0, .8, true, theme.water.squash, 1, 1847, motion, v[2]));
+    for (const draw of [streaks, burst]) {
+      const cut = draw(view), full = draw(all);
+      expect(worst(cut.data, full.data)).toBe(0);
+      expect(cut.calls).toBeGreaterThan(20);
+      expect(cut.calls).toBeLessThan(full.calls * .9);
+    }
+    // An unusable camera hides nothing.
+    const nowhere = layerView({ zoom: NaN, panX: 0, panY: 0 }, PARALLAX.water, W, H, horizon);
+    for (const draw of [streaks, burst]) expect(draw(nowhere).calls).toBe(draw(all).calls);
+    r.destroy();
   });
 });
