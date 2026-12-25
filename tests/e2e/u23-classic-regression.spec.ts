@@ -90,7 +90,9 @@ test("an in-flight URL encode cannot replace an accepted unsupported link", asyn
 });
 
 test("classic hold-only edit changes the mirrored and reshared playback schedule", async ({ page }) => {
-  const encoded = await encodeShowConfig(letterConfig(createLetter(["春"], 7, "longing")));
+  // Only paged letters have a hold to edit: a strip's time comes from its length.
+  const letter = { ...createLetter(["春"], 7, "longing"), directorVersion: "1" as const };
+  const encoded = await encodeShowConfig(letterConfig(letter));
   const hash = "#c=" + encoded;
   await page.goto("/?classic" + hash);
   await expect(page.locator("#text")).toHaveValue("春");
