@@ -143,12 +143,13 @@ interface ShowPerformance {
 
 ### 累计性能验收
 
-[U14g 复测](archive/milestones/U14G-COMPACT-COMPOSITION.md#performance-follow-up)和 [U16 验收](archive/milestones/U16-ACCEPTANCE.md)保留了以下两项待评审成本，都是相对冻结 U13a（`2769765`）的帧耗时变化。[2026-12-19 复测](archive/milestones/U27-CUMULATIVE-PERF.md)在 `abecae4` 上确认两项仍是回归，成本主要来自 U19a 的 Canvas 2D 夜景层。那次复测还在其他 9 行确认了新的回归。[2026-12-25 修复后复测](archive/milestones/U27-CUMULATIVE-PERF-FIX.md)（修复 [#111](https://github.com/mingzhangyang/windowverse/pull/111)）中，移动 Harbor 通过，这 9 行都没有再确认回归，桌面 Gold 的帧耗时仍略超阈值。
+[U14g 复测](archive/milestones/U14G-COMPACT-COMPOSITION.md#performance-follow-up)和 [U16 验收](archive/milestones/U16-ACCEPTANCE.md)最初保留了两项待评审成本（桌面 Gold 和移动 Harbor），都是相对冻结 U13a（`2769765`）的帧耗时变化。[2026-12-19 复测](archive/milestones/U27-CUMULATIVE-PERF.md)在 `abecae4` 上确认两项仍是回归，成本主要来自 U19a 的 Canvas 2D 夜景层。那次复测还在其他 9 行确认了新的回归。[2026-12-25 修复后复测](archive/milestones/U27-CUMULATIVE-PERF-FIX.md)（修复 [#111](https://github.com/mingzhangyang/windowverse/pull/111)）中，移动 Harbor 通过，这 9 行都没有再确认回归，桌面 Gold 的帧耗时仍略超阈值。[#112](https://github.com/mingzhangyang/windowverse/pull/112) 继续优化后，[第二轮复测](archive/milestones/U27-CUMULATIVE-PERF-FIX.md#第二轮112)不再确认桌面 Gold 回归，但余量很小；桌面 Moonlit 触发了确认条件，A/A 对照显示同一份代码也有同等幅度的波动，先列为待复核。
 
-| mixed-scroll 场景 | 历史数据 | 修复前复测（`abecae4`） | 修复后复测（#111） | 处置状态 |
-| --- | --- | --- | --- | --- |
-| 桌面 Midnight Gold（午夜鎏金） | 合并 p95 +17.6%，p50 +16.9% | 帧合并 p95 +48.4%，中位数 +41.3%；导出合并 p95 +20.4%，中位数 +10.8% | 帧合并 p95 +11.7%，中位数 +12.1%；导出无回归 | 待处理 |
-| 移动 Harbor Lights（海港灯火） | 合并 p95 +10.3%，各轮 p95 变化中位数 +12.2% | 帧合并 p95 +12.8%，中位数 +13.8%；导出无回归 | 帧合并 p95 −5.6%，中位数 −6.7%；导出无回归 | 已关闭：修复 #111，复测通过 |
+| mixed-scroll 场景 | 历史数据 | 修复前复测（`abecae4`） | 第一轮修复后（#111） | 第二轮修复后（#112） | 处置状态 |
+| --- | --- | --- | --- | --- | --- |
+| 桌面 Midnight Gold（午夜鎏金） | 合并 p95 +17.6%，p50 +16.9% | 帧合并 p95 +48.4%，中位数 +41.3%；导出合并 p95 +20.4%，中位数 +10.8% | 帧合并 p95 +11.7%，中位数 +12.1%；导出无回归 | 帧合并 p95 +18.3%，中位数 +9.3%；导出无回归 | 已关闭：修复 #111、#112，复测未确认回归 |
+| 移动 Harbor Lights（海港灯火） | 合并 p95 +10.3%，各轮 p95 变化中位数 +12.2% | 帧合并 p95 +12.8%，中位数 +13.8%；导出无回归 | 帧合并 p95 −5.6%，中位数 −6.7%；导出无回归 | 帧合并 p95 −19.7%，中位数 −0.6%；导出无回归 | 已关闭：修复 #111，复测通过 |
+| 桌面 Moonlit City（月下之城，第二轮新增） | — | 帧合并 p95 +25.0% | 帧合并 p95 −4.4%，中位数 −0.9%；导出无回归 | 帧合并 p95 +14.4%，中位数 +35.9%；导出无回归 | 待复核：换安静主机复测，或由负责人裁定 |
 
 1. 在可比的后端、画幅和场景上，使用[受控复测脚本](../scripts/u14-perf-repeat.mjs)分别对照相邻提交和冻结 U13a。同机交替测量，独立进程重复 5 轮，每侧每轮 30 帧、10 次 PNG 导出。帧耗时和导出耗时分别判定，合并样本的 p95 增幅与各轮 p95 增幅的中位数**均超过 10%** 时确认回归。保留原始样本和同帧工作量，噪声较大时补充 A/A 对照。
 2. 每项必须记录修复 PR 与复测通过的证据，或项目负责人明确接受该项成本的记录。只开性能 PR、变更基线、归档或达到绝对帧率目标均不能关闭该项。
