@@ -1,7 +1,7 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
 import { isBlueprintLayout, isCityLayout } from "../engine/city/city";
 import { THEMES } from "../engine/themes/themes";
-import type { ShowPerformance } from "../letter/director";
+import { isLatinLetter, type ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
 import { ASPECT_PRESETS, scaleSpacing, starterShowConfig } from "./editorState";
 import { addParagraph, compose, COMPOSITION_KEY, directedPerformance, moveParagraph, panes, restoreComposition, type Composition } from "./composition";
@@ -28,6 +28,9 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     : ["想念", "告白", "生日", "晚安", "感谢", "纪念"];
   const rhythms = en ? ["Slow rise", "City finale", "Quick sparkle", "Long fade", "Light relay", "Still camera"]
     : ["渐亮 · 停顿", "全城回应", "轻快闪烁", "缓缓渐暗", "逐楼传递", "固定长镜头"];
+  // A letter that rides past has no enter or exit of its own to describe.
+  const rideRhythms = en ? ["Soft breathing", "Heartbeat, finale", "Twinkling", "Slow breathing", "Rolling light", "Still camera"]
+    : ["轻轻呼吸", "心跳 · 全城回应", "星点闪烁", "缓慢呼吸", "逐楼起伏", "固定长镜头"];
   root.innerHTML = composerTemplate(en, tr);
   const el = (id: string) => root.querySelector<HTMLElement>("#" + id)!;
   const input = (id: string) => el(id) as HTMLInputElement;
@@ -120,6 +123,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     const empty = paragraphs.findIndex(p => !p.text.trim());
     const message = paragraphs.map(p => p.text).join("");
     const next = directedPerformance(draft.letter);
+    showPace(next);
     el("letterIssue").textContent = next ? "" :
       empty !== -1 ? tr(`请填写第 ${empty+1} 段。`,`Complete paragraph ${empty+1}.`) :
       message.length > LIMITS.textLength ? t("textTooLong", { max: LIMITS.textLength, count: message.length }) :
@@ -128,11 +132,36 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     return next;
   }
 
+  // A letter that rides in from the right takes its time from its length, so
+  // the page-by-page controls would do nothing: say so instead. What still
+  // works stays enabled: the hold effect, and the exit time of the love finale.
+  function showPace(show: ShowPerformance | null) {
+    const segments = show?.schedule.segments;
+    const rides = !!segments && segments.every(segment => segment.kind === "scroll");
+    const finale = rides && segments.some(segment => segment.exitMs > 0);
+    for (const id of ["dwell", "enterChoice", "enterTime", "holdTime", "exitChoice", "exitTime"]) {
+      const control = input(id);
+      control.disabled = rides && !(finale && id === "exitTime");
+      if (control.disabled) control.setAttribute("aria-describedby", "rideNote");
+      else control.removeAttribute("aria-describedby");
+    }
+    const note = el("rideNote");
+    note.hidden = !rides;
+    note.textContent = !rides ? "" :
+      (isLatinLetter(draft.letter) ? tr("英文信从右侧驶过，用时由长度决定。","This letter rides past, so its length sets the pace.") :
+        tr("有段落一屏放不下，全信改为从右侧驶过，用时由长度决定。缩短段落可整句点亮。",
+          "A paragraph is wider than the city, so the letter rides past and its length sets the pace. Shorten it to light up whole.")) +
+      tr("“重点”只影响声音。"," Emphasis changes only the sound.");
+    for (const [i, caption] of root.querySelectorAll<HTMLElement>("#moodChoices small").entries())
+      caption.textContent = (rides ? rideRhythms : rhythms)[i]!;
+  }
+
   let hasStage = false;
   function play() {
     clearTimeout(timer);
     if (!draft.expanded && !text.value.trim()) {
       el("letterIssue").textContent = "";
+      showPace(null);
       preview(starterShowConfig(), true);
       return;
     }

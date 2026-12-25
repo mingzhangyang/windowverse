@@ -67,3 +67,5 @@ body.composing.editing #letterDesk { bottom:16px; }
 #composer .mast a { display:inline-flex; align-items:center; min-height:44px; }
 #composer input:not([type=checkbox]), #composer select { min-height:44px; }
 #composer .tools { row-gap:6px; }
+#composer label:has(:disabled) { opacity:.5; }
+#composer #rideNote { display:block; margin-top:10px; line-height:1.5; }

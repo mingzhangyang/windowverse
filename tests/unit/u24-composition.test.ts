@@ -48,8 +48,10 @@ describe("U24 authoring", () => {
   });
 
   it("plays a restored draft with the current director: a draft has not been sent", () => {
-    const draft = compose({ ...createLetter(["圣诞快乐！"], 24), directorVersion: "1" });
-    expect(restoreComposition(JSON.stringify(draft)).letter.directorVersion).toBe("2");
+    for (const directorVersion of ["1", "2"] as const) {
+      const draft = compose({ ...createLetter(["圣诞快乐！"], 24), directorVersion });
+      expect(restoreComposition(JSON.stringify(draft)).letter.directorVersion).toBe("3");
+    }
   });
 
   it("rejects unknown versions, invalid positions and duplicate IDs", () => {

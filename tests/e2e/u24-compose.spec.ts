@@ -154,7 +154,8 @@ for (const latest of ["ABC", "A"]) {
 
 test("English controls and advanced options survive a share round trip", async ({page}) => {
   await page.goto("/");
-  await page.locator("#letterText").fill("Night");
+  // A line that fits the city keeps its enter and exit controls.
+  await page.locator("#letterText").fill("晚安");
   await page.locator("#lightCity").click();
   await page.locator("#composeLang").click();
   await expect(page.locator("#sendLetter")).toHaveText("Send");
@@ -174,6 +175,42 @@ test("English controls and advanced options survive a share round trip", async (
   const { letter } = await decodeSharedShow(parseShareRoute(new URL(url).hash).encoded!);
   expect(letter).toMatchObject({
     camera:{mode:"pan"}, weather:{kind:"snow"}, lighting:{ambient:0}, typography:{matrixSize:32},
-    overrides:{exitMs:1800}, paragraphs:[{text:"Night", enter:"domino"}],
+    overrides:{exitMs:1800}, paragraphs:[{text:"晚安", enter:"domino"}],
   });
+});
+
+test("offers only the pacing controls that change the letter", async ({page}) => {
+  await page.goto("/");
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/hidden/);
+  const text = page.locator("#letterText"), note = page.locator("#rideNote");
+  const paged = ["#dwell", "#enterChoice", "#enterTime", "#holdTime", "#exitChoice", "#exitTime"];
+  const mood = (name: string) => page.locator(`#moodChoices button[value="${name}"]`);
+  // One screen: everything works, and the captions name each mood's gesture.
+  await text.fill("生日快乐");
+  await page.locator("#lightCity").click();
+  await page.locator("#storyboard summary").click();
+  for (const id of paged) await expect(page.locator(id)).toBeEnabled();
+  await expect(note).toBeHidden();
+  await expect(mood("memorial")).toContainText("固定长镜头");
+  await expect(mood("goodnight")).toContainText("缓缓渐暗");
+  // Too long for one screen: it rides past, and the page controls step back.
+  await text.fill("圣诞快乐，新年再见！");
+  for (const id of paged) await expect(page.locator(id)).toBeDisabled();
+  await expect(page.locator("#holdChoice")).toBeEnabled();
+  await expect(page.locator("#emphasis")).toBeEnabled();
+  await expect(note).toContainText("一屏放不下");
+  await expect(page.locator("#dwell")).toHaveAccessibleDescription(/一屏放不下/);
+  await expect(mood("goodnight")).toContainText("缓慢呼吸");
+  // The love finale answers after the words have gone: its length still counts.
+  await page.locator("#moodTab").click();
+  await mood("love").click();
+  await page.locator("#writeTab").click();
+  await expect(page.locator("#exitTime")).toBeEnabled();
+  await expect(page.locator("#exitChoice")).toBeDisabled();
+  await text.fill("Good night");
+  await expect(note).toContainText("英文信");
+  // Shorten it, or clear it, and they come back.
+  await text.fill("晚安");
+  for (const id of paged) await expect(page.locator(id)).toBeEnabled();
+  await expect(note).toBeHidden();
 });

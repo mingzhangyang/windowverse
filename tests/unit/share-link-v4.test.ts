@@ -84,15 +84,15 @@ describe("share-link v4", () => {
     }
   });
 
-  it("carries a new letter's director \"2\" as an escaped string, a few bytes over the base", async () => {
+  it.each(["2", "3"] as const)("carries director \"%s\" as an escaped string, a few bytes over the base", async version => {
+    expect(createNewLetter(["我想你了♡"], 20261129).directorVersion).toBe("3");
     for (const texts of [["我想你了♡"], ["北京今天下雪了。", "突然想起那年冬天。", "我想你了。"]]) {
-      const fresh = createNewLetter(texts, 20261129);
-      expect(fresh.directorVersion).toBe("2");
+      const fresh = { ...createNewLetter(texts, 20261129), directorVersion: version };
       const bin = packBinary(letterConfig(fresh), V4)!;
       expect(bin.length - packBinary(letterConfig(createLetter(texts, 20261129)), V4)!.length).toBeLessThanOrEqual(7);
-      // version 1, then the 0 escape and the one-byte string "2": a client
-      // that knows only director "1" still reads it and asks for a newer app.
-      expect([...bin].join()).toContain([1, 0, 1, "2".charCodeAt(0)].join());
+      // version 1, then the 0 escape and the one-byte string: a client that
+      // knows only earlier directors still reads it and asks for a newer app.
+      expect([...bin].join()).toContain([1, 0, 1, version.charCodeAt(0)].join());
       expect((await decodeSharedShow(v4(bin))).letter).toEqual(JSON.parse(JSON.stringify(fresh)));
     }
   });

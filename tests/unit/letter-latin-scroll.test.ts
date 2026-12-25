@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { createLetter } from "../../src/letter/document";
+import { createLetter, MOODS, type Mood } from "../../src/letter/document";
 import { directLetter, isLatinLetter } from "../../src/letter/director";
 
 const letterOf = (...texts: string[]) => createLetter(texts, 20261216);
@@ -80,16 +80,50 @@ describe("all-Latin letters ride in like a train", () => {
     expect(directLetter(v1("圣诞快乐！")).schedule.segments.map(s => s.text)).toEqual(["圣诞快", "乐！"]);
   });
 
-  it("lets new Chinese and mixed letters ride in whole from the right", () => {
-    expect(letterOf("圣诞快乐！").directorVersion).toBe("2");
-    for (const aspectRatio of ["16:9", "9:16", "4:5", "1:1"]) {
-      const show = directLetter({ ...letterOf("圣诞快乐！"), aspectRatio });
+  it("lets a line too long for the city ride in whole from the right", () => {
+    expect(letterOf("圣诞快乐！").directorVersion).toBe("3");
+    for (const directorVersion of ["2", "3"] as const) for (const aspectRatio of ["16:9", "9:16", "4:5", "1:1"]) {
+      const show = directLetter({ ...letterOf("圣诞快乐！"), aspectRatio, directorVersion });
       expect(show.config.playback).toMatchObject({ mode: "scroll", scrollDirection: "rtl" });
       expect(show.schedule.segments.map(s => [s.kind, s.text])).toEqual([["scroll", "圣诞快乐！"]]);
     }
-    const mixed = directLetter(letterOf("北京今天下雪了。", "hello 我想你"));
-    expect(mixed.schedule.segments.map(s => [s.kind, s.text])).toEqual([["scroll", "北京今天下雪了。"], ["scroll", "hello 我想你"]]);
+    // One long paragraph decides for the letter: it never mixes the two.
+    const mixed = directLetter(letterOf("晚安", "hello 我想你"));
+    expect(mixed.schedule.segments.map(s => [s.kind, s.text])).toEqual([["scroll", "晚安"], ["scroll", "hello 我想你"]]);
     expect(mixed.shots.map(s => s.paragraphId)).toEqual(["p1", "p2"]);
+  });
+
+  it.each(["16:9", "9:16", "4:5", "1:1"])("lights up paragraphs that fit, each whole on its own screen, on %s", async aspectRatio => {
+    const show = directLetter({ ...letterOf("生日快乐", "晚安"), aspectRatio });
+    expect(show.config.playback).toMatchObject({ mode: "whole" });
+    expect(show.schedule.segments.map(s => [s.kind, s.text])).toEqual([["unit", "生日快乐"], ["unit", "晚安"]]);
+    const engine = new CityLightEngineImpl(undefined, true);
+    try {
+      await engine.load(show.config);
+      expect(engine.schedule).toEqual(show.schedule);
+      expect(engine.units.map(u => u.kind)).toEqual(["unit", "unit"]);
+    } finally { engine.destroy(); }
+  });
+
+  it("gives every mood its own pace again, and obeys the author's timing", () => {
+    const short = (mood: Mood) => createLetter(["生日快乐"], 20261216, mood);
+    const paces = MOODS.map(mood => directLetter(short(mood)).schedule.segments.map(s => [s.enterMs, s.holdMs, s.exitMs]).join());
+    expect(new Set(paces).size).toBe(MOODS.length);
+    const edited = short("longing");
+    edited.paragraphs[0]!.durationMs = 3100;
+    edited.overrides = { enterMs: 700, exitMs: 900 };
+    expect(directLetter(edited).schedule.segments[0]).toMatchObject({ enterMs: 700, holdMs: 3100, exitMs: 900 });
+  });
+
+  it("keeps letters sent with director 2 riding past at exactly the pace they were sent", () => {
+    // Durations recorded when director 2 was current (#110).
+    const v2 = (mood: Mood, aspectRatio: string) => directLetter({ ...createLetter(["生日快乐"], 20261216, mood), aspectRatio, directorVersion: "2" });
+    for (const aspectRatio of ["16:9", "9:16", "4:5", "1:1"]) for (const mood of MOODS) {
+      const show = v2(mood, aspectRatio);
+      expect(show.config.playback).toMatchObject({ mode: "scroll", scrollDirection: "rtl", latinUnits: "word" });
+      expect(show.schedule.segments.map(s => [s.kind, s.enterMs, s.holdMs, s.exitMs]), mood + aspectRatio)
+        .toEqual([["scroll", 0, 15852, mood === "love" ? 1800 : 0]]);
+    }
   });
 
   it.each(["16:9", "9:16"])("matches the engine clock for a Chinese letter on %s", async aspectRatio => {

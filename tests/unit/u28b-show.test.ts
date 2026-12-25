@@ -2,13 +2,13 @@ import { expect, it } from "vitest";
 import { arrange } from "../../src/app/score";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { GOLD_LAYOUT } from "../../src/engine/city/city";
-import { createLetter, MOODS, type Mood } from "../../src/letter/document";
+import { createLetter, DIRECTOR_VERSION, MOODS, type DirectorVersion, type Mood } from "../../src/letter/document";
 import { directLetter, performanceAt } from "../../src/letter/director";
 import { mapWord } from "../../src/engine/mapping/mapper";
 
-function score(mood: Mood, aspectRatio = "16:9") {
-  // The full show pages its glyphs: a letter sent with director "1".
-  const letter = { ...createLetter(["我想你了"], 20261129, mood), directorVersion: "1" as const };
+function score(mood: Mood, aspectRatio = "16:9", directorVersion: DirectorVersion = "1") {
+  // Portrait pages its glyphs only for a letter sent with director "1".
+  const letter = { ...createLetter(["我想你了"], 20261129, mood), directorVersion };
   letter.cityId = GOLD_LAYOUT;
   letter.textFit = "1";
   letter.camera.track = "2";
@@ -36,6 +36,15 @@ it.each(["16:9", "9:16"])("plays the four attacks on their glyph slots in %s", a
   }
   expect(engine.stats.cityGenerations).toBe(1);
   engine.destroy();
+});
+
+it.each(MOODS)("still plays the full %s show for a letter written today, not only for old links", mood => {
+  const today = score(mood, "16:9", DIRECTOR_VERSION), signature = score(mood);
+  expect(today.schedule).toEqual(signature.schedule);
+  expect(today.durationMs).toBe(signature.durationMs);
+  expect(today.config).toEqual(signature.config);
+  // A portrait tower row holds two glyphs, so there the line rides past.
+  expect(score(mood, "9:16", DIRECTOR_VERSION).schedule.segments.map(s => s.kind)).toEqual(["scroll"]);
 });
 
 it.each(MOODS)("places the %s cadence on the final hold and returns at the scheduled exit", mood => {

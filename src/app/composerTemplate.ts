@@ -41,6 +41,7 @@ export function composerTemplate(en: boolean, tr: (zh: string, english: string) 
             ${field("toName",tr("收件人（选填）","To (optional)"),'input type="text" maxlength="32" dir="auto"')}
             ${field("fromName",tr("署名（选填）","From (optional)"),'input type="text" maxlength="32" dir="auto"')}
           </div>
+          <small id="rideNote" hidden></small>
           <details><summary>${tr("本段动画与全信节奏","Paragraph effects and letter timing")}</summary>
             <div class="fields">
               ${["enter","hold","exit"].map((phase,i) =>

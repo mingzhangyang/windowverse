@@ -74,6 +74,13 @@ export function isLatinLetter(letter: Letter): boolean {
   return latin;
 }
 
+/** Can the city show each of these lines at once, on one screen? Asks the
+ * planner, so the answer holds for the engine, the preview and the recipient. */
+function fitsWhole(base: ShowConfig, lines: string[]): boolean {
+  return planSchedule({ ...base, scenes: lines.map(text => ({ text })),
+    playback: { ...base.playback, mode: "whole" } }).segments.length === lines.length;
+}
+
 export function directLetter(letter: Letter): ShowPerformance {
   const { skyLetter, ...base } = letterConfig(letter);
   const mode = presentationFor(base);
@@ -82,20 +89,22 @@ export function directLetter(letter: Letter): ShowPerformance {
   // An all-Latin letter rides in like a train: one continuous strip per
   // paragraph, letters packed by word, instead of short facade pages that
   // treat every letter as a Chinese character and split words apart.
-  // From director "2" every letter rides in this way, so a short line such
-  // as 圣诞快乐！ is never split across two pages with a dark gap between.
-  const rides = isLatinLetter(letter) || letter.directorVersion !== "1";
+  // Director "2" lets every letter ride in this way. Director "3" keeps that
+  // for a line too long for the city, such as 圣诞快乐！ on four towers, which
+  // director "1" split across two pages with a dark gap between. A letter
+  // whose every paragraph fits lights up whole again, paced by its mood.
+  let pages = pagesFor(letter, LIMITS.textLength);
+  const paged = letter.directorVersion === "1";
+  const rides = isLatinLetter(letter) || letter.directorVersion === "2" ||
+    (!paged && !fitsWhole(base, pages.map(page => page.text)));
   // Try shorter lines before accepting the engine's per-character fallback.
   // Keep paragraph identity and obey the existing 32-scene budget.
-  let pages = pagesFor(letter, LIMITS.textLength);
-  const maxColumns = rides ? 0 : aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
+  const maxColumns = rides || !paged ? 0 : aspectRatioValue(letter.aspectRatio) < 1 ? 3 : 5;
   for (let columns = maxColumns; columns >= 1; columns--) {
     const candidate = pagesFor(letter, columns);
     if (candidate.length > LIMITS.scenes) break;
-    const layout: ShowConfig = { ...base, scenes: candidate.map(({ text }) => ({ text })),
-      playback: { ...base.playback, mode: "whole" } };
     pages = candidate;
-    if (planSchedule(layout).segments.length === pages.length) break;
+    if (fitsWhole(base, pages.map(page => page.text))) break;
   }
   if (mode === "2" && letter.mood === "longing" && !rides) {
     // Keep the long breath for a single line. Split screens need a second reading pause.

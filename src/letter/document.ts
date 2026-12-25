@@ -13,11 +13,13 @@ export interface Paragraph extends Scene {
 
 /** Director "1" pages letters that are not all Latin, a few glyphs per
  * screen. Director "2" lets every letter ride in from the right, one strip
- * per paragraph. New letters use "2"; a letter sent with "1" keeps paging
+ * per paragraph. Director "3" does that only when a paragraph is too long for
+ * one screen; otherwise each paragraph lights up whole, in the rhythm of the
+ * letter's mood. New letters use "3"; a letter sent with "1" or "2" plays
  * exactly as it did when it was sent. */
-export const DIRECTOR_VERSIONS = ["1", "2"] as const;
+export const DIRECTOR_VERSIONS = ["1", "2", "3"] as const;
 export type DirectorVersion = typeof DIRECTOR_VERSIONS[number];
-export const DIRECTOR_VERSION: DirectorVersion = "2";
+export const DIRECTOR_VERSION: DirectorVersion = "3";
 
 interface Direction {
   version: 1;

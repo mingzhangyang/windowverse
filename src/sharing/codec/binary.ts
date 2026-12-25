@@ -200,9 +200,9 @@ const snapField: Field = {
 
 // U23 letter direction. A recipient equal to the title costs one flag bit.
 const MOODS = ["longing", "love", "birthday", "goodnight", "gratitude", "memorial"];
-// Director "2" is written as a string after the 0 escape, not as a new list
-// entry: a client that knows only "1" then reads the version and says the
-// letter needs a newer app, instead of failing on an unknown index.
+// A later director is written as a string after the 0 escape, not as a new
+// list entry: a client that does not know it then reads the version and says
+// the letter needs a newer app, instead of failing on an unknown index.
 const ONE = ["1"];
 const TIMING = ["enterMs", "holdMs", "exitMs"];
 const skyField = path("skyLetter", undefined,

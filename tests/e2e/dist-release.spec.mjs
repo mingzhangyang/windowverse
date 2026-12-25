@@ -51,7 +51,7 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
   await context.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => console.error(`CSP violation: ${e.violatedDirective} ${e.blockedURI}`));
   });
-  context.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`${m.type()}: ${m.text()}`); });
+  context.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") problems.push(`${m.type()}: ${m.text()} ${m.location().url}`); });
   context.on("weberror", (e) => problems.push(`pageerror: ${e.error().message}`));
   const editorReady = async (page) => {
     await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/);
@@ -107,6 +107,12 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await page.locator("#lightCity").click();
     await page.locator("#sendLetter").click();
     await expect(page.locator("#shareCopy")).toBeEnabled();
+    // The sheet asks for the serif slices without waiting for them. Let the
+    // worker finish fetching them, or going offline turns them into 503s.
+    await expect.poll(() => page.evaluate(() => {
+      const serif = [...document.fonts].filter((f) => f.family.includes("SkyLetter Serif"));
+      return serif.some((f) => f.status === "loaded") && !serif.some((f) => f.status === "loading");
+    })).toBe(true);
     await context.setOffline(true);
     const offline = await context.newPage();
     const nav = await offline.goto(`${origin}/?classic`);
