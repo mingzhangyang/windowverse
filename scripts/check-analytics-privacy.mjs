@@ -3,7 +3,8 @@
 // Release acceptance (default): load the deployed site with its real CSP and
 //   1. require the edge-injected beacon (static.cloudflareinsights.com) to
 //      load and run under that CSP (no violation for it);
-//   2. exercise the editor, hash-only paste, unopened letter (#l=) and direct
+//   2. exercise the composer on the home page (write, light up, send), the
+//      classic editor, hash-only paste, unopened letter (#l=) and direct
 //      playback scenarios with links from the deployed encoder, plus unopened
 //      and direct-reader scenarios for fixed n./m. v4 links (independent of
 //      the deployed encoder);
@@ -35,6 +36,7 @@ const B = (args.find((a) => !a.startsWith("--")) || "https://skyletter.orangely.
 const stamp = Date.now().toString(36).toUpperCase();
 const MARK_A = "QZXA" + stamp;
 const MARK_B = "QZXB" + stamp;
+const MARK_C = "QZXC" + stamp;
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 
 const browser = await chromium.launch({
@@ -100,10 +102,34 @@ async function typeLetter(page, text) {
   return page.evaluate(() => location.hash);
 }
 
-// Scenario 1: editor. Create two valid share links (letters A and B).
+// Scenario 0: the home page. Write a letter, light it up and open the share
+// sheet: by the flush the text is in the draft, the history entry and a link.
+// A rollback build from before the composer still opens the classic editor
+// there; any other page is a failure, not a reason to skip.
+const home = await ctx.newPage();
+scenarioOf.set(home, "composer");
+await home.goto(B + "/");
+const hasComposer = await (await home.waitForFunction(() =>
+  document.getElementById("letterText") ? "composer" :
+    document.getElementById("unitLine")?.textContent ? "classic" : "", null, { timeout: 30000 })).jsonValue() === "composer";
+let payloadC = "";
+if (hasComposer) {
+  await home.fill("#letterText", MARK_C);
+  await home.click("#lightCity");
+  await home.waitForTimeout(1500);
+  await home.click("#sendLetter");
+  await home.waitForFunction(() => /#[lp]=.{20}/.test(document.getElementById("shareLinkText")?.value ?? ""), null, { timeout: 30000 });
+  payloadC = await home.evaluate(() => document.getElementById("shareLinkText").value.replace(/^.*#[lp]=/, ""));
+  await home.waitForTimeout(1500);
+  await hide(home);
+} else console.log("home page is the classic editor on this build: no composer scenario");
+await home.close({ runBeforeUnload: true });
+
+// Scenario 1: classic editor, the only one that mirrors the letter into the
+// address bar (#c=). Create two valid share links (letters A and B).
 const editor = await ctx.newPage();
 scenarioOf.set(editor, "setup");
-await editor.goto(B + "/");
+await editor.goto(B + "/?classic");
 await editorReady(editor);
 const hashB = await typeLetter(editor, MARK_B);
 const hashA = await typeLetter(editor, MARK_A);
@@ -183,8 +209,10 @@ await browser.close();
 const needles = {
   markerA: MARK_A,
   markerB: MARK_B,
+  markerC: MARK_C,
   payloadA: decodeURIComponent(hashA.slice(3)).slice(3, 40),
   payloadB: decodeURIComponent(hashB.slice(3)).slice(3, 40),
+  payloadC: decodeURIComponent(payloadC).slice(3, 40),
   "#c=": "#c=",
   "%23c%3D": "%23c%3D",
   "#p=": "#p=",
@@ -209,7 +237,7 @@ if (!beaconLoaded) fail("the analytics beacon script never loaded");
 if (beaconBlocked.length) fail(`CSP blocks the analytics beacon: ${beaconBlocked[0]}`);
 if (otherViolations.length) fail(`unexpected CSP violations: ${otherViolations.join(" | ")}`);
 
-for (const scenario of ["editor", "hash-paste", "letter", "play", ...v4Scenarios]) {
+for (const scenario of [...(hasComposer ? ["composer"] : []), "editor", "hash-paste", "letter", "play", ...v4Scenarios]) {
   const mine = reports.filter((r) => r.scenario === scenario);
   if (!mine.length) fail(`no analytics report observed for scenario "${scenario}"`);
   console.log(`scenario ${scenario}: ${mine.length} report(s)`);
