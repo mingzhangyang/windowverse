@@ -23,7 +23,7 @@
 - **U19–U21**　[独立 GPU 实验](../../experiments/u19b-light-first/README.md) · [生产渲染与测试](../RENDERING.md) · [U20](https://github.com/mingzhangyang/windowverse/pull/62) · [U21](https://github.com/mingzhangyang/windowverse/pull/63)
 - **U25**　[四轨声音同步实测](milestones/U25-SYNC.md)，仍需真机听检和跨浏览器复测。
 - **U26**　[2.5D 实验](../../experiments/u26-cinematic-city/README.md) · [全三维实验](../../experiments/u26d-city-3d/README.md) · [设备评测与决策](milestones/U26C-DECISION.md)：保留 WebGL2，2.5D 停止投入，3D 继续实验。
-- **U27**　[累计性能复测](milestones/U27-CUMULATIVE-PERF.md)：两项历史成本当时仍是确认回归。[修复与复测](milestones/U27-CUMULATIVE-PERF-FIX.md)：移动 Harbor 和桌面 Gold 通过，桌面 Moonlit 在第二轮触发确认条件，待复核。
+- **U27**　[累计性能复测](milestones/U27-CUMULATIVE-PERF.md)：两项历史成本当时仍是确认回归。[修复与复测](milestones/U27-CUMULATIVE-PERF-FIX.md)：移动 Harbor 和桌面 Gold 通过，桌面 Moonlit 在第二轮触发确认条件，第三轮因主机不够安静没有计时，仍待复核。
 
 ## 已结束的实验
 
