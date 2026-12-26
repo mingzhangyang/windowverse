@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readBackend, recordBackend } from "./u30a-baseline";
 import { letterShow } from "../../experiments/u26f-world-city/show";
 import { LAYOUTS } from "../../experiments/u26f-world-city/layouts";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
@@ -64,6 +65,19 @@ test("the first frame after loading is already the world city's, and nothing els
   expect(r.again).toEqual({ backend: "world", builds: r.first.builds });
 });
 
+test("U30a · a blueprint without WebGL2 is a capability fallback", async ({ page, baseURL }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(window, "WebGL2RenderingContext"); });
+  const encoded = await encodeShowConfig(letterShow("16:9", false, LAYOUTS.gold));
+  const url = new URL("/#p=" + encodeURIComponent(encoded), baseURL);
+  await page.evaluate(link => location.replace(link), url.href);
+  await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "canvas2d", { timeout: 30_000 });
+  const row = await readBackend(page);
+  expect(row).toEqual({ backend: "canvas2d", world: "no-webgl2", gl: "no-webgl2" });
+  await test.info().attach("u30a-backend.json", {
+    body: JSON.stringify(row, null, 2), contentType: "application/json",
+  });
+});
+
 test("the default refuses a software rasterizer before compiling anything and leaves the show to production", async ({ page }) => {
   await page.addInitScript(() => {
     const own = WebGL2RenderingContext.prototype.compileShader;
@@ -88,6 +102,7 @@ test("the default refuses a software rasterizer before compiling anything and le
   });
   expect(r.backend).not.toBe("world");
   expect(r.why).toContain("software rasterizer");
+  expect((await recordBackend(r.backend, r.why)).world).toBe("software-rasterizer");
   expect(r.drawn).toBeGreaterThan(0);
   expect(r.compiled).toBe(0);
 });
@@ -161,6 +176,7 @@ test("a slow GPU gets fewer pixels first, a pinned quality holds, and only then 
   expect(r.pinned).toEqual({ buffer: [1920, 1080], same: 0 });
   expect(r.gone.backend).not.toBe("world");
   expect(r.gone.why).toBe("frames stayed slow");
+  expect((await recordBackend(r.gone.backend, r.gone.why)).world).toBe("slow-frames");
 });
 
 test("a playing show dissolves from one renderer into the other", async ({ page }) => {
