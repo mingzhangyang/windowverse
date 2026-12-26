@@ -2,7 +2,8 @@
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
-| 接下来开发什么 | [U22–U29 路线图](ROADMAP.md) |
+| 下一阶段的视觉优化 | [U30–U38 视觉升级路线图](VISUAL-ROADMAP.md) |
+| 书信、城市蓝图与发布验收 | [U22–U29 路线图](ROADMAP.md) |
 | 当前程序如何组织 | [架构与入口](ARCHITECTURE.md) · [书信与导演](LETTER.md) · [演出配置](SHOW-CONFIG.md) |
 | 一封信如何写、寄、播放和保存 | [编辑器](EDITOR.md) · [分享与收信](SHARING.md) · [导出](EXPORT.md) |
 | 一帧画面如何生成 | [动画](ANIMATION.md) · [主题](THEMES.md) · [渲染、后端选择与设备测试](RENDERING.md) |

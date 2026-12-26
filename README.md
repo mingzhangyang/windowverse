@@ -51,7 +51,8 @@ node scripts/bench.mjs   # 性能基准说明（引擎数字在 tests/unit/bench
 - [docs/EXPORT.md](docs/EXPORT.md) — 帧图与录像导出、浏览器支持矩阵
 - [docs/DEPLOY.md](docs/DEPLOY.md) — Pages 部署清单
 - [docs/RELEASE.md](docs/RELEASE.md) — 发布检查清单（CI 自动覆盖 / 需真机或线上确认）
-- [当前路线图](docs/ROADMAP.md) — U22–U29 升级方案、依赖与验收标准
+- [U22–U29 路线图](docs/ROADMAP.md) — 书信、城市蓝图与发布验收
+- [U30–U38 视觉升级路线图](docs/VISUAL-ROADMAP.md) — 从首次写信到鎏金水岸重制、电影镜头与五城扩展
 - [历史归档](docs/archive/README.md) — 早期架构、历次计划、PR 记录与验收证据
 
 ## 经典编辑器示例
