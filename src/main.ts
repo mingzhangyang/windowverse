@@ -4,6 +4,7 @@
 
 import { mountStageAmbient, type StageAmbient } from "./app/stageAmbient";
 import { Player } from "./app/player";
+import { presentationFor } from "./engine/animation/presentation";
 import covers from "virtual:skyletter-theme-covers";
 import { THEME_MOODS, PRESET_MOODS } from "./app/creativeCopy";
 import { isCustomTriple } from "./app/creativeSamples";
@@ -1621,7 +1622,9 @@ async function previewComposition(next: ShowConfig, blank: boolean, show?: ShowP
   if (!loaded || cfg !== next) return;
   if (blank) {
     canvas.setAttribute("aria-label", getLang() === "en" ? "Night skyline" : "城市夜景");
-    player.seek(0);
+    // On the full clock the city is brightest just before the 1.6 s hush.
+    // At zero the camera is still pressed up against one dark window.
+    player.seek(presentationFor(next) === "2" ? player.engine.openingMs - 1600 : 0);
   } else {
     player.seek(player.engine.openingMs);
     player.play();

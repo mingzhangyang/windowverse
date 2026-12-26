@@ -4,7 +4,10 @@ import { THEMES } from "../engine/themes/themes";
 import { isLatinLetter, type ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
 import { ASPECT_PRESETS, scaleSpacing, starterShowConfig } from "./editorState";
-import { addParagraph, compose, COMPOSITION_KEY, directedPerformance, moveParagraph, panes, restoreComposition, type Composition } from "./composition";
+import {
+  addParagraph, blueprintForTheme, chooseLayout, chooseTheme, compose, COMPOSITION_KEY, directedPerformance,
+  followsBlueprint, moveParagraph, panes, restoreComposition, type Composition,
+} from "./composition";
 import { getLang, localName, setLang, t } from "./i18n";
 import covers from "virtual:skyletter-theme-covers";
 import { composerTemplate } from "./composerTemplate";
@@ -64,7 +67,10 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   }
   for (const aspect of ASPECT_PRESETS) select("frameChoice").add(new Option(aspect.id, aspect.id));
 
-  let draft = compose(source);
+  const blueprints = new URLSearchParams(location.search).get("blueprints") === "1";
+  const follow = new Option(tr("跟随主题 · 天际线", "Follow theme · Skyline"), "follow");
+  if (blueprints) select("layoutChoice").add(follow, 0);
+  let draft = compose(source, blueprints);
   let saved: Composition | undefined;
   let localRevision: string | null = null;
   let protect = false;
@@ -157,23 +163,34 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   }
 
   let hasStage = false;
+  function previewBlank() {
+    const cfg = starterShowConfig();
+    if (blueprints) {
+      const { theme, cityId, buildingCount, textFit, camera } = draft.letter;
+      cfg.theme = theme;
+      cfg.city = { layout: cityId, buildingCount, textFit };
+      cfg.camera = { ...camera };
+    }
+    preview(cfg, true);
+  }
   function play() {
     clearTimeout(timer);
     if (!draft.expanded && !text.value.trim()) {
       el("letterIssue").textContent = "";
       showPace(null);
-      preview(starterShowConfig(), true);
+      previewBlank();
       return;
     }
     const next = performanceForDraft();
     if (next) {
       hasStage = true;
       preview(next.config, false, next);
-    } else if (!hasStage) preview(starterShowConfig(), true);
+    } else if (!hasStage) previewBlank();
   }
 
   function updateTools() {
     const letter = draft.letter;
+    follow.hidden = follow.disabled = !!blueprintForTheme(letter.theme);
     for (const option of Array.from(select("layoutChoice").options)) {
       if (isBlueprintLayout(option.value)) option.hidden = option.disabled = !isCityLayout(option.value, letter.theme);
     }
@@ -220,14 +237,30 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     }
     for (const [id, value] of Object.entries({
       fromName:l.sender, toName:l.recipient, dwell:p.durationMs, frameChoice:l.aspectRatio,
-      layoutChoice:l.cityId, citySeed:l.seed, buildings:l.buildingCount, matrix:l.typography.matrixSize,
+      layoutChoice:blueprints && draft.resumeBlueprint ? follow.value : l.cityId,
+      citySeed:l.seed, buildings:l.buildingCount, matrix:l.typography.matrixSize,
       lens:l.camera.mode === "pull-out" ? "slow-zoom-out" : l.camera.mode, weatherChoice:l.weather.kind, intensity:l.weather.intensity,
       brightness:l.lighting.brightness, ambient:l.lighting.ambient, ink:l.textColor ?? "#ffe9b0",
     })) (el(id) as HTMLInputElement | HTMLSelectElement).value = String(value ?? "");
     for (const button of root.querySelectorAll<HTMLButtonElement>(".tiles button")) {
       button.setAttribute("aria-pressed", String(button.value === l.theme || button.value === l.mood));
     }
+    if (!blueprints || (expanded && !folded && pane === "city")) renderCovers();
     updateTools();
+  }
+
+  // Wait for the city picker before requesting experimental artwork. A
+  // manual classic layout or Undo can change which set the picker needs.
+  const coverImages = new Map<Letter["theme"], HTMLImageElement>();
+  let showingWorld: boolean | undefined;
+  function renderCovers() {
+    const linked = blueprints && followsBlueprint(draft);
+    if (linked === showingWorld) return;
+    showingWorld = linked;
+    for (const [theme, img] of coverImages) {
+      img.src = linked && blueprintForTheme(theme)
+        ? new URL(`./world-covers/${theme}.jpg`, import.meta.url).href : covers[theme];
+    }
   }
 
   // Native typing must retain selection, IME state and the slider thumb.
@@ -318,17 +351,10 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     const button = document.createElement("button");
     button.value = theme.id;
     const img = new Image(384,216);
-    img.src = covers[theme.id];
+    coverImages.set(theme.id, img);
     img.alt = "";
     button.append(img, localName(theme));
-    button.onclick = () => change(l => {
-      l.theme = theme.id;
-      if (isBlueprintLayout(l.cityId) && !isCityLayout(l.cityId, l.theme)) {
-        l.cityId = "skyline";
-        delete l.textFit;
-        delete l.camera.track;
-      }
-    });
+    button.onclick = () => change(() => chooseTheme(draft, theme.id, blueprints));
     el("cityChoices").append(button);
   }
   MOODS.forEach((mood,i) => {
@@ -346,15 +372,9 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     frameChoice: l => { l.aspectRatio = select("frameChoice").value; },
     lens: l => { l.camera.mode = select("lens").value; },
     weatherChoice: l => { l.weather.kind = select("weatherChoice").value; },
-    layoutChoice: l => {
-      l.cityId = select("layoutChoice").value;
-      if (isBlueprintLayout(l.cityId)) {
-        l.textFit = "1";
-        l.camera.track = "2";
-      } else {
-        delete l.textFit;
-        delete l.camera.track;
-      }
+    layoutChoice: () => {
+      const layout = select("layoutChoice").value;
+      chooseLayout(draft, layout === follow.value ? undefined : layout);
     },
     intensity: l => { l.weather.intensity = input("intensity").valueAsNumber; },
     brightness: l => { l.lighting.brightness = input("brightness").valueAsNumber; },

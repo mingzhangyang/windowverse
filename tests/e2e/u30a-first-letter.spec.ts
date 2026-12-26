@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { GOLD_LAYOUT } from "../../src/engine/city/city";
 import { readBackend } from "./u30a-baseline";
 import { decodeSharedShow } from "../../src/sharing/letter";
-import { blankLetter, sealLetter } from "./composer";
+import { enterSample, sealLetter } from "./composer";
 
 const sample = "我想你了";
 
@@ -10,18 +10,13 @@ const sample = "我想你了";
 test.use({ trace: "off" });
 
 test.describe("U30a · first letter", () => {
-  for (const aspect of ["16:9", "9:16"]) for (const manual of [false, true]) {
+  for (const aspect of ["16:9", "9:16"]) for (const choice of ["untouched layout", "Golden Quay", "U30b"]) {
     const portrait = aspect === "9:16";
-    test(`${aspect} · ${manual ? "Golden Quay" : "untouched layout"}`, async ({ page, browser }) => {
+    const manual = choice === "Golden Quay";
+    const gold = manual || choice === "U30b";
+    test(`${aspect} · ${choice}`, async ({ page, browser }) => {
       test.setTimeout(60_000);
-      const input = await blankLetter(page);
-      // Playwright's fill step would put the entire message in the HTML report.
-      await input.focus();
-      await input.evaluate((field: HTMLTextAreaElement, value) => {
-        field.setRangeText(value);
-        field.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }));
-      }, sample);
-      await page.locator("#lightCity").click();
+      await enterSample(page, sample, choice === "U30b" ? "/?blueprints=1" : "/");
       // Portrait requires opening this tab even when leaving the city alone.
       if (portrait || manual) await page.locator("#cityTab").click();
       if (portrait) await page.locator("#frameChoice").selectOption(aspect);
@@ -30,9 +25,11 @@ test.describe("U30a · first letter", () => {
         await page.locator("#layoutChoice").selectOption(GOLD_LAYOUT);
       }
       const { url, encoded } = await sealLetter(page);
+      expect(new URL(url).search).toBe("");
       const { config, letter, performance } = await decodeSharedShow(encoded);
       if (!letter || !performance) throw Error("Expected a directed letter");
       expect(letter.mood).toBe("longing");
+      if (gold) expect(config.camera.mode).toBe("auto");
       expect(letter.paragraphs.length === 1 && letter.paragraphs[0]!.text === sample).toBe(true);
       const show = {
         aspect: config.aspectRatio, theme: config.theme, layout: config.city.layout,
@@ -40,9 +37,9 @@ test.describe("U30a · first letter", () => {
         mode: config.playback.mode, bodyStartMs: performance.shots[0]!.startMs,
       };
       expect(show).toEqual({
-        aspect, theme: "midnight-gold", layout: manual ? GOLD_LAYOUT : "skyline",
-        textFit: manual ? "1" : null, track: manual ? "2" : null,
-        mode: manual && portrait ? "scroll" : "whole", bodyStartMs: manual ? 10000 : 2400,
+        aspect, theme: "midnight-gold", layout: gold ? GOLD_LAYOUT : "skyline",
+        textFit: gold ? "1" : null, track: gold ? "2" : null,
+        mode: gold && portrait ? "scroll" : "whole", bodyStartMs: gold ? 10000 : 2400,
       });
 
       const context = await browser.newContext({
@@ -64,11 +61,11 @@ test.describe("U30a · first letter", () => {
 
         const actual = await readBackend(recipient);
         const row = { ...show, ...actual, world: show.layout === "skyline" ? "layout-not-selected" : actual.world };
-        await test.info().attach("u30a-first-letter.json", {
+        await test.info().attach(choice === "U30b" ? "u30b-first-letter.json" : "u30a-first-letter.json", {
           body: JSON.stringify(row, null, 2), contentType: "application/json",
         });
         expect(row.backend).toMatch(/^(world|webgl2|canvas2d)$/);
-        if (!manual) {
+        if (!gold) {
           expect(row.backend).not.toBe("world");
           expect([null, "no-webgl2"]).toContain(actual.world);
         } else if (row.backend !== "world") {
