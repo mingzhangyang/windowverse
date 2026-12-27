@@ -91,8 +91,8 @@ void main(){
       float cell=(x-.4)/.0033, id=floor(cell);
       float r=hash(vec2(id,8.)), s=hash(vec2(id,21.));
       float d2=sq((fract(cell)-.5-.6*(hash(vec2(id,3.))-.5))*.0033)+sq(e-road-.0022*(s-.5));
-      float on=step(0.,id)*step(id,44.)*step(.12,r)*(.16+1.7*r*r*r)*smoothstep(.1,.45,noise(vec2(id*.21,5.)));
-      c+=mix(vec3(1.7,.62,.22),vec3(1.7,.13,.07),step(.88,s))*on*(exp(-d2/3.4e-7)+.06*exp(-d2/9e-6));
+      float on=step(0.,id)*step(id,44.)*step(.1,r)*(.4+2.4*r*r*r)*smoothstep(-.1,.4,noise(vec2(id*.21,5.)));
+      c+=mix(vec3(1.7,.74,.27),vec3(1.7,.13,.07),step(.9,s))*on*(exp(-d2/4.2e-7)+.06*exp(-d2/8e-6));
       vec2 m1=vec2(x-.4585,e-road), m2=vec2(x-.4872,e-crest(.4872,0.));
       float mast=min(length(m1-vec2(0.,.0165)),length(m2-vec2(0.,.0225)));
       float low2=min(length(m1),length(m2-vec2(0.,.011)));
