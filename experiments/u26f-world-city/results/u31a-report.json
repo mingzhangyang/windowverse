@@ -1,0 +1,867 @@
+{
+  "browser": "159.0.8154.112",
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "bundle": {
+    "u26e-golden-quay": {
+      "raw": 25593,
+      "gzip": 11111
+    },
+    "u26f-world-city": {
+      "raw": 71157,
+      "gzip": 28938
+    }
+  },
+  "replay": true,
+  "rows": [
+    {
+      "name": "control",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": []
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "off-text",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "text"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": null
+    },
+    {
+      "name": "off-ambient",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "ambient"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.650528731124633,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6908743475321163,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "off-bloom",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "bloom"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.6865716565246788,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.7281590736984451,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "off-weather",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "weather"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "off-reflection",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "reflection"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "rain-off",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "rain",
+        "view": "final",
+        "off": [
+          "weather"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "light-rain",
+        "intensity": 0.6
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6387763781834572,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6783606964164975,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "depth",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "depth",
+        "off": []
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": null
+    },
+    {
+      "name": "atlas",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "atlas",
+        "off": []
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6503194455713314,
+          "coverage": 0.7729885057471264,
+          "count": 348,
+          "passed": 269,
+          "noSample": 79,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6906667613252196,
+          "coverage": 0.8103448275862069,
+          "count": 116,
+          "passed": 94,
+          "noSample": 22,
+          "otherFailure": 0
+        }
+      },
+      "candidate": null
+    },
+    {
+      "name": "540x960",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "540x960",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": []
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.829663502366463,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8394832454361055,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.829663502366463,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8394832454361055,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "540x960-no-bloom",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "540x960",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "bloom"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.829663502366463,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8394832454361055,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.8917557426188862,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8987317308992558,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "640x1136",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "640x1136",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": []
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.8204809353166556,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8293405341446924,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.8204809353166556,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8293405341446924,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "640x1136-no-bloom",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "640x1136",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "bloom"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.8204809353166556,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8293405341446924,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.890556894297948,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8984114739688979,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "1080x1920",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "1080x1920",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": []
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.79404723687176,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8036357200811358,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.79404723687176,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8036357200811358,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "1080x1920-no-bloom",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "1080x1920",
+        "bodyMs": 6000,
+        "camera": "track",
+        "weather": "clear",
+        "view": "final",
+        "off": [
+          "bloom"
+        ]
+      },
+      "showMs": 16000,
+      "weather": {
+        "kind": "clear",
+        "intensity": 0
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.79404723687176,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8036357200811358,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.8898227789046647,
+          "coverage": 1,
+          "count": 348,
+          "passed": 348,
+          "noSample": 0,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.8968711020960106,
+          "coverage": 1,
+          "count": 116,
+          "passed": 116,
+          "noSample": 0,
+          "otherFailure": 0
+        }
+      }
+    },
+    {
+      "name": "combined",
+      "preset": {
+        "version": 1,
+        "seed": 20261129,
+        "sample": "U30c-scroll",
+        "size": "320x568",
+        "bodyMs": 5500,
+        "camera": "fixed",
+        "weather": "rain",
+        "view": "final",
+        "off": [
+          "bloom",
+          "reflection"
+        ]
+      },
+      "showMs": 15500,
+      "weather": {
+        "kind": "light-rain",
+        "intensity": 0.6
+      },
+      "baseline": {
+        "all": {
+          "mean": 0.6455718492426916,
+          "coverage": 0.7784431137724551,
+          "count": 334,
+          "passed": 260,
+          "noSample": 74,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6473158934517201,
+          "coverage": 0.7830188679245284,
+          "count": 106,
+          "passed": 83,
+          "noSample": 23,
+          "otherFailure": 0
+        }
+      },
+      "candidate": {
+        "all": {
+          "mean": 0.6889132981096627,
+          "coverage": 0.7784431137724551,
+          "count": 334,
+          "passed": 260,
+          "noSample": 74,
+          "otherFailure": 0
+        },
+        "wo": {
+          "mean": 0.6930437587865332,
+          "coverage": 0.7830188679245284,
+          "count": 106,
+          "passed": 83,
+          "noSample": 23,
+          "otherFailure": 0
+        }
+      }
+    }
+  ]
+}
