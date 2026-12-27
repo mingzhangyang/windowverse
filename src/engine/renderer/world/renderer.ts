@@ -336,6 +336,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
         gl.uniformMatrix3fv(sky.loc("basis"), false, cam.basis);
         gl.uniform4f(sky.loc("lens"), ...lens);
         gl.uniform1f(sky.loc("seconds"), time * 0.001);
+        world.skin?.uniforms?.(gl, sky.loc, world, time);
         triangle();
       }
       const fw = frame.firework, falling = kind === "snow" || wet > 0;
