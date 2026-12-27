@@ -81,8 +81,10 @@ async function mount() {
       e.effectiveWeather.kind !== "clear" || e.units[0].strip?.rows !== 24 ||
       e.units[0].scrollDirection !== "rtl") throw Error("U30c 基线发生变化");
   const c = canvas(), a = $("city"), b = canvas();
-  let renderer, last;
+  let renderer, last, lost = false;
+  c.addEventListener("webglcontextlost",()=>{lost=true;});
   function draw(p, out, frame, shot, t, off, view) {
+    if (lost) throw Error("WebGL 上下文已丢失，请刷新页面");
     if (view === "atlas") { atlas(out,s.world,frame); return; }
     const key = [view,off.includes("bloom"),off.includes("reflection")].join();
     const [w,h] = p.size.split("x").map(Number);
@@ -150,6 +152,7 @@ async function mount() {
     draw(p,b,filterFrame(frame,p.off),shot,t,p.off,p.view);
     const candidate = p.view==="final" && !p.off.includes("text") ? score(b,groups) : null;
     b.dataset.atlas = String(p.view==="atlas");
+    fit();
     const describe = c => c ? c.passed+"/"+c.count+"（无采样 "+c.noSample+"）" : "无样本";
     const summary = c => "整句 "+describe(c.all)+" · 我 "+describe(c.wo);
     const hint = p.view==="depth" ? "深度按相机距离映射，近白远黑，2200 截断" :
@@ -161,17 +164,27 @@ async function mount() {
     $("json").value=JSON.stringify(p);
     return {preset:p,showMs:t,weather:conditions[p.weather],baseline,candidate};
   }
+  // Never enlarge a small frame with smoothing: it would blur the very gaps
+  // being judged. When shrunk, keep the browser's filter so none drop out.
+  function fit() {
+    for (const out of [a,b]) {
+      const plain = out.dataset.atlas !== "true";
+      out.style.maxWidth = plain ? Math.min(540,out.width)+"px" : "";
+      out.style.imageRendering = plain && out.clientWidth*devicePixelRatio >= out.width ? "pixelated" : "";
+    }
+  }
   const guard = fn => () => { try { fn(); } catch(err) { $("status").textContent=String(err); } };
   $("options").onchange=guard(()=>render({...initial,size:$("size").value,bodyMs:$("ms").valueAsNumber,
     camera:$("cam").value,weather:$("weather").value,view:$("view").value,
     off:Object.keys(effects).filter(k=>!$("on-"+k).checked)}));
-  $("reset").onclick=()=>render(initial);
+  $("reset").onclick=guard(()=>render(initial));
   $("load").onclick=guard(()=>render(JSON.parse($("json").value)));
   function save(href,download) { Object.assign(document.createElement("a"),{href,download}).click(); }
   $("save").onclick=guard(()=>save("data:application/json;charset=utf-8,"+
     encodeURIComponent(JSON.stringify(preset(JSON.parse($("json").value)),null,2)),"u31a.json"));
   $("pngA").onclick=()=>save(a.toDataURL(),"baseline.png");
   $("pngB").onclick=()=>save(b.toDataURL(),"candidate.png");
+  window.addEventListener("resize",fit);
   window.addEventListener("pagehide",()=>{renderer?.destroy();renderer=undefined;e.destroy();},{once:true});
   render(initial);
   window.u31a={render,a,b,initial,get gl(){ return renderer.gl; }};

@@ -61,7 +61,9 @@ function sweep(w,h) {
   const {gap,pitch,count,missing}=samples[360];
   return {w,h,gap,pitch,count,missing,minGap:Math.min(...samples.map(s=>s.gap)),
     minPitch:Math.min(...samples.map(s=>s.pitch)),maxMissing:Math.max(...samples.map(s=>s.missing)),
-    minMissing:Math.min(...samples.map(s=>s.missing)),meanMissing:samples.reduce((a,b)=>a+b.missing,0)/samples.length};
+    minMissing:Math.min(...samples.map(s=>s.missing)),
+    samples:samples.length,samplesMissing:samples.filter(s=>s.missing).length,
+    meanMissing:samples.reduce((a,b)=>a+b.missing,0)/samples.length};
 }
 
 export function geometry() {

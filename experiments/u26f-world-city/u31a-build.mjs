@@ -1,4 +1,5 @@
-// Compare all production outputs with an isolated export of the U30c main.
+// Compare all production outputs with an isolated export of the commit this
+// branch left main at. Pass another commit as the first argument.
 // No git worktree, checkout, branch, network access or writes to existing dist.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -8,7 +9,9 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 
-const sha = "7537b6b0f0ce3a4c8e59ba589de51c67a14a0e3d";
+const git = (...args) => execFileSync("git",args,{encoding:"utf8"}).trim();
+const sha = git("rev-parse","--verify","--end-of-options",
+  (process.argv[2] ?? git("merge-base","origin/main","HEAD"))+"^{commit}");
 const temp = mkdtempSync(join(tmpdir(),"windowverse-u31a-"));
 const root = join(temp,"base");
 const vite = resolve("node_modules/vite/bin/vite.js");
@@ -40,5 +43,5 @@ try {
   mkdirSync("test-results/u31a",{recursive:true});
   writeFileSync("test-results/u31a/build.json",JSON.stringify({sha,base,candidate},null,2)+"\n");
   assert.deepEqual(candidate,base);
-  console.log(Object.keys(base).length,"production files matched byte for byte");
+  console.log(Object.keys(base).length,"production files matched",sha.slice(0,7),"byte for byte");
 } finally { rmSync(temp,{recursive:true,force:true}); }

@@ -23,6 +23,14 @@ test("U31a compares the same scroll frame, isolates effects and replays a preset
   expect(row("atlas").candidate).toBeNull();
   console.log("U31a", JSON.stringify({ gpu: report.gpu, small, doubled,
     noBloom: row("off-bloom").candidate.all, first: row("control").baseline.wo }));
+  // A lost context must not leave the previous scores on screen.
+  await page.evaluate(() => new Promise(done => {
+    window.u31a.gl.canvas.addEventListener("webglcontextlost", done, { once: true });
+    window.u31a.gl.getExtension("WEBGL_lose_context").loseContext();
+  }));
+  await page.locator("#reset").click();
+  await expect(page.locator("#status")).toContainText("上下文已丢失");
+  expect(errors).toEqual([]);
   for (const file of ["report.json", "geometry.json", "off-bloom.png", "640x1136.png"]) {
     await info.attach(file, { path: dir + "/" + file });
   }
