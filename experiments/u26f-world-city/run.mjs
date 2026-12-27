@@ -42,6 +42,18 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  if (process.argv.includes("--u31a")) {
+    const { compare } = await import("./u31a-run.mjs");
+    await compare(page, server.resolvedUrls.local[0], errors, bundle);
+  } else {
+    await runAcceptance(page, errors);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function runAcceptance(page, errors) {
   // GL handles created on the world canvas only, across renderer rebuilds,
   // scene swaps, context restoration and final disposal.
   await page.addInitScript(() => {
@@ -255,7 +267,4 @@ try {
   assert.equal(l.error + l.after, 0);
   assert.deepEqual(l.remaining, {});
   assert(bundle["u26f-world-city"].gzip <= 32768);
-} finally {
-  await browser?.close();
-  await server.close();
 }

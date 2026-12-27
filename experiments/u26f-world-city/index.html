@@ -26,4 +26,12 @@ p{color:#95a4bb;line-height:1.65}
 <main><canvas id="city" width="1280" height="720"></canvas></main>
 <footer><button id="play">播放</button><input aria-label="时间" type="range" min="0" max="15000" value="4200"><output></output><button id="full">全屏</button></footer>
 <p role="status">正在加载城市与字形…</p>
-</article><script type="module" src="/experiments/u26f-world-city/main.ts"></script></body></html>
+</article><script type="module">
+if (new URLSearchParams(location.search).get("u31a") === "1") {
+  import("/experiments/u26f-world-city/u31a.mjs").catch(error => {
+    document.querySelector("p").textContent = window.u31aError = String(error);
+  });
+} else {
+  import("/experiments/u26f-world-city/main.ts");
+}
+</script></body></html>
