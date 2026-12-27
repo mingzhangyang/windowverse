@@ -2,6 +2,8 @@
 
 [书信文档](../src/letter/document.ts)保存作者选择。[导演](../src/letter/director.ts)生成演出。引擎只接收 [ShowConfig](SHOW-CONFIG.md)，沿用现有城市生成、点灯、低动态处理和导出路径。
 
+[U30c 竖屏试排](U30c.md)记录了鎏金水岸四字信继续使用滑入的原因，以及两种楼面共用排程的验证方法。
+
 ## 从书信生成预览
 
 ```ts

@@ -137,6 +137,17 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await offline.locator("#sendLetter").click();
     await expect(offline.locator("#shareCopy")).toBeEnabled();
     await expect(offline.locator("#shareLinkText")).toHaveValue(/#l=n\./);
+    // Opting in for the first time offline must not need a world renderer
+    // or a network request to generate or fetch the six new city covers.
+    await offline.goto(origin + "/?blueprints=1&renderer=2d");
+    await offline.locator("#letterText").fill("Good night");
+    await offline.locator("#lightCity").click();
+    await offline.locator("#cityTab").click();
+    await expect(offline.locator("#layoutChoice")).toHaveValue("midnight-gold-v1");
+    const world = offline.locator('#cityChoices img:not([src*="skyletter-theme-"])');
+    await expect(world).toHaveCount(6);
+    await expect.poll(() => world.evaluateAll(images => images.every(img =>
+      img.complete && img.naturalWidth === 384 && img.naturalHeight === 216))).toBe(true);
     const play = await context.newPage();
     await play.goto(playUrl.replace(/^https?:\/\/[^/]+/, origin));
     await play.locator("#openSilent").click();

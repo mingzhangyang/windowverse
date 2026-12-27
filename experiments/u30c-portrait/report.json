@@ -1,0 +1,218 @@
+{
+  "seed": 20261129,
+  "contrastAtBodyMs": 6000,
+  "schedules": {
+    "wide": {
+      "totalMs": 13000,
+      "pages": [
+        4
+      ]
+    },
+    "portrait": {
+      "totalMs": 52000,
+      "pages": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "selected": {
+      "totalMs": 11852,
+      "pages": [
+        4
+      ]
+    }
+  },
+  "rows": [
+    {
+      "choice": "line",
+      "duration": 13000,
+      "hz": 60,
+      "samples": 781,
+      "visible": 763,
+      "metrics": [
+        {
+          "width": 1080,
+          "height": 1920,
+          "pitchX": 7.528,
+          "pitchY": 15.273,
+          "gapX": 2.68,
+          "gapY": 5.236,
+          "left": 92.584,
+          "right": 41.215,
+          "top": 951.326,
+          "bottom": 612.213,
+          "shore": 242.791,
+          "contrast": {
+            "mean": 0.796,
+            "coverage": 1,
+            "count": 350
+          }
+        },
+        {
+          "width": 540,
+          "height": 960,
+          "pitchX": 3.764,
+          "pitchY": 7.636,
+          "gapX": 1.34,
+          "gapY": 2.618,
+          "left": 46.292,
+          "right": 20.607,
+          "top": 475.663,
+          "bottom": 306.106,
+          "shore": 121.396,
+          "contrast": {
+            "mean": 0.838,
+            "coverage": 1,
+            "count": 350
+          }
+        },
+        {
+          "width": 320,
+          "height": 568,
+          "pitchX": 2.23,
+          "pitchY": 4.525,
+          "gapX": 0.794,
+          "gapY": 1.552,
+          "left": 27.432,
+          "right": 12.212,
+          "top": 281.252,
+          "bottom": 181.156,
+          "shore": 71.938,
+          "contrast": {
+            "mean": 0.737,
+            "coverage": 0.866,
+            "count": 350
+          }
+        }
+      ]
+    },
+    {
+      "choice": "rows",
+      "duration": 13000,
+      "hz": 60,
+      "samples": 781,
+      "visible": 763,
+      "metrics": [
+        {
+          "width": 1080,
+          "height": 1920,
+          "pitchX": 7.528,
+          "pitchY": 15.273,
+          "gapX": 2.68,
+          "gapY": 5.236,
+          "left": 366.07,
+          "right": 57.747,
+          "top": 791.059,
+          "bottom": 596.176,
+          "shore": 227.519,
+          "contrast": {
+            "mean": 0.76,
+            "coverage": 1,
+            "count": 87
+          }
+        },
+        {
+          "width": 540,
+          "height": 960,
+          "pitchX": 3.764,
+          "pitchY": 7.636,
+          "gapX": 1.34,
+          "gapY": 2.618,
+          "left": 183.035,
+          "right": 28.874,
+          "top": 395.529,
+          "bottom": 298.088,
+          "shore": 113.759,
+          "contrast": {
+            "mean": 0.795,
+            "coverage": 1,
+            "count": 87
+          }
+        },
+        {
+          "width": 320,
+          "height": 568,
+          "pitchX": 2.23,
+          "pitchY": 4.525,
+          "gapX": 0.794,
+          "gapY": 1.552,
+          "left": 108.465,
+          "right": 17.11,
+          "top": 233.766,
+          "bottom": 176.405,
+          "shore": 67.413,
+          "contrast": {
+            "mean": 0.61,
+            "coverage": 0.747,
+            "count": 87
+          }
+        }
+      ]
+    },
+    {
+      "choice": "scroll",
+      "duration": 11852,
+      "hz": 60,
+      "samples": 713,
+      "visible": 686,
+      "metrics": [
+        {
+          "width": 1080,
+          "height": 1920,
+          "pitchX": 7.355,
+          "pitchY": 14.922,
+          "gapX": 2.618,
+          "gapY": 5.116,
+          "left": 47.177,
+          "right": 39.164,
+          "top": 960.335,
+          "bottom": 610.061,
+          "shore": 237.235,
+          "contrast": {
+            "mean": 0.794,
+            "coverage": 1,
+            "count": 348
+          }
+        },
+        {
+          "width": 540,
+          "height": 960,
+          "pitchX": 3.678,
+          "pitchY": 7.461,
+          "gapX": 1.309,
+          "gapY": 2.558,
+          "left": 23.589,
+          "right": 19.582,
+          "top": 480.167,
+          "bottom": 305.031,
+          "shore": 118.617,
+          "contrast": {
+            "mean": 0.83,
+            "coverage": 1,
+            "count": 348
+          }
+        },
+        {
+          "width": 320,
+          "height": 568,
+          "pitchX": 2.179,
+          "pitchY": 4.421,
+          "gapX": 0.776,
+          "gapY": 1.516,
+          "left": 13.979,
+          "right": 11.604,
+          "top": 283.921,
+          "bottom": 180.519,
+          "shore": 70.292,
+          "contrast": {
+            "mean": 0.65,
+            "coverage": 0.773,
+            "count": 348
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
+import { BLUEPRINT_THEMES, isBlueprintLayout } from "../engine/city/city";
 import { createLetter, validateLetterDraft, reorderParagraphs, DIRECTOR_VERSION, type Letter } from "../letter/document";
 import { directLetter } from "../letter/director";
 import { starterShowConfig } from "./editorState";
@@ -10,11 +11,46 @@ export interface Composition {
   active: number;
   pane: typeof panes[number];
   expanded: boolean;
+  // A painted theme temporarily uses skyline. Only the draft remembers why.
+  resumeBlueprint?: true;
 }
 
-export function compose(source?: Letter): Composition {
-  const seed = starterShowConfig().seed;
-  return { letter: source ?? createLetter([""], seed), active: 0, pane: "write", expanded: !!source };
+const layouts = new Map<Letter["theme"], string>(
+  Object.entries(BLUEPRINT_THEMES).map(([layout, theme]) => [theme, layout]),
+);
+export function blueprintForTheme(theme: Letter["theme"]) {
+  return layouts.get(theme);
+}
+
+export function followsBlueprint(draft: Composition): boolean {
+  return isBlueprintLayout(draft.letter.cityId) || draft.resumeBlueprint === true;
+}
+
+export function chooseLayout(draft: Composition, layout = blueprintForTheme(draft.letter.theme)) {
+  const { letter } = draft;
+  if (layout === undefined) draft.resumeBlueprint = true;
+  else delete draft.resumeBlueprint;
+  letter.cityId = layout ?? "skyline";
+  if (isBlueprintLayout(letter.cityId)) {
+    letter.textFit = "1";
+    letter.camera.track = "2";
+  } else {
+    delete letter.textFit;
+    delete letter.camera.track;
+  }
+}
+
+export function chooseTheme(draft: Composition, theme: Letter["theme"], blueprints: boolean) {
+  if (draft.letter.theme === theme) return;
+  draft.letter.theme = theme;
+  if (followsBlueprint(draft)) chooseLayout(draft, blueprints ? undefined : "skyline");
+}
+
+export function compose(source?: Letter, blueprints = false): Composition {
+  const letter = source ?? createLetter([""], starterShowConfig().seed);
+  const draft: Composition = { letter, active: 0, pane: "write", expanded: !!source };
+  if (!source && blueprints) chooseLayout(draft);
+  return draft;
 }
 
 // Empty paragraphs and unfinished text are valid drafts. Check the structure
@@ -29,6 +65,9 @@ export function restoreComposition(raw: string): Composition {
     if (typeof p.text !== "string") throw new Error("invalid paragraph");
     return { ...p, text: "A" };
   }) });
+  if (letter.cityId !== "skyline" || blueprintForTheme(letter.theme) || draft.resumeBlueprint !== true) {
+    delete draft.resumeBlueprint;
+  }
   // A draft has not been sent, so it plays with the current director.
   draft.letter.directorVersion = DIRECTOR_VERSION;
   return draft;

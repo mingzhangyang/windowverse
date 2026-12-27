@@ -1,23 +1,18 @@
 import { test, expect } from "@playwright/test";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { parseShareRoute } from "../../src/sharing/share";
+import { blankLetter, sealLetter } from "./composer";
 import { COMPOSITION_KEY } from "../../src/app/composition";
 import { DRAFT_KEY, serializeDraft, starterEditorState } from "../../src/app/editorState";
 
 test("first input to a sealed letter skips city and mood", async ({ page }) => {
-  await page.goto("/");
-  await expect(page.locator("#loadingOverlay")).toHaveClass(/hidden/);
-  await expect(page.locator("#letterText")).toHaveValue("");
+  const input = await blankLetter(page);
   const start = Date.now();
-  await page.locator("#letterText").fill("想你 🌙");
+  await input.fill("想你 🌙");
   await page.locator("#lightCity").click();
-  await page.locator("#sendLetter").click();
-  await expect(page.locator("#shareCopy")).toBeEnabled();
+  const { encoded } = await sealLetter(page);
   console.log("Input to share ready (ms)", Date.now()-start);
-  const url = await page.locator("#shareLinkText").inputValue();
-  const route = parseShareRoute(new URL(url).hash);
-  expect(route.letter).toBe(true);
-  expect((await decodeSharedShow(route.encoded!)).letter).toMatchObject({
+  expect((await decodeSharedShow(encoded)).letter).toMatchObject({
     mood:"longing", paragraphs:[{text:"想你 🌙"}],
   });
 });
