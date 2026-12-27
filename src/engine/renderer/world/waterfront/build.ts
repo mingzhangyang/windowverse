@@ -3,6 +3,7 @@
 // houses and an embankment. Only the projected grid differs from ../world.
 import { mulberry32, type Building, type City } from "../../../city/city";
 import type { Skin } from "../skin";
+import { standIn, type Unit } from "../strokes/grid";
 import type { Facade, World } from "../world";
 import { pierHalf, riverY } from "./shaders";
 
@@ -31,7 +32,6 @@ const baysOf = (id: string) => id === "gallery" ? 2 : 3;
 
 /** The part of a tower's authored grid that is built, and at what pitch. */
 export interface Grid { col: number; cols: number; row: number; rows: number; pitchX: number; pitchY: number; bottom: number }
-export interface Unit { kind: string; map: { placements: readonly { buildingId: string; row: number; col: number; brightness: number }[] } }
 /** Floors above the writing, so that the skyline steps as it was composed. */
 const FLOORS_ABOVE: Record<string, number> = { "west-hall": 6, gallery: 4, atrium: 5, "east-hall": 2 };
 const FLOORS_BELOW = 5, SIDE_COLS = 2, LARGEST = 1.27, TALLEST = 440;
@@ -402,18 +402,7 @@ export function buildWaterfront(city: City, skin: Skin, stride: number, units: r
   shore.sort((a, b) => b[2]! - a[2]!);
   const front = (b: number[]) => Math.round(b[2]! + b[6]! / 2);
   own.sort((a, b) => front(b) - front(a));
-  const standIns = new Map<string, string>();
-  if (pane && !indices.has(pane)) {
-    const [id, row, col] = pane.split(":") as [string, string, string], g = grids.get(id);
-    const written = new Set(units.flatMap((u) => u.map.placements.map((p) => `${p.buildingId}:${p.row}:${p.col}`)));
-    let nearest = Infinity;
-    if (g) for (let r = g.row; r < g.row + g.rows; r++) for (let c = g.col; c < g.col + g.cols; c++) {
-      const key = `${id}:${r}:${c}`, away = Math.hypot(r - Number(row), c - Number(col));
-      if (away < nearest && !written.has(key)) { nearest = away; standIns.set(pane, key); }
-    }
-    const shown = standIns.get(pane);
-    if (shown) indices.set(pane, indices.get(shown)!);
-  }
+  const standIns = standIn(indices, units, pane, grids.get(pane?.split(":")[0] ?? ""));
   return {
     skin, standIns, focus: indices.get(pane ?? "") ?? -1, shoreStart: own.length, winter: false, noir: false, instances: new Float32Array([...own, ...shore].flat()),
     indices, facades, scale: K, cx, plane, textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,

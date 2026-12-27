@@ -110,14 +110,16 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         && page.startMs === source.startMs && page.endMs === source.endMs;
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
-  /** `?waterfront=1`: 鎏金水岸 as the residential waterfront, its writing one
-   *  window wide. Null for other cities, and for letters with words in the
-   *  sky: those need the original roofs, on every page of the show. */
-  async function residence(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
-    if (o.config.city.layout !== GOLD_LAYOUT || plain.units.some((u) => u.firework)) return null;
-    const kit = await import("./waterfront/kit");
-    const build = (e: CityLightEngineImpl) => kit.residentialWorld(e.city!, e.units, scriptFrom(e).pane);
-    const cfg = worldConfig(o.config), glyphs = await kit.pixelGlyphs(cfg);
+  /** The writing one window wide: `?waterfront=1` for 鎏金水岸, rebuilt as
+   *  the residential waterfront, and `?strokes=1` for the other five cities.
+   *  Null keeps the show as loaded, as do letters with words in the sky:
+   *  those need the original roofs, on every page of the show. */
+  async function dressed(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
+    const gold = o.config.city.layout === GOLD_LAYOUT;
+    if (new URLSearchParams(globalThis.location?.search).get(gold ? "waterfront" : "strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
+    const kit = await (gold ? import("./waterfront/kit") : import("./strokes/kit"));
+    const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane);
+    const cfg = worldConfig(o.config), glyphs = await kit.pixelGlyphs(cfg, gold ? undefined : (g) => plain.drawnGlyph(g)?.snapshot);
     if (glyphs) {
       const engine = new CityLightEngineImpl(undefined, true);
       engine.lowMotion = plain.lowMotion;
@@ -128,7 +130,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
       } catch { /* keep the letter's own glyphs */ }
       engine.destroy();
     }
-    return { engine: plain, world: build(plain) };
+    return gold ? { engine: plain, world: build(plain) } : null;
   }
   /** The same letter in the world city, for one motion preference. */
   async function show(reduced: boolean): Promise<void> {
@@ -143,13 +145,11 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         throw Error(`its timeline differs from this frame shape's (${Math.round(engine.durationMs)} ms against ${Math.round(o.durationMs)} ms)`);
       }
       let world: World | undefined;
-      if (new URLSearchParams(globalThis.location?.search).get("waterfront") === "1") {
-        const own = await residence(engine).catch(() => null);
-        if (destroyed || failure) { own?.engine.destroy(); engine.destroy(); return; }
-        if (own) {
-          if (own.engine !== engine) engine.destroy();
-          ({ engine, world } = own);
-        }
+      const own = await dressed(engine).catch(() => null);
+      if (destroyed || failure) { own?.engine.destroy(); engine.destroy(); return; }
+      if (own) {
+        if (own.engine !== engine) engine.destroy();
+        ({ engine, world } = own);
       }
       world ??= buildWorld(engine.city!);
       entries.set(reduced, { engine, world, track: createTrack(world, scriptFrom(engine, blueprintFor(o.config.city.layout))) });

@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { parseSliceTable, rangesContain } from "../../src/engine/glyph/bundledFont";
+import { PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "../../src/engine/renderer/world/strokes/pixelFontData";
 
 // The residential preview of 鎏金水岸 is opt-in: `?waterfront=1` loads one more
 // chunk and a pixel font, and every other page must never hear of either.
@@ -57,8 +59,13 @@ test("the preview draws the letter with its own city and one-window strokes", as
   // 167 windows of about 20 px each, less their frames and furniture.
   expect(r.bright).toBeGreaterThan(.03);
   expect(r.dark).toBeGreaterThan(.5);
-  // One slice for the Han characters, none for scripts the letter lacks.
-  expect(seen.filter((u) => u.includes("fusion-pixel"))).toHaveLength(1);
+  // The four characters share one slice. The home page's own preview may ask
+  // for a heart and Latin letters; nobody asks for the rest of the font.
+  const slices = [...new Set(seen.filter((u) => u.includes("fusion-pixel")).map((u) => u.split("/").pop()!))];
+  const holding = parseSliceTable(PIXEL_FONT_SLICES, PIXEL_FONT_FILE).filter((s) => [..."我想你了"].some((c) => rangesContain(s.ranges, c.codePointAt(0)!)));
+  expect(holding).toHaveLength(1);
+  expect(slices).toContain(holding[0]!.file);
+  expect(slices.length).toBeLessThanOrEqual(3);
 });
 
 test("without its font the preview keeps the letter's own glyphs", async ({ page }) => {

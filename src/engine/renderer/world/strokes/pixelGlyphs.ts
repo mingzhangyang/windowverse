@@ -1,4 +1,4 @@
-// One-window strokes for the residential preview. A bold outline sampled onto
+// One-window strokes, for ./kit and ../waterfront. A bold outline sampled onto
 // sixteen cells smears each stroke over two or three windows; this face is
 // drawn on a 12-cell grid, so every stroke is exactly one window wide.
 // Fusion Pixel 12px (SIL OFL 1.1) covers about 19 000 Han characters, kana,
@@ -8,7 +8,7 @@ import { parseSliceTable, rangesContain, unicodeRange, unionRanges, type Range }
 import { PATTERNS, segmentGraphemes, type BrightnessMatrix, type GlyphSnapshot } from "../../../glyph/glyph";
 import { PIXEL_FONT_DIR, PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "./pixelFontData";
 
-const FAMILY = "SkyLetter Pixel", EM = 12, BASELINE = 10, SCALE = 4;
+const FAMILY = "SkyLetter Pixel", EM = 12, HAN = 11, BASELINE = 10, SCALE = 4;
 /** The window grid these glyphs are made for. */
 export const PIXEL_MATRIX = 16;
 
@@ -60,15 +60,36 @@ function snapshot(char: string, m: BrightnessMatrix, glyphVersion: string): Glyp
   return { char, size: PIXEL_MATRIX, fontId: FAMILY, glyphVersion, width: m[0]!.length, height: m.length, data: m.flat() };
 }
 
-/** Every glyph the letter needs, or null when the face cannot be used. */
-export async function pixelGlyphs(cfg: ShowConfig, timeoutMs = 8000): Promise<Map<string, GlyphSnapshot> | null> {
+/** Without its blank margins, a drawing as tall or wide as a Han character. */
+export function fitted(s: GlyphSnapshot): BrightnessMatrix {
+  let x0 = s.width, x1 = -1, y0 = s.height, y1 = -1;
+  s.data.forEach((v, i) => {
+    if (v < .25) return;
+    const x = i % s.width, y = Math.floor(i / s.width);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  });
+  if (x1 < 0) return resample(s, HAN);
+  // Square, so that the shape keeps its proportions.
+  const size = Math.max(x1 - x0, y1 - y0) + 1, left = x0 - Math.floor((size - (x1 - x0 + 1)) / 2), top = y0 - Math.floor((size - (y1 - y0 + 1)) / 2);
+  const data = Array.from({ length: size * size }, (_, i) => {
+    const x = left + i % size, y = top + Math.floor(i / size);
+    return x >= 0 && x < s.width && y >= 0 && y < s.height ? s.data[y * s.width + x]! : 0;
+  });
+  return resample({ ...s, width: size, height: size, data }, HAN);
+}
+
+/** Every glyph the letter needs, or null when the face cannot be used.
+ *  `drawn`: what the stage drew itself. With it, all glyphs share the size of
+ *  a Han character, for towers of eighteen floors. Without it, letters may be
+ *  double-size (19 windows tall) and the link's own drawings fill the grid. */
+export async function pixelGlyphs(cfg: ShowConfig, drawn?: (g: string) => GlyphSnapshot | undefined, timeoutMs = 8000): Promise<Map<string, GlyphSnapshot> | null> {
   if (typeof document === "undefined" || typeof FontFace === "undefined" || !document.fonts?.add) return null;
   const covered = register();
   const graphemes = [...new Set(cfg.scenes.flatMap((s) => segmentGraphemes(s.text)))];
-  const drawn = graphemes.flatMap((g) => { const ch = /^\s+$/u.test(g) ? null : character(g, covered); return ch ? [[g, ch] as const] : []; });
+  const own = graphemes.flatMap((g) => { const ch = /^\s+$/u.test(g) ? null : character(g, covered); return ch ? [[g, ch] as const] : []; });
   // A letter this face cannot start (all emoji, say) keeps its own drawing.
-  if (!drawn.length) return null;
-  const font = `${EM * SCALE}px "${FAMILY}"`, text = drawn.map(([, ch]) => ch).join("");
+  if (!own.length) return null;
+  const font = `${EM * SCALE}px "${FAMILY}"`, text = own.map(([, ch]) => ch).join("");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const loaded = await Promise.race([
     document.fonts.load(font, text).then(() => document.fonts.check(font, text), () => false),
@@ -91,10 +112,10 @@ export async function pixelGlyphs(cfg: ShowConfig, timeoutMs = 8000): Promise<Ma
     return Array.from({ length: EM }, (_, y) => Array.from({ length: EM }, (_, x) =>
       px[((y * SCALE + SCALE / 2) * canvas.width + x * SCALE + SCALE / 2) * 4 + 3]! > 127 ? 1 : 0));
   };
-  const cells = drawn.map(([g, ch]) => ({ g, m: read(ch), half: ctx.measureText(ch).width < EM * SCALE * .75 }));
+  const cells = own.map(([g, ch]) => ({ g, m: read(ch), half: ctx.measureText(ch).width < EM * SCALE * .75 }));
   // Half-width letters are only eight cells tall. Give them the towers'
   // height, except in a moving line shared with full-width characters.
-  const large = cfg.playback.mode !== "scroll" || cells.every((c) => c.half);
+  const large = !drawn && (cfg.playback.mode !== "scroll" || cells.every((c) => c.half));
   // Accents over capitals float a row clear of them. Close that gap, and
   // give every letter the extra row so that baselines still agree.
   let first = 2;
@@ -107,7 +128,16 @@ export async function pixelGlyphs(cfg: ShowConfig, timeoutMs = 8000): Promise<Ma
     const cut = m.slice(half && large ? first : 1);
     const width = half ? EM / 2 : m.some((row) => row[EM - 1]) ? EM : EM - 1;
     const kept = cut.map((row) => row.slice(0, half ? width - 1 : width));
+    // One tower each, as Han characters have. A moving line stays close.
+    if (drawn && half && cfg.playback.mode !== "scroll") for (const row of kept) row.unshift(0, 0, 0), row.push(0, 0, 0);
     glyphs.set(g, snapshot(g, half && large ? redraw(kept) : kept, cfg.glyphVersion));
+  }
+  if (drawn) {
+    for (const g of graphemes) {
+      const s = glyphs.has(g) || /^\s+$/u.test(g) ? undefined : drawn(g);
+      if (s) glyphs.set(g, snapshot(g, fitted(s), cfg.glyphVersion));
+    }
+    return glyphs;
   }
   // What the face lacks travels in the link as the sender's own drawing.
   for (const s of cfg.glyphSnapshots ?? []) {
