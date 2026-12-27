@@ -6,6 +6,7 @@
 // as real depth, heights as authored. 16:9, 1:1, 9:16 and 4:5 only choose a
 // camera (camera.ts). Pane keys and their order follow City.windows, so the
 // engine's FrameResult drives the facades unchanged.
+import { addResidences, addWaterfront, crownHeight, podiumHeight, rowScale } from "./waterfront";
 import { winterBuilding } from "./winterBuildings";
 import { addDistrict } from "./district";
 import { addTrain } from "./train";
@@ -53,6 +54,7 @@ export interface Facade {
 }
 
 export interface World {
+  waterfront?: boolean;
   winter: boolean;
   /** 静夜留白: quiet materials, no far districts or promenade furniture. */
   noir: boolean;
@@ -79,7 +81,7 @@ export function crownRise(b: Building): number {
   return (b.decoRoof ?? b.winterRoof ?? b.harborRoof ?? b.moonlitRoof ?? b.neonRoof)?.rise ?? 0;
 }
 
-export function buildWorld(city: City): World {
+export function buildWorld(city: City, residential = false): World {
   const plan = city.blueprint;
   if (!plan || !plan.key.endsWith(":landscape")) {
     throw Error("U26f 需要蓝图城市的横幅构图（worldConfig）");
@@ -89,7 +91,10 @@ export function buildWorld(city: City): World {
   const noir = plan.theme.id === "minimal-noir";
   const shot = plan.composition;
   if (shot.skyline.length !== city.buildings.length) throw Error("蓝图与城市不一致");
-  const K = horizontalScale(shot, city.worldHeight);
+  // Only change the projected grid. The original logical rows, keys and
+  // atlas offsets are also used by the timeline, picker and fallback.
+  const waterfront = residential && plan.theme.id === "midnight-gold";
+  const K = waterfront ? 1.085 : horizontalScale(shot, city.worldHeight);
   const boxes: number[] = [];
   let beacon: Beacon | undefined;
   const indices = new Map<string, number>();
@@ -101,21 +106,25 @@ export function buildWorld(city: City): World {
   const plane = -Math.min(...shot.skyline.filter((p) => p.role === "display").map((p) => p.setback)) * K;
   const textLeft = Math.min(...display.map((b) => b.x)) * K;
   const textRight = Math.max(...display.map((b) => b.x + b.width)) * K;
-  const textTop = Math.max(...display.map((b) => b.height + crownRise(b)));
-  const lampSpacing = 28, lampZ = plane / 2;
+  const height = (b: Building) => !waterfront ? b.height :
+    b.isDisplay ? podiumHeight + b.height * rowScale : b.height * .67;
+  const textTop = Math.max(...display.map((b) => height(b) + (waterfront ? crownHeight(b.id) : crownRise(b))));
+  const lampSpacing = waterfront ? 61 : 28, lampZ = waterfront ? -1.65 : plane / 2;
 
   city.buildings.forEach((b: Building, i) => {
     const plot = shot.skyline[i]!;
     if (plot.id !== b.id) throw Error(`蓝图顺序不一致：${b.id}`);
-    const left = b.x * K, w = b.width * K, h = b.height;
-    const front = -plot.setback * K, d = plot.footprintDepth * K;
+    const sx = waterfront && b.isDisplay ? K * .935 : K;
+    const w = b.width * sx, left = b.x * K + (b.width * K - w) / 2, h = height(b);
+    const sy = !waterfront ? 1 : b.isDisplay ? rowScale : .67;
+    const front = -plot.setback * K - (waterfront && !b.isDisplay ? 320 : 0), d = plot.footprintDepth * K;
     const x = left + w / 2, z = front - d / 2;
     const first = b.windows[0];
     if (first) {
       const facade: Facade = {
-        left, top: h, z: front, ox: first.x * K, oy: first.y,
-        pitchX: (b.windowWidth + b.windowGapX) * K, pitchY: b.windowHeight + b.windowGapY,
-        paneW: b.windowWidth * K, paneH: b.windowHeight, cols: b.windowCols, rows: b.windowRows,
+        left, top: h, z: front, ox: first.x * sx, oy: first.y * sy,
+        pitchX: (b.windowWidth + b.windowGapX) * sx, pitchY: (b.windowHeight + b.windowGapY) * sy,
+        paneW: b.windowWidth * sx, paneH: b.windowHeight * sy, cols: b.windowCols, rows: b.windowRows,
       };
       facades.set(b.id, facade);
       boxes.push(x, h / 2, z, b.isDisplay ? 1 : 2, w, h, d, b.windowRows,
@@ -124,6 +133,10 @@ export function buildWorld(city: City): World {
       for (const win of b.windows) indices.set(`${b.id}:${win.row}:${win.col}`, indices.size);
     } else {
       box(x, h / 2, z, w, h, d, noir ? (plot.noirVolume === "monolith" ? 40 : 41) : 7);
+    }
+    if (waterfront) {
+      if (b.isDisplay) addResidences(boxes, b.id, facades.get(b.id)!, w, d);
+      return;
     }
     if (noir) {
       box(x, waterY / 2, z, w, -waterY, d, 41);
@@ -176,9 +189,10 @@ export function buildWorld(city: City): World {
 
   const cx = (textLeft + (beacon ? beacon.x + 36 : textRight)) / 2;
   const back = Math.min(...shot.skyline.map((p) => -(p.setback + p.footprintDepth) * K));
+  if (waterfront) addWaterfront(boxes, cx, plane);
   if (!noir) addDistrict(boxes, {
     quarter: winter ? "gabled" : beacon ? "docks" : "highrise",
-    left: 0, right: shot.worldWidth * K, back, textLeft, textRight, textTop,
+    left: 0, right: shot.worldWidth * K, back: waterfront ? back - 320 : back, textLeft, textRight, textTop,
   });
   // Land behind the water's edge, the quay wall, the river and promenade lamps.
   // Noir stands in open water: the river reaches the horizon, with no
@@ -188,26 +202,30 @@ export function buildWorld(city: City): World {
     box(cx, -4, 0, 9000, 8, 2, 7, 1);
   }
   if (noir) box(cx, waterY - 1, -2500, 12000, 2, 8000, 11);
-  else box(cx, waterY - 1, nearBankZ / 2, 9000, 2, nearBankZ, 11);
+  else {
+    const reach = waterfront ? 1450 : nearBankZ;
+    box(cx, waterY - 1, reach / 2, 9000, 2, reach, 11);
+  }
   const lamps = Math.ceil(3000 / lampSpacing);
   for (let i = -lamps; i < lamps && !noir; i++) {
     const lx = (i + 0.5) * lampSpacing;
     if (Math.abs(lx - cx) > 3000) continue;
-    box(lx, 6, lampZ, 1, 12, 1, 7);
-    box(lx, 12, lampZ, 2.3, 2, 2.3, 4, 2.4 + 1.4 * Math.sin(lx * 0.041));
+    const pole = waterfront ? 25 : 12;
+    box(lx, pole / 2, lampZ, 1, pole, 1, 7);
+    box(lx, pole, lampZ, waterfront ? 3.4 : 2.3, waterfront ? 3 : 2, 2.3, 4, 2.4 + 1.4 * Math.sin(lx * 0.041));
   }
   // The near promenade: a low wall, trees and lamps below the readable
   // region of every frame. The camera stands behind it, never over it.
-  if (!noir) box(cx, -2.5, nearBankZ + 600, 9000, 9, 1200, 6);
+  if (!noir && !waterfront) box(cx, -2.5, nearBankZ + 600, 9000, 9, 1200, 6);
   if (winter) {
     addTrain(boxes, cx, textRight - textLeft, nearBankZ);
   } else if (beacon) {
     harborQuay(boxes, cx, nearBankZ, beacon);
-  } else if (!noir) {
+  } else if (!noir && !waterfront) {
     addPromenade(boxes, cx, nearBankZ);
   }
   if (!noir) addTraffic(boxes, cx, lampZ, winter ? 16 : beacon ? 14 : 46);
-  if (!noir && !winter && !beacon) {
+  if (!noir && !winter && !beacon && !waterfront) {
     addBeacons(boxes, city.buildings.map((b, i) => {
       const plot = shot.skyline[i]!;
       return { x: (b.x + b.width / 2) * K, y: b.isDisplay ? 0 : b.height + crownRise(b), z: -(plot.setback + plot.footprintDepth / 2) * K };
@@ -223,7 +241,7 @@ export function buildWorld(city: City): World {
   }
   return {
     shoreStart: city3d.length / stride,
-    winter, noir, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
+    waterfront, winter, noir, beacon, instances: new Float32Array([...city3d, ...shore]), indices, facades, scale: K, cx, plane,
     textLeft, textRight, textWidth: textRight - textLeft, textTop, lampSpacing, lampZ,
   };
 }

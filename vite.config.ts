@@ -135,6 +135,8 @@ export default defineConfig(({ mode }) => {
     // preload them alongside the driver and cache them independently.
     rollupOptions: { output: { manualChunks(id) {
       if (id.endsWith("/engine/renderer/gl/glShaders.ts")) return "glShaders";
+      // Separate the independent GLSL fragments from the world stage.
+      if (/\/engine\/renderer\/world\/\w+Shaders\.ts$/.test(id)) return "worldMaterials";
     } } },
   },
   plugins: [bundledFonts(), themeCovers(), minifyShaders(), {

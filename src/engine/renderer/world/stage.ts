@@ -118,7 +118,11 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         // The stage's own frame shape paged or timed the letter differently.
         throw Error(`its timeline differs from this frame shape's (${Math.round(engine.durationMs)} ms against ${Math.round(o.durationMs)} ms)`);
       }
-      const world = buildWorld(engine.city);
+      // Sky words rely on the original roof silhouette. Keep that composition
+      // for the entire show so seeking across a sky page never swaps cities.
+      const waterfront = new URLSearchParams(globalThis.location?.search).get("waterfront") === "1"
+        && !engine.units.some(u => u.firework);
+      const world = buildWorld(engine.city, waterfront);
       entries.set(reduced, { engine, world, track: createTrack(world, scriptFrom(engine, blueprintFor(o.config.city.layout))) });
     } catch (e) {
       // Another letter, or another frame shape, may still fit.

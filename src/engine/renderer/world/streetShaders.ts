@@ -111,6 +111,13 @@ vec3 leaves(vec2 q,vec3 pos,float seed,float moonLit){
   vec3 tone=wallTone*.55+vec3(.002,.004,.002);
   tone+=cool*.03*over*over*(1.-.5*quiet);
   tone+=accent*(.1*below+.05*max(0.,bulge.z))*smoothstep(.1,.9,edge);
+  if(waterfront>.5){
+    float backlight=1./(1.+sq(lampOffset(pos.x)*.095)+sq((pos.y-25.)*.08));
+    float leafLight=smoothstep(.33,.79,sprig*.33+leaf*.67);
+    tone=vec3(.006,.012,.012)+cool*.018*over*over;
+    tone+=vec3(.038,.047,.012)*over*leafLight;
+    tone+=accent*(.32*backlight+.008)*(.13+leafLight)*(.4+below);
+  }
   return tone*grain;
 }`;
 
