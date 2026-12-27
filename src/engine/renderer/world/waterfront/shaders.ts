@@ -44,12 +44,14 @@ uniform sampler2D vapor;
 float vapour(vec2 st,float level){return textureLod(vapor,st,level).r;}
 float crest(float x,float layer){
   float far=.196+.062*x+.036*smoothstep(.05,.25,x)+.02*smoothstep(.42,.56,x)-.05*fade(-.48,-.12,x);
-  float near=.128+.05*smoothstep(-.1,.3,x)+.058*smoothstep(.35,.6,x)+.022*fade(-.56,-.3,x);
-  float h=layer<.5?far:layer<1.5?near:.105+.045*smoothstep(.34,.62,x);
+  float mid=.132+.03*smoothstep(-.05,.3,x)+.052*smoothstep(.4,.57,x)-.02*fade(-.5,-.2,x);
+  float near=.122+.045*smoothstep(-.1,.3,x)+.03*smoothstep(.4,.6,x)+.022*fade(-.56,-.3,x);
+  float h=layer<.5?far:layer<1.5?mid:layer<2.5?near:.1+.03*smoothstep(.34,.62,x);
   float u=x+layer*3.7;
-  h+=.02*(noise(vec2(u*6.5,layer))-.5)+.009*(noise(vec2(u*21.,4.))-.5);
-  // Tree tops along the ridge, finer than the ridge itself.
-  return h+.0035*noise(vec2(u*110.,2.))+.002*noise(vec2(u*330.,7.));
+  h+=.022*(noise(vec2(u*6.5,layer))-.5)+.009*(noise(vec2(u*23.,4.))-.5);
+  // Tree tops: single crowns a few pixels wide, some of them taller.
+  float crowns=noise(vec2(u*330.,2.)), few=noise(vec2(u*41.,9.));
+  return h+.0034*(.35+few)*sqrt(crowns)+.0012*noise(vec2(u*900.,7.));
 }
 void main(){
   vec3 dir=normalize(ray);
@@ -59,32 +61,44 @@ void main(){
   vec2 st=vec2(x*.34+e*.62,e*1.5-x*.13)+seconds*vec2(.0005,.0001);
   float body=vapour(st,3.), veil=.6*vapour(st*vec2(1.,2.6)+.31,2.)+.4*vapour(st*vec2(2.1,6.)+.13,1.5);
   c*=.95+.12*smoothstep(.3,.7,body);
-  c+=vec3(.05,.056,.066)*smoothstep(.55,.82,.45*body+.55*veil)*smoothstep(.1,.26,e);
+  c+=vec3(.075,.084,.098)*smoothstep(.53,.78,.4*body+.6*veil)*smoothstep(.1,.26,e);
   // The last of the sunset behind bars of dark cloud, low on the left.
   float low=exp(-sq((x+.6)/.21)-sq((e-.158)/.042));
   float bars=smoothstep(.34,.62,.55*vapour(vec2(x*.5,e*5.2),1.5)+.45*vapour(vec2(x*1.3,e*11.)+.4,1.));
   c=mix(c,sunset*mix(vec3(.8,1.,1.15),vec3(1.4,1.,.82),bars),low*(.22+.78*bars));
   float px=fwidth(e)*.8+1e-5;
   vec3 mist=mix(skyHorizon,hazeTone,.7);
-  for(int i=0;i<3;i++){
+  // No ridge reaches higher than .31 or lights a pixel above itself.
+  for(int i=e>.33?4:0;i<4;i++){
     float k=float(i), top=crest(x,k), depth=top-e;
+    if(depth<-.034) continue;
     // Every ridge is darker than the air above it and dissolves into the
-    // mist lying at its foot.
-    vec3 wood=hazeTone*vec3(.66,.8,.86)*(1.+.07*k);
-    wood*=.95+.1*noise(vec2(x*46.,e*90.+k*9.));
-    wood=mix(wood,mist,.92*smoothstep(.0,.085,depth));
-    c=mix(c,wood,smoothstep(-px,px,depth));
-    if(i==0 && x>.4 && x<.56){
-      // One road along the far ridge, lamp after lamp, and two masts.
-      float road=.2404-.133*(x-.42)+.0024*sin(x*71.);
-      float cell=(x-.42)/.0052, id=floor(cell);
-      float d2=sq((fract(cell)-.5-.3*(hash(vec2(id,3.))-.5))*.0052)+sq(e-road);
-      float on=step(0.,id)*step(id,23.)*(.25+.9*hash(vec2(id,8.)));
-      c+=vec3(1.5,.42,.13)*on*(exp(-d2/6.4e-7)+.09*exp(-d2/9e-6));
-      float mast=min(length(vec2(x-.4685,e-road-.0165)),length(vec2(x-.4872,e-crest(.4872,0.)-.0125)));
-      c+=vec3(1.9,.17,.09)*(exp(-sq(mast/.00085))+.12*exp(-sq(mast/.003)));
-      float pole=max(abs(x-.4685)-.0003,max(road-e,e-road-.0165));
-      c*=1.-.45*fade(0.,px,pole);
+    // mist lying at its foot, which drifts higher in some valleys.
+    if(depth>-px){
+      float lie=.45*noise(vec2(x*7.+k*5.,e*21.+k))+.35*noise(vec2(x*19.-k*3.,e*52.))+.066*k;
+      vec3 wood=hazeTone*mix(vec3(.5,.68,.82),vec3(.7,.84,.9),.3*k);
+      float leaves=noise(vec2(x*430.,e*620.+k*9.))*.6+noise(vec2(x*170.,e*330.))*.4;
+      wood*=.86+.28*leaves;
+      wood=mix(wood,mist*(1.+.1*lie),.95*smoothstep(-.012,.066,depth-.05*(1.-lie)+.012));
+      // Sunset light in the air in front of the western hills.
+      wood+=vec3(.055,.036,.05)*fade(-.62,-.3,x);
+      c=mix(c,wood,smoothstep(-px,px,depth));
+    }
+    if(i==0 && x>.38 && x<.56){
+      // One road along the far ridge: lamps in twos and threes, a few cars'
+      // red lights, and two masts.
+      float road=.2404-.133*(x-.42)+.0032*sin(x*71.)+.0014*sin(x*190.);
+      float cell=(x-.4)/.0033, id=floor(cell);
+      float r=hash(vec2(id,8.)), s=hash(vec2(id,21.));
+      float d2=sq((fract(cell)-.5-.6*(hash(vec2(id,3.))-.5))*.0033)+sq(e-road-.0022*(s-.5));
+      float on=step(0.,id)*step(id,44.)*step(.12,r)*(.16+1.7*r*r*r)*smoothstep(.1,.45,noise(vec2(id*.21,5.)));
+      c+=mix(vec3(1.7,.62,.22),vec3(1.7,.13,.07),step(.88,s))*on*(exp(-d2/3.4e-7)+.06*exp(-d2/9e-6));
+      vec2 m1=vec2(x-.4585,e-road), m2=vec2(x-.4872,e-crest(.4872,0.));
+      float mast=min(length(m1-vec2(0.,.0165)),length(m2-vec2(0.,.0225)));
+      float low2=min(length(m1),length(m2-vec2(0.,.011)));
+      c=mix(c,vec3(.03,.035,.06),.6*fade(0.,px,max(abs(m1.x)-.0002,max(-m1.y,m1.y-.0165))));
+      c=mix(c,vec3(.03,.035,.06),.6*fade(0.,px,max(abs(m2.x)-.0004*(1.-m2.y/.03),max(-m2.y,m2.y-.0225))));
+      c+=vec3(1.9,.17,.09)*(exp(-sq(mast/.0007))+.08*exp(-sq(mast/.003))+.5*exp(-sq(low2/.0006)));
     }
   }
   c=mix(c,mist*1.05,sweep.z*(.25+.6*exp(-max(0.,e)*5.)));
@@ -238,7 +252,7 @@ vec3 tree(vec2 q,float value){
   vec3 L=vec3(lamp.x-pos.x,25.-pos.y,9.);
   if(roof) L=vec3(size*(seed-.5),-size*.4,size*.3);
   float d2=dot(L,L);
-  float pool=roof?.4:lamp.y/(1.+d2*.0058)+.46*exp(-max(0.,pos.y-6.)*.017);
+  float pool=roof?.95*fade(-.1,.45,q.y):lamp.y/(1.+d2*.0058)+.46*exp(-max(0.,pos.y-6.)*.017);
   float facing=max(0.,.12+.88*dot(N,L)/sqrt(d2));
   float grain=.3+1.05*leaf*tip+.5*tip;
   // Shaded depths, a little sky on the crowns, gold where a lamp is near.
@@ -314,7 +328,7 @@ void main(){
     float open=smoothstep(.07,.13,min(q.x,1.-q.x))*smoothstep(.13,.2,q.y)*(1.-smoothstep(.7,.76,q.y));
     vec3 inside=room(vec2(q.x-.5,(q.y-.44)*1.6),vec2(0.),k,fract(k*7.),warmRoom,.6)*(.5+.5*k);
     inside*=1.-.75*step(.47,q.y)*step(abs(q.x-.35-.3*k),.13)*step(.3,k);
-    c=mix(vec3(.105,.088,.075)*ambient,inside,open);
+    c=mix(vec3(.075,.063,.054)*ambient,inside,open);
   } else if(kind==56){
     float ring=length(local.xy/shape.xy);
     if(ring>.5 || ring<.27) discard;
@@ -322,7 +336,7 @@ void main(){
   } else if(kind==55) c=vec3(3.8,.17,.03);
   else {
     // Hull and deckhouse trim: value 0 is black paint, 1 is cream.
-    c=mix(vec3(.012,.014,.02),vec3(.115,.1,.09),min(shape.w,1.))*ambient;
+    c=mix(vec3(.012,.014,.02),vec3(.082,.071,.064),min(shape.w,1.))*ambient;
     c+=accent*.05*shape.w*(1.-top);
   }
 #else
@@ -437,6 +451,8 @@ void main(){
     c+=stoneTone*fromBelow()*shape.w*(.8+.6*abs(n.x));
     // cells: first pane centre and pitch; pane: columns, rows, first address.
     vec2 cell=(pos.xy-cells.xy)*vec2(1.,-1.)/cells.zw;
+    // Uplights in the planting catch the tower's corners.
+    if(!across && span.x>5.) c+=vec3(.6,.235,.078)*1.1*exp(-max(0.,up-84.)*.055)*(n.z>.5?relief(span.x):.4);
     vec3 near=bounce(cell,pane.xy,pane.z,n.xy*vec2(1.,-1.));
     c+=near*(.045+.1*abs(n.y)+.09*abs(n.x))/(1.+sq((pos.z-street.z)*.4));
   } else if(kind==1){
@@ -447,24 +463,54 @@ void main(){
     c+=stoneTone*fromBelow();
     if(top>.5) c=wallTone*1.3;
   } else if(kind==5){
-    // Blocks across the city, blue with distance, a warm window here and there.
-    float seed=cells.w;
-    vec3 body=hazeTone*vec3(.5,.58,.62)*(.72+.42*seed)*ambient;
-    body*=.86+.28*smoothstep(-.5,.5,local.x/shape.x)*n.z;
-    vec2 bay=p/vec2(cells.x,4.7+.9*seed), id=floor(bay), q=abs(fract(bay)-.5);
-    vec2 w=fwidth(bay), soft=max(vec2(.05),w*.7);
-    float wide=smoothstep(.4,1.,max(w.x,w.y));
-    vec2 open2=1.-smoothstep(vec2(.25,.27)-soft,vec2(.25,.27)+soft,q);
-    float open=open2.x*open2.y;
-    float a=hash(id+seed*37.), home=hash(vec2(floor(id.x*.5),id.y)+seed*91.);
-    // Bays step back every fourth column; roofs carry a plant room's shadow.
-    float recess=step(.75,fract((id.x+floor(seed*4.))*.25));
-    c=body*(1.-.3*recess)*(1.-.3*open*(1.-wide))*(1.+.35*(1.-smoothstep(0.,2.,p.y)));
-    float on=step(1.-cells.y,.62*home+.38*a);
-    c+=vec3(.66,.31,.105)*mix(open*on*(.16+.95*a*a),cells.y*.045,wide)*n.z*n.z;
-    c=mix(c,mix(hazeTone,vec3(.105,.077,.085),.62),.86*exp(-max(0.,up-50.)*.0125));
-    if(top>.5) c=body*1.15;
-    haze=max(haze,.18);
+    // The city behind. shape.w is the storey height, cells: bay width, share
+    // of lit rooms, finish, seed.
+    float seed=cells.w, finish=cells.z;
+    float count=max(1.,floor(span.x/cells.x+.5)), storeys=max(1.,floor(span.y/shape.w+.5));
+    vec2 bay=p/span*vec2(count,storeys), id=floor(bay), q=fract(bay)-.5, w=fwidth(bay);
+    // Fronts are symmetrical: what a column is, its mirror image is too.
+    float column=hash(vec2(min(id.x,count-1.-id.x),seed*61.));
+    if(finish>2.5) c=vec3(2.6,.16,.05);
+    else if(finish>1.5){
+      vec3 plaster=mix(stoneTone*.7,vec3(.05,.055,.072),.62)*(.92+.16*noise(pos.xy*.3))*ambient;
+      c=flats(vec2(p.x,span.y-p.y),span/vec2(count,storeys),vec2(column<.3?.4:.74,.62),seed,plaster,n.z>.5?cells.y:.06,ray);
+    } else {
+      vec3 body=mix(vec3(.03,.049,.09),vec3(.105,.116,.168),finish)*(.82+.36*fract(seed*7.3))*ambient;
+      body*=1.12-.3*(local.x/shape.x+.5)*n.z;
+      // Columns are blank piers, stair windows, wide rooms with a balcony,
+      // or a dark recess from roof to ground.
+      float stair=step(.18,column)*step(column,.42), recess=step(.8,column), blank=step(column,.18);
+      vec2 half2=mix(mix(vec2(.33,.3),vec2(.2,.24),stair),vec2(.4,.5),max(recess,finish*step(.62,column)))*(1.-blank);
+      vec2 open2=clamp((half2-abs(q))/max(w,vec2(.001))+.5,0.,1.);
+      float wide=smoothstep(.4,.9,max(w.x,w.y)), open=mix(open2.x*open2.y,4.*half2.x*half2.y,wide)*n.z;
+      vec3 glass=mix(body*.42,hazeTone*vec3(.3,.4,.5),.6);
+      c=mix(body*(1.-.5*recess)*(.8+.42*blank+.3*fract(column*17.)),glass,open*(.85-.2*finish));
+      // A pale rib between columns, a dark joint where the wing turns back.
+      c*=1.+.22*clamp((abs(q.x)-.43)/max(w.x,.001)+.5,0.,1.)*(1.-smoothstep(.3,.7,w.x))*n.z;
+      c*=1.-.4*(1.-smoothstep(.5,1.6,edge))*n.z;
+      // Balcony edges catch the sky above a line of shade.
+      float slab=clamp((.1-abs(q.y-.42))/max(w.y,.001)+.5,0.,1.)*(1.-wide);
+      c*=1.+slab*(1.-stair)*(1.-blank)*(.3-.16*finish)*n.z;
+      // Homes above one another keep the same hours: light runs in columns.
+      float a=hash(id+seed*37.), home=hash(vec2(id.x,floor(id.y*.5))+seed*91.);
+      float string=hash(vec2(id.x,seed*23.));
+      float rate=cells.y*(.25+2.4*string*string+1.7*stair*step(.4,string));
+      float on=step(1.-rate,.35*home+.65*a), level=fract(a*57.);
+      vec3 glow=mix(vec3(.74,.33,.12),vec3(.5,.42,.34),step(.72,fract(a*13.+string)))*(.2+1.5*level*level*level);
+      // Only part of a wide opening is the lit room.
+      vec2 lamp2=clamp((min(half2,vec2(.23,.3))-abs(q-vec2(.1*(a-.5),0.)))/max(w,vec2(.001))+.5,0.,1.);
+      c+=glow*mix(lamp2.x*lamp2.y*on*(1.-blank),rate*.1,wide)*(1.-.5*recess)*n.z;
+      if(top>.5) c=body*1.2;
+    }
+    haze=min(haze,.68);
+    // Mist and street light at the foot of everything, gold in places.
+    if(finish<2.5){
+      float foot=exp(-max(0.,up-(finish>1.5?80.:124.))*.024), street2=smoothstep(.45,.8,noise(vec2(pos.x*.021,pos.z*.01)));
+      c=mix(c,vec3(.09,.097,.142),(finish>1.5?.08:.42)*foot);
+      c+=vec3(.26,.105,.034)*foot*(.12+.88*street2)*(finish>1.5?.25:.8);
+      // Below the crowns of the trees on the rise it is simply dark.
+      if(finish<1.5) c=mix(vec3(.012,.017,.022),c,smoothstep(84.,122.,up));
+    }
   } else if(kind==42){
     // Plaster houses on the quay, under slate.
     vec3 plaster=mix(stoneTone*.5,vec3(.036,.037,.045),.6)*(.94+.14*noise(pos.xy*.35))*ambient;
@@ -493,6 +539,12 @@ void main(){
     float flute=.55+.45*smoothstep(.04,.3,abs(fract(pos.x/4.6)-.5));
     float wash=2.5*exp(-rise*.13)*(.6+.6*exp(-sq(lampX)*.16))+.4*exp(-rise*.05);
     c=limestone(pos.xy)*ambient*.8+vec3(.6,.235,.078)*wash*mix(1.,flute,.35)*(n.z>.5?relief(span.x):.4);
+    if(shape.w>.5){
+      // The glazed shaft: a lit stair behind mullions, fading as it climbs.
+      float bars=max(joints(p.x,span.x/5.,.32),.8*joints(rise,5.2,.26));
+      vec3 lit=vec3(1.,.47,.13)*(1.5*exp(-rise*.17)+.17*exp(-rise*.03))*(.72+.5*noise(pos.xy*vec2(.5,.22)));
+      c=mix(wallTone*.9+lit,stoneTone*.5+lit*.25,bars);
+    }
     if(top>.5) c=stoneTone*.9;
   } else if(kind==45){
     // Slate and dark metal. Roof courses run with the slope.
@@ -537,7 +589,7 @@ void main(){
     c=mix(c,mix(skyHorizon,hazeTone,.5),(kind==1?.2:.86)*fog);
   }
   // Alpha as in ../shaders: .96 marks window grids, filtered here already.
-  pixel=vec4(sqrt(max(c,vec3(0.)))*.5+dither(),(kind==1||kind==44)&&n.z>.5?.96:1.);
+  pixel=vec4(sqrt(max(c,vec3(0.)))*.5+dither(),(kind==1||kind==5||kind==44)&&n.z>.5?.96:1.);
 }`;
 
 export const shoreFS = solidFS.replace("\n", "\n#define SHORE\n");
@@ -615,7 +667,7 @@ vec3 river(vec3 hit,vec3 view,vec2 dx,vec2 dy){
   float glint=.3+1.25*catchLight*catchLight;
   vec3 gold=max(vec3(0.),bank-hazeTone*.8);
   float flux=max(gold.r,max(gold.g,gold.b));
-  gold=mix(gold/max(flux,.001),vec3(1.,.44,.125),.8)*flux*flux/(flux+.045);
+  gold=mix(gold/max(flux,.001),vec3(1.,.47,.1),.86)*flux*flux/(flux+.045);
   c+=gold*glint*3.3*(.7+.3*exp(-reach*.003));
 
   // Quay lamps: narrow, bright columns broken by the same facets.
@@ -626,7 +678,7 @@ vec3 river(vec3 hit,vec3 view,vec2 dx,vec2 dy){
     float u=(toQuay-lamp.x)/(9.5+reach*.004);
     spec+=lamp.y*exp(-u*u);
   }
-  c+=accent*vec3(1.,.86,1.)*spec*glint*.36*exp(-reach*.0016);
+  c+=accent*vec3(1.,.9,.7)*spec*glint*.36*exp(-reach*.0016);
   // The embankment darkens the first metres of water.
   c*=.45+.55*smoothstep(0.,40.,reach);
   float deck=abs(at.x-riverfront.z-493.);

@@ -2,7 +2,6 @@
 // timeline knows them, built as four apartment towers over gardens, quayside
 // houses and an embankment. Only the projected grid differs from ../world.
 import { mulberry32, type Building, type City } from "../../../city/city";
-import { addDistrict } from "../district";
 import type { Skin } from "../skin";
 import type { Facade, World } from "../world";
 import { pierHalf, riverY } from "./shaders";
@@ -21,7 +20,7 @@ export function ferryOffsetAt(ms: number): number {
   return 1400 - ((1400 + ms * .006) % 2800);
 }
 export function crownHeight(id: string): number {
-  return id === "west-hall" ? 88 : id === "gallery" ? 46 : id === "atrium" ? 58 : 52;
+  return id === "west-hall" ? 88 : id === "gallery" ? 46 : id === "atrium" ? 74 : 52;
 }
 /** Column lines that carry a pier: two in from each side, `bays` between.
  *  The facade shader derives the same lines from (columns, bays). */
@@ -137,12 +136,13 @@ function addTower(batch: number[], id: string, f: Facade, w: number, d: number, 
   box(x, h, z, w + 7, 3.2, d + 5, STONE, 1.15);
   box(x, h + 3.2, front - 1, w + 2, 3.4, .6, GLASS);
   const garden = (cx: number, base: number, size: number) => {
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < 3; j++) {
       const s = size * (.62 + .5 * rnd());
-      box(cx + (j - 1.5) * size * .62, base - s * .06, front - 5 - j * .7, s * 1.25, s, .1, TREE, 1 + rnd());
+      box(cx + (j - 1) * size * .62, base - s * .06, front - 5 - j * .7, s * 1.25, s, .1, TREE, 1 + rnd());
     }
   };
   const rise = crownHeight(id);
+  // Every crown stands on the roof line. Nothing hangs over the floors below.
   if (id === "west-hall") {
     // A stepped lantern: a glazed shaft between two tall piers, setbacks on
     // both sides, every ledge washing the stone above it with light.
@@ -152,32 +152,60 @@ function addTower(batch: number[], id: string, f: Facade, w: number, d: number, 
     };
     step(0, 0, .66, 45, front - 8, FLATS, 3.2);
     step(0, 45, .47, 67, front - 14, CROWN);
-    box(x, h + 6, front - 17, w * .11, rise - 6, 26, FLATS, 8.4, w * .11 / 3, 6.4);
+    box(x, h + 3, front - 4, w * .125, 42, 12, FLATS, 8.4, w * .125 / 3, 10.5);
+    box(x, h + 45, front - 17, w * .12, rise - 47, 26, CROWN, 1);
     for (const s of [-1, 1]) {
       const pier = (at: number, base: number, pw: number, top: number, ahead: number, value = 0) => {
         box(x + s * at * w, h + base, front - ahead, pw * w, top - base, 6, value ? STONE : CROWN, value);
         box(x + s * at * w, h + top, front - ahead, pw * w + 1.6, 1.4, 7.4, STONE, 1.3);
       };
       pier(.083, 45, .055, rise - 1, 9);
-      pier(.083, -30, .044, 44, -1.4);
+      pier(.083, 3.2, .044, 45, .6);
       pier(.2, 45, .06, 71, 12);
-      pier(.2, 0, .05, 48, 4);
-      pier(.31, 0, .045, 50, 5);
+      pier(.2, 3.2, .05, 48, 4);
+      pier(.31, 3.2, .045, 50, 5);
       // Terrace: a glasshouse frame, planting and a low wall.
       box(x + s * w * .41, h, front - 12, w * .15, 13, 20, STONE, .9);
       box(x + s * w * .41, h + 13, front - 2.4, w * .16, 3, .5, GLASS);
       for (const j of [-1, 1]) box(x + s * w * (.41 + j * .07), h + 13, front - 14, 1.1, 21, 1.1, SLATE);
       box(x + s * w * .41, h + 33.4, front - 14, w * .15, 1.1, 1.1, SLATE);
-      garden(x + s * w * .4, h + 13, 13);
+      garden(x + s * w * .4, h + 13, 15);
       garden(x + s * w * .485, h + 3, 11);
     }
     return;
   }
+  if (id === "atrium") {
+    // The same stone and bays as the tower, stepping in floor by floor to a
+    // tall middle with its piers on the tower's own column lines.
+    const mass = (a: number, b: number, top: number, back: number, seed: number) => {
+      box(x + (a + b) / 2, h + 3, front - back - 13, b - a, top - 3, 26, FLATS, seed);
+      for (let y = 15.9; y < top - 6; y += 12.9) box(x + (a + b) / 2, h + y, front - back + .3, b - a, 1.5, 2, STONE, .95);
+      box(x + (a + b) / 2, h + top, front - back - 12, b - a + 4.4, 2.6, 29, STONE, 1.05);
+    };
+    const pier = (at: number, pw: number, top: number, back: number) =>
+      box(x + at, h + 3, front - back + 1, pw, top - 3, 4, STONE, 1);
+    const axis = at(lines[2]!) - x, half = w / 2;
+    mass(-half * .78, half * .76, 29, 8, 5.2);
+    mass(-half * .62, half * .56, 42, 11, 5.6);
+    mass(-axis * 2.5, axis * 2.5, 55, 5, 5.4);
+    for (const s of [-1, 1]) {
+      pier(s * axis, 5.4, 55, 4);
+      pier(s * axis * 2.38, 7, 55, 4);
+      pier(s * half * .74, 5, 29, 7);
+      garden(x + s * half * .86, h + 3, 25);
+      garden(x + s * half * .64, h + 31, 12);
+    }
+    // Plant room in dark metal, and a pergola beside it.
+    box(x + axis * 1.5, h + 57.6, front - 18, axis * 1.9, rise - 57.6, 22, SLATE, .1);
+    box(x + axis * 1.5, h + rise, front - 18, axis * 1.9 + 3, 1.6, 24, SLATE, .3);
+    for (let j = 0; j < 7; j++) box(x - axis * (2.3 - j * .4), h + 57.6, front - 9, .8, 8, .8, SLATE, .2);
+    box(x - axis * 1.1, h + 65.2, front - 9, axis * 2.6, 1.1, 1.6, SLATE, .3);
+    return;
+  }
   // Penthouses: two volumes under broad eaves, one a storey taller, with
   // glazed living rooms opening onto the planted terrace.
-  const tall = id === "east-hall" ? 1 : id === "atrium" ? .15 : -.4;
-  const wide = id === "atrium" ? .46 : .4;
-  for (const [shift, share, top, depth] of [[tall * .24, wide, rise, 12], [-.27, .34, rise * .56, 6], [.27, .34, rise * .62, 7]] as const) {
+  const tall = id === "east-hall" ? 1 : -.4;
+  for (const [shift, share, top, depth] of [[tall * .24, .4, rise, 12], [-.27, .34, rise * .56, 6], [.27, .34, rise * .62, 7]] as const) {
     const cx = x + shift * w, pw = w * share, pz = front - depth;
     box(cx, h + 3, pz - 15, pw, top - 3, 30, FLATS, 5 + rnd());
     const n = Math.max(2, Math.round(pw / 15));
@@ -187,32 +215,78 @@ function addTower(batch: number[], id: string, f: Facade, w: number, d: number, 
     box(cx, h + top + 1.3, pz - 12, pw + 15, 1.7, 38, SLATE, .25);
     if (depth < 12) {
       box(cx, h + 4.5, pz + 1.9, pw * .74, 10, .5, SHOP, rnd() * .5);
-      garden(cx + (shift > 0 ? 1 : -1) * pw * .42, h + 3, 11);
+      for (const j of [-1, 1]) garden(cx + j * pw * .46, h + 3, 15 + 4 * rnd());
     }
   }
-  if (id === "atrium") for (const s of [-1, 1]) {
-    box(x + s * w * .2, h - 34, front + 1.4, 12, rise * .9 + 34, 3.6, STONE, 1.05);
-    box(x + s * w * .2, h + rise * .9, front, 15, 2, 8, STONE, 1.35);
+}
+
+/** The city behind the towers, in four depths: neighbours in stone, pale
+ *  slabs behind their trees, high-rises in clusters, and the haze's own row.
+ *  Every high-rise is made of wings around a core, never of one box.
+ *  Kind 5 reads: value = storey height, grid = (bay, share of lit rooms,
+ *  finish 0 blue, 1 pale, 2 stone, 3 beacon; seed). */
+function addCity(batch: number[], cx: number, tree: (x: number, z: number, size: number, base?: number) => void): void {
+  const rnd = mulberry32("residence:city");
+  const part = (x: number, base: number, z: number, w: number, h: number, d: number, storey: number, bay: number, share: number, finish: number, seed: number) =>
+    batch.push(x, base + h / 2, z, FAR, w, h, d, storey, bay, share, finish, seed, 0, 0, 0, 0);
+  const tower = (x: number, z: number, w: number, h: number, finish: number, storey: number, share: number) => {
+    const seed = rnd(), form = rnd(), bay = storey * (.82 + .2 * rnd()), front = z + 12, side = seed < .5 ? -1 : 1;
+    const wing = (at: number, share2: number, drop: number, ahead: number, k: number) =>
+      part(x + at * w, 0, front + ahead - 14, share2 * w, h - drop, 28, storey, bay, share, finish, (seed + k) % 1);
+    if (form < .45) {
+      // A core with two wings, one of them a few floors lower.
+      wing(0, .34, 0, 0, 0);
+      wing(-.33, .34, storey * (side < 0 ? 3 : 1), 6, 0);
+      wing(.33, .34, storey * (side > 0 ? 3 : 1), 6, 0);
+    } else if (form < .8) {
+      // Four slim bays, every other one forward.
+      const fall = storey * (1 + Math.floor(2 * rnd()));
+      wing(-.375, .25, fall, 5, 0); wing(-.125, .25, 0, 0, .31); wing(.125, .25, 0, 5, .31); wing(.375, .25, fall, 0, 0);
+    } else {
+      wing(-side * .2, .6, 0, 4, 0);
+      wing(side * .3, .4, storey * (3 + 6 * rnd()), 0, .57);
+    }
+    // Lift room, parapet and, on the tallest, a red lamp.
+    const top = w * (.16 + .16 * rnd()), at = x + side * w * .1;
+    part(at, h, front - 16, top, storey * (.9 + .8 * rnd()), 14, 99, 99, 0, finish, seed);
+    if (rnd() < .5) part(at - side * top, h, front - 14, top * .5, storey * .6, 8, 99, 99, 0, finish, seed);
+    if (h > 390 && rnd() < .6) part(at, h + storey * 1.8, front - 16, 1.5, 1.9, 2, 1, 1, 0, 3, 0);
+  };
+  // Clusters: fractions of the half width of the view, reach, height added.
+  const clusters = [[-1.02, .1, 150], [-.74, .06, 120], [-.33, .1, 60], [.02, .08, 50], [.36, .08, 60], [.8, .07, 95], [.99, .12, 130]] as const;
+  const peak = (u: number) => clusters.reduce((m, [at, reach, rise]) => Math.max(m, rise * Math.exp(-(((u - at) / reach) ** 2))), 0);
+  for (const [n, z, w, low, vary, reach, storey, finish] of [
+    [30, -1330, 58, 250, 90, 1.5, 6.2, 0], [27, -700, 54, 215, 80, 1.3, 6.2, 0], [22, -390, 52, 150, 66, .45, 5.8, 1],
+  ] as const) for (let i = -n; i <= n; i++) {
+    const depth = 1085 - z, u = (i + .7 * (rnd() - .5)) / n * 1.35, k = finish ? 1 : depth / 1785;
+    if (rnd() < (finish ? .2 : .12)) continue;
+    tower(cx + u * .56 * depth, z - 90 * rnd(), w * (.8 + .5 * rnd()) * (.55 + .45 * k), low + vary * rnd() + peak(u) * reach * k * (.6 + .5 * rnd()), finish, storey * (.92 + .2 * rnd()), finish ? .26 : .24 + .14 * rnd());
+  }
+  // Trees on the rise behind the neighbours.
+  for (let i = -22; i <= 22; i++) if (rnd() > .2) tree(cx + i * 37 + 22 * rnd(), -168 - 20 * rnd(), 46 + 34 * rnd(), 82 + 24 * rnd());
+  // The neighbours: long, low, banded in stone, a set-back floor on top.
+  const box = boxes(batch);
+  for (let i = -6; i <= 6; i++) {
+    const w = 104 + 56 * rnd(), x = cx + i * 158 + 30 * (rnd() - .5), h = 12.6 * (8 + Math.floor(2.7 * rnd())), z = -96 - 24 * rnd(), seed = rnd();
+    part(x, 0, z, w, h, 40, 12.6, 9.5, .25, 2, seed);
+    part(x + (seed - .5) * w * .3, h, z - 7, w * .56, 11.5, 26, 11.5, 9.5, .3, 2, seed * .7);
+    box(x, h, z + 1, w + 5, 2, 44, STONE, .8);
+    box(x + (seed - .5) * w * .3, h + 11.5, z - 6, w * .6, 1.8, 30, SLATE, .5);
+    for (let k = 6; k * 12.6 < h; k++) box(x, k * 12.6 - 1, z + 20.4, w + 1.5, 1.8, 2.6, STONE, .62);
+    const shaft = x + (seed < .5 ? -1 : 1) * w * .27;
+    part(shaft, 0, z + 4, w * .13, h + 9, 40, 12.6, w * .13, .5, 2, (seed + .4) % 1);
+    box(shaft, h + 9, z + 4, w * .13 + 3, 1.6, 43, STONE, .8);
   }
 }
 
 function addGrounds(batch: number[], cx: number, plane: number): void {
   const box = boxes(batch), rnd = mulberry32("residence:grounds");
-  const tree = (x: number, z: number, size: number) =>
-    box(x, -size * .02, z, size * (1.16 + .3 * rnd()), size, .1, TREE, rnd());
-  // The city across the park. Heights open up away from the message, so
-  // hills and mist show between the towers.
-  const block = (x: number, z: number, w: number, h: number, share: number) =>
-    batch.push(x, h / 2, z, FAR, w, h, 40 + 30 * rnd(), 0, 3 + 1.3 * rnd(), share, 0, rnd(), 0, 0, 0, 0);
-  for (let i = -30; i <= 30; i++) {
-    const x = i * 37 + 16 * (rnd() - .5), side = Math.min(1, Math.max(0, Math.abs(x) / 620 - .72) * 3);
-    block(cx + x, -470 - 150 * rnd(), 24 + 17 * rnd(), 150 + 120 * rnd() + side * 150 * rnd(), .2 + .14 * rnd());
-    if (i % 2) block(cx + x * 1.12, -760 - 260 * rnd(), 26 + 20 * rnd(), 170 + 170 * rnd() + side * 170 * rnd(), .2);
-  }
-  for (let i = -13; i <= 13; i++) block(cx + i * 74 + 30 * rnd(), -200 - 70 * rnd(), 40 + 30 * rnd(), 84 + 74 * rnd(), .24);
+  const tree = (x: number, z: number, size: number, base = 0) =>
+    box(x, base - size * .02, z, size * (1.16 + .3 * rnd()), size, .1, TREE, rnd());
+  addCity(batch, cx, tree);
 
   // Tall trees between the towers' podium and the houses.
-  for (let i = -21; i <= 21; i++) tree(cx + i * 41 + 22 * rnd(), Math.max(plane + 6, -30) + 3 * rnd(), 74 + 46 * rnd());
+  for (let i = -21; i <= 21; i++) tree(cx + i * 41 + 22 * rnd(), Math.max(plane + 6, -30) + 3 * rnd(), (Math.abs(i) > 12 ? 62 : 74) + (Math.abs(i) > 12 ? 30 : 46) * rnd());
   // Houses of two and three floors under hipped slate, never evenly spaced.
   for (let i = -7; i <= 7; i++) {
     if (((i % 4) + 4) % 4 === 3) continue;
@@ -228,7 +302,7 @@ function addGrounds(batch: number[], cx: number, plane: number): void {
     if (i % 3) box(2 * x - wing, 1, -7.4, w * .42, 11, .7, SHOP, .5 * rnd());
   }
   // Riverside trees stand clear of some fronts and crowd others.
-  for (let i = -23; i <= 23; i++) if (rnd() > .16) tree(cx + i * 36 + 28 * rnd(), -4 - 1.4 * rnd(), 40 + 46 * rnd() ** 1.4);
+  for (let i = -23; i <= 23; i++) if (rnd() > .27) tree(cx + i * 36 + 28 * rnd(), -4 - 1.4 * rnd(), 34 + 46 * rnd() ** 1.5);
   for (let i = -30; i <= 30; i++) if (rnd() > .35) tree(cx + i * 27 + 15 * rnd(), -2.6, 11 + 11 * rnd());
 
   // Pier: deck on piles, white railings, a lit shelter under a thin roof.
@@ -296,7 +370,7 @@ export function buildWaterfront(city: City, skin: Skin, stride: number, units: r
       for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) indices.set(`${b.id}:${g.row + r}:${g.col + c}`, indices.size);
     }
     if (!b.isDisplay) {
-      batch.push(left + w / 2, top / 2, front - d / 2, FAR, w, top, d, 0, 3.6, .22, 0, (i * .37) % 1, 0, 0, 0, 0);
+      batch.push(left + w / 2, top / 2, front - d / 2, FAR, w, top, d, 5.8, 6, .26, 1, (i * .37) % 1, 0, 0, 0, 0);
       return;
     }
     const grid = grids.get(b.id)!, whole = facades.get(b.id)!;
@@ -305,7 +379,6 @@ export function buildWaterfront(city: City, skin: Skin, stride: number, units: r
       f.ox, f.oy, f.pitchX, f.pitchY, f.paneW, f.paneH, f.cols, first);
     addTower(batch, b.id, f, w, d, first);
   });
-  addDistrict(batch, { quarter: "highrise", left: 0, right: shot.worldWidth * K, back: -900, textLeft, textRight, textTop });
   box(cx, -12, -3000, 12000, 12, 6000, 6);
   box(cx, riverY, 0, 9000, -riverY, 2, DARK, 1);
   box(cx, 0, 1.1, 3600, 5.6, .1, RAILING);
@@ -318,14 +391,17 @@ export function buildWaterfront(city: City, skin: Skin, stride: number, units: r
     box(x, 0, lampZ, .9, 25, .9, DARK);
     box(x, 24, lampZ, 2.7, 2.6, 2.3, EMITTER, 2.2 + 1.1 * Math.sin(centre * .37));
   }
-  // City first, then what the shore program draws, nearest first: cards of
-  // foliage overlap a great deal, and the depth test can drop most of it.
+  // City first, then what the shore program draws. Both nearest first: the
+  // towers hide most of the city and foliage overlaps a great deal, so the
+  // depth test can drop what is never seen.
   const own: number[][] = [], shore: number[][] = [];
   for (let i = 0; i < batch.length; i += stride) {
     const one = batch.slice(i, i + stride), kind = one[3]!;
     (kind === TREE || kind >= 50 ? shore : own).push(one);
   }
   shore.sort((a, b) => b[2]! - a[2]!);
+  const front = (b: number[]) => Math.round(b[2]! + b[6]! / 2);
+  own.sort((a, b) => front(b) - front(a));
   const standIns = new Map<string, string>();
   if (pane && !indices.has(pane)) {
     const [id, row, col] = pane.split(":") as [string, string, string], g = grids.get(id);

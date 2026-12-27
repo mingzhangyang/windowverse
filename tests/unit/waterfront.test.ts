@@ -12,14 +12,14 @@ import { shoreFS, solidFS } from "../../src/engine/renderer/world/waterfront/sha
 
 /** The comparison letter on the sixteen-cell grid. Without a DOM there is no
  *  pixel font, so a full 11 × 11 block stands in for every character. */
-async function residence(text = "我想你了", mode?: "scroll") {
+async function residence(text = "我想你了", mode?: "scroll", width = 11, height = 11) {
   const cfg = worldConfig(letterShow());
   cfg.scenes = [{ ...cfg.scenes[0]!, text }];
   cfg.typography.matrixSize = 16;
   if (mode) cfg.playback.mode = mode;
   const engine = new CityLightEngineImpl(undefined, true);
   engine.glyphs = new Map([...text].map((char): [string, GlyphSnapshot] => [char, {
-    char, size: 16, fontId: "test", glyphVersion: cfg.glyphVersion, width: 11, height: 11, data: Array(121).fill(1),
+    char, size: 16, fontId: "test", glyphVersion: cfg.glyphVersion, width, height, data: Array(width * height).fill(1),
   }]));
   await engine.load(cfg);
   const { pane } = scriptFrom(engine);
@@ -89,6 +89,39 @@ describe("residential waterfront", () => {
       }
     } finally { engine.destroy(); }
   });
+  it("lets nothing else stand in front of the writing, whatever its height", async () => {
+    for (const [text, mode, w, h] of [["我想你了", undefined, 11, 11], ["Love", undefined, 9, 19], ["我想你了", "scroll", 11, 11]] as const) {
+      const { engine, world } = await residence(text, mode, w, h);
+      try {
+        const front = world.plane + .8;
+        // A moving line may cross every window of its rows.
+        const rows = mode ? engine.city!.buildings.filter((b) => b.isDisplay).flatMap((b) => Array.from({ length: b.windowRows }, (_, r) => `${b.id}:${r}:9`))
+          : [...new Set(engine.units.flatMap((u) => u.map.placements.map((p) => `${p.buildingId}:${p.row}:${p.col}`)))];
+        const panes = rows.map((k) => paneRect(world, k)!);
+        for (const b of boxes(world.instances)) {
+          const [x, y, z, kind, bw, bh, bd] = b as unknown as number[];
+          if (kind === 48 || z! + bd! / 2 <= front || z! - bd! / 2 > world.lampZ || y! + bh! / 2 < podiumHeight) continue;
+          for (const p of panes) {
+            const across = Math.min(x! + bw! / 2, p.x1) - Math.max(x! - bw! / 2, p.x0), up = Math.min(y! + bh! / 2, p.y1) - Math.max(y! - bh! / 2, p.y0);
+            expect(Math.min(across, up), `kind ${kind} at ${x!.toFixed(0)}, ${y!.toFixed(0)}`).toBeLessThan(.6);
+          }
+        }
+      } finally { engine.destroy(); }
+    }
+  });
+  it("stands every crown on its roof line", async () => {
+    // A pier that starts on the roof must not end in mid-air on the floors
+    // below it. What runs down to the podium belongs to the tower itself.
+    const { engine, world } = await residence();
+    try {
+      for (const b of engine.city!.buildings.filter((t) => t.isDisplay)) {
+        const f = world.facades.get(b.id)!, right = f.left + b.width * world.scale;
+        const crown = boxes(world.instances).filter((p) => p[0]! > f.left && p[0]! < right && Math.abs(p[2]! - f.z) < 60 && p[1]! + p[5]! / 2 > f.top + 5 && p[3] !== 8);
+        expect(crown.length, b.id).toBeGreaterThan(8);
+        for (const p of crown) expect(p[1]! - p[5]! / 2, `${b.id}, kind ${p[3]}`).toBeGreaterThan(f.top - 1);
+      }
+    } finally { engine.destroy(); }
+  });
   it("opens on a window that exists", async () => {
     const { engine } = await residence();
     try {
@@ -109,6 +142,7 @@ describe("residential waterfront", () => {
       let trees = 0;
       for (const b of boxes(world.instances)) {
         if (b[3] !== 8 || b[7]! >= 1) continue; // whole seeds stand on roofs
+        if (b[2]! < world.plane - 100) continue; // on the rise behind the towers
         const top = b[1]! + b[5]! / 2;
         expect(top).toBeLessThan(podiumHeight);
         if (top < 25) continue; // lower than a lamp
