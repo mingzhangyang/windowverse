@@ -63,7 +63,7 @@ type CameraCity = Pick<World, "cx" | "plane" | "textWidth" | "beacon" | "skin">;
  *  combined waterfront even in portrait, leaving room for the gallery. */
 export function cityFraming(world: CameraCity, aspect: number): Framing {
   const frame = framingFor(aspect, world.textWidth);
-  if (world.skin) return { span: frame.span, base: world.skin.base(aspect) };
+  if (world.skin?.base) return { span: frame.span, base: world.skin.base(aspect) };
   if (!world.beacon) return frame;
   const span = Math.max(frame.span, 2 * (world.beacon.x - world.cx + 60));
   return { span, base: shapeFor(aspect) === "landscape" ? .66 : frame.base };

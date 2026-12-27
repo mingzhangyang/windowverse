@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Cut Fusion Pixel 12px into small slices, so a letter downloads only its own characters.
+
+The package ships every Han character in one 729 KB file. This script writes
+assets/fonts/pixel/<id>.woff2 and the table the page reads. Both are
+committed, so neither the build nor CI needs Python. Run after bumping the
+package (about half a minute):
+
+  python3 -m venv /tmp/fonts && /tmp/fonts/bin/pip install fonttools==4.60.1 brotli==1.1.0
+  /tmp/fonts/bin/python scripts/slice-pixel-font.py
+
+Characters are grouped as Noto Sans SC's own slices group them, by how often
+they are used together. The slices are a Modified Version under the SIL OFL 1.1.
+The font declares no Reserved Font Name; its name table is rewritten anyway.
+"""
+import hashlib
+import json
+import re
+from io import BytesIO
+from pathlib import Path
+
+from fontTools import subset
+from fontTools.ttLib import TTFont
+
+ROOT = Path(__file__).resolve().parent.parent
+PKG = ROOT / "node_modules/@fontsource/fusion-pixel-12px-monospaced-sc"
+STEM = "fusion-pixel-12px-monospaced-sc"
+OUT = ROOT / "assets/fonts/pixel"
+TABLE = ROOT / "src/engine/renderer/world/strokes/pixelFontData.ts"
+LEAST = 450  # characters per slice
+FAMILY = "SkyLetter Pixel"
+
+
+def faces(css):
+    """(id, code points) of every @font-face, in file order."""
+    for block in re.findall(r"@font-face\s*{(.*?)}", css, re.S):
+        name = re.search(r"files/[a-z0-9-]*?-(?:sc)-([a-z0-9-]+)-\d+-normal\.woff2", block)[1]
+        points = set()
+        for part in re.search(r"unicode-range:\s*([^;]+)", block)[1].split(","):
+            a, _, b = part.strip()[2:].partition("-")
+            points.update(range(int(a, 16), int(b or a, 16) + 1))
+        yield name, points
+
+
+def rename(font):
+    names = font["name"]
+    version = names.getDebugName(5)
+    licence = "This Font Software is licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org"
+    names.names = [n for n in names.names if n.nameID == 0]
+    texts = {1: FAMILY, 2: "Regular", 3: f"{FAMILY} {version}", 4: f"{FAMILY} Regular", 5: f"Version {version}",
+             6: FAMILY.replace(" ", "") + "-Regular", 10: "Subset of Fusion Pixel 12px Monospaced SC", 13: licence}
+    for key, text in texts.items():
+        names.setName(text, key, 3, 1, 0x409)
+
+
+def unpacked(path):
+    """The font without its WOFF2 packing, which takes ten seconds to undo."""
+    font, out = TTFont(path, recalcTimestamp=False), BytesIO()
+    font.flavor = None
+    font.save(out)
+    return out
+
+
+def base36(n):
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    return digits[n] if n < 36 else base36(n // 36) + digits[n % 36]
+
+
+def packed(ranges):
+    """parseSliceTable's format: "<gap from the previous end>[-<length - 1>]"."""
+    out, last = [], 0
+    for a, b in ranges:
+        out.append(base36(a - last) + (f"-{base36(b - a)}" if b > a else ""))
+        last = b
+    return ",".join(out)
+
+
+def spans(points):
+    out = []
+    for p in sorted(points):
+        if out and p == out[-1][1] + 1:
+            out[-1][1] = p
+        else:
+            out.append([p, p])
+    return out
+
+
+def write(name, source, points):
+    source.seek(0)
+    font = TTFont(source, recalcTimestamp=False, lazy=True)
+    options = subset.Options(notdef_outline=True, name_IDs=["*"], name_languages=["*"])
+    cutter = subset.Subsetter(options)
+    cutter.populate(unicodes=points)
+    cutter.subset(font)
+    rename(font)
+    font.flavor = "woff2"
+    font.save(OUT / f"{name}.woff2")
+    return name, spans(points)
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for old in OUT.glob("*.woff2"):
+        old.unlink()
+    pixel = dict(faces((PKG / "400.css").read_text()))
+    fonts = {name: unpacked(PKG / f"files/{STEM}-{name}-400-normal.woff2") for name in pixel}
+    covered = {name: points & set(TTFont(fonts[name]).getBestCmap()) for name, points in pixel.items()}
+    slices = [write(name, fonts[name], points) for name, points in covered.items() if name != "extra"]
+    left = covered["extra"]
+    # Noto's groups run from rare to common.
+    groups, now = [], set()
+    for _, points in faces((ROOT / "node_modules/@fontsource/noto-sans-sc/700.css").read_text()):
+        now |= points & left
+        left -= now
+        if len(now) >= LEAST:
+            groups.append(now)
+            now = set()
+    rest = sorted(now | left)
+    step = 600
+    groups += [set(rest[i:i + step]) for i in range(0, len(rest), step)]
+    slices += [write(f"h{i}", fonts["extra"], points) for i, points in enumerate(groups)]
+    version = json.loads((PKG / "package.json").read_text())["version"]
+    digest = hashlib.sha256()
+    for name, _ in slices:
+        digest.update((OUT / f"{name}.woff2").read_bytes())
+    # Fonts are served as immutable: another cut needs another directory.
+    folder = f"{STEM}-400-{version}-{digest.hexdigest()[:8]}"
+    table = ";".join(f"{name}:{packed(ranges)}" for name, ranges in slices)
+    TABLE.write_text(f"""// GENERATED by scripts/slice-pixel-font.py from @fontsource/{STEM}@{version}
+// (Fusion Pixel 12px Monospaced SC, SIL Open Font License 1.1). Do not edit by hand.
+export const PIXEL_FONT_DIR = {json.dumps(folder)};
+export const PIXEL_FONT_FILE = (id: string) => `${{id}}.woff2`;
+export const PIXEL_FONT_SLICES = {json.dumps(table)};
+""")
+    (OUT / "LICENSE.txt").write_text((PKG / "LICENSE").read_text())
+    sizes = [(OUT / f"{name}.woff2").stat().st_size for name, _ in slices]
+    print(f"{len(slices)} slices, {sum(sizes)} bytes, largest {max(sizes)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -7,7 +7,7 @@ import { createTrack, scriptFrom } from "../../src/engine/renderer/world/track";
 import { buildWorld, paneRect, stride, worldConfig } from "../../src/engine/renderer/world/world";
 import { crownHeight, ferryOffsetAt, planGrid, podiumHeight } from "../../src/engine/renderer/world/waterfront/build";
 import { residentialWorld } from "../../src/engine/renderer/world/waterfront/kit";
-import { redraw, resample } from "../../src/engine/renderer/world/waterfront/pixelGlyphs";
+import { redraw, resample } from "../../src/engine/renderer/world/strokes/pixelGlyphs";
 import { shoreFS, solidFS } from "../../src/engine/renderer/world/waterfront/shaders";
 
 /** The comparison letter on the sixteen-cell grid. Without a DOM there is no

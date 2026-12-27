@@ -4,10 +4,11 @@ import type { City } from "../../../city/city";
 import { LOOK_SLOTS, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import { stride, type World } from "../world";
-import { buildWaterfront, ferryDepth, ferryOffsetAt, ferryStart, type Unit } from "./build";
+import { buildWaterfront, ferryDepth, ferryOffsetAt, ferryStart } from "./build";
+import type { Unit } from "../strokes/grid";
 import * as shaders from "./shaders";
 
-export { pixelGlyphs, PIXEL_MATRIX } from "./pixelGlyphs";
+export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
 
 /** Linear light, measured from the reference picture and undone through the
  *  composite's tone curve and vignette. */
@@ -49,3 +50,5 @@ export const residential: Skin = {
 export function residentialWorld(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
   return buildWaterfront(city, residential, stride, units, pane);
 }
+
+export { residentialWorld as dress };

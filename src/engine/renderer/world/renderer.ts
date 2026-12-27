@@ -135,11 +135,13 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
   }
   function triangle() { gl.drawArrays(gl.TRIANGLES, 0, 3); }
 
-  const scenery = (s: Skin["shaders"]) => ({
-    sky: program(shader.full, s.sky),
+  type Scenery = Record<"sky" | "solid" | "shore" | "post", ReturnType<typeof program>>;
+  /** A skin shares the programs whose source it leaves alone. */
+  const scenery = (s: Skin["shaders"], own?: Scenery): Scenery => ({
+    sky: own && s.sky === shader.sky ? own.sky : program(shader.full, s.sky),
     solid: program(s.solidVS, withCosts(s.solidFS, costs)),
-    shore: program(s.solidVS, withCosts(s.shoreFS, costs)),
-    post: program(shader.full, withCosts(s.finish, costs)),
+    shore: own && s.shoreFS === shader.shoreFS ? own.shore : program(s.solidVS, withCosts(s.shoreFS, costs)),
+    post: own && s.finish === shader.finish ? own.post : program(shader.full, withCosts(s.finish, costs)),
   });
   const bake = program(shader.full, shader.clouds), plain = scenery(shader);
   const reduce = program(shader.full, shader.reduce);
@@ -147,7 +149,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
   function programs(skin?: Skin) {
     if (!skin) return plain;
     let own = skins.get(skin);
-    if (!own) skins.set(skin, own = scenery(skin.shaders));
+    if (!own) skins.set(skin, own = scenery(skin.shaders, plain));
     return own;
   }
   /** Can every program so far be read without waiting for the driver? */
@@ -288,7 +290,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
     function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }, glow = DEFAULT_GLOW) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
-      const time = reduced && (world.winter || world.noir || world.beacon || world.skin) ? 0 : ms;
+      const time = reduced && (world.winter || world.noir || world.beacon || world.skin?.uniforms) ? 0 : ms;
       const kind = weather?.kind ?? (world.winter ? "snow" : "clear"), amount = Math.min(1, weather?.intensity ?? .8);
       const wet = kind === "heavy-rain" ? amount : kind === "light-rain" ? amount * .45 : 0;
       // Rain and snow carry some mist of their own; winter's sky has it already.
@@ -315,7 +317,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
         if (!count) continue;
         p.use();
         if (world.winter) gl.uniform1f(p.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
-        world.skin?.uniforms(gl, p.loc, world, time);
+        world.skin?.uniforms?.(gl, p.loc, world, time);
         gl.uniform1f(p.loc("traffic"), reduced ? 0 : ms * 0.001);
         gl.uniform3f(p.loc("sweep"), ...sweep);
         gl.uniform3fv(p.loc("eye"), cam.eye);
@@ -387,7 +389,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       for (let i = 0; i < 3; i++) sample(i + 1, chain[i]!.t);
       sample(4, clouds.t);
       gl.uniform3f(post.loc("sweep"), ...sweep);
-      world.skin?.uniforms(gl, post.loc, world, time);
+      world.skin?.uniforms?.(gl, post.loc, world, time);
       gl.uniform1f(post.loc("wet"), wet);
       gl.uniform1f(post.loc("bloom"), (.35 + .65 * glow) / (.35 + .65 * DEFAULT_GLOW) * (1 + mist));
       gl.uniform3fv(post.loc("eye"), cam.eye);

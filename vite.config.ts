@@ -4,14 +4,14 @@ import { themeCovers } from "./build/themeCovers";
 import { readFileSync, existsSync } from "node:fs";
 import { BUNDLED_FONT_DIR, BUNDLED_FONT_FILE, BUNDLED_FONT_SLICES } from "./src/engine/glyph/bundledFontData";
 import { LETTER_FONT_DIR, LETTER_FONT_FILE, LETTER_FONT_SLICES } from "./src/app/letterFontData";
-import { PIXEL_FONT_DIR, PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "./src/engine/renderer/world/waterfront/pixelFontData";
+import { PIXEL_FONT_DIR, PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "./src/engine/renderer/world/strokes/pixelFontData";
 
 /**
  * Ships the bundled fonts: the Noto Sans SC Bold slices listed in
  * bundledFontData.ts (stage glyphs) and the Noto Serif SC 500 slices listed
  * in letterFontData.ts (the letter title, U10) and the Fusion Pixel 12px
- * slices in pixelFontData.ts (the residential preview), copied from
- * node_modules/@fontsource/<pkg> to fonts/<dir>/ with the OFL license.
+ * slices in pixelFontData.ts (one-window strokes, cut into
+ * assets/fonts/pixel), copied to fonts/<dir>/ with the OFL license.
  * Outside /assets/ on purpose: the service worker precaches /assets/ at
  * install, while font slices are fetched (and runtime-cached) only when a
  * show's text needs them.
@@ -20,20 +20,22 @@ function bundledFonts(): Plugin {
   const fonts = [
     { pkg: "noto-sans-sc", dir: BUNDLED_FONT_DIR, file: BUNDLED_FONT_FILE, slices: BUNDLED_FONT_SLICES },
     { pkg: "noto-serif-sc", dir: LETTER_FONT_DIR, file: LETTER_FONT_FILE, slices: LETTER_FONT_SLICES },
-    { pkg: "fusion-pixel-12px-monospaced-sc", dir: PIXEL_FONT_DIR, file: PIXEL_FONT_FILE, slices: PIXEL_FONT_SLICES },
+    { pkg: "fusion-pixel-12px-monospaced-sc", cut: "assets/fonts/pixel", dir: PIXEL_FONT_DIR, file: PIXEL_FONT_FILE, slices: PIXEL_FONT_SLICES },
   ].map((f) => ({
     src: `node_modules/@fontsource/${f.pkg}`,
+    // Slices cut by scripts/slice-pixel-font.py live in this repository.
+    from: f.cut ?? `node_modules/@fontsource/${f.pkg}/files`,
     pkg: f.pkg,
     dir: f.dir,
     prefix: `/fonts/${f.dir}/`,
-    version: f.dir.slice(f.dir.lastIndexOf("-") + 1),
+    version: /-(\d+\.\d+\.\d+)(?:-[0-9a-f]{8})?$/.exec(f.dir)![1],
     files: f.slices.split(";").map((e) => f.file(e.slice(0, e.indexOf(":")))),
   }));
   const check = () => {
     for (const f of fonts) {
       const pkg = JSON.parse(readFileSync(`${f.src}/package.json`, "utf8")) as { version: string };
       if (pkg.version !== f.version) throw new Error(`@fontsource/${f.pkg} is ${pkg.version}, the font table expects ${f.version}: run node scripts/gen-bundled-font.mjs`);
-      for (const file of f.files) if (!existsSync(`${f.src}/files/${file}`)) throw new Error(`missing font slice ${file}`);
+      for (const file of f.files) if (!existsSync(`${f.from}/${file}`)) throw new Error(`missing font slice ${file}`);
     }
   };
   return {
@@ -46,7 +48,7 @@ function bundledFonts(): Plugin {
           const file = path.startsWith(f.prefix) ? path.slice(f.prefix.length) : "";
           if (!f.files.includes(file)) continue;
           res.setHeader("Content-Type", "font/woff2");
-          res.end(readFileSync(`${f.src}/files/${file}`));
+          res.end(readFileSync(`${f.from}/${file}`));
           return;
         }
         next();
@@ -55,7 +57,7 @@ function bundledFonts(): Plugin {
     generateBundle() {
       check();
       for (const f of fonts) {
-        for (const file of f.files) this.emitFile({ type: "asset", fileName: `fonts/${f.dir}/${file}`, source: readFileSync(`${f.src}/files/${file}`) });
+        for (const file of f.files) this.emitFile({ type: "asset", fileName: `fonts/${f.dir}/${file}`, source: readFileSync(`${f.from}/${file}`) });
         this.emitFile({ type: "asset", fileName: `fonts/${f.dir}/LICENSE.txt`, source: readFileSync(`${f.src}/LICENSE`) });
       }
     },

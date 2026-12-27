@@ -100,9 +100,9 @@ export function createTrack(world: World, script: Script): Track {
   for (const [z, [x0, y0, x1, y1]] of boxes) envelope.push([x0, y0, z], [x1, y0, z], [x0, y1, z], [x1, y1, z]);
   // The harbour keeps the beacon beside the letter. Elsewhere aim at
   // the text, since a short page can leave whole display towers dark.
-  // A skin composes its towers as one picture, lit or not.
+  // A skin may compose its towers as one picture, lit or not.
   const xs = envelope.map((p) => p[0]);
-  const centre = !world.beacon && !world.skin && xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : world.cx;
+  const centre = !world.beacon && !world.skin?.base && xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : world.cx;
   const r = script.pane ? paneRect(world, script.pane) : null;
   const focus = r ? [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, r.z] as const : null;
   const probe = new Camera();
