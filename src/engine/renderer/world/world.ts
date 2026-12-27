@@ -15,6 +15,7 @@ import { neonBuilding } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
 import type { CityComposition } from "../../city/cityBlueprint";
+import type { Skin } from "./skin";
 import type { ShowConfig } from "../../config/showConfig";
 
 /** The aspect the world city is generated at, whatever the output frame. */
@@ -53,6 +54,12 @@ export interface Facade {
 }
 
 export interface World {
+  /** Its own shaders, palette and framing: the residential preview (./waterfront). */
+  skin?: Skin;
+  /** Windows a skin leaves out, and the one that stands in for them. */
+  standIns?: ReadonlyMap<string, string>;
+  /** Address of the window the opening shot starts from. */
+  focus?: number;
   winter: boolean;
   /** 静夜留白: quiet materials, no far districts or promenade furniture. */
   noir: boolean;
@@ -230,6 +237,7 @@ export function buildWorld(city: City): World {
 
 /** World-space rectangle of one pane on its facade's front plane. */
 export function paneRect(world: World, key: string) {
+  key = world.standIns?.get(key) ?? key;
   const at = key.lastIndexOf(":"), mid = key.lastIndexOf(":", at - 1);
   const f = world.facades.get(key.slice(0, mid));
   if (!f) return null;

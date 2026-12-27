@@ -33,8 +33,8 @@ export function withCosts(src: string, costs: Partial<Costs>): string {
   return src.slice(0, end) + lines + src.slice(end);
 }
 
-const DEPTH_A = ((FAR + NEAR) / (FAR - NEAR)).toFixed(6);
-const DEPTH_B = (-2 * FAR * NEAR / (FAR - NEAR)).toFixed(4);
+export const DEPTH_A = ((FAR + NEAR) / (FAR - NEAR)).toFixed(6);
+export const DEPTH_B = (-2 * FAR * NEAR / (FAR - NEAR)).toFixed(4);
 
 // Fullscreen triangle. `ray` is the unnormalised world-space view ray.
 export const full = `#version 300 es
@@ -48,7 +48,7 @@ void main(){
   ray=transpose(basis)*vec3((uv*2.-1.-lens.zw)/lens.xy,1.);
 }`;
 
-const common = `#version 300 es
+export const common = `#version 300 es
 precision highp float;
 out vec4 pixel;
 uniform float winter;

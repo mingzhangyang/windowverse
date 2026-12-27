@@ -1,6 +1,8 @@
 // Regenerates the bundled font tables from the installed @fontsource packages:
 //   src/engine/glyph/bundledFontData.ts — Noto Sans SC 700, the stage glyphs
 //   src/app/letterFontData.ts           — Noto Serif SC 500, the letter title (U10)
+//   src/engine/renderer/world/waterfront/pixelFontData.ts
+//                                       — Fusion Pixel 12px, the residential preview's glyphs
 // Each table lists the package's unicode-range slices compactly. Run after
 // bumping either package:
 //   node scripts/gen-bundled-font.mjs
@@ -17,6 +19,10 @@ const FONTS = [
     // letterFont.ts filters the registered ranges, including BMP emoji.
     pkg: "noto-serif-sc", weight: 500, name: "Noto Serif SC", prefix: "LETTER_FONT",
     out: "src/app/letterFontData.ts", maxCodePoint: 0x1efff,
+  },
+  {
+    pkg: "fusion-pixel-12px-monospaced-sc", weight: 400, name: "Fusion Pixel 12px Monospaced SC", prefix: "PIXEL_FONT",
+    out: "src/engine/renderer/world/waterfront/pixelFontData.ts", slices: 5,
   },
 ];
 
@@ -35,7 +41,7 @@ for (const font of FONTS) {
       .sort((x, y) => x[0] - y[0]);
     if (ranges.length) slices.push({ id: m[1], ranges });
   }
-  if (slices.length < 50) throw new Error(`only ${slices.length} slices parsed from ${pkgDir}/${font.weight}.css`);
+  if (slices.length < (font.slices ?? 50)) throw new Error(`only ${slices.length} slices parsed from ${pkgDir}/${font.weight}.css`);
   // Per slice: "<id>:" then ranges as base36 "<gap from previous end>[-<length-1>]".
   const data = slices.map((s) => {
     let prev = 0;

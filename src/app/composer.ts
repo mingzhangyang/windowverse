@@ -67,7 +67,8 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   }
   for (const aspect of ASPECT_PRESETS) select("frameChoice").add(new Option(aspect.id, aspect.id));
 
-  const blueprints = new URLSearchParams(location.search).get("blueprints") === "1";
+  const query = new URLSearchParams(location.search);
+  const blueprints = query.get("blueprints") === "1" || query.get("waterfront") === "1";
   const follow = new Option(tr("跟随主题 · 天际线", "Follow theme · Skyline"), "follow");
   if (blueprints) select("layoutChoice").add(follow, 0);
   let draft = compose(source, blueprints);
