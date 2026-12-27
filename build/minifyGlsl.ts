@@ -1,7 +1,7 @@
 import type { Plugin } from "vite";
 
 /** The world renderer's shader sources (its lazy chunk has a 32 KiB gzip budget). */
-const SHADERS = /\/engine\/renderer\/world\/(?:\w*[sS]haders|snow|rain|sparks)\.ts$/;
+const SHADERS = /\/engine\/renderer\/world\/(?:\w+\/)?(?:\w*[sS]haders|snow|rain|sparks)\.ts$/;
 
 /** GLSL text without comments and layout. Line breaks stay: preprocessor
  *  lines need them, and compiler messages keep pointing somewhere. */

@@ -44,7 +44,7 @@ function hue(c: number[], power: number): number[] {
   return c.map((v) => (v / m) ** power);
 }
 
-export function lookFromTheme(theme: Theme, waterfront = false): Look {
+export function lookFromTheme(theme: Theme): Look {
   const warm = theme.ambientPalette.map(linear);
   const mean = [0, 1, 2].map((k) => warm.reduce((s, c) => s + c[k]!, 0) / warm.length);
   const slots: Record<LookSlot, number[]> = {
@@ -61,19 +61,6 @@ export function lookFromTheme(theme: Theme, waterfront = false): Look {
     waterSheen: scale(linear(theme.water.top), 2),
     warmRoom: scale(hue(mean, 1), 1.15),
   };
-  if (waterfront) {
-    slots.skyTop = linear("#21335b");
-    slots.skyUpper = linear("#3b557c");
-    slots.skyHorizon = linear("#747fa1");
-    slots.hazeTone = linear("#415d81");
-    slots.wallTone = linear("#1c2332");
-    slots.stoneTone = linear("#3d393d");
-    slots.waterDeep = linear("#14223b");
-    slots.waterSheen = linear("#344a66");
-    slots.accent = linear("#ffb564");
-    slots.warmRoom = linear("#ffb865");
-    slots.cool = linear("#829bcd");
-  }
   if (theme.id === "winter-letter") {
     // The winter horizon keeps a narrow warm band under diffuse cloud.
     // Use the sky as the source for both aerial perspective and snow light.
@@ -113,10 +100,10 @@ export function lookFromTheme(theme: Theme, waterfront = false): Look {
   const len = Math.hypot(moon.x, moon.y, 1);
   return {
     palette: new Float32Array(LOOK_SLOTS.flatMap((k) => slots[k])),
-    moon: new Float32Array([moon.x / len, moon.y / len, -1 / len, !waterfront && theme.moon.visible ? MOON_AT.radius * theme.moon.radius : 0]),
-    moonHalo: !waterfront && theme.moon.visible ? theme.moon.haloAlpha / (theme.id === "harbor-lights" ? 1.05 : 0.35) : 0,
+    moon: new Float32Array([moon.x / len, moon.y / len, -1 / len, theme.moon.visible ? MOON_AT.radius * theme.moon.radius : 0]),
+    moonHalo: theme.moon.visible ? theme.moon.haloAlpha / (theme.id === "harbor-lights" ? 1.05 : 0.35) : 0,
     moonPhase: Math.PI * Math.min(1, Math.max(0, theme.moon.phase)),
-    stars: waterfront ? 0 : Math.min(1, theme.stars.maxAlpha / 0.75) * (theme.id === "minimal-noir" ? .3 : 1),
+    stars: Math.min(1, theme.stars.maxAlpha / 0.75) * (theme.id === "minimal-noir" ? .3 : 1),
   };
 }
 

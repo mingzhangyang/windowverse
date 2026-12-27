@@ -5,7 +5,7 @@
 import { createRain } from "./rain";
 import { createSnow } from "./snow";
 import { createSparks, type SkyView } from "./sparks";
-import { ferryStart, ferryDepth, ferryOffsetAt } from "./waterfront";
+import type { Skin } from "./skin";
 import { trainOffset } from "./train";
 import type { City } from "../../city/city";
 import type { FrameResult } from "../renderer";
@@ -135,10 +135,23 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
   }
   function triangle() { gl.drawArrays(gl.TRIANGLES, 0, 3); }
 
-  const bake = program(shader.full, shader.clouds), sky = program(shader.full, shader.sky);
-  const solid = program(shader.solidVS, withCosts(shader.solidFS, costs));
-  const shore = program(shader.solidVS, withCosts(shader.shoreFS, costs));
-  const reduce = program(shader.full, shader.reduce), post = program(shader.full, withCosts(shader.finish, costs));
+  const scenery = (s: Skin["shaders"]) => ({
+    sky: program(shader.full, s.sky),
+    solid: program(s.solidVS, withCosts(s.solidFS, costs)),
+    shore: program(s.solidVS, withCosts(s.shoreFS, costs)),
+    post: program(shader.full, withCosts(s.finish, costs)),
+  });
+  const bake = program(shader.full, shader.clouds), plain = scenery(shader);
+  const reduce = program(shader.full, shader.reduce);
+  const skins = new Map<Skin, typeof plain>();
+  function programs(skin?: Skin) {
+    if (!skin) return plain;
+    let own = skins.get(skin);
+    if (!own) skins.set(skin, own = scenery(skin.shaders));
+    return own;
+  }
+  /** Can every program so far be read without waiting for the driver? */
+  const compiled = () => !parallel || gl.isContextLost() || unread.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR));
 
   function init() {
     check();
@@ -197,8 +210,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       for (let i = 0; i < 4; i++) gl.vertexAttribPointer(i + 2, 4, gl.FLOAT, false, stride * 4, first * stride * 4 + i * 16);
       gl.bindVertexArray(null);
     }
-    post.use();
-    ["scene", "small", "mediumGlow", "wideGlow", "weather"].forEach((key, i) => gl.uniform1i(post.loc(key), i));
+    let { sky, solid, shore, post } = plain;
     const cam = new Camera();
     const stats = {
       instances: 0, panes: 0, draws: 0, upload: 0, triangles: 0,
@@ -234,7 +246,11 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       return { x: cam.eye[0]!, half: d / cam.focal[0]!, top: cam.eye[1]! + (1 - cam.shift[1]!) * d / cam.focal[1]! };
     };
     function setCity(city: City, next = buildWorld(city)) {
-      const nextLook = lookFromTheme(city.blueprint!.theme, next.waterfront);
+      const nextLook = (next.skin?.look ?? lookFromTheme)(city.blueprint!.theme);
+      ({ sky, solid, shore, post } = programs(next.skin));
+      check();
+      post.use();
+      ["scene", "small", "mediumGlow", "wideGlow", "weather"].forEach((key, i) => gl.uniform1i(post.loc(key), i));
       world = next; look = nextLook;
       lights = new Lights(next.indices);
       stats.instances = next.instances.length / stride;
@@ -253,7 +269,6 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       for (const p of [sky, solid, shore, post]) {
         p.use();
         gl.uniform1f(p.loc("winter"), Number(next.winter));
-        gl.uniform1f(p.loc("waterfront"), Number(!!next.waterfront));
         gl.uniform1f(p.loc("noir"), Number(next.noir));
         gl.uniform3f(p.loc("beacon"), next.beacon?.x ?? 0, next.beacon?.y ?? 0, next.beacon?.z ?? 0);
         gl.uniform3fv(p.loc("look"), nextLook.palette);
@@ -273,8 +288,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
     function draw(frame: FrameResult, ms: number, view: Shot, reduced = false, weather?: { kind: string; intensity: number }, glow = DEFAULT_GLOW) {
       if (!world || !lights || !look || !release.length) throw Error("场景未就绪");
       camera(view, ms);
-      const time = reduced && (world.winter || world.noir || world.beacon || world.waterfront) ? 0 : ms;
-      const ferryOffset = world.waterfront ? ferryOffsetAt(time) : 0;
+      const time = reduced && (world.winter || world.noir || world.beacon || world.skin) ? 0 : ms;
       const kind = weather?.kind ?? (world.winter ? "snow" : "clear"), amount = Math.min(1, weather?.intensity ?? .8);
       const wet = kind === "heavy-rain" ? amount : kind === "light-rain" ? amount * .45 : 0;
       // Rain and snow carry some mist of their own; winter's sky has it already.
@@ -301,7 +315,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
         if (!count) continue;
         p.use();
         if (world.winter) gl.uniform1f(p.loc("trainX"), trainOffset(ms, reduced, world.textWidth));
-        if (world.waterfront) gl.uniform1f(p.loc("ferryOffset"), ferryOffset);
+        world.skin?.uniforms(gl, p.loc, world, time);
         gl.uniform1f(p.loc("traffic"), reduced ? 0 : ms * 0.001);
         gl.uniform3f(p.loc("sweep"), ...sweep);
         gl.uniform3fv(p.loc("eye"), cam.eye);
@@ -373,7 +387,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       for (let i = 0; i < 3; i++) sample(i + 1, chain[i]!.t);
       sample(4, clouds.t);
       gl.uniform3f(post.loc("sweep"), ...sweep);
-      if (world.waterfront) gl.uniform3f(post.loc("riverfront"), world.cx + ferryStart + ferryOffset, ferryDepth, world.cx);
+      world.skin?.uniforms(gl, post.loc, world, time);
       gl.uniform1f(post.loc("wet"), wet);
       gl.uniform1f(post.loc("bloom"), (.35 + .65 * glow) / (.35 + .65 * DEFAULT_GLOW) * (1 + mist));
       gl.uniform3fv(post.loc("eye"), cam.eye);
@@ -403,15 +417,20 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       }
       return rects;
     }
+    /** Compile a skin's programs off the main thread, before its first frame. */
+    async function warm(skin: Skin) {
+      programs(skin);
+      while (!compiled() && release.length) await new Promise((r) => setTimeout(r, 8));
+    }
     return {
-      setCity, expect, draw, resize, paneRects, destroy, stats, cam, gl,
+      setCity, warm, expect, draw, resize, paneRects, destroy, stats, cam, gl,
       get width() { return width; }, get height() { return height; }, get world() { return world; },
     };
   }
   return {
     gl, destroy,
     /** Can `finish` run without waiting for the driver? */
-    get compiled() { return !parallel || gl.isContextLost() || unread.every(({ p }) => gl.getProgramParameter(p, parallel.COMPLETION_STATUS_KHR)); },
+    get compiled() { return compiled(); },
     finish() { try { return init(); } catch (error) { destroy(); throw error; } },
   };
 }

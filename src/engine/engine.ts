@@ -173,6 +173,8 @@ export class CityLightEngineImpl implements CityLightEngine {
    *  a font slice can finish downloading after the stage already fell back
    *  to a system font for that load. */
   private drawnGlyphs = new Map<string, { snapshot: GlyphSnapshot; portable: boolean }>();
+  /** Drawings that replace every other glyph source. Set before `load`. */
+  glyphs?: ReadonlyMap<string, GlyphSnapshot>;
   readonly quality = new QualityScaler();
   stats = { cityGenerations: 0, glyphRasterizations: 0, mappings: 0, framesRendered: 0 };
   lastFrame: FrameResult | null = null;
@@ -383,7 +385,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     const snapshotFor = (g: string) => {
       const drawn = this.drawnGlyphs.get(g);
       if (drawn) return drawn.snapshot;
-      const provided = providedSnapshots.get(g);
+      const provided = this.glyphs?.get(g) ?? providedSnapshots.get(g);
       if (provided) {
         this.drawnGlyphs.set(g, { snapshot: provided, portable: false });
         return provided;

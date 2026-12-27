@@ -1,0 +1,51 @@
+// The residential preview (`?waterfront=1`): its own chunk, loaded by the
+// world stage only when the page asks for it. See docs/WATERFRONT.md.
+import type { City } from "../../../city/city";
+import { LOOK_SLOTS, type LookSlot } from "../look";
+import type { Skin } from "../skin";
+import { stride, type World } from "../world";
+import { buildWaterfront, ferryDepth, ferryOffsetAt, ferryStart, type Unit } from "./build";
+import * as shaders from "./shaders";
+
+export { pixelGlyphs, PIXEL_MATRIX } from "./pixelGlyphs";
+
+/** Linear light, measured from the reference picture and undone through the
+ *  composite's tone curve and vignette. */
+const palette: Record<LookSlot, readonly [number, number, number]> = {
+  accent: [1, .5, .14],
+  cool: [.42, .56, .82],
+  wallTone: [.0165, .02, .0285],
+  stoneTone: [.084, .064, .058],
+  skyTop: [.032, .077, .181],
+  skyUpper: [.058, .098, .203],
+  skyHorizon: [.07, .104, .192],
+  hazeTone: [.0535, .083, .152],
+  // No moon in this sky; the slot holds the sunset.
+  moonTone: [.36, .185, .225],
+  waterDeep: [.0215, .035, .06],
+  waterSheen: [.04, .06, .1],
+  warmRoom: [1, .46, .12],
+};
+
+export const residential: Skin = {
+  shaders,
+  look: () => ({
+    palette: new Float32Array(LOOK_SLOTS.flatMap((k) => palette[k])),
+    moon: new Float32Array([0, 0, -1, 0]), moonHalo: 0, moonPhase: 0, stars: 0,
+  }),
+  // Room for gardens and river below the towers, more of it in tall frames.
+  base: (aspect) => aspect >= 1.24 ? .774 : aspect < .75 ? .65 : .71,
+  drift: .26,
+  uniforms(gl, loc, { cx, focus }, ms) {
+    const offset = ferryOffsetAt(ms);
+    gl.uniform1f(loc("ferryOffset"), offset);
+    gl.uniform1f(loc("focus"), focus ?? -1);
+    gl.uniform3f(loc("riverfront"), cx + ferryStart + offset, ferryDepth, cx);
+  },
+};
+
+/** `units` and `pane`: the pages the towers must carry and the window the
+ *  camera starts from. Without them every authored window is built. */
+export function residentialWorld(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
+  return buildWaterfront(city, residential, stride, units, pane);
+}

@@ -4,11 +4,13 @@ import { themeCovers } from "./build/themeCovers";
 import { readFileSync, existsSync } from "node:fs";
 import { BUNDLED_FONT_DIR, BUNDLED_FONT_FILE, BUNDLED_FONT_SLICES } from "./src/engine/glyph/bundledFontData";
 import { LETTER_FONT_DIR, LETTER_FONT_FILE, LETTER_FONT_SLICES } from "./src/app/letterFontData";
+import { PIXEL_FONT_DIR, PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "./src/engine/renderer/world/waterfront/pixelFontData";
 
 /**
  * Ships the bundled fonts: the Noto Sans SC Bold slices listed in
  * bundledFontData.ts (stage glyphs) and the Noto Serif SC 500 slices listed
- * in letterFontData.ts (the letter title, U10), copied from
+ * in letterFontData.ts (the letter title, U10) and the Fusion Pixel 12px
+ * slices in pixelFontData.ts (the residential preview), copied from
  * node_modules/@fontsource/<pkg> to fonts/<dir>/ with the OFL license.
  * Outside /assets/ on purpose: the service worker precaches /assets/ at
  * install, while font slices are fetched (and runtime-cached) only when a
@@ -18,6 +20,7 @@ function bundledFonts(): Plugin {
   const fonts = [
     { pkg: "noto-sans-sc", dir: BUNDLED_FONT_DIR, file: BUNDLED_FONT_FILE, slices: BUNDLED_FONT_SLICES },
     { pkg: "noto-serif-sc", dir: LETTER_FONT_DIR, file: LETTER_FONT_FILE, slices: LETTER_FONT_SLICES },
+    { pkg: "fusion-pixel-12px-monospaced-sc", dir: PIXEL_FONT_DIR, file: PIXEL_FONT_FILE, slices: PIXEL_FONT_SLICES },
   ].map((f) => ({
     src: `node_modules/@fontsource/${f.pkg}`,
     pkg: f.pkg,
@@ -135,8 +138,6 @@ export default defineConfig(({ mode }) => {
     // preload them alongside the driver and cache them independently.
     rollupOptions: { output: { manualChunks(id) {
       if (id.endsWith("/engine/renderer/gl/glShaders.ts")) return "glShaders";
-      // Separate the independent GLSL fragments from the world stage.
-      if (/\/engine\/renderer\/world\/\w+Shaders\.ts$/.test(id)) return "worldMaterials";
     } } },
   },
   plugins: [bundledFonts(), themeCovers(), minifyShaders(), {

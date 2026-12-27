@@ -57,16 +57,13 @@ export function framingFor(aspect: number, textWidth = REFERENCE_TEXT_WIDTH): Fr
   return { ...f, span: f.span * textWidth / REFERENCE_TEXT_WIDTH };
 }
 
-type CameraCity = Pick<World, "cx" | "plane" | "textWidth" | "beacon" | "waterfront">;
+type CameraCity = Pick<World, "cx" | "plane" | "textWidth" | "beacon" | "skin">;
 
 /** The harbour entrance sits beyond the last display tower. Frame the
  *  combined waterfront even in portrait, leaving room for the gallery. */
 export function cityFraming(world: CameraCity, aspect: number): Framing {
   const frame = framingFor(aspect, world.textWidth);
-  if (world.waterfront) {
-    const base = shapeFor(aspect) === "landscape" ? .774 : aspect < .75 ? .65 : .71;
-    return { span: frame.span, base };
-  }
+  if (world.skin) return { span: frame.span, base: world.skin.base(aspect) };
   if (!world.beacon) return frame;
   const span = Math.max(frame.span, 2 * (world.beacon.x - world.cx + 60));
   return { span, base: shapeFor(aspect) === "landscape" ? .66 : frame.base };

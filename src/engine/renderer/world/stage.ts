@@ -9,6 +9,7 @@
 // (./gpu). Loaded lazily; see ./support.
 import { CityLightEngineImpl } from "../../engine";
 import { blueprintFor } from "../../city/blueprints";
+import { GOLD_LAYOUT } from "../../city/city";
 import type { Schedule } from "../../animation/schedule";
 import { aspectRatioValue, type ShowConfig } from "../../config/showConfig";
 import { GlSlowFrameGuard } from "../gl/glSupport";
@@ -100,29 +101,57 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     failure = reason;
     release();
   }
+  /** Does this engine play the player's own timeline, page for page? */
+  function follows(engine: CityLightEngineImpl): boolean {
+    const pages = engine.schedule!.segments;
+    return !!engine.city?.blueprint && pages.length === o.schedule.segments.length && pages.every((page, i) => {
+      const source = o.schedule.segments[i]!;
+      return page.sceneIndex === source.sceneIndex && page.text === source.text && page.kind === source.kind
+        && page.startMs === source.startMs && page.endMs === source.endMs;
+    }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
+  }
+  /** `?waterfront=1`: 鎏金水岸 as the residential waterfront, its writing one
+   *  window wide. Null for other cities, and for letters with words in the
+   *  sky: those need the original roofs, on every page of the show. */
+  async function residence(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
+    if (o.config.city.layout !== GOLD_LAYOUT || plain.units.some((u) => u.firework)) return null;
+    const kit = await import("./waterfront/kit");
+    const build = (e: CityLightEngineImpl) => kit.residentialWorld(e.city!, e.units, scriptFrom(e).pane);
+    const cfg = worldConfig(o.config), glyphs = await kit.pixelGlyphs(cfg);
+    if (glyphs) {
+      const engine = new CityLightEngineImpl(undefined, true);
+      engine.lowMotion = plain.lowMotion;
+      engine.glyphs = glyphs;
+      try {
+        await engine.load({ ...cfg, typography: { ...cfg.typography, matrixSize: kit.PIXEL_MATRIX } }, o.schedule);
+        if (follows(engine)) return { engine, world: build(engine) };
+      } catch { /* keep the letter's own glyphs */ }
+      engine.destroy();
+    }
+    return { engine: plain, world: build(plain) };
+  }
   /** The same letter in the world city, for one motion preference. */
   async function show(reduced: boolean): Promise<void> {
-    const engine = new CityLightEngineImpl(undefined, true);
+    let engine = new CityLightEngineImpl(undefined, true);
     engine.lowMotion = reduced;
     try {
       await engine.load(worldConfig(o.config), o.schedule);
       if (destroyed || failure) { engine.destroy(); return; }
       // Equal total durations alone do not guarantee the same page at a seek.
-      const pages = engine.schedule!.segments;
-      const samePages = pages.length === o.schedule.segments.length && pages.every((page, i) => {
-        const source = o.schedule.segments[i]!;
-        return page.sceneIndex === source.sceneIndex && page.text === source.text && page.kind === source.kind
-          && page.startMs === source.startMs && page.endMs === source.endMs;
-      });
-      if (!engine.city?.blueprint || !samePages || Math.abs(engine.durationMs - o.durationMs) > 1 || engine.looping !== o.looping) {
+      if (!follows(engine)) {
         // The stage's own frame shape paged or timed the letter differently.
         throw Error(`its timeline differs from this frame shape's (${Math.round(engine.durationMs)} ms against ${Math.round(o.durationMs)} ms)`);
       }
-      // Sky words rely on the original roof silhouette. Keep that composition
-      // for the entire show so seeking across a sky page never swaps cities.
-      const waterfront = new URLSearchParams(globalThis.location?.search).get("waterfront") === "1"
-        && !engine.units.some(u => u.firework);
-      const world = buildWorld(engine.city, waterfront);
+      let world: World | undefined;
+      if (new URLSearchParams(globalThis.location?.search).get("waterfront") === "1") {
+        const own = await residence(engine).catch(() => null);
+        if (destroyed || failure) { own?.engine.destroy(); engine.destroy(); return; }
+        if (own) {
+          if (own.engine !== engine) engine.destroy();
+          ({ engine, world } = own);
+        }
+      }
+      world ??= buildWorld(engine.city!);
       entries.set(reduced, { engine, world, track: createTrack(world, scriptFrom(engine, blueprintFor(o.config.city.layout))) });
     } catch (e) {
       // Another letter, or another frame shape, may still fit.
@@ -147,6 +176,8 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     canDraw(reduced) { return !destroyed && !unavailable() && entries.has(reduced) && !!currentGpu(); },
     async ready(reduced) {
       const [up] = await Promise.all([startGpu(), load(reduced)]);
+      const skin = entries.get(reduced)?.world.skin;
+      if (up && skin && !destroyed) await currentGpu()?.renderer.warm(skin);
       return up && !destroyed && !unavailable() && entries.has(reduced);
     },
     draw(ms, reduced, ctx, w, h) {

@@ -100,11 +100,9 @@ export function createTrack(world: World, script: Script): Track {
   for (const [z, [x0, y0, x1, y1]] of boxes) envelope.push([x0, y0, z], [x1, y0, z], [x0, y1, z], [x1, y1, z]);
   // The harbour keeps the beacon beside the letter. Elsewhere aim at
   // the text, since a short page can leave whole display towers dark.
+  // A skin composes its towers as one picture, lit or not.
   const xs = envelope.map((p) => p[0]);
-  const left = Math.min(...xs), right = Math.max(...xs);
-  // Keep the full quartet centred even when the last glyph has little ink.
-  const quartet = world.waterfront && right - left > world.textWidth * .72;
-  const centre = !world.beacon && !quartet && xs.length ? (left + right) / 2 : world.cx;
+  const centre = !world.beacon && !world.skin && xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : world.cx;
   const r = script.pane ? paneRect(world, script.pane) : null;
   const focus = r ? [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, r.z] as const : null;
   const probe = new Camera();
@@ -118,7 +116,7 @@ export function createTrack(world: World, script: Script): Track {
     // Visible width and height at the message plane at this distance.
     const width = span / zoom, height = width / aspect;
     return {
-      x: centre - t.panX * width * (world.waterfront ? .26 : 1), y: EYE_Y + t.panY * height, z: world.plane + d,
+      x: centre - t.panX * width * (world.skin?.drift ?? 1), y: EYE_Y + t.panY * height, z: world.plane + d,
       yaw: 0, pitch: 0, focal,
       // Keeps the towers' feet at `base` for the dolly; the crane then moves the scene down.
       shift: 1 - 2 * base + EYE_Y * focal * aspect / d,
