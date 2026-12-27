@@ -1,8 +1,9 @@
 // The same indexed cube supplies two kinds of closed solids. The grid
 // attribute on a sector holds the radial unit vector and taper. On a roof
 // bay it holds the gable's taper, lateral ridge offset and slab pitch.
+// Waterfront receivers (48) use the unmodified cube and store pane addresses instead.
 export const harborVertex = `
-  if(kind>=20){
+  if(kind>=20 && kind!=48){
     if(grid.w>0.){
       vec2 radial=grid.xy, tangent=vec2(radial.y,-radial.x);
       float radius=dimensions.x*.5;

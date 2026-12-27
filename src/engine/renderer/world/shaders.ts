@@ -2,7 +2,10 @@
 // a pane-light atlas, sqrt-encoded RGBA8, a three-level glow chain); the
 // scene is in world space, the sky and water follow the real camera ray,
 // and every hue arrives in `look[]` (look.ts).
-import { hills, residentialMaterials, adjacentLight, reveals, ferryMaterials, river } from "./waterfrontShaders";
+import {
+  hills, quayLights, canopy, residentialMaterials, adjacentLight, reveals,
+  residentialSide, ferryMaterials, riverSurface, nearLeaves,
+} from "./waterfrontShaders";
 import { neonMaterials } from "./neonShaders";
 import { noirMaterials } from "./noirShaders";
 import { harborAir, harborMaterials, harborVertex, harborWater } from "./harborShaders";
@@ -57,7 +60,8 @@ uniform float noir, waterfront;
 #define quiet max(winter,noir)
 uniform vec3 look[${LOOK_SLOTS.length}];
 ${lookDefines}uniform vec4 street; // lamp spacing, lamp z, message plane z, near bank z
-float lampOffset(float x){return mod(x,street.x)-.5*street.x;}
+${quayLights}
+float lampOffset(float x){return waterfront>.5?x-quayLight(x).x:mod(x,street.x)-.5*street.x;}
 float sq(float x){return x*x;}
 float hash(vec2 p){
   vec3 a=fract(p.xyx*vec3(.1031,.103,.0973));
@@ -223,7 +227,7 @@ void main(){
   ${harborVertex}
   pos=center.xyz+local;
   if(winterPart) pos.x+=trainX*windowInfo.x;
-  if(kind>=53 && kind<=55) pos.x+=ferryOffset;
+  if(kind>=53 && kind<=56) pos.x+=ferryOffset;
   ${carVertex}
   vec3 view=basis*(pos-eye);
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
@@ -250,6 +254,7 @@ uniform vec4 lens;
 ${adjacentLight}
 #ifdef SHORE
 ${foliage}
+${canopy}
 #endif
 void main(){
   if(kind==11){ pixel=vec4(.5*sqrt(waterDeep),0.); return; }
@@ -266,8 +271,10 @@ void main(){
   float roofEdge=min(shape.x*.5-abs(local.x),shape.z*.5-abs(local.z));
   vec3 c=wallTone*(.57+moonLit*1.3)*(1.-.77*ground);
 #ifdef SHORE
-  ${ferryMaterials} ${airMaterials} if(kind==8) c=leaves(local.xy/shape.xy,pos,shape.w,moonLit);
-  else {
+  ${ferryMaterials} ${airMaterials} if(kind==8){
+    vec2 q=local.xy/shape.xy;
+    c=waterfront>.5?garden(q,pos,shape.w):leaves(q,pos,shape.w,moonLit);
+  } else {
     ${snowfield}
     ${promenade}
   }
@@ -431,7 +438,8 @@ void main(){
         float sash=.76+.24*smoothstep(.01,.09,abs(entry.x));
         vec3 lamp=mix(vec3(2.48,.86,.19),vec3(2.5,1.55,.52),panel);
         glass+=mix(ink,vec3(1.),.42)*lamp*light*shade*sash*(.88+.63*core);
-        c+=accent*.23*light;
+        // A recessed warm sill and header with a darker thermal break.
+        c+=mix(accent,ink,.22)*light*(.075+.17*smoothstep(-.35,.58,entry.y))*exp(-max(sd,0.)*1.1);
       } else glass+=ink*source*light*(.87+.23*panel);
       c*=1.-.38*light;
       float sill=1.-smoothstep(.04,.24,abs(entry.y-.55));
@@ -459,13 +467,18 @@ void main(){
       if(waterfront>.5) {
         // Suites light in small groups, leaving dark bands between them.
         float resident=smoothstep(.65,.93,suite);
-        glow*=vec3(1.25,.97,.72)*mix(.024+1.35*resident,1.,max(close,bustle));
+        glow=mix(glow,warmRoom*intensity,.36)*mix(.024+1.21*resident,1.,max(close,bustle));
       }
       vec3 spill=glow;
       if(close>0.) {
         // Near enough to look in: someone at a desk, a lamp, drawn curtains.
         // The room slides behind the frame as the camera moves.
         vec2 room=vec2(entry.x+ray.x*.5,(entry.y+ray.y*.25)*size.y/size.x);
+        if(waterfront>.5){
+          room.x*=panel>.5?-1.:1.;
+          room.x+=.17*(suite-.5);
+          room.y*=1.48;
+        }
         float px=1.5/seen, tall=.5*size.y/size.x;
         vec2 bulb=room-vec2(.17,.36);
         float light=1./(1.+dot(bulb,bulb)*9.);
@@ -476,9 +489,17 @@ void main(){
         inside=mix(inside,vec3(3.4),lampshade);
         float person=min(length((room-vec2(-.13,.3))*vec2(1.12,1.))-.085,
           max(length((room-vec2(-.15,.72))*vec2(1.,.72))-.235,room.y-.72));
+        if(waterfront>.5 && suite<.77){
+          // Bookshelves, a blind, or an empty room. No repeated silhouette.
+          person=1.;
+          float shelves=step(room.x,-.08)*step(.78,fract(room.y*5.+panel));
+          float slats=step(.81,fract(room.y*12.))*step(room.y,.03);
+          inside*=1.-.58*(suite<.23?shelves:suite<.42?slats:0.);
+        }
         inside=mix(inside,vec3(.075)+.42*exp(-abs(person)*42.)*step(-.13,room.x),smoothstep(px,-px,person));
         inside*=1.-.88*smoothstep(.66-px,.66+px,room.y);
         float hem=.31-.07*cos(room.y*1.7);
+        if(waterfront>.5) hem+=.26*(panel-.5);
         float cloth=smoothstep(hem-px,hem+px,abs(entry.x));
         float fold=.62+.38*sin(abs(entry.x)*88.+2.*sin(entry.y*5.));
         inside=mix(inside,vec3(.3+.5*light)*fold,cloth*.93);
@@ -503,6 +524,8 @@ void main(){
     }
     float dx=lampOffset(pos.x);
     c+=accent*(beacon.y>0.?.08:.28)*(1.-.9*noir)*ground/(1.+.009*(dx*dx+pos.y*pos.y));
+  } else if(waterfront>.5 && kind==1){
+    ${residentialSide}
   } else {
     // Far towers and side walls: lighting by floor and suite.
     vec2 bay=p/vec2(5.2+1.6*fract(shape.w),8.4);
@@ -595,12 +618,13 @@ uniform vec4 lens;
 uniform float seconds, wet, bloom; // rain on the water, glow setting
 // Close-up shade around the opening pane: uv centre, strength, frame aspect.
 uniform vec4 spot;
-uniform vec2 ferry;
+uniform vec3 riverfront; // ferry xz, centre of the waterfront
 vec3 aces(vec3 x){
   return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
 }
 vec3 decode(vec3 c){return c*c*4.;}
 vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
+${riverSurface}
 // The river is a backdrop: one slow swell, one soft mirror, the quay lamps.
 vec3 surface(vec3 rx,vec3 ry){
   vec3 view=normalize(ray);
@@ -612,6 +636,7 @@ vec3 surface(vec3 rx,vec3 ry){
 #else
   // The pixel's footprint picks the mip, so far waves fade instead of sparkling.
   vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;
+  if(waterfront>.5) return mix(river(hit,view,dx,dy),fogTone(),.5*sweep.z*exp(-reach*.005));
   const vec2 tile=vec2(620,190);
   vec2 slope=(textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.014),2.*dx/tile,2.*dy/tile).gb-.5)*vec2(.035,.055)*(1.-.3*quiet)*(1.+1.5*wet);
   vec3 reflected=reflect(view,normalize(vec3(-slope.x,1.,-slope.y)));
@@ -629,7 +654,6 @@ vec3 surface(vec3 rx,vec3 ry){
   float foot=hit.x+(hit.z-street.y)*reflected.x/max(.12,-reflected.z);
   float path=1./(1.+sq(lampOffset(foot)/(2.4+reach*.022)));
   water+=accent*exp(-reach*.0052)*(beacon.y>0.?.36:1.)*(1.-.52*winter)*(1.-noir)*(.006+.07*path);
-  ${river}
   ${harborWater}
   return mix(water,fogTone(),.5*sweep.z*exp(-reach*.005));
 #endif
@@ -673,16 +697,18 @@ void main(){
   float grid=1.-smoothstep(.0,.03,abs(raw.a-.96));
   vec3 glow=decode(texture(small,uv).rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15;
   c+=glow*bloom*(1.-.25*winter)*(1.-.72*grid);
-#endif
   if(waterfront>.5 && ray.z<-.01 && eye.z>street.y){
     // Quay lamps seen through the lens. Intersect the lamp plane once per
     // pixel so their halos follow the projected poles through a dolly.
     vec2 bank=eye.xy+ray.xy*((street.y-eye.z)/ray.z);
-    vec2 offset=vec2(lampOffset(bank.x),bank.y-25.);
+    vec2 lamp=quayLight(bank.x);
+    vec2 offset=bank-vec2(lamp.x,25.);
     float glare=1./(1.+dot(offset,offset)*.22);
     float rayLight=exp(-min(abs(offset.x),abs(offset.y))*1.7)*exp(-length(offset)*.24);
-    c+=accent*(.36*glare+.68*rayLight)*bloom*smoothstep(350.,840.,eye.z);
+    c+=accent*(.15*glare+.34*rayLight)*lamp.y*bloom*smoothstep(350.,840.,eye.z);
   }
+#endif
+  ${nearLeaves}
   vec2 a=uv-.5;
   c*=1.-.62*dot(a,a);
   vec3 shown=sqrt(aces(c));

@@ -15,33 +15,54 @@ export function crownHeight(id: string) {
 }
 
 // 43 limestone, 44 recessed apartment bays, 45 slate, 46 crown, 47 glass rail.
-// 53–55 travel together in the street pass, with the same clock as the wake.
+// 48 stone receiving window light, 49 tapered trunk or branch.
+// 53–56 travel together in the street pass, with the same clock as the wake.
 function builder(out: number[], seed: string) {
   const rnd = mulberry32(seed);
   function box(x: number, base: number, z: number, w: number, h: number, d: number, kind: number, value = 0, taper = 0) {
     out.push(x, base + h * .5, z, kind, w, h, d, value, taper, 0, 0, 0, 0, 0, 0, 0);
   }
   function tree(x: number, base: number, z: number, size: number) {
-    box(x, base, z, size * .045, size * .68, 1.1, 45);
-    for (let j = 0; j < 8; ++j) {
-      const a = j * 2.4, r = size * Math.sqrt(j) * .12, l = size * (.45 + rnd() * .29);
-      box(x + Math.cos(a) * r, base + size * .68 + Math.sin(a) * r * .7 - l * .44,
-        z + j * .19, l, l * .92, .16, 8, rnd() * 19);
+    // One fork carries several leaf clusters. Keep the depth shallow enough
+    // that even a spreading crown stays behind the promenade lamps.
+    const spread = size * (.26 + .28 * rnd()), lean = size * (rnd() - .5) * .19;
+    const fork = size * (.26 + .16 * rnd()), trunk = Math.max(.42, size * .048);
+    function branch(bx: number, y: number, dx: number, height: number, width: number) {
+      out.push(bx, y + height / 2, z, 49, width, height, .56, 0, .69, dx, 0, 0, 0, 0, 0, 0);
+    }
+    branch(x, base, lean, fork, trunk);
+    for (const side of [-1, 0, 1]) {
+      const dx = spread * (side * .63 + .32 * (rnd() - .5));
+      const y = size * (.57 + rnd() * .14 + (side === 0 ? .12 : 0));
+      branch(x + lean, base + fork, dx, y - fork, trunk * .52);
+      for (let j = 0; j < 3; j++) {
+        const w = spread * (.72 + rnd() * .62);
+        const h = size * (.28 + rnd() * .24);
+        box(x + lean + dx + (j - 1) * spread * .29, base + y - h * (.33 + rnd() * .51),
+          z + .4 + j * .26 + side * .08, w, h, .11, 8, rnd() * 19);
+      }
     }
   }
   return { box, tree, rnd };
 }
 
-export function addResidences(batch: number[], id: string, f: Facade, w: number, d: number) {
+export function addResidences(batch: number[], id: string, f: Facade, w: number, d: number, firstIndex: number) {
   const { box, tree, rnd } = builder(batch, id);
   const x = f.left + w / 2, front = f.z, z = front - d / 2, h = f.top;
   const deco = id === "west-hall", horizontal = id === "gallery", stone = id === "atrium";
   const rise = crownHeight(id);
+  // Receivers (48) carry the first pane centre, pitches, grid dimensions
+  // and atlas base. They sample the same lamps as the windows, in world space.
+  function receiver(x: number, y: number, z: number, width: number, height: number, depth: number, finish: number) {
+    batch.push(x, y + height / 2, z, 48, width, height, depth, finish,
+      f.left + f.ox + f.paneW / 2, f.top - f.oy - f.paneH / 2, f.pitchX, f.pitchY,
+      f.cols, f.rows, firstIndex, 0);
+  }
   // Stone jambs fit in the blind margins. Intermediate ribs align with
   // the *gaps*, even when the glyph density changes.
   for (const s of [-1, 1]) {
     const jamb = x + s * (w / 2 + 1.6);
-    box(jamb, 0, front, 8, h + 3, 9, 43, .7);
+    receiver(jamb, 0, front, 8, h + 3, 9, .7);
     box(jamb + s * 3, 0, front + 4, 1.6, h + 4, 2.4, 43, 1.2);
   }
   const bays = horizontal ? 3 : stone ? 6 : 5;
@@ -49,11 +70,20 @@ export function addResidences(batch: number[], id: string, f: Facade, w: number,
     const col = Math.round(f.cols * i / bays);
     const at = f.left + f.ox + (col - .5) * f.pitchX + f.paneW / 2;
     const width = (f.pitchX - f.paneW) * .83;
-    box(at, 0, front + .23, width, h, .9, 43, horizontal ? .37 : 1.2);
+    receiver(at, 0, front + .23, width, h, .9, horizontal ? .37 : 1.2);
+    // Continue the piers across the podium. Below the writing we can give
+    // them a full depth and reinforce the load bearing bays.
+    box(at, 0, front + .8, stone ? 6.2 : 4, podiumHeight - 2, 2.5, 43, .31);
   }
   for (let r = 1; r < f.rows; r += horizontal ? 2 : 4) {
     const y = h - f.oy - (r - .5) * f.pitchY - f.paneH / 2;
-    box(x, y - .48, front, w - 7, .96, .84, 43, horizontal ? .65 : .24);
+    const lip = Math.min(1.52, (f.pitchY - f.paneH) * .72);
+    receiver(x, y - lip / 2, front, w - 7, lip, 1.14, horizontal ? .65 : .24);
+    // Project selected bays beyond the main floor line. Keep even the
+    // deepest slab within the gap between successive rows of windows.
+    const side = (r - 1) % 8 === 0 ? 1 : -1;
+    if (!horizontal || r % 4 === 1)
+      receiver(x + side * w * .24, y - lip / 2, front + 1, w * .42, lip, 1.96, 1.4);
   }
   box(x, 0, front, w - 5, podiumHeight + 1, .38, 44, rnd());
   // Two rows of balconies below the grid.
@@ -63,10 +93,18 @@ export function addResidences(batch: number[], id: string, f: Facade, w: number,
       box(x + s * w * .31, y + 1.8, front + 4, w * .31, 3.3, 1, 47);
     }
   }
+  // Wrap floor lines around the returns visible between the four towers.
+  for (const s of [-1, 1]) {
+    const flank = x + s * w * .5;
+    for (let i = 1; i <= 4; i++)
+      box(flank, 0, front - i * d * .21, 3, h, 4.7, 43, .22);
+    for (let i = 1; i < h / 17; i++)
+      box(flank, h - i * 17, z, 2, 1.6, d, 45, .28);
+  }
   box(x, h, z, w + 5, 3.6, d + 4, 45, .65);
   box(x, h + 3, front - 4, w - 5, 5, 1, 47);
   for (const s of [-1, 1]) for (let j = 0; j < 5; j++)
-    tree(x + s * (w * .46 - j * 5), h + 3, front - 8 - j, 7 + rnd() * 12);
+    tree(x + s * (w * .46 - j * 5), h + 3, front - 8 - j, 8 + rnd() * 15);
 
   if (deco) {
     // A stepped lantern, with independent lit fins and a dark outer reveal.
@@ -91,6 +129,12 @@ export function addResidences(batch: number[], id: string, f: Facade, w: number,
       box(a, h + 5, front - 14, width * .69, 8, 1.7, 10, rnd() * .32);
       box(a, h + b, z, width + 9, 3, d * .82, 45, .9);
       box(a, h + b - 1, front - d * .14, width, 1, 2, 4, .09);
+      // A planted terrace beneath the penthouse eaves.
+      box(a, h + 3, front - 9, width * .72, 2.4, 3, 43, .59);
+      for (let i = -2; i <= 2; ++i) {
+        box(a + i * 8, h + 4, front - 9, 8 + rnd() * 7, 4 + rnd() * 7, .5, 8, rnd() * 19);
+        if (i % 2) box(a + i * 8, h + 5, front - 8, 1.2, 1.1, .8, 4, 1.5);
+      }
       for (const j of [-1, 0, 1])
         box(a + j * width * .42, h + 2, front - 12, stone ? 8 : 3, b - 1, 6, 43, .6);
     }
@@ -112,7 +156,7 @@ export function addWaterfront(batch: number[], cx: number, plane: number) {
     batch.push(x, height / 2, -210 - rnd() * 110, 5, 38 + 32 * rnd(), height, 64, 0,
       5, .31, 0, rnd(), 0, 0, 0, 0);
   }
-  for (let i = -17; i <= 17; i++) tree(cx + i * 48 + rnd() * 12, 0, plane + 3, 54 + rnd() * 49);
+  for (let i = -17; i <= 17; i++) tree(cx + i * 48 + rnd() * 12, 0, plane + 3, 62 + rnd() * 51);
   for (let i = -8; i <= 8; i++) {
     const x = cx + i * 96 + rnd() * 19, h = 52 + rnd() * 30, w = 64 + rnd() * 29;
     box(x, 0, -10, w, h, 7, 44, rnd());
@@ -124,11 +168,14 @@ export function addWaterfront(batch: number[], cx: number, plane: number) {
       box(x, h * .5 + s * h * .19, -6, w + 1, 2, 1.8, 45);
     }
   }
-  for (let i = -20; i <= 20; i++) tree(cx + i * 39 + rnd() * 19, 0, -4, 26 + rnd() * 34);
+  for (let i = -20; i <= 20; i++) tree(cx + i * 39 + rnd() * 29, 0, -4, 29 + rnd() * 54);
   // Keep the lower edge irregular without covering the lamp line.
   for (let i = -11; i <= 11; i++) {
     const x = cx + i * 63 + rnd() * 17;
-    tree(x, 0, -3, 17 + rnd() * 25);
+    tree(x, 0, -3, 11 + rnd() * 26);
+    // A few low shrubs, with openings onto the shop fronts.
+    if (i % 3) for (let j = 0; j < 6; j++)
+      box(x + 4 * j, .4, -2 + j * .08, 10 + rnd() * 8, 5 + rnd() * 8, .12, 8, rnd() * 19);
   }
   // Timber jetty, a shelter, railings and mooring piles.
   const pier = cx + 493;
@@ -149,6 +196,9 @@ export function addWaterfront(batch: number[], cx: number, plane: number) {
   box(hull + 21, 15, ferryDepth, 3, 6, 3, 53, .18);
   box(hull + 3, 0, ferryDepth, 78, 13, 17, 54);
   box(hull + 3, 13, ferryDepth, 83, 2.1, 20, 53, .55);
+  box(hull + 3, 11, ferryDepth + 9, 82, .9, 1, 53, 1.3);
+  box(hull + 3, .4, ferryDepth + 9, 80, 1.4, 1, 53, .7);
+  for (const j of [-1, 0, 1]) box(hull + j * 27, -1, ferryDepth + 11, 5, 5, .9, 56);
   box(hull - 21, 15, ferryDepth, 1.3, 10, 1, 53);
   box(hull - 21, 25, ferryDepth, 1.5, 1.6, 1.5, 55);
 }

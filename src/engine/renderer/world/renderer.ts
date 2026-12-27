@@ -373,7 +373,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       for (let i = 0; i < 3; i++) sample(i + 1, chain[i]!.t);
       sample(4, clouds.t);
       gl.uniform3f(post.loc("sweep"), ...sweep);
-      if (world.waterfront) gl.uniform2f(post.loc("ferry"), world.cx + ferryStart + ferryOffset, ferryDepth);
+      if (world.waterfront) gl.uniform3f(post.loc("riverfront"), world.cx + ferryStart + ferryOffset, ferryDepth, world.cx);
       gl.uniform1f(post.loc("wet"), wet);
       gl.uniform1f(post.loc("bloom"), (.35 + .65 * glow) / (.35 + .65 * DEFAULT_GLOW) * (1 + mist));
       gl.uniform3fv(post.loc("eye"), cam.eye);

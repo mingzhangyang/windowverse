@@ -119,7 +119,7 @@ export function buildWorld(city: City, residential = false): World {
     const sy = !waterfront ? 1 : b.isDisplay ? rowScale : .67;
     const front = -plot.setback * K - (waterfront && !b.isDisplay ? 320 : 0), d = plot.footprintDepth * K;
     const x = left + w / 2, z = front - d / 2;
-    const first = b.windows[0];
+    const first = b.windows[0], firstIndex = indices.size;
     if (first) {
       const facade: Facade = {
         left, top: h, z: front, ox: first.x * sx, oy: first.y * sy,
@@ -129,13 +129,13 @@ export function buildWorld(city: City, residential = false): World {
       facades.set(b.id, facade);
       boxes.push(x, h / 2, z, b.isDisplay ? 1 : 2, w, h, d, b.windowRows,
         facade.ox, facade.oy, facade.pitchX, facade.pitchY,
-        facade.paneW, facade.paneH, b.windowCols, indices.size);
+        facade.paneW, facade.paneH, b.windowCols, firstIndex);
       for (const win of b.windows) indices.set(`${b.id}:${win.row}:${win.col}`, indices.size);
     } else {
       box(x, h / 2, z, w, h, d, noir ? (plot.noirVolume === "monolith" ? 40 : 41) : 7);
     }
     if (waterfront) {
-      if (b.isDisplay) addResidences(boxes, b.id, facades.get(b.id)!, w, d);
+      if (b.isDisplay) addResidences(boxes, b.id, facades.get(b.id)!, w, d, firstIndex);
       return;
     }
     if (noir) {
@@ -208,11 +208,14 @@ export function buildWorld(city: City, residential = false): World {
   }
   const lamps = Math.ceil(3000 / lampSpacing);
   for (let i = -lamps; i < lamps && !noir; i++) {
-    const lx = (i + 0.5) * lampSpacing;
+    const centre = (i + 0.5) * lampSpacing;
+    // Match quayLight() in the material, lens and reflection passes.
+    const lx = waterfront ? centre + 11 * Math.sin(centre * .038) : centre;
     if (Math.abs(lx - cx) > 3000) continue;
     const pole = waterfront ? 25 : 12;
     box(lx, pole / 2, lampZ, 1, pole, 1, 7);
-    box(lx, pole, lampZ, waterfront ? 3.4 : 2.3, waterfront ? 3 : 2, 2.3, 4, 2.4 + 1.4 * Math.sin(lx * 0.041));
+    box(lx, pole, lampZ, waterfront ? 3.4 : 2.3, waterfront ? 3 : 2, 2.3, 4,
+      waterfront ? 1.7 + 1.5 * Math.sin(lx * .041) : 2.4 + 1.4 * Math.sin(lx * 0.041));
   }
   // The near promenade: a low wall, trees and lamps below the readable
   // region of every frame. The camera stands behind it, never over it.
