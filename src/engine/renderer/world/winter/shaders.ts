@@ -1,15 +1,17 @@
-// Brick, stone and snow for 雪岸夜车's message towers. The rest of the city
-// keeps its materials: this is a copy of ../shaders.ts in which the parts
-// that only other cities use make room for the ones below.
+// 雪岸夜车 in brick, stone and snow: copies of ../shaders.ts in which the
+// parts that only other cities use make room for the ones below.
 //
 // Kinds: 1 brick facade, 60 brick, 61 stone, 62 ashlar ground floor,
-// 63 dormer; 13 and 14, slate and snow, with a value above zero.
-import { harborMaterials } from "../harborShaders";
+// 63 dormer; 13 and 14, slate and snow, with a value above zero. 64 house,
+// 65 clock tower, 66 limb, 67 quay wall, 68 copper crown, 69 coach, 70 the
+// near bank (./townShaders.ts).
+import { harborMaterials, harborVertex } from "../harborShaders";
 import { bounce, fade, joints, rooms } from "../homeShaders";
 import { roomScale } from "../lights";
 import { neonMaterials } from "../neonShaders";
 import { noirMaterials } from "../noirShaders";
-import { sky, solidFS } from "../shaders";
+import { finish, sky, solidFS, solidVS } from "../shaders";
+import { lampsAt, limbVertex, railway, town, townMaterials } from "./townShaders";
 
 /** Replace the one place where `from` occurs. */
 function edit(source: string, from: string, to: string): string {
@@ -318,7 +320,7 @@ vec3 ashlar(vec2 p,vec2 span){
 `;
 
 /** In place of the materials that only other cities use. */
-const materials = `if(kind==1){
+const facades = `if(kind==1){
     vec2 ray=(pos.xy-eye.xy)*vec2(1.,-1.)/max(1.,eye.z-pos.z);
     if(n.z>.5) c=facade(p,span,ray);
     else {
@@ -330,7 +332,9 @@ const materials = `if(kind==1){
       c=mix(c,glass,abs(n.x)*band(g.x,-2.4,2.4,w.x)*band(g.y,-4.7,4.7,w.y));
     }
     c*=1.-.5*fade(0.,3.,p.y);
-  } else if(kind==60){
+  } else `;
+
+const materials = `if(kind==60){
     // Corner piers and chimneys. cells.zw: where the floors' courses run.
     vec2 w=max(vec2(.01),.5*fwidth(p));
     vec2 st=vec2(n.x==0.?pos.x:pos.z,pos.y);
@@ -387,14 +391,46 @@ const materials = `if(kind==1){
     } else if(n.y<.5) c*=.8;
   } else `;
 
+/** The lamps stand between the towers instead of every few steps. */
+const LAMPS = `float lampOffset(float x){return mod(x,street.x)-.5*street.x;}`;
+const lit = (source: string) => edit(source, LAMPS, lampsAt);
+
+const TAPERS = `bool winterPart=kind>=12 && kind<20;`, RIDES = `if(winterPart) pos.x+=trainX`, MOTION = `uniform float trainX, traffic;`;
+export const turnedVS = edit(edit(edit(edit(solidVS, harborVertex, limbVertex), MOTION, `uniform float trainX, traffic, texel;`),
+  RIDES, `if(winterPart||kind==69) pos.x+=trainX`), TAPERS, `bool winterPart=kind>=12 && kind<20 || kind==70;`);
+
+// Lights lie on the river as long broken streaks, not as a mirror image. At
+// the sides of the frame the town goes on, so its last column does too.
+export const riverFS = edit(edit(edit(lit(finish), `vec2 inner=smoothstep(vec2(.5),vec2(.47),abs(p-.5));`, `vec2 inner=vec2(1.,smoothstep(.5,.47,abs(p.y-.5)));
+  p.x=clamp(p.x,.012,.988);`), `vec4 mirror=.35*texture(mediumGlow,p)+.65*texture(wideGlow,p);`, `vec4 mirror=.35*texture(mediumGlow,p)+.65*texture(wideGlow,p);
+  vec3 streak=vec3(0.);
+  for(int i=0;i<6;i++) streak+=decode(textureLod(mediumGlow,vec2(p.x,mix(p.y,.34+.07*float(i),.72)),0.).rgb);
+  vec2 cell=hit.xz/vec2(150.,64.)+seconds*vec2(.004,-.02);
+  streak*=.42*smoothstep(.36,.62,textureLod(weather,cell,log2(1.+6.*max(abs(dx.y),abs(dy.y)))).b);`), `image=mix(image,.7*decode(mirror.rgb),`, `image=mix(image,.45*decode(mirror.rgb)+streak,`);
+
 const START = `void main(){
   if(kind==11)`;
 
-export const brickFS = edit(edit(solidFS, noirMaterials + neonMaterials + harborMaterials, materials), START, `
-#ifndef SHORE
+// Headlamps are warmer than the shared ones.
+const HEADLAMP = `if(shape.w>2.) c=mix(accent,vec3(1.),.77)*shape.w;`;
+
+/** The towers' program. Like the shared shore program, a second one draws the
+ *  town around them, so that the many window pixels never carry its materials
+ *  and keep their early depth test: only the town cuts outlines by discarding. */
+export const brickFS = edit(edit(edit(lit(solidFS), HEADLAMP, `if(shape.w>2.) c=mix(accent,vec3(1.),.35)*shape.w;`), noirMaterials + neonMaterials + harborMaterials, `
+#ifdef TOWN
+${townMaterials}
+#else
+${facades}
+#endif
+${materials}`), START, `
 ${masonry}
+#ifdef TOWN
+uniform float trainX, middle; // the train is at their sum
+${town}${railway}
 #endif
 ${START}`);
+export const townFS = brickFS.replace("\n", "\n#define TOWN\n");
 
 // Smoke from three chimneys, leaning with the wind. Drawn with the sky, so
 // roofs and towers stand in front of it.

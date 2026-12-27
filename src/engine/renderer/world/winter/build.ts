@@ -1,14 +1,15 @@
-// 雪岸夜车's four message towers in brick, stone and snow. The city comes
-// from ../world and keeps its other buildings; each message tower keeps its
-// place, height and window grid and gets a new wall, base, cornice and roof.
+// 雪岸夜车 in brick, stone and snow. The city comes from ../world; each message
+// tower keeps its place, height and window grid and gets a new wall, base,
+// cornice and roof. ./town.ts and ./railway.ts build what stands around them.
 import type { City } from "../../../city/city";
 import { strokeWorld, type Grid } from "../strokes/kit";
 import { writtenColumns, type Unit } from "../strokes/grid";
 import { textPanes } from "../track";
-import { stride, type Facade, type World } from "../world";
+import { nearBankZ, stride, type Facade, type World } from "../world";
+import { addRailway } from "./railway";
+import { addTown, BASE, BRICK, DORMER, LAMP_PITCH, partsTo, STONE, type Homes } from "./town";
 
-const LIGHT = 4, SLATE = 13, SNOW = 14;
-export const BRICK = 60, STONE = 61, BASE = 62, DORMER = 63;
+const LIGHT = 4, DISTRICT = 5, LAND = 6, RIVER = 11, SLATE = 13, SNOW = 14;
 /** Rows of windows that the ground floor and the frieze take, if no page writes there. */
 const GROUND_ROWS = 3, FRIEZE_ROWS = 1;
 
@@ -38,13 +39,10 @@ export function trimmer(city: City, units: readonly Unit[]): (id: string, grid: 
   };
 }
 
-type Part = (x: number, base: number, z: number, w: number, h: number, d: number, kind: number, value?: number, taperX?: number, taperZ?: number, a?: number, b?: number) => void;
-
 /** One tower's masonry around its facade. `x0`, `x1`: the outer edges of its
  *  windows, `foot`: the height of the ground floor. Returns the chimney that smokes. */
 function addTower(out: number[], f: Facade & { width: number; depth: number; rise: number; x0: number; x1: number; foot: number }, index: number) {
-  const part: Part = (x, base, z, w, h, d, kind, value = 0, taperX = 0, taperZ = 0, a = 0, b = 0) =>
-    out.push(x, base + h / 2, z, kind, w, h, d, value, taperX, taperZ, a, b, 0, 0, 0, 0);
+  const part = partsTo(out);
   const { width: w, depth: d, rise, top: h, z: front } = f, x = f.left + w / 2, z = front - d / 2;
   const snow = (cx: number, base: number, cz: number, sw: number, sd: number, thick = 1.1) => part(cx, base, cz, sw, thick, sd, SNOW, 1);
 
@@ -120,26 +118,45 @@ export interface WinterWorld extends World { flues: Float32Array }
 
 export function buildWinter(city: City, units: readonly Unit[] = [], pane: string | null = null): WinterWorld {
   const trim = trimmer(city, units);
-  const world = strokeWorld(city, units, pane, trim), from = world.instances, out: number[] = [];
-  const towers = city.buildings.filter((b) => b.isDisplay), flues: number[] = [];
-  let shoreStart = world.shoreStart, own = false, next = 0;
+  const world = strokeWorld(city, units, pane, trim), from = world.instances, out: number[] = [], town: number[] = [];
+  const shown = city.buildings, towers = shown.filter((b) => b.isDisplay), flues: number[] = [], feet: number[] = [];
+  const middle = (world.textLeft + world.textRight) / 2;
+  const homes: { left: Homes[]; right: Homes[] } = { left: [], right: [] };
+  // The city lists a facade and then its roof, building by building; then the
+  // far districts, the ground and the shore.
+  let at = 0, next = 0, street = 0, far = false;
   for (let i = 0; i < from.length; i += stride) {
-    const kind = from[i + 3]!;
-    if (i === world.shoreStart * stride) shoreStart = out.length / stride;
-    if (kind !== 1) {
-      // A tower's former cornice, roof and chimneys follow its facade.
-      if (kind === 2 || kind === 5 || i >= world.shoreStart * stride) own = false;
-      if (!own) for (let k = 0; k < stride; k++) out.push(from[i + k]!);
+    const kind = from[i + 3]!, copy = (to: number[]) => { for (let k = 0; k < stride; k++) to.push(from[i + k]!); };
+    if (kind === 1 || kind === 2) {
+      const b = shown[at++]!, f = world.facades.get(b.id)!;
+      if (kind === 2) {
+        homes[f.left < middle ? "left" : "right"].push({ facade: f, first: from[i + 15]! });
+        street = f.z;
+        continue;
+      }
+      copy(out);
+      const x0 = f.left + from[i + 8]!, x1 = x0 + (f.cols - 1) * f.pitchX + f.paneW;
+      const lowest = f.top - from[i + 9]! - (f.rows - 1) * f.pitchY - f.paneH, foot = lowest - (f.pitchY - f.paneH) * .5 - 2;
+      const flue = addTower(out, { ...f, oy: from[i + 9]!, width: from[i + 4]!, depth: from[i + 6]!, rise: b.winterRoof!.rise, x0, x1, foot }, next);
+      if (flue && next < 3) flues.push(...flue);
+      feet.push(foot);
+      next++;
       continue;
     }
-    own = true;
-    for (let k = 0; k < stride; k++) out.push(from[i + k]!);
-    const b = towers[next]!, f = world.facades.get(b.id)!, w = from[i + 4]!;
-    const x0 = f.left + from[i + 8]!, x1 = x0 + (f.cols - 1) * f.pitchX + f.paneW;
-    const lowest = f.top - from[i + 9]! - (f.rows - 1) * f.pitchY - f.paneH;
-    const flue = addTower(out, { ...f, oy: from[i + 9]!, width: w, depth: from[i + 6]!, rise: b.winterRoof!.rise, x0, x1, foot: lowest - (f.pitchY - f.paneH) * .5 - 2 }, next);
-    if (flue && next < 3) flues.push(...flue);
-    next++;
+    // The land and the river stay. The houses hide the far town, and the
+    // lamps, quay and railway are built anew.
+    if (kind === DISTRICT) far = true;
+    if (far && (kind === LAND || kind === RIVER) && from[i + 2]! < nearBankZ) copy(town);
   }
-  return { ...world, instances: new Float32Array(out), shoreStart, focus: world.indices.get(pane ?? "") ?? -1, flues: new Float32Array(flues) };
+  // Nearest the towers first, as their neighbours read their lights.
+  homes.left.reverse();
+  addTown(town, {
+    towers: towers.map((b, i) => { const f = world.facades.get(b.id)!; return { left: f.left, right: f.left + b.width * world.scale, top: f.top, foot: feet[i]! }; }),
+    homes, street, plane: world.plane,
+  });
+  addRailway(town, world.cx, nearBankZ);
+  return {
+    ...world, instances: new Float32Array([...out, ...town]), shoreStart: out.length / stride, lampSpacing: LAMP_PITCH,
+    focus: world.indices.get(pane ?? "") ?? -1, flues: new Float32Array(flues),
+  };
 }

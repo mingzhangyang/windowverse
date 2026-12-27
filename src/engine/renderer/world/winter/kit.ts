@@ -6,15 +6,18 @@ import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
 import type { World } from "../world";
 import { buildWinter, type WinterWorld } from "./build";
-import { brickFS, smokeSky } from "./shaders";
+import { brickFS, riverFS, smokeSky, townFS, turnedVS } from "./shaders";
 
 export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
 
 export const snowbound: Skin = {
-  shaders: { ...shaders, solidFS: brickFS, sky: smokeSky },
+  shaders: { ...shaders, solidVS: turnedVS, solidFS: brickFS, shoreFS: townFS, sky: smokeSky, finish: riverFS },
   uniforms(gl, loc, world) {
     gl.uniform1f(loc("focus"), world.focus ?? -1);
     gl.uniform3fv(loc("flues"), (world as WinterWorld).flues);
+    gl.uniform1f(loc("middle"), world.cx);
+    // The height of a pixel, for limbs that must not vanish.
+    gl.uniform1f(loc("texel"), 2 / gl.drawingBufferHeight);
   },
 };
 
