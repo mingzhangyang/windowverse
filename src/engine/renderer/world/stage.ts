@@ -9,7 +9,7 @@
 // (./gpu). Loaded lazily; see ./support.
 import { CityLightEngineImpl } from "../../engine";
 import { blueprintFor } from "../../city/blueprints";
-import { GOLD_LAYOUT } from "../../city/city";
+import { GOLD_LAYOUT, WINTER_LAYOUT } from "../../city/city";
 import type { Schedule } from "../../animation/schedule";
 import { aspectRatioValue, type ShowConfig } from "../../config/showConfig";
 import { GlSlowFrameGuard } from "../gl/glSupport";
@@ -111,13 +111,15 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
   /** The writing one window wide: `?waterfront=1` for 鎏金水岸, rebuilt as
-   *  the residential waterfront, and `?strokes=1` for the other five cities.
+   *  the residential waterfront, `?materials=1` for 雪岸夜车 in brick and
+   *  snow, and `?strokes=1` for the other five cities as they are.
    *  Null keeps the show as loaded, as do letters with words in the sky:
    *  those need the original roofs, on every page of the show. */
   async function dressed(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
-    const gold = o.config.city.layout === GOLD_LAYOUT;
-    if (new URLSearchParams(globalThis.location?.search).get(gold ? "waterfront" : "strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
-    const kit = await (gold ? import("./waterfront/kit") : import("./strokes/kit"));
+    const { layout } = o.config.city, gold = layout === GOLD_LAYOUT, query = new URLSearchParams(globalThis.location?.search);
+    const own = layout === WINTER_LAYOUT && query.get("materials") === "1";
+    if (!own && query.get(gold ? "waterfront" : "strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
+    const kit = await (gold ? import("./waterfront/kit") : own ? import("./winter/kit") : import("./strokes/kit"));
     const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane);
     const cfg = worldConfig(o.config), glyphs = await kit.pixelGlyphs(cfg, gold ? undefined : (g) => plain.drawnGlyph(g)?.snapshot);
     if (glyphs) {

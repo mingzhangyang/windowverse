@@ -1,0 +1,91 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// 雪岸夜车 in brick and snow is opt-in: `?materials=1` loads one more chunk
+// and the small font slices of the one-window strokes. Every other page and
+// every other city keeps its picture and never asks for it.
+
+async function play(page: Page, city: string, text: string[] = ["我想你了"]) {
+  return page.evaluate(async ({ city, text }) => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { createLetter } = await load("/src/letter/document.ts");
+    const { directLetter } = await load("/src/letter/director.ts");
+    const letter = createLetter(text, 20261129);
+    letter.cityId = city;
+    letter.theme = city.replace(/-v1$/, "");
+    letter.textFit = "1";
+    letter.camera.track = "2";
+    letter.sender = "北";
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [640, 360];
+    const engine = new CityLightEngineImpl(canvas, true);
+    try {
+      await engine.load(directLetter(letter).config);
+      for (let waited = 0; engine.rendererBackend !== "world" && !engine.worldFallback && waited < 60000; waited += 100) {
+        engine.renderAt(17000);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      const at = (ms: number) => { engine.renderAt(ms); return canvas.toDataURL(); };
+      const picture = at(17000);
+      at(12000);
+      return {
+        why: engine.worldFallback, backend: engine.rendererBackend, picture, stable: picture === at(17000), durationMs: engine.durationMs,
+        pages: engine.schedule.segments.map((s: { kind: string; text: string; startMs: number; endMs: number }) => [s.kind, s.text, s.startMs, s.endMs]),
+      };
+    } finally { engine.destroy(); }
+  }, { city, text });
+}
+const webgl2 = (page: Page) => page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
+const CITY = "winter-letter-v1";
+function watch(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
+  return seen;
+}
+
+test("the switch builds the towers in brick and keeps the timeline", async ({ page }) => {
+  test.setTimeout(120_000);
+  const seen = watch(page);
+  await page.goto("/?renderer=world");
+  test.skip(!await webgl2(page));
+  const letters = [["我想你了"], ["北京今天下雪了。", "突然想起那年冬天。"]];
+  const plain = [];
+  for (const text of letters) plain.push(await play(page, CITY, text));
+  expect(seen).toEqual([]);
+  await page.goto("/?strokes=1&renderer=world");
+  const strokes = await play(page, CITY);
+  expect(seen.filter((u) => u.includes("/winter/"))).toEqual([]);
+  // The city's own materials win where both are asked for.
+  await page.goto("/?materials=1&strokes=1&renderer=world");
+  for (const [i, text] of letters.entries()) {
+    const own = await play(page, CITY, text);
+    expect(own.why).toBeNull();
+    expect(own.backend).toBe("world");
+    expect(own.stable).toBe(true);
+    expect(own.picture).not.toBe(plain[i]!.picture);
+    expect(own.picture).not.toBe(strokes.picture);
+    expect([own.durationMs, own.pages]).toEqual([plain[i]!.durationMs, plain[i]!.pages]);
+  }
+  expect(seen.some((u) => u.includes("/winter/"))).toBe(true);
+});
+
+test("without its font the city keeps today's picture", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.route(/fusion-pixel/, (route) => route.abort());
+  await page.goto("/?renderer=world");
+  test.skip(!await webgl2(page));
+  const plain = await play(page, CITY);
+  await page.goto("/?materials=1&renderer=world");
+  const own = await play(page, CITY);
+  expect(own.why).toBeNull();
+  expect(own.picture).toBe(plain.picture);
+});
+
+for (const city of ["midnight-gold-v1", "harbor-lights-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
+  test.setTimeout(120_000);
+  const seen = watch(page);
+  await page.goto("/?materials=1&renderer=world");
+  test.skip(!await webgl2(page));
+  expect((await play(page, city)).why).toBeNull();
+  expect(seen).toEqual([]);
+});
