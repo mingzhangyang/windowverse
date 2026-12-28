@@ -5,6 +5,7 @@ import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "
 import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { createLetter as createNewLetter, letterConfig, type Letter } from "../../src/letter/document";
 import { replyBase } from "../../src/app/letterReply";
+import { compose } from "../../src/app/composition";
 import { starterShowConfig } from "../../src/app/editorState";
 import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
 import { expectedAfterWire, packBinary, unpackBinary, V4 } from "../../src/sharing/codec/binary";
@@ -165,6 +166,24 @@ describe("share-link v4 encoder", () => {
   it("writes the golden v4 links", async () => {
     expect(await encodeShowConfig(letterConfig(createLetter(["我想你了♡"], 20261129)))).toBe("n.AAA");
     for (const [letter, link] of golden()) expect(await encodeShowConfig(letterConfig(letter))).toBe(link);
+  });
+
+  it("numbers the city of new letters, and still reads and writes the others by name", async () => {
+    const letter = compose(undefined, true).letter;
+    letter.paragraphs[0]!.text = "我想你了";
+    const config = letterConfig(letter);
+    // The index is part of every link sent since: it can never change.
+    const short = "n.h6CAgIAYAAQBCWIRYPNPYE6GAAABAAEzAQEABQEC";
+    expect(await encodeShowConfig(config)).toBe(short);
+    const shown = await decodeShowConfig(short);
+    expect(shown.city.layout).toBe("midnight-gold-v2");
+    // The same letter as written before the city had a number (65 characters).
+    expect(await decodeShowConfig("n.h6CAgIAYAAQBCWIRYPNPYE6GAAABAAEzAQEAABBtaWRuaWdodC1nb2xkLXYyAQI")).toEqual(shown);
+    // Golden Quay as already sent keeps its link, byte for byte.
+    letter.cityId = "midnight-gold-v1";
+    const sent = "n.h6CAgIAYAAQBCWIRYPNPYE6GAAABAAEzAQEAABBtaWRuaWdodC1nb2xkLXYxAQI";
+    expect(await encodeShowConfig(letterConfig(letter))).toBe(sent);
+    expect((await decodeShowConfig(sent)).city.layout).toBe("midnight-gold-v1");
   });
 
   it("carries every config the app writes, never falling back to JSON", async () => {

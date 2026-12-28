@@ -34,7 +34,9 @@ export const quantize = (v: number) => (v <= 0.05 ? 0 : Math.max(1, Math.min(LEV
 export const dequantize = (q: number) => Math.round((q / LEVELS) * 1000) / 1000;
 
 const THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night"];
-const LAYOUTS = ["skyline", "single-tower", "twin-towers", "continuous-group"];
+// The other blueprint cities travel as literals: their links predate this
+// entry, and builds that read those could not read an index for them.
+const LAYOUTS = ["skyline", "single-tower", "twin-towers", "continuous-group", "midnight-gold-v2"];
 const WEATHER = ["auto", "clear", "light-rain", "heavy-rain", "snow", "fog"];
 const CAMERA = ["auto", "fixed", "push-in", "pull-out", "slow-zoom-out", "pan", "rise"];
 const MODES = ["per-char", "whole", "per-word", "per-line", "scroll"];

@@ -33,6 +33,8 @@ Links are kept short so they don't look suspicious. The encoder builds every can
 
 **Never edit the frozen base or reorder the field/enum tables** — old links would change meaning. Append only.
 
+`midnight-gold-v2`, the city of new letters, has an index in the layout table, so 「我想你了」 is a 42-character payload instead of 65. The other blueprint cities still travel by name: letters with them were sent before, and an older build could not read an index for them.
+
 Glyph cells (v3 and v4) are quantized to 16 levels. The quantizer keeps the mapper's lit threshold (≤0.05 stays dark, anything brighter stays lit), so recipients light exactly the sender's windows; brightness error ≤ 1/30. (Tried and rejected: nibble packing and row-delta coding — both came out longer after deflate.)
 
 ## U23 versioned letters
