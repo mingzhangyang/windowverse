@@ -95,6 +95,7 @@ export const HTML_EN: Record<string, string> = {
   "月落长阶": "Moonlit Steps",
   "雪岸夜车": "Snowbound Express",
   "鎏金水岸": "Golden Quay",
+  "鎏金水岸 · 初版": "Golden Quay · Original",
   "城市编号": "City number",
   "换一座城": "Try another city",
   "建筑数量": "Buildings",
@@ -333,18 +334,7 @@ export const MESSAGES = {
   "fx.layer-off": { zh: "分层熄灭", en: "Layer off" },
   "fx.morph": { zh: "形变过渡", en: "Morph" },
 
-  // city layouts (status line)
-  "layout.single-tower": { zh: "单栋", en: "single tower" },
-  "layout.twin-towers": { zh: "双子塔", en: "twin towers" },
-  "layout.continuous-group": { zh: "连续楼群", en: "continuous block" },
-  "layout.minimal-noir-v1": { zh: "静夜留白", en: "Still Night" },
-  "layout.neon-future-v1": { zh: "霓虹天轨", en: "Neon Skyrail" },
-  "layout.harbor-lights-v1": { zh: "归航灯塔", en: "Homeward Beacon" },
-  "layout.moonlit-city-v1": { zh: "月落长阶", en: "Moonlit Steps" },
-  "layout.winter-letter-v1": { zh: "雪岸夜车", en: "Snowbound Express" },
-  "layout.midnight-gold-v1": { zh: "鎏金水岸", en: "Golden Quay" },
   fixedSkyline: { zh: "随画幅固定", en: "Fixed by aspect" },
-  "layout.skyline": { zh: "天际线", en: "skyline" },
 
   // U6
   qrShow: { zh: "显示二维码", en: "Show QR code" },

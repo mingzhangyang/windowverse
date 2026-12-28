@@ -13,6 +13,7 @@
 import { isBlueprintLayout } from "../engine/city/city";
 import { t, getLang, type Lang } from "./i18n";
 import {
+  aspectRatioValue,
   createDefaultShowConfig,
   validateShowConfig,
   LIMITS,
@@ -78,9 +79,8 @@ export const ASPECT_PRESETS: readonly { id: string; label: string; ratio: number
   { id: "4:5", label: "4:5 竖幅", ratio: 4 / 5 },
 ];
 
-export function aspectValue(id: string): number {
-  return ASPECT_PRESETS.find((a) => a.id === id)?.ratio ?? 16 / 9;
-}
+/** The landing also uses a frame that is not a preset (composer.ts). */
+export const aspectValue = aspectRatioValue;
 
 export function isAspectId(id: string): boolean {
   return ASPECT_PRESETS.some((a) => a.id === id);

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { GOLD_LAYOUT } from "../../src/engine/city/city";
+import { WATERFRONT_LAYOUT } from "../../src/engine/city/city";
 import { readBackend } from "./u30a-baseline";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { enterSample, sealLetter } from "./composer";
@@ -16,13 +16,14 @@ test.describe("U30a · first letter", () => {
     const gold = manual || choice === "U30b";
     test(`${aspect} · ${choice}`, async ({ page, browser }) => {
       test.setTimeout(60_000);
-      await enterSample(page, sample, choice === "U30b" ? "/?blueprints=1" : "/");
+      // The first two start in the skyline, as every new letter did before U30b.
+      await enterSample(page, sample, choice === "U30b" ? "/" : "/?blueprints=0");
       // Portrait requires opening this tab even when leaving the city alone.
       if (portrait || manual) await page.locator("#cityTab").click();
       if (portrait) await page.locator("#frameChoice").selectOption(aspect);
       if (manual) {
         await page.locator("#cityPage summary").click();
-        await page.locator("#layoutChoice").selectOption(GOLD_LAYOUT);
+        await page.locator("#layoutChoice").selectOption(WATERFRONT_LAYOUT);
       }
       const { url, encoded } = await sealLetter(page);
       expect(new URL(url).search).toBe("");
@@ -37,7 +38,7 @@ test.describe("U30a · first letter", () => {
         mode: config.playback.mode, bodyStartMs: performance.shots[0]!.startMs,
       };
       expect(show).toEqual({
-        aspect, theme: "midnight-gold", layout: gold ? GOLD_LAYOUT : "skyline",
+        aspect, theme: "midnight-gold", layout: gold ? WATERFRONT_LAYOUT : "skyline",
         textFit: gold ? "1" : null, track: gold ? "2" : null,
         mode: gold && portrait ? "scroll" : "whole", bodyStartMs: gold ? 10000 : 2400,
       });

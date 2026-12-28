@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
 });
 

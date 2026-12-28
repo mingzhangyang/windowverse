@@ -121,6 +121,10 @@ export interface ForegroundShape {
 
 /** Stored in city.layout as a literal in existing share formats. */
 export const GOLD_LAYOUT = "midnight-gold-v1";
+/** 鎏金水岸 with the residential waterfront of docs/WATERFRONT.md, which new
+ *  letters carry. The blueprint is v1's, so without WebGL2 both look alike.
+ *  Letters sent with v1 keep the picture they were sent with. */
+export const WATERFRONT_LAYOUT = "midnight-gold-v2";
 
 export const NOIR_LAYOUT = "minimal-noir-v1";
 export const NEON_LAYOUT = "neon-future-v1";
@@ -129,6 +133,8 @@ export const MOON_LAYOUT = "moonlit-city-v1";
 export const WINTER_LAYOUT = "winter-letter-v1";
 export const BLUEPRINT_THEMES = {
   [GOLD_LAYOUT]: "midnight-gold",
+  // After v1: the last layout of a theme is the one its card chooses.
+  [WATERFRONT_LAYOUT]: "midnight-gold",
   [NOIR_LAYOUT]: "minimal-noir",
   [NEON_LAYOUT]: "neon-future",
   [HARBOR_LAYOUT]: "harbor-lights",

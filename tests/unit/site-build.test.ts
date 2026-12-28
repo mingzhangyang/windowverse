@@ -18,7 +18,7 @@ async function buildWith(siteUrl: string | undefined): Promise<Map<string, strin
     const files = new Map<string, string>();
     for (const o of outputs[0]!.output) {
       if (o.type === "asset" && /\.(html|txt|xml|js)$/.test(o.fileName) && !o.fileName.startsWith("assets/")) files.set(o.fileName, String(o.source));
-      if (o.type === "asset" && /^assets\/.*\.jpg$/.test(o.fileName)) files.set(o.fileName, String(o.source?.length ?? 0));
+      if (o.type === "asset" && /^assets\/.*\.(jpg|webp)$/.test(o.fileName)) files.set(o.fileName, String(o.source?.length ?? 0));
     }
     return files;
   } finally {
@@ -56,6 +56,11 @@ describe("site origin in the production build", () => {
       expect(Number(files.get(cover))).toBeLessThanOrEqual(40 * 1024);
       expect(files.get("sw-build.js")).toContain("/" + cover);
     }
+    // The two landing stills load on demand; recipients never fetch them.
+    const stills = [...files.keys()].filter((name) => name.startsWith("assets/landing-"));
+    expect(stills).toHaveLength(2);
+    for (const still of stills) expect(Number(files.get(still))).toBeLessThanOrEqual(200 * 1024);
+    expect(files.get("sw-build.js")).not.toContain("landing-");
   }, 60_000);
 
   it("fails the build on an invalid override", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { CAMERA_MODES } from "../../src/engine/renderer/camera";
 import { GL_SLOW_FRAME_MS, GL_SLOW_FRAMES, GlSlowFrameGuard, parseRendererPreference, resetGlSupport, setRendererPreference } from "../../src/engine/renderer/gl/glSupport";
 import { WORLD_LAYOUTS, disableWorld, resetWorldSupport, setWorldExplicit, wantsWorld, worldEligible, worldExplicit, worldFramesTooSlow } from "../../src/engine/renderer/world/support";
@@ -53,7 +53,7 @@ describe("U26f choosing the world renderer", () => {
   });
 
   it("lists every reviewed blueprint city and no other", () => {
-    const all = [GOLD_LAYOUT, WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT] as const;
+    const all = [GOLD_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT] as const;
     expect([...WORLD_LAYOUTS]).toEqual(all);
     for (const layout of all) {
       expect(worldEligible(letterShow("16:9", false, layout), candidate), layout).toBe(true);

@@ -20,7 +20,9 @@ async function gpuName(page: Page): Promise<void> {
 
 /** Shared page-side helpers, installed as `window.u26i`. */
 async function open(page: Page, query: string): Promise<void> {
-  await page.goto("/" + query);
+  // The page is only a host. A home page in world space would share the one
+  // GPU with the engines under test, so it stays in the skyline.
+  await page.goto("/?blueprints=0" + query.replace("?", "&"));
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);

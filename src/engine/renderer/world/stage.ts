@@ -9,7 +9,7 @@
 // (./gpu). Loaded lazily; see ./support.
 import { CityLightEngineImpl } from "../../engine";
 import { blueprintFor } from "../../city/blueprints";
-import { GOLD_LAYOUT, HARBOR_LAYOUT, WINTER_LAYOUT } from "../../city/city";
+import { GOLD_LAYOUT, HARBOR_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT } from "../../city/city";
 import type { Schedule } from "../../animation/schedule";
 import { aspectRatioValue, type ShowConfig } from "../../config/showConfig";
 import { GlSlowFrameGuard } from "../gl/glSupport";
@@ -110,15 +110,17 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         && page.startMs === source.startMs && page.endMs === source.endMs;
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
-  /** The writing one window wide: `?waterfront=1` for 鎏金水岸, rebuilt as
-   *  the residential waterfront, `?materials=1` for 雪岸夜车 and 归航灯塔,
-   *  and `?strokes=1` for the five non-gold cities as they are.
+  /** The writing one window wide: 鎏金水岸 rebuilt as the residential
+   *  waterfront when the letter says so (or `?waterfront=1` for one that
+   *  does not), `?materials=1` for 雪岸夜车 and 归航灯塔, and `?strokes=1`
+   *  for the five non-gold cities as they are.
    *  Null keeps the show as loaded, as do letters with words in the sky:
    *  those need the original roofs, on every page of the show. */
   async function dressed(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
-    const { layout } = o.config.city, gold = layout === GOLD_LAYOUT, query = new URLSearchParams(globalThis.location?.search);
+    const { layout } = o.config.city, waterfront = layout === WATERFRONT_LAYOUT;
+    const gold = waterfront || layout === GOLD_LAYOUT, query = new URLSearchParams(globalThis.location?.search);
     const own = query.get("materials") === "1" && (layout === WINTER_LAYOUT || layout === HARBOR_LAYOUT);
-    if (!own && query.get(gold ? "waterfront" : "strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
+    if (!waterfront && !own && query.get(gold ? "waterfront" : "strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
     const kit = await (gold ? import("./waterfront/kit") : !own ? import("./strokes/kit")
       : layout === WINTER_LAYOUT ? import("./winter/kit") : import("./port/kit"));
     const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane);

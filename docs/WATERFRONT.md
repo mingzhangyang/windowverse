@@ -1,4 +1,4 @@
-# 鎏金水岸 · 蓝调住宅预览
+# 鎏金水岸 · 蓝调住宅
 
 ![我想你了，第 17 秒，1920 × 1080](assets/waterfront-17s.jpg)
 
@@ -6,11 +6,11 @@
 
 在项目根目录执行 `npm ci` 和 `npm run dev`。在开发服务器地址后加上以下路径。
 
-- `/?waterfront=1` 启用新信的蓝图入口。选择鎏金水岸，使用 16:9 和自动镜头，输入「我想你了」。
-- `/?waterfront=1&renderer=world#p=n.i6SA0oMYBAMBDOaIkeaDs-S9oOS6hgGgHwADUxcCABBtaWRuaWdodC1nb2xkLXYxAwKIJ6AfoB8BAg` 直接播放图中的测试信。种子 20261129，导演 3，晴天，镜头 2。第 17 秒四字同屏。去掉 `waterfront=1&` 可查看同一封信的老版。
+- `/` 新信默认使用这处场景。输入「我想你了」，点亮即可。
+- `/?waterfront=1&renderer=world#p=n.i6SA0oMYBAMBDOaIkeaDs-S9oOS6hgGgHwADUxcCABBtaWRuaWdodC1nb2xkLXYxAwKIJ6AfoB8BAg` 直接播放图中的测试信。种子 20261129，导演 3，晴天，镜头 2。第 17 秒四字同屏。这封信保存的是初版布局，去掉 `waterfront=1&` 可查看它原本的画面。
 - `renderer=world` 用于画面对照，会强制三维路径并关闭自适应降档。日常使用请去掉这个参数。在 WebGL2 不可用或自动降档回退时，保留原有 WebGL2 或 Canvas 2D 场景。
 
-`waterfront=1` 只控制当前页面的预览，分享链接不携带该参数。已保存的天际线草稿需另选鎏金水岸。含天空烟花文字的演出沿用原来的屋顶轮廓，以保留天空排字空间。竖屏使用现有的滑入排程。
+2026-12-28 起，新信的布局标识为 `midnight-gold-v2`，写入分享链接，收信人看到同一处场景。此前寄出的 `midnight-gold-v1` 保持原来的画面，布局列表里叫「鎏金水岸 · 初版」。`waterfront=1` 让当前页面用新场景播放初版的信，不写入链接。已保存的天际线草稿需另选鎏金水岸。含天空烟花文字的演出沿用原来的屋顶轮廓，以保留天空排字空间。竖屏使用现有的滑入排程。
 
 ## 字形：一笔一扇窗
 
@@ -32,7 +32,7 @@
 ## 实现
 
 - `world/skin.ts` 是共用渲染器和预览之间唯一的接口：一组着色器、一套配色、取景高度、横移幅度和每帧参数。六座城市的着色器里没有预览代码。
-- `world/waterfront/` 是独立的按需加载模块，只在页面带参数、城市为鎏金水岸时下载和编译。
+- `world/waterfront/` 是独立的按需加载模块，只在布局为 `midnight-gold-v2`，或页面带参数且布局为初版时下载和编译。
   - `build.ts` 决定每栋楼建哪些窗、用多大的间距，并摆放石墩、阳台、楼冠、小楼、树、码头和渡轮。
   - `shaders.ts` 是这处场景的全部材质。石材读取附近四扇窗的灯色，近似一次反弹；没有跨楼反射或多次反弹。
 - `world/strokes/pixelGlyphs.ts` 读取点阵字体并生成字形，与[五城文字预览](STROKES.md)共用。
@@ -46,7 +46,7 @@
 
 ## 复查
 
-`npx vitest run tests/unit/waterfront.test.ts` 检查：每扇写字的窗都有地址、四楼底层对齐、文字前没有遮挡、楼冠立在檐口线上、路灯位置与着色器一致、四种画幅取景、同帧重现、点阵放大规则。`npx playwright test u32-waterfront` 检查真实页面、字体加载失败时的回退，以及其他页面不会下载预览。
+`npx vitest run tests/unit/waterfront.test.ts` 检查：每扇写字的窗都有地址、四楼底层对齐、文字前没有遮挡、楼冠立在檐口线上、路灯位置与着色器一致、四种画幅取景、同帧重现、点阵放大规则。`npx playwright test u32-waterfront` 检查真实页面、字体加载失败时的回退，以及初版的信和其他城市不会下载这个模块。
 
 软件渲染（SwiftShader）下的测量，1080p 第 17 秒的测试信：
 

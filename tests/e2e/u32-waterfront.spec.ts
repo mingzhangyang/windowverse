@@ -2,8 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseSliceTable, rangesContain } from "../../src/engine/glyph/bundledFont";
 import { PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "../../src/engine/renderer/world/strokes/pixelFontData";
 
-// The residential preview of 鎏金水岸 is opt-in: `?waterfront=1` loads one more
-// chunk and a pixel font, and every other page must never hear of either.
+// The residential 鎏金水岸 is one more chunk and a pixel font. New letters carry
+// it (midnight-gold-v2) and `?waterfront=1` shows older ones with it; letters
+// from before it, and the other cities, must never hear of either file.
 async function play(page: Page, change: { text?: string; city?: string } = {}) {
   return page.evaluate(async (change) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -11,7 +12,7 @@ async function play(page: Page, change: { text?: string; city?: string } = {}) {
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
     const letter = createLetter([change.text ?? "我想你了"], 20261129);
     letter.cityId = change.city ?? "midnight-gold-v1";
-    if (change.city) letter.theme = change.city.replace(/-v1$/, "");
+    if (change.city) letter.theme = change.city.replace(/-v\d$/, "");
     letter.textFit = "1";
     letter.camera.track = "2";
     letter.sender = "北";
@@ -80,10 +81,21 @@ test("without its font the preview keeps the letter's own glyphs", async ({ page
   expect(r.dark).toBeGreaterThan(.5);
 });
 
-test("other pages and other cities never load the preview", async ({ page }) => {
+test("a new letter brings the waterfront along, whatever the page says", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?renderer=world&classic");
+  test.skip(!await webgl2(page));
+  const r = await play(page, { city: "midnight-gold-v2" });
+  expect(r.backend).toBe("world");
+  await page.goto("/?waterfront=1&renderer=world&classic");
+  expect((await play(page)).picture).toBe(r.picture);
+});
+
+test("letters from before it and other cities never load the preview", async ({ page }) => {
   test.setTimeout(120_000);
   const seen = watch(page);
-  await page.goto("/?renderer=world");
+  // The home page is itself a new letter.
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   expect((await play(page)).backend).toBe("world");
   const winter = await play(page, { city: "winter-letter-v1" });
