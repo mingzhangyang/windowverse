@@ -311,15 +311,18 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const stopped = new Promise<void>((res) => { rec.onstop = () => res(); });
+    // Which moments the player really drew while the file was being made.
+    const from = engine.elapsedMs, drawn = [from], draw = engine.renderAt;
+    engine.renderAt = (t: number) => { drawn.push(t); draw.call(engine, t); };
     player.play();
     rec.start(250);
-    const from = engine.elapsedMs;
     const during: string[] = [];
     for (let i = 0; i < 16; i++) { await sleep(250); during.push(engine.rendererBackend); }
     const to = engine.elapsedMs;
     rec.stop();
     await stopped;
     player.pause();
+    delete engine.renderAt;
     const blob = new Blob(chunks, { type: mime });
 
     // Play the file back and keep a few frames.
@@ -340,9 +343,11 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
       setTimeout(done, 15000);
     });
 
-    // Reference frames for the span that was recorded, drawn by each renderer.
+    // Reference frames for what was recorded, drawn by each renderer: the drawn
+    // moments, at most ten a second. A slow machine records a longer span, so a
+    // fixed step would cost it the square of its frame time.
     const times: number[] = [];
-    for (let t = Math.max(0, from - 300); t <= to + 300; t += 100) times.push(t);
+    for (const t of drawn) if (!times.length || t - times[times.length - 1]! >= 100) times.push(t);
     const world = times.map((t) => { engine.renderAt(t); return small(canvas); });
     const worldRefs = times.map(() => engine.rendererBackend);
     disableWorld("test");
