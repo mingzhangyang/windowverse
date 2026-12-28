@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { WATERFRONT_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT } from "../../src/engine/city/city";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { blankLetter, enterSample, sealLetter } from "./composer";
 import { openFresh } from "./helpers";
@@ -88,7 +88,7 @@ test("turning the phone changes the frame, and writing replaces the still", asyn
 test("a first letter carries the waterfront, and ?blueprints=0 still starts in the skyline", async ({ page }) => {
   await enterSample(page, "我想你了", "/?renderer=2d");
   const { letter } = await decodeSharedShow((await sealLetter(page)).encoded);
-  expect(letter).toMatchObject({ theme: "midnight-gold", cityId: WATERFRONT_LAYOUT, textFit: "1", camera: { track: "2" } });
+  expect(letter).toMatchObject({ theme: "midnight-gold", cityId: GOLD_LAYOUT, textFit: "1", camera: { track: "2" } });
   const seen = stills(page);
   await openFresh(page, "/?blueprints=0&renderer=2d");
   await expect(stage(page)).toHaveCSS("opacity", "1");

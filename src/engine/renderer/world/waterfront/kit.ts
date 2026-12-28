@@ -1,5 +1,5 @@
-// The residential waterfront (midnight-gold-v2): its own chunk, loaded by the
-// world stage only when the letter, or the page, asks for it. See docs/WATERFRONT.md.
+// The residential waterfront of 鎏金水岸: its own chunk, loaded by the world
+// stage only for a letter in that city. See docs/WATERFRONT.md.
 import type { City } from "../../../city/city";
 import { LOOK_SLOTS, type LookSlot } from "../look";
 import type { Skin } from "../skin";

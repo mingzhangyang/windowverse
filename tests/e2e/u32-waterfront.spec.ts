@@ -2,9 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { parseSliceTable, rangesContain } from "../../src/engine/glyph/bundledFont";
 import { PIXEL_FONT_FILE, PIXEL_FONT_SLICES } from "../../src/engine/renderer/world/strokes/pixelFontData";
 
-// The residential 鎏金水岸 is one more chunk and a pixel font. New letters carry
-// it (midnight-gold-v2) and `?waterfront=1` shows older ones with it; letters
-// from before it, and the other cities, must never hear of either file.
+// The residential 鎏金水岸 is one more chunk and a pixel font. The other cities
+// must never hear of either file.
 async function play(page: Page, change: { text?: string; city?: string } = {}) {
   return page.evaluate(async (change) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -12,7 +11,7 @@ async function play(page: Page, change: { text?: string; city?: string } = {}) {
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
     const letter = createLetter([change.text ?? "我想你了"], 20261129);
     letter.cityId = change.city ?? "midnight-gold-v1";
-    if (change.city) letter.theme = change.city.replace(/-v\d$/, "");
+    if (change.city) letter.theme = change.city.replace(/-v1$/, "");
     letter.textFit = "1";
     letter.camera.track = "2";
     letter.sender = "北";
@@ -50,7 +49,7 @@ function watch(page: Page): string[] {
 test("the preview draws the letter with its own city and one-window strokes", async ({ page }) => {
   test.setTimeout(120_000);
   const seen = watch(page);
-  await page.goto("/?waterfront=1&renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   const r = await play(page);
   expect(r.why).toBeNull();
@@ -72,7 +71,7 @@ test("the preview draws the letter with its own city and one-window strokes", as
 test("without its font the preview keeps the letter's own glyphs", async ({ page }) => {
   test.setTimeout(120_000);
   await page.route(/fusion-pixel/, (route) => route.abort());
-  await page.goto("/?waterfront=1&renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   const r = await play(page);
   expect(r.why).toBeNull();
@@ -81,27 +80,17 @@ test("without its font the preview keeps the letter's own glyphs", async ({ page
   expect(r.dark).toBeGreaterThan(.5);
 });
 
-test("a new letter brings the waterfront along, whatever the page says", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.goto("/?renderer=world&classic");
-  test.skip(!await webgl2(page));
-  const r = await play(page, { city: "midnight-gold-v2" });
-  expect(r.backend).toBe("world");
-  await page.goto("/?waterfront=1&renderer=world&classic");
-  expect((await play(page)).picture).toBe(r.picture);
-});
-
-test("letters from before it and other cities never load the preview", async ({ page }) => {
+test("other cities never load the waterfront", async ({ page }) => {
   test.setTimeout(120_000);
   const seen = watch(page);
-  // The home page is itself a new letter.
+  // The home page would load it too: it is a new letter.
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
-  expect((await play(page)).backend).toBe("world");
   const winter = await play(page, { city: "winter-letter-v1" });
+  expect(winter.backend).toBe("world");
   expect(seen).toEqual([]);
-  await page.goto("/?waterfront=1&renderer=world");
-  const same = await play(page, { city: "winter-letter-v1" });
-  expect(same.backend).toBe("world");
-  expect(same.picture).toBe(winter.picture);
+  // Nor does a waterfront letter leave anything behind on the page.
+  expect((await play(page)).backend).toBe("world");
+  expect(seen).not.toEqual([]);
+  expect((await play(page, { city: "winter-letter-v1" })).picture).toBe(winter.picture);
 });

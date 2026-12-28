@@ -1698,8 +1698,8 @@ async function init(): Promise<void> {
     try {
       const restored = restoreEditorDraft(localStorage);
       draft = restored.draft;
-      protectedDraft = restored.protectedDraft;
       canSaveDraft = restored.canSave;
+      protectedDraft = !canSaveDraft;
     } catch { canSaveDraft = false; }
   }
 
@@ -1801,7 +1801,7 @@ async function init(): Promise<void> {
   applyLayout();
   if (decoded === "unsupported") showStageError(t("letterVersion"));
   else if (shareError) showStageError(corruptLinkMsg());
-  else if (protectedDraft) showStageError(t(canSaveDraft ? "legacyPreserved" : "draftPreserved"));
+  else if (protectedDraft) showStageError(t("draftPreserved"));
   if (letterDraft) {
     syncLetterDraft();
     if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();

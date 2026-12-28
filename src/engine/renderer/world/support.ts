@@ -3,7 +3,7 @@
 // This module is in the main bundle and stays tiny: the renderer itself is
 // the lazily loaded ./stage chunk, fetched only when the page wants it and
 // the show qualifies. Everything else keeps the production path.
-import { BLUEPRINT_THEMES, GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT, isBlueprintLayout } from "../../city/city";
+import { BLUEPRINT_THEMES, GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WINTER_LAYOUT, isBlueprintLayout } from "../../city/city";
 import type { ShowConfig } from "../../config/showConfig";
 import { glEnvironment, GlSlowFrameGuard, rendererPreference } from "../gl/glSupport";
 import type * as Stage from "./stage";
@@ -18,11 +18,10 @@ export interface WorldCandidate {
 
 /** The blueprint layouts the player may hand to the world city. A layout is
  *  listed here once its world form has been reviewed: 鎏金水岸 on 2026-12-20,
- *  the other five on 2026-12-21 (quality accepted, to be refined later),
- *  and the waterfront, now the city of new letters, on 2026-12-28.
+ *  the other five on 2026-12-21 (quality accepted, to be refined later).
  *  Handing a show to the world city still needs `wantsWorld`. */
 export const WORLD_LAYOUTS: ReadonlySet<string> = new Set([
-  GOLD_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT,
+  GOLD_LAYOUT, WINTER_LAYOUT, HARBOR_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, MOON_LAYOUT,
 ]);
 
 /** Pure: can the world city draw this show? Only a listed blueprint city,

@@ -1,4 +1,4 @@
-import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT, isBlueprintLayout } from "./city";
+import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WINTER_LAYOUT, isBlueprintLayout } from "./city";
 import type { CityBlueprint } from "./cityBlueprint";
 import { HARBOR_LIGHTS_V1 } from "./harborLightsBlueprint";
 import { MIDNIGHT_GOLD_V1 } from "./midnightGoldBlueprint";
@@ -13,7 +13,6 @@ export const BLUEPRINTS = {
   [NEON_LAYOUT]: NEON_FUTURE_V1,
   [HARBOR_LAYOUT]: HARBOR_LIGHTS_V1,
   [GOLD_LAYOUT]: MIDNIGHT_GOLD_V1,
-  [WATERFRONT_LAYOUT]: MIDNIGHT_GOLD_V1,
   [WINTER_LAYOUT]: WINTER_LETTER_V1,
   [MOON_LAYOUT]: MOONLIT_CITY_V1,
 } as const satisfies Record<string, CityBlueprint>;

@@ -143,7 +143,7 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await offline.locator("#letterText").fill("Good night");
     await offline.locator("#lightCity").click();
     await offline.locator("#cityTab").click();
-    await expect(offline.locator("#layoutChoice")).toHaveValue("midnight-gold-v2");
+    await expect(offline.locator("#layoutChoice")).toHaveValue("midnight-gold-v1");
     const world = offline.locator('#cityChoices img:not([src*="skyletter-theme-"])');
     await expect(world).toHaveCount(6);
     await expect.poll(() => world.evaluateAll(images => images.every(img =>

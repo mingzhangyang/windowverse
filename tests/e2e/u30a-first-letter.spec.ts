@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { WATERFRONT_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT } from "../../src/engine/city/city";
 import { readBackend } from "./u30a-baseline";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { enterSample, sealLetter } from "./composer";
@@ -23,7 +23,7 @@ test.describe("U30a · first letter", () => {
       if (portrait) await page.locator("#frameChoice").selectOption(aspect);
       if (manual) {
         await page.locator("#cityPage summary").click();
-        await page.locator("#layoutChoice").selectOption(WATERFRONT_LAYOUT);
+        await page.locator("#layoutChoice").selectOption(GOLD_LAYOUT);
       }
       const { url, encoded } = await sealLetter(page);
       expect(new URL(url).search).toBe("");
@@ -38,7 +38,7 @@ test.describe("U30a · first letter", () => {
         mode: config.playback.mode, bodyStartMs: performance.shots[0]!.startMs,
       };
       expect(show).toEqual({
-        aspect, theme: "midnight-gold", layout: gold ? WATERFRONT_LAYOUT : "skyline",
+        aspect, theme: "midnight-gold", layout: gold ? GOLD_LAYOUT : "skyline",
         textFit: gold ? "1" : null, track: gold ? "2" : null,
         mode: gold && portrait ? "scroll" : "whole", bodyStartMs: gold ? 10000 : 2400,
       });

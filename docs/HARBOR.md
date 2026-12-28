@@ -21,7 +21,7 @@
 运行 `npm ci`、`npm run dev`，打开 `/?blueprints=1&materials=1`，选「归航灯塔」写信。去掉 `materials=1` 恢复原画面。可直接使用下面的路径播放这封样信。
 
 ```text
-/?materials=1&renderer=world#p=n.r6CAgIAYAAQBCWIRYPNPYE6GAAABAAEzAQEAA1MXBQAQaGFyYm9yLWxpZ2h0cy12MQEC
+/?materials=1&renderer=world#p=n.qwEABAEJYhFg809gToYAAANTFwUJ
 ```
 
 - `materials=1` 默认关闭，仅对当前页面生效，不写入分享链接。也可切到[雪岸夜车](WINTER.md)看它自己的材质。若同时打开 `strokes=1`，这两座城优先用各自的材质。

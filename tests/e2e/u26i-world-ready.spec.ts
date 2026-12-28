@@ -174,7 +174,9 @@ test("a slow GPU gets fewer pixels first, a pinned quality holds, and only then 
   expect(r.less.level).toBe(2);
   // Softer, but the same picture.
   expect(r.less.softer).toBeGreaterThan(0);
-  expect(r.less.gap).toBeLessThan(2);
+  // The waterfront's fine detail costs 2.0; half a second of play changes 4.3,
+  // the letter's next page 17.
+  expect(r.less.gap).toBeLessThan(2.5);
   expect(r.pinned).toEqual({ buffer: [1920, 1080], same: 0 });
   expect(r.gone.backend).not.toBe("world");
   expect(r.gone.why).toBe("frames stayed slow");

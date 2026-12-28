@@ -12,7 +12,7 @@
 
 - 首页先显示同一帧的预渲染静态图（[竖](../src/app/landing-tall.webp)、[横](../src/app/landing-wide.webp)），三维画面准备好后在原位淡入。设备用不了三维舞台时一直显示静态图。浏览器只下载当前方向的那一张。两张图不进离线预缓存，收信人不会下载。改动鎏金水岸的画面后要运行 `node scripts/render-world-covers.mjs` 重新生成，[首页用例](../tests/e2e/home-waterfront.spec.ts)会比对静态图和实时画面是否重合。
 - `?classic` 打开经典编辑器，也可在首页进入。旧版编辑链接、独立回信与同款继续使用经典编辑器。下文的 URL 自动同步、播放模式和草稿规则适用于经典编辑器。
-- 新信从「鎏金水岸」开始，换主题会一起换成对应的城市（[六城联动](U30b.md)）。切到绘画主题会临时使用天际线，切回时恢复蓝图。手选「天际线」或其他经典布局会固定选择，再手选一座蓝图城市即可恢复联动。原有草稿和已寄出的信仍按各自的布局打开。`?blueprints=0` 在当前页面恢复原来的天际线首页和新信，用于对照。
+- 新信从「鎏金水岸」开始，换主题会一起换成对应的城市（[六城联动](U30b.md)）。切到绘画主题会临时使用天际线，切回时恢复蓝图。手选「天际线」或其他经典布局会固定选择，再手选一座蓝图城市即可恢复联动。`?blueprints=0` 在当前页面恢复原来的天际线首页和新信，用于对照。
 
 ### 验收记录
 
@@ -106,7 +106,7 @@ after, it spans ~91px with correct proportions.
 ## Draft autosave & URL sync
 
 - Every applied change debounces (350ms) into both sinks.
-- Draft: `localStorage["skyletter.draft.v1"]` (a draft under the pre-rename key `windowverse.draft.v1` is read once and moved) = `{version: 1, savedAt,
+- Draft: `localStorage["skyletter.draft.v1"]` = `{version: 1, savedAt,
   state}` via `serializeDraft` / `parseDraft`. Parsing sanitizes field by
   field (unknown keys and wrong types dropped) and requires the result to
   still produce a valid config; anything corrupt parses to null and the

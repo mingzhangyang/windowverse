@@ -1,5 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
-import { isBlueprintLayout, isCityLayout, WATERFRONT_LAYOUT } from "../engine/city/city";
+import { isBlueprintLayout, isCityLayout, GOLD_LAYOUT } from "../engine/city/city";
 import { THEMES } from "../engine/themes/themes";
 import { isLatinLetter, type ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
@@ -179,7 +179,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
       cfg.city = { layout: cityId, buildingCount, textFit };
       cfg.camera = { ...camera };
     }
-    if (land(cfg.city.layout === WATERFRONT_LAYOUT) && tall.matches) cfg.aspectRatio = "6:13";
+    if (land(cfg.city.layout === GOLD_LAYOUT) && tall.matches) cfg.aspectRatio = "6:13";
     preview(cfg, true);
   }
   function play() {

@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { DRAFT_KEY, LEGACY_DRAFT_KEY, restoreEditorDraft } from "../../src/app/editorState";
+import { describe, expect, it } from "vitest";
+import { DRAFT_KEY, restoreEditorDraft } from "../../src/app/editorState";
 import { createLetter, letterConfig, readLetter, reorderParagraphs, UnsupportedLetterVersion } from "../../src/letter/document";
 import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
 import { parseShareRoute } from "../../src/sharing/share";
@@ -43,24 +43,9 @@ describe("U23a author document", () => {
     for (const hash of history.broken) await expect(decodeShowConfig(parseShareRoute(hash).encoded!)).rejects.toThrow();
   });
 
-  it("only retires old drafts after a successful migration", () => {
-    const raw = JSON.stringify(history.draft);
-    const storage = { getItem: (k: string) => k === LEGACY_DRAFT_KEY ? raw : null,
-      setItem: vi.fn(), removeItem: vi.fn() };
-    storage.setItem.mockImplementationOnce(() => { throw new Error("quota"); });
-    expect(restoreEditorDraft(storage).draft?.text).toBe(history.draft.state.text);
-    expect(storage.removeItem).not.toHaveBeenCalled();
-    restoreEditorDraft(storage);
-    expect(storage.setItem).toHaveBeenCalledWith(DRAFT_KEY, raw);
-    expect(storage.removeItem).toHaveBeenCalledWith(LEGACY_DRAFT_KEY);
-  });
-
   it.each([history.damagedDraft, history.futureDraft, '{"version":1,"state":{}}'])("preserves invalid drafts (%s)", raw => {
-    for (const key of [LEGACY_DRAFT_KEY, DRAFT_KEY]) {
-      const storage = { getItem: (k: string) => k === key ? raw : null, setItem: vi.fn(), removeItem: vi.fn() };
-      expect(restoreEditorDraft(storage)).toEqual({ draft: null, protectedDraft: true, canSave: key !== DRAFT_KEY });
-      expect(storage.setItem).not.toHaveBeenCalled();
-      expect(storage.removeItem).not.toHaveBeenCalled();
-    }
+    const at = (key: string) => ({ getItem: (k: string) => k === key ? raw : null });
+    expect(restoreEditorDraft(at(DRAFT_KEY))).toEqual({ draft: null, canSave: false });
+    expect(restoreEditorDraft(at("another key"))).toEqual({ draft: null, canSave: true });
   });
 });

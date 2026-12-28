@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { GOLD_LAYOUT, NOIR_LAYOUT, NEON_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT, NOIR_LAYOUT, NEON_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { parseShareRoute } from "../../src/sharing/share";
 import { openEditorPane } from "./helpers";
@@ -32,7 +32,7 @@ for (const [theme, layoutId, label] of [
     await page.locator("#cityTab").click();
     await expect(layout).toHaveValue(layoutId);
     await page.locator('#cityChoices button[value="midnight-gold"]').click();
-    await expect(layout).toHaveValue(WATERFRONT_LAYOUT);
+    await expect(layout).toHaveValue(GOLD_LAYOUT);
     await expect(page.locator("#buildings")).toBeDisabled();
   });
 

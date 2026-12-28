@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { BLUEPRINT_THEMES, GOLD_LAYOUT, WATERFRONT_LAYOUT } from "../../src/engine/city/city";
+import { BLUEPRINT_THEMES } from "../../src/engine/city/city";
 import { BLUEPRINTS } from "../../src/engine/city/blueprints";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { Camera, EYE_Y, FILM_MS, NEAR, REFERENCE_TEXT_WIDTH, framingFor, shapeFor } from "../../src/engine/renderer/world/camera";
@@ -137,11 +137,8 @@ describe.each(keys)("U26f world city · %s", (key) => {
 
 describe("U26f world cities in the player", () => {
   it("names every blueprint city, and lists only reviewed ones for the player", () => {
-    // The waterfront is a second look for one blueprint (waterfront.test.ts).
-    expect(BLUEPRINTS[WATERFRONT_LAYOUT]).toBe(BLUEPRINTS[GOLD_LAYOUT]);
-    const cities = [...Object.values(LAYOUTS), WATERFRONT_LAYOUT];
-    expect(cities.sort()).toEqual(Object.keys(BLUEPRINT_THEMES).sort());
-    for (const layout of WORLD_LAYOUTS) expect(cities).toContain(layout);
+    expect(Object.values(LAYOUTS).sort()).toEqual(Object.keys(BLUEPRINT_THEMES).sort());
+    for (const layout of WORLD_LAYOUTS) expect(Object.values(LAYOUTS)).toContain(layout);
     expect(shapeFor(16 / 9)).toBe("landscape");
   });
 });

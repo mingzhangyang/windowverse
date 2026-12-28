@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { BLUEPRINT_THEMES, GOLD_LAYOUT, WATERFRONT_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
+import { BLUEPRINT_THEMES, GOLD_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { createLetter, letterConfig } from "../../src/letter/document";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { decodeSharedShow } from "../../src/sharing/letter";
@@ -28,7 +28,7 @@ test("a reply keeps the candidate scenery and starts with no text", async ({ pag
   await page.locator("#openRead").click();
   await page.locator("#readerReply").click();
   await expect(page.locator("#text")).toHaveValue("");
-  await expect(page.locator("#layout")).toHaveValue(WATERFRONT_LAYOUT);
+  await expect(page.locator("#layout")).toHaveValue(GOLD_LAYOUT);
 });
 
 test("covers and layout follow theme switches, a painting, reload and a manual override", async ({ page }) => {
@@ -46,7 +46,6 @@ test("covers and layout follow theme switches, a painting, reload and a manual o
   const count = page.locator("#buildings");
   const gold = tile(page, "midnight-gold").locator("img");
   for (const [id, theme] of Object.entries(BLUEPRINT_THEMES)) {
-    if (id === GOLD_LAYOUT) continue; // the first Golden Quay: only by hand, below
     const button = tile(page, theme);
     const img = button.locator("img");
     expect(await img.getAttribute("src")).toContain("/world-covers/" + theme + ".jpg");
@@ -67,10 +66,8 @@ test("covers and layout follow theme switches, a painting, reload and a manual o
   await page.reload();
   await expect(layout).toHaveValue("follow");
   await tile(page, "midnight-gold").click();
-  await expect(layout).toHaveValue(WATERFRONT_LAYOUT);
+  await expect(layout).toHaveValue(GOLD_LAYOUT);
   await page.locator("#cityPage summary").click();
-  await layout.selectOption(GOLD_LAYOUT);
-  await expect(gold).toHaveAttribute("src", /world-covers/);
   await layout.selectOption("skyline");
   await expect(gold).not.toHaveAttribute("src", /world-covers/);
   await page.locator("#undoLetter").click();

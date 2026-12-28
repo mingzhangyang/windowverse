@@ -29,7 +29,7 @@ try {
     const ctx = thumb.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     const engine = new CityLightEngineImpl(canvas, true);
-    const images = new Map(), stills = [];
+    const covers = [], stills = [];
     try {
       for (const [layout, theme] of Object.entries(BLUEPRINT_THEMES)) {
         const cfg = sampleConfig(themeSampleChoice(theme));
@@ -40,8 +40,7 @@ try {
         engine.renderAt(engine.openingMs + sampleStillTime(cfg));
         if (engine.rendererBackend !== "world" || !engine.lastFrame?.textCount) throw Error("Invalid frame: " + theme);
         ctx.drawImage(canvas, 0, 0, thumb.width, thumb.height);
-        // A theme with two layouts shows the one its card chooses, the last.
-        images.set(theme, thumb.toDataURL("image/jpeg", .91).split(",")[1]);
+        covers.push([theme, thumb.toDataURL("image/jpeg", .91).split(",")[1]]);
       }
       // What a blank page draws (previewBlank in composer.ts and
       // previewComposition in main.ts), so the live frame can fade in over it.
@@ -55,7 +54,7 @@ try {
         stills.push([name, canvas.toDataURL("image/webp", .7).split(",")[1]]);
       }
     } finally { engine.destroy(); }
-    return { covers: [...images], stills };
+    return { covers, stills };
   });
   const dir = "src/app/world-covers";
   await mkdir(dir, { recursive: true });

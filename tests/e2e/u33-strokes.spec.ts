@@ -93,9 +93,13 @@ test("without its font a city keeps today's picture", async ({ page }) => {
 
 test("the switch leaves 鎏金水岸 alone", async ({ page }) => {
   test.setTimeout(120_000);
+  // It has one-window strokes of its own, with or without the switch.
+  await page.goto("/?blueprints=0&renderer=world");
+  test.skip(!await webgl2(page));
+  const own = await play(page, "midnight-gold-v1");
+  expect(own.why).toBeNull();
   const seen = watch(page);
   await page.goto("/?blueprints=0&strokes=1&renderer=world");
-  test.skip(!await webgl2(page));
-  expect((await play(page, "midnight-gold-v1")).why).toBeNull();
-  expect(seen).toEqual([]);
+  expect((await play(page, "midnight-gold-v1")).picture).toBe(own.picture);
+  expect(seen.filter((url) => url.includes("strokes/kit"))).toEqual([]);
 });

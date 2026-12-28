@@ -89,9 +89,13 @@ for (const [city, module, other] of [
 
 for (const city of ["midnight-gold-v1", "moonlit-city-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
   test.setTimeout(120_000);
+  await page.goto("/?blueprints=0&renderer=world");
+  test.skip(!await webgl2(page));
+  const own = await play(page, city);
+  expect(own.why).toBeNull();
   const seen = watch(page);
   await page.goto("/?blueprints=0&materials=1&renderer=world");
-  test.skip(!await webgl2(page));
-  expect((await play(page, city)).why).toBeNull();
-  expect(seen).toEqual([]);
+  expect((await play(page, city)).picture).toBe(own.picture);
+  // 鎏金水岸 always brings its own files, and only those.
+  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port)\//.test(url))).toEqual([]);
 });
