@@ -12,7 +12,12 @@ export default defineConfig({
   // The UI follows the browser language (src/app/i18n.ts). Most specs assert
   // the Chinese copy, so they run in a zh-CN browser; English specs opt in
   // with test.use({ locale: "en-US" }).
-  use: { baseURL: "http://localhost:5173", trace: "retain-on-failure", locale: "zh-CN" },
+  use: {
+    baseURL: "http://localhost:5173", trace: "retain-on-failure", locale: "zh-CN",
+    // On Linux, Chromium names a download in the system's character set. Under
+    // LANG=C a Chinese file name is lost and the file is called "download".
+    launchOptions: { env: { ...process.env, LC_ALL: "C.UTF-8" } },
+  },
   webServer: {
     command: "npx vite --port 5173 --strictPort",
     url: "http://localhost:5173",
