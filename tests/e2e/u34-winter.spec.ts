@@ -50,17 +50,17 @@ for (const [city, module, other] of [
   test("the switch builds the towers in brick and keeps the timeline", async ({ page }) => {
     test.setTimeout(120_000);
     const seen = watch(page);
-    await page.goto("/?renderer=world");
+    await page.goto("/?blueprints=0&renderer=world");
     test.skip(!await webgl2(page));
     const letters = [["我想你了"], ["北京今天下雪了。", "突然想起那年冬天。"]];
     const plain = [];
     for (const text of letters) plain.push(await play(page, city, text));
     expect(seen).toEqual([]);
-    await page.goto("/?strokes=1&renderer=world");
+    await page.goto("/?blueprints=0&strokes=1&renderer=world");
     const strokes = await play(page, city);
     expect(seen.filter((u) => u.includes(module))).toEqual([]);
     // The city's own materials win where both are asked for.
-    await page.goto("/?materials=1&strokes=1&renderer=world");
+    await page.goto("/?blueprints=0&materials=1&strokes=1&renderer=world");
     for (const [i, text] of letters.entries()) {
       const own = await play(page, city, text);
       expect(own.why).toBeNull();
@@ -77,10 +77,10 @@ for (const [city, module, other] of [
   test("without its font the city keeps today's picture", async ({ page }) => {
     test.setTimeout(120_000);
     await page.route(/fusion-pixel/, (route) => route.abort());
-    await page.goto("/?renderer=world");
+    await page.goto("/?blueprints=0&renderer=world");
     test.skip(!await webgl2(page));
     const plain = await play(page, city);
-    await page.goto("/?materials=1&renderer=world");
+    await page.goto("/?blueprints=0&materials=1&renderer=world");
     const own = await play(page, city);
     expect(own.why).toBeNull();
     expect(own.picture).toBe(plain.picture);
@@ -89,9 +89,13 @@ for (const [city, module, other] of [
 
 for (const city of ["midnight-gold-v1", "moonlit-city-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
   test.setTimeout(120_000);
-  const seen = watch(page);
-  await page.goto("/?materials=1&renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
-  expect((await play(page, city)).why).toBeNull();
-  expect(seen).toEqual([]);
+  const own = await play(page, city);
+  expect(own.why).toBeNull();
+  const seen = watch(page);
+  await page.goto("/?blueprints=0&materials=1&renderer=world");
+  expect((await play(page, city)).picture).toBe(own.picture);
+  // 鎏金水岸 always brings its own files, and only those.
+  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port)\//.test(url))).toEqual([]);
 });

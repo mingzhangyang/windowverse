@@ -40,7 +40,7 @@ async function run(page: import("@playwright/test").Page, aspect: string, size: 
 }
 
 test("the world renderer draws the letter in 16:9 and replays frames exactly", async ({ page }) => {
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   test.setTimeout(120_000);
   const r = await run(page, "16:9", [640, 360]);
@@ -52,7 +52,7 @@ test("the world renderer draws the letter in 16:9 and replays frames exactly", a
 });
 
 test("portrait scrolling follows the player clock on the wider world facade", async ({ page }) => {
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   test.setTimeout(120_000);
   const r = await run(page, "9:16", [360, 640]);
@@ -65,7 +65,7 @@ test("portrait scrolling follows the player clock on the wider world facade", as
 
 for (const other of ["webgl", "2d"]) test(`?renderer=${other} keeps the world renderer out`, async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/?renderer=" + other);
+  await page.goto("/?blueprints=0&renderer=" + other);
   const r = await run(page, "16:9", [640, 360], 0);
   expect(r.backend).not.toBe("world");
   // Not a fallback: it was never tried.
@@ -74,7 +74,7 @@ for (const other of ["webgl", "2d"]) test(`?renderer=${other} keeps the world re
 
 test("sustained slow frames hand the show back unless the renderer was asked for by name", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -120,7 +120,7 @@ test("sustained slow frames hand the show back unless the renderer was asked for
 
 test("dragging the stage through many sizes keeps drawing in world space with the one renderer", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -170,7 +170,7 @@ test("dragging the stage through many sizes keeps drawing in world space with th
 
 for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "an export draws the same frame as the player, in world space, and falls back where the player does", async ({ page }) => {
   test.setTimeout(180_000);
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async (harbor) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -266,7 +266,7 @@ test("a page that asks for another renderer never loads the world one for an exp
 // closer to: the world frames at the same moments, or the production ones.
 for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recording of the player holds the world renderer's frames", async ({ page }) => {
   test.setTimeout(180_000);
-  await page.goto("/?renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async (harbor) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -311,15 +311,18 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const stopped = new Promise<void>((res) => { rec.onstop = () => res(); });
+    // Which moments the player really drew while the file was being made.
+    const from = engine.elapsedMs, drawn = [from], draw = engine.renderAt;
+    engine.renderAt = (t: number) => { drawn.push(t); draw.call(engine, t); };
     player.play();
     rec.start(250);
-    const from = engine.elapsedMs;
     const during: string[] = [];
     for (let i = 0; i < 16; i++) { await sleep(250); during.push(engine.rendererBackend); }
     const to = engine.elapsedMs;
     rec.stop();
     await stopped;
     player.pause();
+    delete engine.renderAt;
     const blob = new Blob(chunks, { type: mime });
 
     // Play the file back and keep a few frames.
@@ -340,9 +343,11 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
       setTimeout(done, 15000);
     });
 
-    // Reference frames for the span that was recorded, drawn by each renderer.
+    // Reference frames for what was recorded, drawn by each renderer: the drawn
+    // moments, at most ten a second. A slow machine records a longer span, so a
+    // fixed step would cost it the square of its frame time.
     const times: number[] = [];
-    for (let t = Math.max(0, from - 300); t <= to + 300; t += 100) times.push(t);
+    for (const t of drawn) if (!times.length || t - times[times.length - 1]! >= 100) times.push(t);
     const world = times.map((t) => { engine.renderAt(t); return small(canvas); });
     const worldRefs = times.map(() => engine.rendererBackend);
     disableWorld("test");

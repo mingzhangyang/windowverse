@@ -32,8 +32,8 @@ for (const [theme, layoutId, label] of [
     await page.locator("#cityTab").click();
     await expect(layout).toHaveValue(layoutId);
     await page.locator('#cityChoices button[value="midnight-gold"]').click();
-    await expect(layout).toHaveValue("skyline");
-    await expect(page.locator("#buildings")).toBeEnabled();
+    await expect(layout).toHaveValue(GOLD_LAYOUT);
+    await expect(page.locator("#buildings")).toBeDisabled();
   });
 
   test(`classic editor releases ${theme} layout on theme change`, async ({ page }) => {

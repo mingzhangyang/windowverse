@@ -5,6 +5,7 @@ import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "
 import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { createLetter as createNewLetter, letterConfig, type Letter } from "../../src/letter/document";
 import { replyBase } from "../../src/app/letterReply";
+import { chooseTheme, compose } from "../../src/app/composition";
 import { starterShowConfig } from "../../src/app/editorState";
 import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
 import { expectedAfterWire, packBinary, unpackBinary, V4 } from "../../src/sharing/codec/binary";
@@ -18,7 +19,14 @@ const browser = (g: string) => g.codePointAt(0)! > 0xffff ? undefined
   : { snapshot: { char: g, size: 24, fontId: "x", glyphVersion: "x", width: 24, height: 24, data: [] }, portable: true };
 const b64url = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const wire = (cfg: ShowConfig): ShowConfig => JSON.parse(JSON.stringify(cfg));
-// The frozen v4 base and the golden links are director "1" letters.
+/** What the composer starts from: 鎏金水岸, or the theme's own city. */
+function newLetter(text: string, theme: Letter["theme"] = "midnight-gold"): Letter {
+  const draft = compose(undefined, true);
+  draft.letter.paragraphs[0]!.text = text;
+  chooseTheme(draft, theme, true);
+  return draft.letter;
+}
+// Letters of the first director, in the skyline.
 const createLetter = (...args: Parameters<typeof createNewLetter>): Letter => ({ ...createNewLetter(...args), directorVersion: "1" });
 const v4 = (bin: Uint8Array) => "n." + b64url(bin);
 async function compress(bytes: Uint8Array): Promise<Uint8Array> {
@@ -40,20 +48,22 @@ function fullLetter(): Letter {
 }
 
 const golden = (): [Letter, string][] => [
-  [createLetter(["今晚月色很美，想你了。"], 20261129), "n.AwAEARdOymZaZwiCcl-If47_DGDzT2BOhjACAAA"],
-  [fullLetter(), "n.v__3gLACAAQDEVMXTqxOylkpTguW6k6GMAIPuBcGBAgTeoFxNmDzjXeQo150UaxZKTACIAtiEWDzT2BOhjACEAED5Y2XAQEBAjWYEdwLA1MXwvk6BKiv_wcCBZADAwMWhAesArwFIAEBAgQB"],
+  [newLetter("今晚月色很美，想你了。"), "n.AwAEARdOymZaZwiCcl-If47_DGDzT2BOhjACAAA"],
+  [createLetter(["今晚月色很美，想你了。"], 20261129), "n.hwGABgQBF07KZlpnCIJyX4h_jv8MYPNPYE6GMAIAAAEBAQEAAQ"],
+  [fullLetter(), "n.v_nfg8AJgAYEAxFTF06sTspZKU4LlupOhjACD7gXBgQIE3qBcTZg8413kKNedFGsWSkwAiALYhFg809gToYwAhABA-WNlwEBAQI1mBHcCwNTF8L5OgQDAgWQA6iv_wcDFoQHrAK8BSABAQIEAQ"],
 ];
 
 describe("share-link v4", () => {
   it("keeps a frozen base and field order: the default letter is n.AAA", async () => {
-    const def = letterConfig(createLetter(["我想你了♡"], 20261129));
+    const def = letterConfig(newLetter("我想你了♡"));
     expect(def.rendererVersion).toBe("0.5.1");
     expect(packBinary(def, V4)).toEqual(new Uint8Array([0, 0]));
     expect(await decodeShowConfig("n.AAA")).toEqual(wire(def));
     // A permutation of every field; scenes, then title, before the direction.
     expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(40).keys()]);
-    expect(V4.order.slice(-2)).toEqual([38, 39]); // U27d fit, then U28a track. Existing bits keep their positions.
     expect(V4.order.slice(0, 3)).toEqual([0, 1, 37]);
+    // The second mask byte: what choosing a city, a frame or the weather sets.
+    expect(V4.order.slice(7, 14)).toEqual([30, 38, 39, 12, 13, 14, 11]);
     // Golden links: changing the base, the order or a field writer fails here.
     for (const [letter, link] of golden()) {
       expect(v4(packBinary(letterConfig(letter), V4)!)).toBe(link);
@@ -84,15 +94,14 @@ describe("share-link v4", () => {
     }
   });
 
-  it.each(["2", "3"] as const)("carries director \"%s\" as an escaped string, a few bytes over the base", async version => {
+  it.each(["2", "3"] as const)("carries director \"%s\" as an index", async version => {
     expect(createNewLetter(["我想你了♡"], 20261129).directorVersion).toBe("3");
     for (const texts of [["我想你了♡"], ["北京今天下雪了。", "突然想起那年冬天。", "我想你了。"]]) {
       const fresh = { ...createNewLetter(texts, 20261129), directorVersion: version };
       const bin = packBinary(letterConfig(fresh), V4)!;
-      expect(bin.length - packBinary(letterConfig(createLetter(texts, 20261129)), V4)!.length).toBeLessThanOrEqual(7);
-      // version 1, then the 0 escape and the one-byte string: a client that
-      // knows only earlier directors still reads it and asks for a newer app.
-      expect([...bin].join()).toContain([1, 0, 1, version.charCodeAt(0)].join());
+      // The base has the current director, so only an earlier one costs bytes.
+      const first = packBinary(letterConfig(createLetter(texts, 20261129)), V4)!;
+      expect(bin.length).toBe(version === "3" ? first.length - 5 : first.length);
       expect((await decodeSharedShow(v4(bin))).letter).toEqual(JSON.parse(JSON.stringify(fresh)));
     }
   });
@@ -163,8 +172,24 @@ describe("share-link v4", () => {
 
 describe("share-link v4 encoder", () => {
   it("writes the golden v4 links", async () => {
-    expect(await encodeShowConfig(letterConfig(createLetter(["我想你了♡"], 20261129)))).toBe("n.AAA");
+    expect(await encodeShowConfig(letterConfig(newLetter("我想你了♡")))).toBe("n.AAA");
     for (const [letter, link] of golden()) expect(await encodeShowConfig(letterConfig(letter))).toBe(link);
+  });
+
+  it("keeps a first letter's link short in every city", async () => {
+    // Text, title and nothing else: the base is the letter a new author starts.
+    expect(await encodeShowConfig(letterConfig(newLetter("我想你了")))).toBe("n.AwAEAQliEWDzT2BOhgAA");
+    for (const [theme, link] of [
+      ["neon-future", "n.owEABAEJYhFg809gToYAAAIG"], ["moonlit-city", "n.owEABAEJYhFg809gToYAAAMH"],
+      ["winter-letter", "n.owEABAEJYhFg809gToYAAAQI"], ["harbor-lights", "n.owEABAEJYhFg809gToYAAAUJ"],
+      ["minimal-noir", "n.owEABAEJYhFg809gToYAAAYK"],
+      // The paintings have no city of their own.
+      ["painted-night", "n.owGABgQBCWIRYPNPYE6GAAAHAQ"], ["starry-night", "n.owGABgQBCWIRYPNPYE6GAAAIAQ"],
+    ] as const) {
+      const letter = newLetter("我想你了", theme);
+      expect(await encodeShowConfig(letterConfig(letter)), theme).toBe(link);
+      expect((await decodeSharedShow(link)).letter, theme).toEqual(wire(letter as never));
+    }
   });
 
   it("carries every config the app writes, never falling back to JSON", async () => {
@@ -186,8 +211,8 @@ describe("share-link v4 encoder", () => {
 
   it("makes letter links several times shorter", async () => {
     const cases: [Letter, number][] = [
-      [createLetter(["今晚月色很美，想你了。"], 20261129), 80], // was 351
-      [(() => { const l = createLetter(["北京今天下雪了。", "突然想起那年冬天。", "我想你了。"], 20261129); l.paragraphs[2]!.emphasis = true; return l; })(), 115], // was 416
+      [newLetter("今晚月色很美，想你了。"), 75], // was 351
+      [(() => { const l = newLetter(""); l.paragraphs = createLetter(["北京今天下雪了。", "突然想起那年冬天。", "我想你了。"], 1).paragraphs; l.paragraphs[2]!.emphasis = true; return l; })(), 115], // was 416
       [fullLetter(), 190], // was ~700
     ];
     for (const [letter, max] of cases) {

@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { firstPaint } from "./build/firstPaint";
 import { minifyShaders } from "./build/minifyGlsl";
 import { themeCovers } from "./build/themeCovers";
 import { readFileSync, existsSync } from "node:fs";
@@ -142,7 +143,7 @@ export default defineConfig(({ mode }) => {
       if (id.endsWith("/engine/renderer/gl/glShaders.ts")) return "glShaders";
     } } },
   },
-  plugins: [bundledFonts(), themeCovers(), minifyShaders(), {
+  plugins: [firstPaint(), bundledFonts(), themeCovers(), minifyShaders(), {
     name: "skyletter-social-meta",
     transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),
     generateBundle() {
@@ -155,7 +156,9 @@ export default defineConfig(({ mode }) => {
     enforce: "post",
     generateBundle: { order: "post", handler(_options, bundle) {
       // Includes entry, dynamic chunks, CSS and other emitted Vite assets.
-      const assets = Object.keys(bundle).filter((name) => name.startsWith("assets/")).sort().map((name) => `/${name}`);
+      // The landing stills are left out: one device needs only one of them,
+      // and a recipient neither. The worker keeps the one a page asked for.
+      const assets = Object.keys(bundle).filter((name) => name.startsWith("assets/") && !name.startsWith("assets/landing-")).sort().map((name) => `/${name}`);
       if (!assets.length) throw new Error("No build assets available for offline precache");
       // Fingerprinted asset names identify this build. Separate caches keep
       // a waiting worker from overwriting the active worker's offline shell.

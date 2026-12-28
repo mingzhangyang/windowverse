@@ -253,7 +253,6 @@ export const MESSAGES = {
   replyDraft: { zh: "回信草稿", en: "Reply draft" },
   copyDraft: { zh: "同款副本", en: "Editable copy" },
   replyPrompt: { zh: "从另一扇窗，写一封回信", en: "Write back from another window" },
-  legacyPreserved: { zh: "无法读取旧草稿，原件已保留。请尝试用更新版本打开。", en: "The old draft could not be read. The original is safe. Try a newer version." },
   draftPreserved: { zh: "无法读取当前草稿，已暂停本地自动保存以保留原件。请复制编辑链接保存新内容。", en: "Local autosave is paused to protect an unreadable draft. Copy the editor link to keep new work." },
   draftExpired: { zh: "此草稿仅在原标签页中可用，已打开你的编辑器。", en: "This draft belongs to another tab. Your editor is open." },
   draftHistoryWarning: { zh: "此浏览器无法检查历史草稿。重新打开可能覆盖未保存的内容。取消后可使用浏览器的前进按钮恢复。仍要继续？", en: "This browser cannot check the previous draft. Reopening may discard unsaved changes. Cancel and use your browser’s Forward button to recover them. Continue?" },
@@ -333,18 +332,7 @@ export const MESSAGES = {
   "fx.layer-off": { zh: "分层熄灭", en: "Layer off" },
   "fx.morph": { zh: "形变过渡", en: "Morph" },
 
-  // city layouts (status line)
-  "layout.single-tower": { zh: "单栋", en: "single tower" },
-  "layout.twin-towers": { zh: "双子塔", en: "twin towers" },
-  "layout.continuous-group": { zh: "连续楼群", en: "continuous block" },
-  "layout.minimal-noir-v1": { zh: "静夜留白", en: "Still Night" },
-  "layout.neon-future-v1": { zh: "霓虹天轨", en: "Neon Skyrail" },
-  "layout.harbor-lights-v1": { zh: "归航灯塔", en: "Homeward Beacon" },
-  "layout.moonlit-city-v1": { zh: "月落长阶", en: "Moonlit Steps" },
-  "layout.winter-letter-v1": { zh: "雪岸夜车", en: "Snowbound Express" },
-  "layout.midnight-gold-v1": { zh: "鎏金水岸", en: "Golden Quay" },
   fixedSkyline: { zh: "随画幅固定", en: "Fixed by aspect" },
-  "layout.skyline": { zh: "天际线", en: "skyline" },
 
   // U6
   qrShow: { zh: "显示二维码", en: "Show QR code" },

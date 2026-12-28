@@ -7,13 +7,13 @@ import { enterSample, sealLetter } from "./composer";
 import { editorReady, openFresh } from "./helpers";
 
 test.use({ trace: "off" });
-const experiment = "/?blueprints=1&renderer=2d";
+const experiment = "/?renderer=2d"; // the default since the waterfront home
 const tile = (page: Page, theme: string) => page.locator(`#cityChoices button[value="${theme}"]`);
 
 test("the opted-in blank page previews the world city without a manual selection", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 800, height: 540 });
-  await page.goto("/?blueprints=1&renderer=world");
+  await page.goto("/?renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   await expect(page.locator("#loadingOverlay")).toHaveClass(/hidden/, { timeout: 60_000 });
   await expect(page.locator("#stage")).toHaveAttribute("data-renderer", "world");

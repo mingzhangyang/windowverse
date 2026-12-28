@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 // The editor landing scales the stage up by a CSS transform to cover the
 // window. Its backing store must follow the displayed size, not the
 // untransformed box, or the city looks soft (1.11× stretch on 16:10
-// desktops, 3.85× on a portrait phone).
+// desktops, 3.85× on a portrait phone while it drew the 16:9 frame there).
 
 interface Landing { scale: number; shownW: number; backingW: number; backingH: number; viewW: number; viewH: number }
 
@@ -16,8 +16,8 @@ function landing(page: Page): Promise<Landing> {
   });
 }
 
-async function openLanding(page: Page): Promise<Landing> {
-  await page.goto("/");
+async function openLanding(page: Page, url = "/"): Promise<Landing> {
+  await page.goto(url);
   await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/);
   await expect(page.locator("#letterText")).toHaveValue("");
   return landing(page);
@@ -34,9 +34,18 @@ for (const dpr of [1, 2, 3]) {
       expect(l.backingW / (l.shownW * dpr)).toBeGreaterThan(0.99);
     });
 
+    test("a portrait phone landing has its own frame, at full density", async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 763 });
+      const l = await openLanding(page);
+      // 6:13: as tall as the longest phones, so little of it is cut away.
+      expect(l.backingW / l.backingH).toBeCloseTo(6 / 13, 2);
+      expect(l.backingW / (l.shownW * dpr)).toBeGreaterThan(0.99);
+      expect(l.backingW * l.backingH).toBeLessThanOrEqual(l.viewW * l.viewH * dpr * dpr * 1.5 * 1.01);
+    });
+
     test("a portrait phone landing is sharper but stays within budget", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
-      const l = await openLanding(page);
+      const l = await openLanding(page, "/?blueprints=0");
       expect(l.scale).toBeGreaterThan(3);
       expect(l.backingW / (l.shownW * dpr)).toBeGreaterThan(0.6);
       expect(l.backingW * l.backingH).toBeLessThanOrEqual(l.viewW * l.viewH * dpr * dpr * 1.5 * 1.01);
@@ -63,7 +72,7 @@ test("a WebGL landing releases its shared drawing buffer on first input", async 
       draw.call(this, mode, first, count);
     };
   });
-  await page.goto("/?renderer=webgl");
+  await page.goto("/?blueprints=0&renderer=webgl");
   test.skip(!(await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"))), "no WebGL2 in this browser");
   const stage = page.locator("#stage");
   await expect(page.locator("#loadingOverlay")).toHaveClass(/\bhidden\b/, { timeout: 30_000 });

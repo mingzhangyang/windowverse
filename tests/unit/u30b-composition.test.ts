@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { chooseLayout, chooseTheme, compose, directedConfig, followsBlueprint, restoreComposition } from "../../src/app/composition";
 import { BLUEPRINT_THEMES, GOLD_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { worldEligible } from "../../src/engine/renderer/world/support";
-import { createLetter } from "../../src/letter/document";
+import { createLetter, letterConfig, readLetter } from "../../src/letter/document";
+import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
+import { replyBase } from "../../src/app/letterReply";
 
 describe("U30b · theme-linked cities", () => {
-  it("starts only opted-in new letters on the same settings as manual Golden Quay", () => {
+  it("starts new letters on the same settings as manual Golden Quay", () => {
     const manual = compose();
     expect(manual.letter.cityId).toBe("skyline");
     chooseLayout(manual, GOLD_LAYOUT);
@@ -55,6 +57,15 @@ describe("U30b · theme-linked cities", () => {
       expect(draft.letter).toMatchObject({ cityId: WINTER_LAYOUT, buildingCount: 13, camera: { mode: "pan", track: "2" } });
     },
   );
+
+  it("carries the city through a link and into a reply", async () => {
+    const letter = compose(undefined, true).letter;
+    letter.paragraphs[0]!.text = "我想你了";
+    const config = await decodeShowConfig(await encodeShowConfig(letterConfig(letter)));
+    expect(readLetter(config)?.cityId).toBe(GOLD_LAYOUT);
+    expect(replyBase(config).city).toMatchObject({ layout: GOLD_LAYOUT, textFit: "1" });
+    expect(restoreComposition(JSON.stringify(compose(letter, true))).letter.cityId).toBe(GOLD_LAYOUT);
+  });
 
   it("does not upgrade a legacy letter, its track, or a saved classic draft", () => {
     const source = createLetter(["旧信"], 17);

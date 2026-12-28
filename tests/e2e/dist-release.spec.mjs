@@ -137,9 +137,9 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await offline.locator("#sendLetter").click();
     await expect(offline.locator("#shareCopy")).toBeEnabled();
     await expect(offline.locator("#shareLinkText")).toHaveValue(/#l=n\./);
-    // Opting in for the first time offline must not need a world renderer
-    // or a network request to generate or fetch the six new city covers.
-    await offline.goto(origin + "/?blueprints=1&renderer=2d");
+    // A first letter written offline must not need a world renderer or a
+    // network request to generate or fetch the six city covers.
+    await offline.goto(origin + "/?renderer=2d");
     await offline.locator("#letterText").fill("Good night");
     await offline.locator("#lightCity").click();
     await offline.locator("#cityTab").click();

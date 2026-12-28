@@ -20,7 +20,9 @@ async function gpuName(page: Page): Promise<void> {
 
 /** Shared page-side helpers, installed as `window.u26i`. */
 async function open(page: Page, query: string): Promise<void> {
-  await page.goto("/" + query);
+  // The page is only a host. A home page in world space would share the one
+  // GPU with the engines under test, so it stays in the skyline.
+  await page.goto("/?blueprints=0" + query.replace("?", "&"));
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
@@ -63,6 +65,33 @@ test("the first frame after loading is already the world city's, and nothing els
   expect(r.first.backend).toBe("world");
   expect(r.first.stats).toMatchObject({ staticBuilds: 0, structureBuilds: 0, framesDrawn: 1 });
   expect(r.again).toEqual({ backend: "world", builds: r.first.builds });
+});
+
+test("the GPU gets ready where nobody waits for it, once per city", async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = WebGL2RenderingContext.prototype.drawElementsInstanced;
+    (window as any).cityDraws = 0;
+    WebGL2RenderingContext.prototype.drawElementsInstanced = function (this: WebGL2RenderingContext, ...args: Parameters<typeof own>) {
+      (window as any).cityDraws++;
+      return own.apply(this, args);
+    };
+  });
+  await open(page, "?renderer=world");
+  const r = await page.evaluate(async () => {
+    const { make, letterShow, LAYOUTS } = (window as any).u26i;
+    const draws = async (what: () => unknown) => { const before = (window as any).cityDraws; await what(); return (window as any).cityDraws - before; };
+    let a: any;
+    // Drivers finish their programs at the first draw: that one is made, and
+    // waited for, before the show is handed over.
+    const first = await draws(async () => { a = await make(640, 360, letterShow("16:9", false, LAYOUTS.gold)); });
+    const frame = await draws(() => a.at(12000));
+    const edit = await draws(() => a.engine.load(letterShow("9:16", false, LAYOUTS.gold)));
+    const other = await draws(() => a.engine.load(letterShow("16:9", false, LAYOUTS.moon)));
+    a.engine.destroy();
+    return { first, frame, edit, other };
+  });
+  expect(r.frame).toBeGreaterThan(0);
+  expect(r).toEqual({ first: r.frame, frame: r.frame, edit: 0, other: r.frame });
 });
 
 test("U30a · a blueprint without WebGL2 is a capability fallback", async ({ page, baseURL }) => {
@@ -172,7 +201,9 @@ test("a slow GPU gets fewer pixels first, a pinned quality holds, and only then 
   expect(r.less.level).toBe(2);
   // Softer, but the same picture.
   expect(r.less.softer).toBeGreaterThan(0);
-  expect(r.less.gap).toBeLessThan(2);
+  // The waterfront's fine detail costs 2.0; half a second of play changes 4.3,
+  // the letter's next page 17.
+  expect(r.less.gap).toBeLessThan(2.5);
   expect(r.pinned).toEqual({ buffer: [1920, 1080], same: 0 });
   expect(r.gone.backend).not.toBe("world");
   expect(r.gone.why).toBe("frames stayed slow");

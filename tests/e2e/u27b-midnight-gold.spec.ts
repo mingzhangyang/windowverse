@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { GOLD_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT, WINTER_LAYOUT } from "../../src/engine/city/city";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { parseShareRoute } from "../../src/sharing/share";
 import { editorReady, openEditorPane } from "./helpers";
@@ -12,7 +12,6 @@ test("Golden Quay survives a shared letter and releases building count on theme 
   await page.locator("#cityPage summary").click();
   const layout = page.locator("#layoutChoice");
   const count = page.locator("#buildings");
-  const original = await count.inputValue();
   await layout.selectOption(GOLD_LAYOUT);
   await expect(count).toBeDisabled();
   await page.locator("#frameChoice").selectOption("4:5");
@@ -27,9 +26,13 @@ test("Golden Quay survives a shared letter and releases building count on theme 
   await page.locator("#cityTab").click();
   await expect(layout).toHaveValue(GOLD_LAYOUT);
   await page.locator('#cityChoices button[value="winter-letter"]').click();
-  await expect(layout).toHaveValue("skyline");
+  await expect(layout).toHaveValue(WINTER_LAYOUT);
+  await expect(count).toBeDisabled();
+  // A painting has no city of its own.
+  await page.locator('#cityChoices button[value="painted-night"]').click();
+  await expect(layout).toHaveValue("follow");
   await expect(count).toBeEnabled();
-  await expect(count).toHaveValue(original);
+  await expect(count).toHaveValue(String(show.letter!.buildingCount));
 });
 
 test("classic editor can return from Golden Quay to the original skyline", async ({ page }) => {

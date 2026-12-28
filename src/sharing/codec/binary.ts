@@ -19,7 +19,7 @@
 // would change meaning. Append only.
 //
 // v4 ("n." / "m.") is the same stream read against another frozen base, the
-// U23 letter a new author starts from, with the fields in V4_ORDER (most
+// letter a new author starts from, with the fields in V4_ORDER (most
 // often changed first, so typical masks are one byte). New string fields and
 // paragraph text pick UTF-8 or UTF-16 per string (Writer.t): CJK costs two
 // bytes per character instead of three.
@@ -34,7 +34,8 @@ export const quantize = (v: number) => (v <= 0.05 ? 0 : Math.max(1, Math.min(LEV
 export const dequantize = (q: number) => Math.round((q / LEVELS) * 1000) / 1000;
 
 const THEMES = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir", "painted-night", "starry-night"];
-const LAYOUTS = ["skyline", "single-tower", "twin-towers", "continuous-group"];
+// From the fifth on, the blueprint cities: midnight-gold-v1 … minimal-noir-v1.
+const LAYOUTS = ["skyline", "single-tower", "twin-towers", "continuous-group", ...THEMES.slice(0, 6).map((theme) => theme + "-v1")];
 const WEATHER = ["auto", "clear", "light-rain", "heavy-rain", "snow", "fog"];
 const CAMERA = ["auto", "fixed", "push-in", "pull-out", "slow-zoom-out", "pan", "rise"];
 const MODES = ["per-char", "whole", "per-word", "per-line", "scroll"];
@@ -203,13 +204,13 @@ const MOODS = ["longing", "love", "birthday", "goodnight", "gratitude", "memoria
 // A later director is written as a string after the 0 escape, not as a new
 // list entry: a client that does not know it then reads the version and says
 // the letter needs a newer app, instead of failing on an unknown index.
-const ONE = ["1"];
+const ONE = ["1"], DIRECTORS = ["1", "2", "3"];
 const TIMING = ["enterMs", "holdMs", "exitMs"];
 const skyField = path("skyLetter", undefined,
   (w, v, c) => {
     if (!v || typeof v !== "object") throw new Unrepresentable();
     const { version, directorVersion, cityVersion, mood, recipient, overrides: o } = v as Cfg;
-    w.u(version); w.e(ONE, directorVersion); w.e(ONE, cityVersion); w.e(MOODS, mood);
+    w.u(version); w.e(DIRECTORS, directorVersion); w.e(ONE, cityVersion); w.e(MOODS, mood);
     let f = recipient === undefined ? 0 : recipient === c.title ? 1 : 2;
     if (o !== undefined) {
       if (!o || typeof o !== "object") throw new Unrepresentable();
@@ -221,7 +222,7 @@ const skyField = path("skyLetter", undefined,
     TIMING.forEach((k, i) => { if (f & (8 << i)) w.scaled(o[k], 1); });
   },
   (r, c) => {
-    const v: Cfg = { version: r.u(), directorVersion: r.e(ONE), cityVersion: r.e(ONE), mood: r.e(MOODS) };
+    const v: Cfg = { version: r.u(), directorVersion: r.e(DIRECTORS), cityVersion: r.e(ONE), mood: r.e(MOODS) };
     const f = r.u();
     if (f & 3) v.recipient = f & 1 ? c.title : r.t();
     if (f & 4) { const o: Cfg = (v.overrides = {}); TIMING.forEach((k, i) => { if (f & (8 << i)) o[k] = r.u(); }); }
@@ -282,13 +283,13 @@ const FIELDS: Field[] = [
 
 interface Profile { base: Readonly<Cfg>; order: readonly number[]; v4?: boolean }
 const CLASSIC: Profile = { base: BASE, order: [...Array(34).keys()] };
-/** v4: the U23 letter a new author starts from. Frozen like BASE. */
+/** v4: the letter a new author starts from, in 鎏金水岸. Frozen like BASE. */
 export const V4: Profile = {
-  base: { ...BASE, rendererVersion: "0.5.1", title: "我想你了♡", scenes: [{ id: "p1", text: "我想你了♡" }], typography: { matrixSize: 24, letterSpacing: 3, lineSpacing: 3 }, playback: { ...BASE.playback, mode: "scroll", loop: false }, skyLetter: { version: 1, directorVersion: "1", cityVersion: "1", mood: "longing" } },
+  base: { ...BASE, rendererVersion: "0.5.1", title: "我想你了♡", scenes: [{ id: "p1", text: "我想你了♡" }], typography: { matrixSize: 24, letterSpacing: 3, lineSpacing: 3 }, playback: { ...BASE.playback, mode: "scroll", loop: false }, city: { ...BASE.city, layout: "midnight-gold-v1", textFit: "1" }, camera: { ...BASE.camera, track: "2" }, skyLetter: { version: 1, directorVersion: "3", cityVersion: "1", mood: "longing" } },
   // FIELDS indices, seven per mask byte: text, title, direction, sender,
-  // seed, theme, snapshots; then the city and atmosphere controls; then
-  // every other field in FIELDS order.
-  order: [...new Set([0, 1, 37, 34, 4, 3, 2, 11, 12, 13, 14, 15, 30, 19, 16, 18, 17, 31, 27, 23, 24, ...FIELDS.keys()])],
+  // seed, theme, snapshots; layout, its text fit and track, frame, weather
+  // and text color; then the other controls; then the rest in FIELDS order.
+  order: [...new Set([0, 1, 37, 34, 4, 3, 2, 30, 38, 39, 12, 13, 14, 11, 15, 19, 16, 18, 17, 31, 27, 23, 24, ...FIELDS.keys()])],
   v4: true,
 };
 

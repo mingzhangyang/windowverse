@@ -110,15 +110,15 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         && page.startMs === source.startMs && page.endMs === source.endMs;
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
-  /** The writing one window wide: `?waterfront=1` for 鎏金水岸, rebuilt as
-   *  the residential waterfront, `?materials=1` for 雪岸夜车 and 归航灯塔,
-   *  and `?strokes=1` for the five non-gold cities as they are.
+  /** The writing one window wide: 鎏金水岸 as the residential waterfront,
+   *  `?materials=1` for 雪岸夜车 and 归航灯塔, and `?strokes=1` for the five
+   *  non-gold cities as they are.
    *  Null keeps the show as loaded, as do letters with words in the sky:
    *  those need the original roofs, on every page of the show. */
   async function dressed(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
     const { layout } = o.config.city, gold = layout === GOLD_LAYOUT, query = new URLSearchParams(globalThis.location?.search);
     const own = query.get("materials") === "1" && (layout === WINTER_LAYOUT || layout === HARBOR_LAYOUT);
-    if (!own && query.get(gold ? "waterfront" : "strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
+    if (!gold && !own && query.get("strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
     const kit = await (gold ? import("./waterfront/kit") : !own ? import("./strokes/kit")
       : layout === WINTER_LAYOUT ? import("./winter/kit") : import("./port/kit"));
     const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane);
@@ -168,6 +168,20 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     return p;
   }
 
+  type Ready = NonNullable<ReturnType<typeof currentGpu>>;
+  /** Upload the entry's city, unless it is the one there. */
+  function place(gpu: Ready, entry: Entry): void {
+    if (gpu.scene === entry) return;
+    gpu.renderer.setCity(entry.engine.city!, entry.world);
+    gpu.renderer.expect(entry.engine.units.some((u) => u.firework), entry.engine.effectiveWeather.kind);
+    gpu.scene = entry;
+  }
+  function paint(gpu: Ready, entry: Entry, ms: number, reduced: boolean): FrameResult {
+    const next = entry.engine.frameAt(ms, entrance).frame;
+    gpu.renderer.draw(next, ms, entry.track, reduced, entry.engine.effectiveWeather, o.config.lighting.glow);
+    return next;
+  }
+
   return {
     extent(reduced) { return entries.get(reduced)?.track.extent(aspectRatioValue(o.config.aspectRatio)) ?? null; },
     get frame() { return frame; },
@@ -179,8 +193,15 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     canDraw(reduced) { return !destroyed && !unavailable() && entries.has(reduced) && !!currentGpu(); },
     async ready(reduced) {
       const [up] = await Promise.all([startGpu(), load(reduced)]);
-      const skin = entries.get(reduced)?.world.skin;
-      if (up && skin && !destroyed) await currentGpu()?.renderer.warm(skin);
+      const entry = entries.get(reduced), gpu = up && entry && !destroyed ? currentGpu() : null;
+      if (gpu) {
+        const { renderer } = gpu, { skin } = entry!.world;
+        await renderer.warm(skin);
+        // Another show may have taken the renderer meanwhile: `draw` checks.
+        try {
+          if (!destroyed && !unavailable()) await renderer.rehearse(skin, () => { place(gpu, entry!); paint(gpu, entry!, 0, reduced); });
+        } catch { /* the first real frame reports it */ }
+      }
       return up && !destroyed && !unavailable() && entries.has(reduced);
     },
     draw(ms, reduced, ctx, w, h) {
@@ -200,16 +221,10 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
       const [bw, bh] = bufferSize(w, h, scale);
       try {
         renderer.resize(bw, bh);
-        if (gpu.scene !== entry) {
-          renderer.setCity(entry.engine.city!, entry.world);
-          renderer.expect(entry.engine.units.some((u) => u.firework), entry.engine.effectiveWeather.kind);
-          gpu.scene = entry;
-        }
-        const next = entry.engine.frameAt(ms, entrance).frame;
+        place(gpu, entry);
         clock?.begin();
-        renderer.draw(next, ms, entry.track, reduced, entry.engine.effectiveWeather, o.config.lighting.glow);
+        frame = paint(gpu, entry, ms, reduced);
         clock?.end();
-        frame = next;
       } catch (e) {
         if (gpu.lost || renderer.gl.isContextLost()) { refused = true; return false; }
         gpuFailed(`a frame failed (${e instanceof Error ? e.message : String(e)})`);

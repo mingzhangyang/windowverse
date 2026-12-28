@@ -13,6 +13,7 @@
 import { isBlueprintLayout } from "../engine/city/city";
 import { t, getLang, type Lang } from "./i18n";
 import {
+  aspectRatioValue,
   createDefaultShowConfig,
   validateShowConfig,
   LIMITS,
@@ -78,9 +79,8 @@ export const ASPECT_PRESETS: readonly { id: string; label: string; ratio: number
   { id: "4:5", label: "4:5 竖幅", ratio: 4 / 5 },
 ];
 
-export function aspectValue(id: string): number {
-  return ASPECT_PRESETS.find((a) => a.id === id)?.ratio ?? 16 / 9;
-}
+/** The landing also uses a frame that is not a preset (composer.ts). */
+export const aspectValue = aspectRatioValue;
 
 export function isAspectId(id: string): boolean {
   return ASPECT_PRESETS.some((a) => a.id === id);
@@ -266,8 +266,6 @@ export function starterEditorState(lang: Lang = getLang()): EditorState {
 // ---------------------------------------------------------------------------
 
 export const DRAFT_KEY = "skyletter.draft.v1";
-/** Draft key used before the WindowVerse → SkyLetter rename; read once and migrated. */
-export const LEGACY_DRAFT_KEY = "windowverse.draft.v1";
 export const DRAFT_VERSION = 1;
 
 export function serializeDraft(state: EditorState): string {
@@ -321,23 +319,10 @@ export function parseDraft(raw: string | null | undefined): EditorState | null {
   return configFromState(state, createDefaultShowConfig()).ok ? state : null;
 }
 
-/** Only remove the old key after a successful copy. Never let the first
- * autosave replace an unreadable or newer draft. */
-export function restoreEditorDraft(storage: Pick<Storage, "getItem" | "setItem" | "removeItem">) {
-  const current = storage.getItem(DRAFT_KEY);
-  if (current !== null) {
-    const draft = parseDraft(current);
-    return { draft, protectedDraft: !draft, canSave: !!draft };
-  }
-  const legacy = storage.getItem(LEGACY_DRAFT_KEY);
-  const draft = parseDraft(legacy);
-  if (draft && legacy) {
-    try {
-      storage.setItem(DRAFT_KEY, legacy);
-      storage.removeItem(LEGACY_DRAFT_KEY);
-    } catch { /* the original is still available */ }
-  }
-  return { draft, protectedDraft: legacy !== null && !draft, canSave: true };
+/** Never let the first autosave replace an unreadable or newer draft. */
+export function restoreEditorDraft(storage: Pick<Storage, "getItem">) {
+  const saved = storage.getItem(DRAFT_KEY), draft = parseDraft(saved);
+  return { draft, canSave: saved === null || !!draft };
 }
 
 // ---------------------------------------------------------------------------

@@ -16,7 +16,8 @@ test.describe("U30a · first letter", () => {
     const gold = manual || choice === "U30b";
     test(`${aspect} · ${choice}`, async ({ page, browser }) => {
       test.setTimeout(60_000);
-      await enterSample(page, sample, choice === "U30b" ? "/?blueprints=1" : "/");
+      // The first two start in the skyline, as every new letter did before U30b.
+      await enterSample(page, sample, choice === "U30b" ? "/" : "/?blueprints=0");
       // Portrait requires opening this tab even when leaving the city alone.
       if (portrait || manual) await page.locator("#cityTab").click();
       if (portrait) await page.locator("#frameChoice").selectOption(aspect);

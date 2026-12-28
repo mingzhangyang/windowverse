@@ -261,23 +261,6 @@ for (const loop of [false, true]) test(`recorded WebM carries one full presentat
   expect(ticks).toBeLessThan(expectedMs + 600);
 });
 
-test("a draft saved under the pre-rename key is restored and migrated", async ({ page }) => {
-  await page.goto("/?classic");
-  await editorReady(page);
-  await page.locator("#text").fill("改名前的草稿");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("skyletter.draft.v1"))).toContain("改名前的草稿");
-  await page.evaluate(() => {
-    localStorage.setItem("windowverse.draft.v1", localStorage.getItem("skyletter.draft.v1")!);
-    localStorage.removeItem("skyletter.draft.v1");
-  });
-  await page.goto("about:blank");
-  await page.goto("/?classic");
-  await editorReady(page);
-  await expect(page.locator("#text")).toHaveValue("改名前的草稿");
-  expect(await page.evaluate(() => localStorage.getItem("windowverse.draft.v1"))).toBeNull();
-  expect(await page.evaluate(() => localStorage.getItem("skyletter.draft.v1"))).toContain("改名前的草稿");
-});
-
 // --- review follow-ups (PR #9) -----------------------------------------------
 
 test("phone fullscreen drops the bottom-sheet padding and restores it on exit", async ({ page }) => {

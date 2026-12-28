@@ -1,5 +1,5 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
-import { isBlueprintLayout, isCityLayout } from "../engine/city/city";
+import { isBlueprintLayout, isCityLayout, GOLD_LAYOUT } from "../engine/city/city";
 import { THEMES } from "../engine/themes/themes";
 import { isLatinLetter, type ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
@@ -68,7 +68,9 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   for (const aspect of ASPECT_PRESETS) select("frameChoice").add(new Option(aspect.id, aspect.id));
 
   const query = new URLSearchParams(location.search);
-  const blueprints = query.get("blueprints") === "1" || query.get("waterfront") === "1";
+  // New letters start in 鎏金水岸 and changing the theme changes the city
+  // (docs/U30b.md). `?blueprints=0` shows the skyline they started in before.
+  const blueprints = query.get("blueprints") !== "0";
   const follow = new Option(tr("跟随主题 · 天际线", "Follow theme · Skyline"), "follow");
   if (blueprints) select("layoutChoice").add(follow, 0);
   let draft = compose(source, blueprints);
@@ -164,6 +166,11 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   }
 
   let hasStage = false;
+  // The landing fills the window. A tall one asks for a frame as tall as the
+  // longest phones, or the outer towers would run off its sides. The query is
+  // index.html's: the still behind the stage has the same framing.
+  const tall = matchMedia("(max-aspect-ratio:1),(max-width:520px)");
+  const land = (on: boolean) => document.documentElement.classList.toggle("landing", on);
   function previewBlank() {
     const cfg = starterShowConfig();
     if (blueprints) {
@@ -172,6 +179,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
       cfg.city = { layout: cityId, buildingCount, textFit };
       cfg.camera = { ...camera };
     }
+    if (land(cfg.city.layout === GOLD_LAYOUT) && tall.matches) cfg.aspectRatio = "6:13";
     preview(cfg, true);
   }
   function play() {
@@ -185,9 +193,12 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     const next = performanceForDraft();
     if (next) {
       hasStage = true;
+      land(false);
       preview(next.config, false, next);
     } else if (!hasStage) previewBlank();
   }
+
+  tall.addEventListener("change", () => { if (document.documentElement.classList.contains("landing")) play(); });
 
   function updateTools() {
     const letter = draft.letter;

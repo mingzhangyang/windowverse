@@ -85,7 +85,8 @@ const canvas = $("stage") as HTMLCanvasElement;
 const stageWrap = $("stageWrap");
 
 const effectLabel = (id: string): string => (`fx.${id}` in MESSAGES ? t(`fx.${id}` as MessageKey) : id);
-const layoutLabel = (id: string): string => (`layout.${id}` in MESSAGES ? t(`layout.${id}` as MessageKey) : id);
+/** A city layout is called what its option is called, in either language. */
+const layoutLabel = (id: string): string => select("layout").querySelector(`[value="${id}"]`)?.textContent ?? id;
 const PHASE_KEYS: Record<string, MessageKey> = { enter: "phaseEnter", hold: "phaseHold", exit: "phaseExit" };
 const ASPECT_KEYS: Record<string, MessageKey> = { "16:9": "aspect169", "9:16": "aspect916", "1:1": "aspect11", "4:5": "aspect45" };
 const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"];
@@ -1613,6 +1614,7 @@ function relocalizeEditor(): void {
 
 async function previewComposition(next: ShowConfig, blank: boolean, show?: ShowPerformance): Promise<void> {
   state = stateFromConfig(next);
+  if (blank) state.aspectRatio = next.aspectRatio;
   applyChromeTheme(state.theme);
   applyLayout();
   showStatus("");
@@ -1622,9 +1624,10 @@ async function previewComposition(next: ShowConfig, blank: boolean, show?: ShowP
   if (!loaded || cfg !== next) return;
   if (blank) {
     canvas.setAttribute("aria-label", getLang() === "en" ? "Night skyline" : "城市夜景");
-    // On the full clock the city is brightest just before the 1.6 s hush.
-    // At zero the camera is still pressed up against one dark window.
-    player.seek(presentationFor(next) === "2" ? player.engine.openingMs - 1600 : 0);
+    // On the full clock, partway into the hush before the letter: the camera
+    // has landed and enough windows are dark to see the walls around them.
+    // At zero it is still pressed up against one dark window.
+    player.seek(presentationFor(next) === "2" ? player.engine.openingMs - 900 : 0);
   } else {
     player.seek(player.engine.openingMs);
     player.play();
@@ -1695,8 +1698,8 @@ async function init(): Promise<void> {
     try {
       const restored = restoreEditorDraft(localStorage);
       draft = restored.draft;
-      protectedDraft = restored.protectedDraft;
       canSaveDraft = restored.canSave;
+      protectedDraft = !canSaveDraft;
     } catch { canSaveDraft = false; }
   }
 
@@ -1745,6 +1748,7 @@ async function init(): Promise<void> {
       performance: decoded === "unsupported" ? null : decoded.performance };
   }
   if (!composer) {
+    document.documentElement.classList.remove("landing");
     const [{ wireEditorChrome }, { wireMotionPreview }] = await Promise.all([
       import("./app/editorChrome"), import("./app/motionPreview"),
     ]);
@@ -1798,7 +1802,7 @@ async function init(): Promise<void> {
   applyLayout();
   if (decoded === "unsupported") showStageError(t("letterVersion"));
   else if (shareError) showStageError(corruptLinkMsg());
-  else if (protectedDraft) showStageError(t(canSaveDraft ? "legacyPreserved" : "draftPreserved"));
+  else if (protectedDraft) showStageError(t("draftPreserved"));
   if (letterDraft) {
     syncLetterDraft();
     if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();
