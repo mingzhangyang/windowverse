@@ -22,10 +22,12 @@ uniform vec3 eye, sweep;
 uniform vec4 lens;
 uniform sampler2D lamps;
 const vec3 amber=vec3(1.,.44,.12);
-// Moon over the right-hand roofs, a blue sky, and the lit quay from below.
+// The moon stands behind the roofs, so fronts lie in blue shade and only what
+// turns up or to the right catches it; the lit quay warms them from below.
 vec3 lightOn(vec3 m){
-  vec3 c=vec3(.027,.045,.082)*(.72+.28*m.y)+vec3(.19,.236,.335)*max(0.,dot(m,vec3(.6,.55,.58)));
-  return c+amber*(.085*exp(-max(0.,pos.y)*.03)+.012)*(.45+.55*max(0.,m.z));
+  float y=max(0.,pos.y);
+  vec3 c=vec3(.03,.05,.094)*(.8+.2*m.y+.0011*min(y,260.))+vec3(.2,.25,.36)*max(0.,dot(m,vec3(.72,.62,.1)));
+  return c+amber*vec3(1.,1.08,1.)*(.2*exp(-y*.045)+.075*exp(-y*.014))*(.4+.6*max(0.,m.z));
 }
 // Pale limestone in courses, rain-washed in streaks.
 vec3 stone(vec2 p){

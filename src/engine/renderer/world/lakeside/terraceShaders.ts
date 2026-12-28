@@ -73,8 +73,8 @@ export const terraceMaterials = `if(kind==${PAVING}){
     c=vec3(.05,.058,.078)*(.52+.5*slab)*(.35+.7*worn+.4*fine);
     // Rain has just gone: under the lanterns the stones hold long amber streaks.
     float damp=smoothstep(.15,.85,worn*.7+.4*noise(pos.xz*vec2(.7,.13)+4.));
-    c+=amber*vec3(1.,1.2,1.4)*lanterns(pos)*(.12+.24*slab*fine);
-    c+=amber*vec3(1.,1.1,1.1)*damp*(1.3/(1.+sq(x*.075))+.08)*exp(-sq((z-20.)*.022))*(.3+.9*fine);
+    c+=amber*vec3(1.,1.02,.95)*lanterns(pos)*(.13+.26*slab*fine);
+    c+=amber*vec3(1.,1.,.85)*damp*(1.35/(1.+sq(x*.07))+.09)*exp(-sq((z-20.)*.022))*(.3+.9*fine);
     c+=vec3(.014,.026,.05)*damp;
     c*=1.-.72*seam(t,vec2(26.,9.),.22);
     // Petals from the roses.

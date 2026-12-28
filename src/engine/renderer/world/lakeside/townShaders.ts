@@ -207,7 +207,7 @@ const materials = ` if(kind==${STONE}){
       if(down<hang+1.) c=mix(c,greens(f,tufts(f,2.6),.35,1.),fade(-.8,.8,down-hang));
     }
   }else if(kind==${VILLA}){
-    c=rock*mix(rubble(f)*1.2,1.,.6+.25*sin(shape.w*9.))*(.5+noise(f*.17+shape.w))*(light*1.45+amber*vec3(.2,.29,.5)*(.55+.8*exp(-p.y*.06)));
+    c=rock*mix(rubble(f)*1.2,1.,.6+.25*sin(shape.w*9.))*(.5+noise(f*.17+shape.w))*(light*1.3+amber*vec3(.2,.27,.42)*(.2+1.25*exp(-p.y*.075)));
     float wide=abs(n.x)>.6?shape.z:shape.x, along=abs(n.x)>.6?local.z:local.x;
     vec2 count=abs(n.x)>.6?vec2(max(1.,cells.x-1.),cells.y):cells.xy, pitch=vec2(wide,shape.y)/count;
     vec2 g=vec2(along+.5*wide,p.y), id=floor(g/pitch), q=g-(id+.5)*pitch;

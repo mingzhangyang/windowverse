@@ -48,7 +48,7 @@ vec3 land(vec3 c,vec2 v){
   vec2 lean=(eye.xy-vec2(stage.x,120.))*vec2(1.,.4);
   float drift=density(vec2(v.x*.62+seconds*.0007,v.y*2.6+.11)), wisp=density(vec2(v.x*1.7-seconds*.0011,v.y*6.3+.4));
   float mist=.6*drift+.4*wisp;
-  vec3 pale=mix(vec3(.03,.066,.142),vec3(.088,.172,.35),smoothstep(-.1,.24,v.x));
+  vec3 pale=mix(vec3(.036,.076,.162),vec3(.108,.2,.39),smoothstep(-.32,.2,v.x)*(1.-.35*smoothstep(.24,.5,v.x)));
   // Wooded foothills in three depths, each rising to the sides of the lake.
   // Find the nearest one that stands here: nothing behind it needs drawing.
   float over[3], x, h, under; int first=-1; vec2 p;
@@ -77,7 +77,7 @@ vec3 land(vec3 c,vec2 v){
       vec3 m=mix(massif(p,under,.6),pale,.05+.16*smoothstep(0.,.3,v.x));
       // Banks of cloud lie on the shoulders and fill the valley.
       float bank=smoothstep(.41,.6,mist+1.9*(under-.088)-.4*fade(.02,.05,under));
-      c=mix(c,mix(m,pale*(.35+1.3*wisp),.92*bank),smoothstep(0.,.0008,under));
+      c=mix(c,mix(m,pale*(.4+1.7*wisp*mist*1.6),.95*bank),smoothstep(0.,.0008,under));
     }
   }
   for(int i=max(0,first);i<3;i++){
@@ -89,7 +89,7 @@ vec3 land(vec3 c,vec2 v){
     vec3 m=mix(vec3(.0046,.0125,.0275),vec3(.0024,.0068,.015),j*.5)*wood+vec3(.006,.012,.022)*exp(-under*260.);
     float low=smoothstep(.02,.11-.02*j,under+.34*(mist-.5));
     // The valley floor drowns in it, most of all under the moon.
-    low=max(low,fade(.035,.105,p.y+.05*(wisp-.5))*(.95-.2*j));
+    low=max(low,fade(.035,.135-.02*j,p.y+.09*(mist-.5))*(1.-.16*j));
     // Moonlit air lies between the ridges, thickest on the right.
     m=mix(m,pale*.75,(.3-.11*j)*smoothstep(-.3,.3,v.x));
     m=mix(m,pale*(.55+1.8*mist*mist),(.94-.12*j)*low);
@@ -126,9 +126,10 @@ export const sky = section(edit(edit(night, `void main(){
   st.y+=.11*(density(at*vec2(.9,1.3))-.5);
   float strand=.06+density(st)*.66+density(st*vec2(2.3,3.1)+.4)*.34;
   float where=.95*exp(-sq((v2.x-.09)*7.5)-sq((v2.y-.3)*17.))+exp(-sq((v2.x-.47)*5.5)-sq((v2.y-.245)*13.))+.28*exp(-sq((v2.x+.3)*4.)-sq((v2.y-.31)*16.));
-  c+=vec3(.062,.098,.18)*sq(smoothstep(.44,.78,strand))*min(1.,1.5*where)*smoothstep(1.02,1.5,r);
+  float silver=sq(smoothstep(.42,.76,strand))*min(1.,1.5*where)*smoothstep(1.,1.25,r);
+  c+=(vec3(.058,.094,.175)+vec3(.15,.18,.26)*exp(-max(0.,r-1.)*.55))*silver;
   // Moonlight in the high haze.
-  c+=vec3(.05,.099,.195)*exp(-max(0.,r-1.)*1.25)*step(1.,r);
+  c+=(vec3(.042,.085,.17)*exp(-max(0.,r-1.)*1.05)+vec3(.05,.07,.105)*exp(-max(0.,r-1.)*5.))*step(1.,r);
   if(dir.z<-.05){ c=land(c,v2); c=smoke(c,dir); }
   `);
 
@@ -136,7 +137,7 @@ export const sky = section(edit(edit(night, `void main(){
 // mirror, so arches lie near the quay and the writing further out, both as
 // broken gold; the moon has a road of its own.
 // The night stays black between its lights: less of the widest glow.
-export const finish = section(edit(composite, "*.034+wide*.15", "*.03+wide*.055"), `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
+export const finish = section(edit(composite, ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.03+decode(texture(mediumGlow,uv).rgb)*.1+wide*.085"), `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
   const vec2 tile=vec2(118,78);
   vec2 slope=textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.019),dx/tile,dy/tile).gb-.5;
   vec2 fine=textureGrad(weather,hit.xz/tile*2.3+seconds*vec2(-.017,.04),dx/tile*2.3,dy/tile*2.3).gb-.5;
@@ -149,12 +150,12 @@ export const finish = section(edit(composite, "*.034+wide*.15", "*.03+wide*.055"
   float up=back*(eye.y+7.)/max(1.,eye.z-hit.z), u=clamp(onScreen(vec3(x,0.,street.z)).x,.008,.992);
   vec3 sum=vec3(0.);
   for(int i=0;i<7;i++){
-    float v=onScreen(vec3(x,5.+up*(.35+.2*float(i))+9.*ripple.y*float(i),street.z)).y;
+    float v=onScreen(vec3(x,5.+up*(.7+.1*float(i))+(6.+5.*float(i))*ripple.y,street.z)).y;
     sum+=decode(textureLod(small,vec2(u,clamp(v,.01,.99)),0.).rgb);
   }
   float lit=dot(sum,vec3(.3,.6,.1))/7.;
-  vec3 gold=mix(sum/7.,vec3(1.7,.66,.14)*lit,.8)*smoothstep(.05,.4,lit);
-  water+=gold*(.05+.75*glint*glint+8.5*spark*spark)*(.9+.6*fine.x);
+  vec3 gold=mix(sum/7.,vec3(1.7,.66,.14)*lit,.8)*smoothstep(.03,.3,lit);
+  water+=gold*(.16+1.9*glint*glint+11.*spark*spark)*(.9+.6*fine.x);
   // The quay's lanterns draw thin lines from the shore.
   float lx=hit.x+(hit.z-street.y)*reflected.x/max(.12,-reflected.z), k=hash(vec2(floor(lx/street.x),3.));
   float post=(.25+k)/(1.+sq((lampOffset(lx)-9.*(k-.5))/(1.7+.004*back)));
@@ -165,4 +166,8 @@ export const finish = section(edit(composite, "*.034+wide*.15", "*.03+wide*.055"
     float facet=smoothstep(.0,.3,crest+.16*road);
     water+=vec3(.86,.83,.98)*(road*(.05+1.25*facet*facet)+wide*.12*spark)*smoothstep(-10.,30.,back)*(1.-.75*sweep.z);
   }
+  // Mist lies on the far water and drifts; it takes the colour of the shore.
+  float veil=textureLod(weather,vec2(hit.x*.0011+seconds*.0016,back*.0035-.2),0.).r*.7+textureLod(weather,vec2(hit.x*.0031-seconds*.0023,back*.009+.3),0.).r*.3;
+  veil=smoothstep(.3,.66,veil+.12*exp(-max(0.,back)*.02))*exp(-sq(back/380.))*.85;
+  water=mix(water,vec3(.044,.08,.152)+gold*.7+accent*vec3(1.,1.1,1.2)*.045*exp(-max(0.,back)*.02),veil);
   `);
