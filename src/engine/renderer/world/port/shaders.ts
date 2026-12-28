@@ -231,7 +231,7 @@ void main(){
     float near=shape.w;
     vec2 t=pos.xz+vec2(10.*mod(floor(pos.z/11.),2.),0.);
     float dx=near>.5?mod(local.x-62.+72.5,145.)-72.5:lampOffset(pos.x);
-    float pool=1./(1.+sq(dx*.105));
+    float pool=1./(1.+sq(dx*.105)+near*sq((pos.z-street.w-14.)*.042));
     c=(vec3(.017,.024,.031)+gold*pool*(near>.5?.5:1.1))*(.35+.95*noise(pos.xz*.5));
     c*=1.-.79*seam(t,vec2(20.,11.),.32);
   }else if(kind==${TYRE}){
