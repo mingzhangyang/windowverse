@@ -91,34 +91,33 @@ function addLimb(out: number[], x: number, y: number, z: number, length: number,
  *  behind the roofs, which hide what is below 120. Nothing grows higher than
  *  `height`. */
 export function addTree(out: number[], x: number, z: number, height: number, seed: number, snow = 1, base = .4) {
-  const rnd = mulberry32(`winter-tree:${seed}`), limit = base + height;
+  const rnd = mulberry32(`winter-tree:${seed}`), limit = base + height, away = snow < .3;
   let order = 0;
-  const grow = (px: number, py: number, angle: number, length: number, width: number, level: number) => {
+  /** `curl`: how a branch bends along its length, always one way. */
+  const grow = (px: number, py: number, angle: number, length: number, width: number, level: number, curl: number) => {
     if (length < height * .035 || length < 3) return;
-    const steps = level < 2 ? 4 : level < 3 ? 3 : 1, step = length / steps, bend = (rnd() - .5) * .22;
-    let side = rnd() > .5 ? 1 : -1, w = width;
+    const steps = [4, 5, away ? 4 : 3, away ? 2 : 1, 1][level]!, step = length / steps;
+    let side = curl > 0 ? -1 : 1, w = width;
     for (let k = 0; k < steps; k++) {
-      // Limbs wander, level out under their weight and lift at the tips.
-      angle += level ? bend + (rnd() - .5) * .34 - (k > 1 ? .13 * angle : 0) : (rnd() - .5) * .14;
-      const end = w * (level ? .8 : .88), ex = px + Math.sin(angle) * step, ey = py + Math.cos(angle) * step;
+      // Branches arch outwards in one sweep; they do not zigzag.
+      angle += level ? curl / steps + (rnd() - .5) * .12 - angle * .1 / steps : (rnd() - .5) * .1;
+      const end = w * (1 - (level ? .62 : .4) / steps), ex = px + Math.sin(angle) * step, ey = py + Math.cos(angle) * step;
       if (ey > limit || ey < base) return;
-      if (snow > .3 || Math.max(py, ey) > 120) addLimb(out, px, py, z + (order++ % 90) * .03, step * 1.03, w, end, angle, level, rnd(), snow);
+      if (!away || Math.max(py, ey) > 120) addLimb(out, px, py, z + (order++ % 90) * .03, step * 1.04, w, end, angle, level, rnd(), snow);
       px = ex; py = ey; w = end;
-      if (level > 2 || !k) continue;
-      if (level) {
-        side = -side;
-        grow(px, py, angle + side * (.55 + .4 * rnd()), length * (.44 + .2 * rnd()) * (1 - k * .06), w * .64, level + 1);
-      }
+      if (!level || level > 2 || !k) continue;
+      side = -side;
+      grow(px, py, angle + side * (.55 + .3 * rnd()), length * (.46 + .14 * rnd()) * (1 - .5 * k / steps), w * .62, level + 1, side * (.1 + .5 * rnd()));
     }
     if (level > 3) return;
-    const forks = level ? 2 : 5, open = level ? .62 : 2.3;
+    const forks = level ? 2 : 5, open = level ? .6 : 1.9;
     for (let k = 0; k < forks; k++) {
-      const turn = angle + open * ((k + .5) / forks - .5) + .2 * (rnd() - .5);
-      const long = level ? length * (.5 + .16 * rnd()) : height * (.33 + .1 * rnd()) * (1 - .1 * Math.abs(k - 2));
-      grow(px, py, turn, long, w * (level ? .74 : .6), level + 1);
+      const way = (k + .5) / forks - .5, turn = angle + open * way + .16 * (rnd() - .5);
+      const long = level ? length * (.42 + .16 * rnd()) : height * (.4 + .1 * rnd()) * (1 - .1 * Math.abs(k - 2));
+      grow(px, py, turn, long, w * (level ? .78 : .62), level + 1, way * (level ? .9 : .8) + .3 * (rnd() - .5));
     }
   };
-  grow(x, base, .05 * (rnd() - .5), height * .27, height * .042, 0);
+  grow(x, base, .05 * (rnd() - .5), height * .27, height * .042, 0, 0);
 }
 
 /** Stems from one root: a shrub in the snow, or dry grass. */
@@ -185,7 +184,7 @@ export function addTown(out: number[], { towers, homes, street, plane }: TownPla
   }
 
   // Tall trees behind the roofs, then the quay.
-  for (const [x, size, seed] of [[from - 52, 238, 3], [from - 112, 262, 4], [from - 178, 250, 5], [from - 330, 226, 6], [to + 116, 214, 7], [to + 162, 226, 8], [to + 352, 230, 9]] as const) {
+  for (const [x, size, seed] of [[from - 66, 236, 3], [from - 172, 256, 4], [from - 318, 230, 6], [to + 128, 224, 7], [to + 298, 232, 9]] as const) {
     addTree(out, x, street - 44 - 6 * rnd(), size, seed, .12, 0);
   }
   part(middle, 0, (street - 4) / 2, long + 4000, .7, 4 - street, SNOW, 1);

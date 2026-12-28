@@ -106,6 +106,22 @@ describe("雪岸夜车 in brick and snow", () => {
     } finally { engine.destroy(); }
   });
 
+  it.each([[undefined, "16:9"], ["scroll", "16:9"], [undefined, "9:16"]] as const)("lights no other window on the floors of the writing (%s, %s)", async (mode, aspect) => {
+    const { engine, world } = await show(mode, aspect);
+    try {
+      const [low, high] = (world as WinterWorld).script as unknown as [number, number];
+      const written = textPanes(engine.city!, engine.units), floor = world.facades.get([...written][0]!.split(":")[0]!)!.pitchY;
+      const rects = [...written].map((key) => paneRect(world, key)!);
+      // One more floor above and below: a lamp there would still read as a dot.
+      expect(low).toBeCloseTo(Math.min(...rects.map((r) => r.y0)) - floor, 2);
+      expect(high).toBeCloseTo(Math.max(...rects.map((r) => r.y1)) + floor, 2);
+      expect(snowbound.shaders.solidFS).toMatch(/uniform vec2 script;/);
+      // A letter that writes nothing on the towers leaves them their homes.
+      const [from, to] = buildWinter(engine.city!).script;
+      expect(from).toBeGreaterThan(to!);
+    } finally { engine.destroy(); }
+  });
+
   it("draws every material in the program that has it", async () => {
     const { engine, world } = await show();
     try {

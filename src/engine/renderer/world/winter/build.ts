@@ -5,7 +5,7 @@ import type { City } from "../../../city/city";
 import { strokeWorld, type Grid } from "../strokes/kit";
 import { writtenColumns, type Unit } from "../strokes/grid";
 import { textPanes } from "../track";
-import { nearBankZ, stride, type Facade, type World } from "../world";
+import { nearBankZ, paneRect, stride, type Facade, type World } from "../world";
 import { addRailway } from "./railway";
 import { addTown, BASE, BRICK, DORMER, LAMP_PITCH, partsTo, STONE, type Homes } from "./town";
 
@@ -113,8 +113,13 @@ function addTower(out: number[], f: Facade & { width: number; depth: number; ris
   return flue;
 }
 
-/** Chimney smoke is drawn behind the city, against the sky: x, y, z of each flue. */
-export interface WinterWorld extends World { flues: Float32Array }
+export interface WinterWorld extends World {
+  /** Chimney smoke is drawn behind the city, against the sky: x, y, z of each flue. */
+  flues: Float32Array;
+  /** Lowest and highest y of the floors that carry writing, with one more
+   *  floor on either side: no other window is lit there while it is up. */
+  script: Float32Array;
+}
 
 export function buildWinter(city: City, units: readonly Unit[] = [], pane: string | null = null): WinterWorld {
   const trim = trimmer(city, units);
@@ -155,8 +160,13 @@ export function buildWinter(city: City, units: readonly Unit[] = [], pane: strin
     homes, street, plane: world.plane,
   });
   addRailway(town, world.cx, nearBankZ);
+  const script = new Float32Array([1, 0]), floor = world.facades.get(towers[0]!.id)!.pitchY;
+  if (units.length) {
+    const lines = [...textPanes(city, units as Parameters<typeof textPanes>[1])].map((key) => paneRect(world, key)!);
+    script.set([Math.min(...lines.map((r) => r.y0)) - floor, Math.max(...lines.map((r) => r.y1)) + floor]);
+  }
   return {
     ...world, instances: new Float32Array([...out, ...town]), shoreStart: out.length / stride, lampSpacing: LAMP_PITCH,
-    focus: world.indices.get(pane ?? "") ?? -1, flues: new Float32Array(flues),
+    focus: world.indices.get(pane ?? "") ?? -1, flues: new Float32Array(flues), script,
   };
 }

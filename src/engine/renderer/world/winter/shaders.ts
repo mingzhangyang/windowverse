@@ -22,6 +22,7 @@ function edit(source: string, from: string, to: string): string {
 
 const masonry = `
 uniform float focus; // address of the opening shot's window
+uniform vec2 script; // the floors that carry writing: lowest and highest y
 ${fade}${joints}${rooms}${bounce}
 // Share of a pixel (half width w) that lies between a and b.
 float band(float x,float a,float b,float w){
@@ -239,10 +240,12 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
       c=mix(mix(c,glass,glassy),lit*mix(1.,text,step(.625,text)),whole*min(1.,text*1.6));
       shown=1.-smoothstep(9.,30.,px);
     } else if(power>0.){
-      // Homes go dark while the writing is up. A few stay on, never beside a
+      // Homes go dark while the writing is up. A few stay on, but none on the
+      // floors of the writing, where it would pass for a dot or half a
       // stroke; while the city is busy every window counts.
       float home2=hash(vec2(floor((id.x+floor(4.*hash(vec2(id.y,pane.w))))*.5),id.y)+pane.w);
-      float stay=mix(smoothstep(.78,.82,home2),1.,max(close,bustle))*(1.-.92*min(1.,2.*beside));
+      float story=pos.y+q.y, off=step(script.x,story)*step(story,script.y);
+      float stay=mix(smoothstep(.78,.82,home2)*(1.-off),1.,max(close,bustle))*(1.-.92*min(1.,2.*beside));
       float level=power/${roomScale.toFixed(1)}, far=level*stay*(.5+.7*a*a);
       vec3 tone=mix(ink,vec3(1.,.55,.21),.72);
       vec3 lit=home(e,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.7))*far;
