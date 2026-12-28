@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { firstPaint } from "./build/firstPaint";
 import { minifyShaders } from "./build/minifyGlsl";
 import { themeCovers } from "./build/themeCovers";
 import { readFileSync, existsSync } from "node:fs";
@@ -142,7 +143,7 @@ export default defineConfig(({ mode }) => {
       if (id.endsWith("/engine/renderer/gl/glShaders.ts")) return "glShaders";
     } } },
   },
-  plugins: [bundledFonts(), themeCovers(), minifyShaders(), {
+  plugins: [firstPaint(), bundledFonts(), themeCovers(), minifyShaders(), {
     name: "skyletter-social-meta",
     transformIndexHtml: (html: string) => absolutizeSocialMeta(html, site),
     generateBundle() {

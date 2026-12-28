@@ -6,15 +6,6 @@ body.composing:not(.play-mode):not(.immersive) #stageWrap:not(:fullscreen) {
 }
 body.composing #stage { max-width:none; max-height:none; border-radius:0; box-shadow:none; }
 body.composing #editorFeedback { top:64px; }
-/* The landing shows a still of its city at once; the live frame fades in over
-   it when the world renderer has one. A device without it keeps the still.
-   Only the way in is a fade: the other renderers draw older buildings, which
-   must not show here even for a moment.
-   Both stills come from scripts/render-world-covers.mjs. */
-body.landing #stageWrap { background:#234a82 url(landing-wide.webp) 50%/cover; }
-@media (max-aspect-ratio:1), (max-width:520px) { body.landing #stageWrap { background-image:url(landing-tall.webp); } }
-body.landing #stage[data-renderer=world] { transition:opacity .5s; }
-body.landing :is(#stage:not([data-renderer=world]), #loadingOverlay, #stageAmbient, #editorEnvironment) { opacity:0; }
 #composer { --glass:rgba(12,20,35,.94); color:#f6f1e8; }
 #composer [hidden] { display:none !important; }
 #composer button { min-height:44px; padding:7px 12px; border-radius:12px; background:#ffffff08; color:inherit; border:1px solid #ffffff20; }

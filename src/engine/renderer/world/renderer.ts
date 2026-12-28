@@ -218,6 +218,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       instances: 0, panes: 0, draws: 0, upload: 0, triangles: 0,
       targetBytes: targetBytes(),
     };
+    const rehearsed = new Set<Skin | undefined>();
     let world: World | undefined, lights: Lights | undefined, look: Look | undefined;
     let allocatedRows = 0;
 
@@ -420,13 +421,26 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       }
       return rects;
     }
+    const until = async (done: () => boolean) => { while (!done() && release.length && !gl.isContextLost()) await new Promise((r) => setTimeout(r, 8)); };
     /** Compile a skin's programs off the main thread, before its first frame. */
-    async function warm(skin: Skin) {
+    async function warm(skin?: Skin) {
       programs(skin);
-      while (!compiled() && release.length) await new Promise((r) => setTimeout(r, 8));
+      await until(compiled);
+    }
+    /** Drivers finish a program only when it first draws. `first` asks for
+     *  that frame where nobody sees it, once per skin; the page stays free
+     *  until the GPU has it done. */
+    async function rehearse(skin: Skin | undefined, first: () => void) {
+      if (rehearsed.has(skin)) return;
+      rehearsed.add(skin);
+      first();
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      gl.flush();
+      await until(() => gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED);
+      gl.deleteSync(fence);
     }
     return {
-      setCity, warm, expect, draw, resize, paneRects, destroy, stats, cam, gl,
+      setCity, warm, rehearse, expect, draw, resize, paneRects, destroy, stats, cam, gl,
       get width() { return width; }, get height() { return height; }, get world() { return world; },
     };
   }

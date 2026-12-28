@@ -56,6 +56,15 @@ describe("site origin in the production build", () => {
       expect(Number(files.get(cover))).toBeLessThanOrEqual(40 * 1024);
       expect(files.get("sw-build.js")).toContain("/" + cover);
     }
+    // Nothing inline runs (the CSP blocks it); the boot script comes ahead of
+    // the styles and knows the built names of the stills.
+    const html = files.get("index.html")!;
+    expect(html.match(/<script(?![^>]*\ssrc=)/g)).toBeNull();
+    const boot = /<script src="\/(assets\/boot-[^"]+\.js)" data-tall="\/([^"]+)" data-wide="\/([^"]+)"><\/script>/.exec(html)!;
+    expect(boot.index).toBeLessThan(html.indexOf("<style>"));
+    expect(files.has(boot[2]!) && files.has(boot[3]!)).toBe(true);
+    expect(files.get("sw-build.js")).toContain("/" + boot[1]);
+    expect(/<style>[\s\S]*?<\/style>/.exec(html)![0]).not.toContain("/*");
     // The two landing stills load on demand; recipients never fetch them.
     const stills = [...files.keys()].filter((name) => name.startsWith("assets/landing-"));
     expect(stills).toHaveLength(2);

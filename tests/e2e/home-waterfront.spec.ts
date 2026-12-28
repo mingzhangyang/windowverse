@@ -57,15 +57,74 @@ test("the older buildings never show on the landing, not even while it starts", 
     const seen = ((window as any).seen = [] as string[]);
     const look = () => {
       const stage = document.getElementById("stage");
-      if (stage && document.body?.classList.contains("landing")) seen.push(getComputedStyle(stage).opacity);
+      if (stage && document.documentElement.classList.contains("landing")) seen.push(getComputedStyle(stage).opacity);
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
   });
   await blankLetter(page, "/?renderer=2d");
-  await expect(page.locator("body")).toHaveClass(/landing/);
+  await expect(page.locator("html")).toHaveClass(/landing/);
   await expect.poll(() => page.evaluate(() => (window as any).seen.length)).toBeGreaterThan(10);
   expect(await page.evaluate(() => [...new Set((window as any).seen)])).toEqual(["0"]);
+});
+
+/** Every frame from the first: what fills the page before the app is up. */
+const film = (page: Page) => page.addInitScript(() => {
+  const seen = ((window as any).seen = [] as string[]);
+  const look = () => {
+    const words = document.querySelector("#loadingOverlay .box");
+    if (words) {
+      let shown = 1;
+      for (let e: Element | null = words; e; e = e.parentElement) shown *= Number(getComputedStyle(e).opacity);
+      const still = document.getElementById("landingStill")!.getClientRects()[0];
+      seen.push(shown > 0 ? "words" : still?.width === innerWidth && still.height === innerHeight ? "still" : "neither");
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+});
+/** Hold the app back, as a slow network would. */
+const slowApp = (page: Page, ms: number) => page.route("**/src/main.ts*", async (route) => {
+  await new Promise((r) => setTimeout(r, ms));
+  await route.continue();
+});
+const seen = (page: Page) => page.evaluate(() => (window as any).seen as string[]);
+
+test("home opens on its still, never on the loading words, and so does a reload", async ({ page }) => {
+  await film(page);
+  await slowApp(page, 900);
+  const asked = stills(page);
+  await blankLetter(page, "/?renderer=2d");
+  expect(new Set(await seen(page))).toEqual(new Set(["still"]));
+  await page.reload();
+  await expect(page.locator("#letterText")).toBeVisible({ timeout: 15_000 });
+  const again = await seen(page);
+  expect(again.length).toBeGreaterThan(10);
+  expect(new Set(again)).toEqual(new Set(["still"]));
+  expect(new Set(asked)).toEqual(new Set(["wide"]));
+});
+
+test("a letter being written comes back without the landing still", async ({ page }) => {
+  const input = await blankLetter(page, "/?renderer=2d");
+  await input.fill("晚安");
+  await film(page);
+  await page.reload();
+  await expect(input).toHaveValue("晚安", { timeout: 15_000 });
+  await expect(stage(page)).toHaveCSS("opacity", "1");
+  expect(await seen(page)).not.toContain("still");
+});
+
+test("other pages show the loading words only if they take a while", async ({ page }) => {
+  await film(page);
+  await slowApp(page, 1500);
+  const asked = stills(page);
+  await page.goto("/?classic&renderer=2d");
+  await expect(page.locator("#loadingOverlay")).toHaveClass(/hidden/, { timeout: 15_000 });
+  const frames = await seen(page);
+  expect(frames[0]).toBe("neither");
+  expect(frames).toContain("words");
+  expect(frames).not.toContain("still");
+  expect(asked).toEqual([]);
 });
 
 test("turning the phone changes the frame, and writing replaces the still", async ({ page }) => {
@@ -78,19 +137,22 @@ test("turning the phone changes the frame, and writing replaces the still", asyn
   await expect.poll(shape).toBeCloseTo(16 / 9, 2);
   await expect.poll(() => [...new Set(seen)]).toEqual(["tall", "wide"]);
   await input.fill("晚安");
-  await expect(page.locator("body")).not.toHaveClass(/landing/);
+  await expect(page.locator("html")).not.toHaveClass(/landing/);
   await expect(stage(page)).toHaveCSS("opacity", "1");
-  await expect(page.locator("#stageWrap")).not.toHaveCSS("background-image", /landing/);
+  await expect(page.locator("#landingStill")).toBeHidden();
   await input.fill("");
-  await expect(page.locator("body")).toHaveClass(/landing/);
+  await expect(page.locator("html")).toHaveClass(/landing/);
 });
 
-test("a first letter carries the waterfront, and ?blueprints=0 still starts in the skyline", async ({ page }) => {
+test("a first letter carries the waterfront", async ({ page }) => {
   await enterSample(page, "我想你了", "/?renderer=2d");
   const { letter } = await decodeSharedShow((await sealLetter(page)).encoded);
   expect(letter).toMatchObject({ theme: "midnight-gold", cityId: GOLD_LAYOUT, textFit: "1", camera: { track: "2" } });
-  const seen = stills(page);
-  await openFresh(page, "/?blueprints=0&renderer=2d");
+});
+
+test("?blueprints=0 still starts in the skyline, and never fetches a still", async ({ page }) => {
+  const asked = stills(page);
+  await blankLetter(page, "/?blueprints=0&renderer=2d");
   await expect(stage(page)).toHaveCSS("opacity", "1");
-  expect(seen).toEqual([]);
+  expect(asked).toEqual([]);
 });

@@ -70,6 +70,24 @@ body.editor-pending :is(#editorHeader,#panel,#transport){visibility:hidden}
 .loadTag{margin-top:8px;color:var(--muted);font-size:12px;line-height:1.6;letter-spacing:.08em}
 .loadBar{margin:18px auto 0;width:min(168px,100%);height:3px;border-radius:2px;background:var(--line);overflow:hidden}
 .loadBar span{display:block;height:100%;width:40%;border-radius:2px;background:var(--accent);animation:load 900ms ease-in-out 3 alternate}
+/* Home: a still of the city from the first paint (boot.js), and the live
+   frame over it when the world renderer has one. A device without it keeps
+   the still. Only the way in is a fade: the other renderers draw older
+   buildings, which must not show here even for a moment.
+   Both stills come from scripts/render-world-covers.mjs; boot.js and
+   composer.ts choose by the same query. */
+#landingStill{display:none}
+.landing #landingStill,#landingStill img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+/* Until it has arrived: its colours, row by row. */
+.landing body,#landingStill{background:linear-gradient(#2c4b80,#394f79 12%,#5a4947 27%,#4f423d 42%,#3b302b 62%,#231f1c 68%,#3e3126 77%,#504140)}
+@media (max-aspect-ratio:1),(max-width:520px){.landing body,#landingStill{background:linear-gradient(#23467e,#294e87 37%,#4e474d 47%,#4d3a2c 57%,#30291f 62%,#483b3b 67%,#403334)}}
+.landing #app{display:block}
+.landing #stageWrap{position:absolute;inset:0}
+.landing #stage[data-renderer=world]{transition:opacity .5s}
+.landing :is(#stage:not([data-renderer=world]),#loadingOverlay,#stageAmbient,#editorEnvironment){opacity:0;transition:none}
+/* Words that would be gone again at once are not shown at all. */
+#loadingOverlay .box{animation:late .2s .4s backwards}
+@keyframes late{from{opacity:0}}
 @keyframes load{from{transform:translateX(-60%)}to{transform:translateX(280%)}}
 #stageError:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #stageError{position:absolute;top:14px;left:50%;transform:translateX(-50%);max-width:min(92%,560px);background:rgba(64,18,22,.92);border:1px solid #7a2e35;color:#ffd7d7;padding:9px 14px;border-radius:10px;font-size:13px;z-index:6;cursor:pointer}
@@ -575,6 +593,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important;transition-delay:0s!important}
   #loadingOverlay .loadBar span{transform:none;animation:none!important}
+  #loadingOverlay .box{animation-delay:.4s!important}
 }
 </style>
 <link rel="stylesheet" href="/src/app/immersiveStudio.css"/>
@@ -598,6 +617,7 @@ body.play-bleed-scroll #playStageSlot #stage { border-radius:0; box-shadow:none;
       <button id="btnShare">寄出</button></div>
   </header>
   <main id="stageWrap">
+    <picture id="landingStill"><source media="(max-aspect-ratio:1),(max-width:520px)" srcset="/src/app/landing-tall.webp"/><img src="/src/app/landing-wide.webp" alt="" loading="lazy" decoding="sync"/></picture>
     <canvas id="stage" width="960" height="540" role="img" aria-label="天际来信灯光秀"></canvas>
     <button id="btnExitImmersive" hidden aria-controls="panel" title="退出沉浸模式 (H)">退出沉浸</button>
     <div id="editorFeedback">

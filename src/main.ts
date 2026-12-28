@@ -1748,6 +1748,7 @@ async function init(): Promise<void> {
       performance: decoded === "unsupported" ? null : decoded.performance };
   }
   if (!composer) {
+    document.documentElement.classList.remove("landing");
     const [{ wireEditorChrome }, { wireMotionPreview }] = await Promise.all([
       import("./app/editorChrome"), import("./app/motionPreview"),
     ]);

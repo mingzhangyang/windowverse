@@ -67,6 +67,33 @@ test("the first frame after loading is already the world city's, and nothing els
   expect(r.again).toEqual({ backend: "world", builds: r.first.builds });
 });
 
+test("the GPU gets ready where nobody waits for it, once per city", async ({ page }) => {
+  await page.addInitScript(() => {
+    const own = WebGL2RenderingContext.prototype.drawElementsInstanced;
+    (window as any).cityDraws = 0;
+    WebGL2RenderingContext.prototype.drawElementsInstanced = function (this: WebGL2RenderingContext, ...args: Parameters<typeof own>) {
+      (window as any).cityDraws++;
+      return own.apply(this, args);
+    };
+  });
+  await open(page, "?renderer=world");
+  const r = await page.evaluate(async () => {
+    const { make, letterShow, LAYOUTS } = (window as any).u26i;
+    const draws = async (what: () => unknown) => { const before = (window as any).cityDraws; await what(); return (window as any).cityDraws - before; };
+    let a: any;
+    // Drivers finish their programs at the first draw: that one is made, and
+    // waited for, before the show is handed over.
+    const first = await draws(async () => { a = await make(640, 360, letterShow("16:9", false, LAYOUTS.gold)); });
+    const frame = await draws(() => a.at(12000));
+    const edit = await draws(() => a.engine.load(letterShow("9:16", false, LAYOUTS.gold)));
+    const other = await draws(() => a.engine.load(letterShow("16:9", false, LAYOUTS.moon)));
+    a.engine.destroy();
+    return { first, frame, edit, other };
+  });
+  expect(r.frame).toBeGreaterThan(0);
+  expect(r).toEqual({ first: r.frame, frame: r.frame, edit: 0, other: r.frame });
+});
+
 test("U30a · a blueprint without WebGL2 is a capability fallback", async ({ page, baseURL }) => {
   await page.addInitScript(() => { Reflect.deleteProperty(window, "WebGL2RenderingContext"); });
   const encoded = await encodeShowConfig(letterShow("16:9", false, LAYOUTS.gold));

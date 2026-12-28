@@ -168,9 +168,9 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   let hasStage = false;
   // The landing fills the window. A tall one asks for a frame as tall as the
   // longest phones, or the outer towers would run off its sides. The query is
-  // composer.css's: the still behind the stage has the same framing.
+  // index.html's: the still behind the stage has the same framing.
   const tall = matchMedia("(max-aspect-ratio:1),(max-width:520px)");
-  const land = (on: boolean) => document.body.classList.toggle("landing", on);
+  const land = (on: boolean) => document.documentElement.classList.toggle("landing", on);
   function previewBlank() {
     const cfg = starterShowConfig();
     if (blueprints) {
@@ -198,7 +198,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     } else if (!hasStage) previewBlank();
   }
 
-  tall.addEventListener("change", () => { if (document.body.classList.contains("landing")) play(); });
+  tall.addEventListener("change", () => { if (document.documentElement.classList.contains("landing")) play(); });
 
   function updateTools() {
     const letter = draft.letter;
