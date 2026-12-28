@@ -6,7 +6,7 @@ import { buildLetterLinks, decodeSharedShow } from "../../src/sharing/letter";
 import { encodeShowConfig, decodeShowConfig } from "../../src/sharing/codec/codec";
 import { parseShareRoute, SHARE_URL_LIMIT } from "../../src/sharing/share";
 import { encodeQr } from "../../src/sharing/qr/qr";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 
 const origin = "https://skyletter.orangely.xyz";
 const source = new EmbeddedGlyphSource();
@@ -31,7 +31,7 @@ it("preserves mixed text and needed glyphs in a backward-readable, QR-sized lett
   expect(shared.letter).toMatchObject(letter);
   expect(shared.performance?.tracks.typography.map(t => t.text).join("")).toBe("Hi 🌙晚安♡");
   expect(shared.config.glyphSnapshots?.some(s => s.char === "🌙")).toBe(true);
-  const reply = JSON.stringify(replyBase(shared.config));
+  const reply = JSON.stringify(replyLetter(shared.config));
   for (const value of ["小北", "小南", "晚安", "🌙", "skyLetter", "glyphSnapshots"]) expect(reply).not.toContain(value);
 });
 

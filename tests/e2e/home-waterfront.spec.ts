@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { GOLD_LAYOUT } from "../../src/engine/city/city";
+import { GOLD_LAYOUT, HARBOR_LAYOUT } from "../../src/engine/city/city";
+import { createLetter, letterConfig } from "../../src/letter/document";
+import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { decodeSharedShow } from "../../src/sharing/letter";
 import { blankLetter, enterSample, sealLetter } from "./composer";
 import { openFresh } from "./helpers";
@@ -112,6 +114,54 @@ test("a letter being written comes back without the landing still", async ({ pag
   await expect(input).toHaveValue("晚安", { timeout: 15_000 });
   await expect(stage(page)).toHaveCSS("opacity", "1");
   expect(await seen(page)).not.toContain("still");
+});
+
+const reply = async (page: Page, url: string) => {
+  await openFresh(page, url);
+  await page.locator("#openRead").click();
+  await page.locator("#readerReply").click();
+  const input = page.locator("#letterText");
+  await expect(input).toBeFocused({ timeout: 15_000 });
+  return input;
+};
+
+test("a reply to a waterfront letter opens on the still, until it has a first word", async ({ page }) => {
+  await enterSample(page, "我想你了", "/?renderer=2d");
+  const { url } = await sealLetter(page);
+  await film(page);
+  await slowApp(page, 900);
+  const asked = stills(page);
+  const input = await reply(page, url.replace("#", "?renderer=2d#"));
+  expect(new Set(await seen(page))).toEqual(new Set(["still"]));
+  expect(new Set(asked)).toEqual(new Set(["wide"]));
+  await expect(stage(page)).toHaveCSS("opacity", "0");
+  // Written and erased again, it is still a page without a word.
+  await input.fill("我也是");
+  await input.fill("");
+  await page.reload();
+  await expect(input).toBeFocused({ timeout: 15_000 });
+  expect(new Set(await seen(page))).toEqual(new Set(["still"]));
+  await input.fill("我也是");
+  await page.reload();
+  await expect(input).toHaveValue("我也是", { timeout: 15_000 });
+  await expect(stage(page)).toHaveCSS("opacity", "1");
+  expect(await seen(page)).not.toContain("still");
+});
+
+test("a reply to a letter from another city opens in that city, whole on a phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 763 });
+  const letter = createLetter(["我想你了"], 7);
+  Object.assign(letter, { theme: "harbor-lights", cityId: HARBOR_LAYOUT, textFit: "1", camera: { ...letter.camera, track: "2" } });
+  const asked = stills(page);
+  await reply(page, "/?renderer=2d#l=" + await encodeShowConfig(letterConfig(letter)));
+  await expect(page.locator("#layoutChoice")).toHaveValue(HARBOR_LAYOUT);
+  await expect(page.locator("html")).not.toHaveClass(/landing/);
+  await expect(stage(page)).toHaveCSS("opacity", "1");
+  const shape = () => stage(page).evaluate((c: HTMLCanvasElement) => c.width / c.height);
+  await expect.poll(shape).toBeCloseTo(6 / 13, 2);
+  await page.setViewportSize({ width: 763, height: 390 });
+  await expect.poll(shape).toBeCloseTo(16 / 9, 2);
+  expect(asked).toEqual([]);
 });
 
 test("other pages show the loading words only if they take a while", async ({ page }) => {

@@ -1,7 +1,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { beforeAll, expect, it } from "vitest";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 import { cityForShow, planSchedule } from "../../src/engine/animation/schedule";
 import { WINTER_LAYOUT, roofEnvelope } from "../../src/engine/city/city";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
@@ -38,7 +38,7 @@ it.each([["16:9", 4], ["1:1", 3], ["9:16", 2], ["4:5", 2]] as const)(
         expect(b.windowRows).toBeGreaterThanOrEqual(size);
       }
     }
-    expect(replyBase(cfg).city.layout).toBe(WINTER_LAYOUT);
+    expect(replyLetter(cfg).cityId).toBe(WINTER_LAYOUT);
     expect(cityForShow({ ...cfg, theme: "midnight-gold" }).blueprint).toBeUndefined();
   },
 );

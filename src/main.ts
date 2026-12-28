@@ -20,6 +20,7 @@ import {
   restoreEditorDraft,
   qualityLevel,
   readQualityEnv,
+  sanitizeState,
   serializeDraft,
   stageBox,
   stateFromConfig,
@@ -51,7 +52,7 @@ import { buildLetterLinks, decodeSharedShow } from "./sharing/letter";
 import { UnsupportedLetterVersion, type Letter } from "./letter/document";
 import { buildShareLinks, parseShareRoute, type ShareLinks } from "./sharing/share";
 import { currentLetterDraft, isLetterDraftHash, restoreLetterDraft, saveLetterDraft } from "./app/letterDraft";
-import "./app/envelope.css"; // also used by the empty reply editor
+import "./app/envelope.css";
 import { applyChromeTheme } from "./app/chromeTheme";
 import type { ShowPerformance } from "./letter/director";
 import { LetterSound } from "./app/sound";
@@ -93,7 +94,10 @@ const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"
 
 let composer: ReturnType<typeof import("./app/composer").mountComposer> | undefined;
 const classic = new URLSearchParams(location.search).has("classic");
-const letterDraft = currentLetterDraft();
+// 「编辑同款」 opens in the classic editor, 「回一封信」 in the composer.
+const openedDraft = currentLetterDraft();
+const letterDraft = openedDraft?.kind === "copy" ? openedDraft : null;
+const reply = openedDraft?.kind === "reply" ? openedDraft : undefined;
 let state: EditorState = starterEditorState();
 let cfg: ShowConfig = starterShowConfig();
 let loaded = false;
@@ -441,37 +445,9 @@ function validatedEditorConfig(base: ShowConfig): ShowConfig | null {
   return r.config;
 }
 
-// Leave an unwritten reply on its lit window. No placeholder show is
-// loaded, announced, or made available for sharing.
-function blankReply(): boolean {
-  return letterDraft?.kind === "reply" && !state.text.trim();
-}
-
-function syncLetterDraft(): void {
-  if (!letterDraft) return;
-  const blank = blankReply();
-  $("envelope").hidden = !blank;
-  $("envelope").classList.toggle("east", letterDraft.base.replyWindow === "east");
-  $("transport").hidden = blank;
-  ($("btnShare") as HTMLButtonElement).disabled = blank;
-  if (blank) {
-    canvas.setAttribute("aria-hidden", "true");
-    player.pause();
-    clearTextError();
-    showStatus("");
-    $("noteLine").textContent = "";
-    endLoadingVisual();
-  } else canvas.removeAttribute("aria-hidden");
-}
-
 async function applyConfig(intent?: "play" | "replay", base: ShowConfig = cfg): Promise<void> {
-  if (blankReply()) return;
   if (letterDraft && !hasLoadedOnce) intent ??= "play";
   const next = validatedEditorConfig(base);
-  if (next && letterDraft && !$("envelope").hidden) {
-    syncLetterDraft();
-    intent ??= "play";
-  }
   if (next) await loadAppliedConfig(next, intent);
 }
 
@@ -523,10 +499,9 @@ let applyTimer: number | undefined;
 let showFromLink = false;
 function scheduleApply(delayMs: number): void {
   if (letterDraft) {
-    // Save the input before any debounce, including a deliberately blank
-    // reply. Back can arrive before validation or font loading completes.
+    // Save the input before any debounce, blank or not. Back can arrive
+    // before validation or font loading completes.
     saveLetterDraft(letterDraft, state);
-    if (blankReply()) syncLetterDraft();
   }
   hideUndo();
   window.clearTimeout(applyTimer);
@@ -1326,7 +1301,6 @@ function wireControls(): void {
     applyLayout();
     if (letterDraft) {
       saveLetterDraft(letterDraft, state);
-      syncLetterDraft();
     } else {
       history.replaceState(null, "", location.pathname);
       knownHash = location.hash;
@@ -1362,18 +1336,15 @@ function wireControls(): void {
     applyLayout();
     if (letterDraft) {
       saveLetterDraft(letterDraft, state);
-      syncLetterDraft();
     } else {
       history.replaceState(snap.historyState, "", location.pathname + snap.hash);
       knownHash = location.hash;
     }
     // Resume valid edits that Reset canceled before their debounce/load/save.
     // Invalid input instead restores the last applied show and saved draft/hash.
-    if (!blankReply()) {
-      const restored = validatedEditorConfig(snap.cfg);
-      if (restored) void loadAppliedConfig(restored, "play");
-      else if (snap.cfg.scenes.length) void loadAppliedConfig(snap.cfg, "play", false);
-    }
+    const restored = validatedEditorConfig(snap.cfg);
+    if (restored) void loadAppliedConfig(restored, "play");
+    else void loadAppliedConfig(snap.cfg, "play", false);
     undoSnapshot = null;
     $("undoToastText").textContent = t("resetUndone");
     $("btnUndoReset").hidden = true;
@@ -1593,8 +1564,7 @@ async function onEditorHashChange(e: HashChangeEvent): Promise<void> {
 /** Re-render every piece of copy the editor built in TypeScript. */
 function relocalizeEditor(): void {
   if (letterDraft) {
-    $("draftKind").textContent = t(letterDraft.kind === "reply" ? "replyDraft" : "copyDraft");
-    $("envelopeTitle").textContent = t("replyPrompt");
+    $("draftKind").textContent = t("copyDraft");
   }
   // The language switch speaks the other language: its label and its
   // accessible name both, so the button itself carries that lang.
@@ -1654,7 +1624,7 @@ function wireClassicLanguage(): void {
     showStatus("");
     // Re-validate so the text error shows in the new language.
     const r = configFromState(state, cfg);
-    if (!r.ok && !blankReply()) showTextError(r.errors[0] ?? "");
+    if (!r.ok) showTextError(r.errors[0] ?? "");
   });
 }
 
@@ -1694,7 +1664,7 @@ async function init(): Promise<void> {
   }
   let draft: EditorState | null = null;
   let protectedDraft = false;
-  if (!letterDraft) {
+  if (!openedDraft) {
     try {
       const restored = restoreEditorDraft(localStorage);
       draft = restored.draft;
@@ -1708,13 +1678,14 @@ async function init(): Promise<void> {
   const shared = decoded === "unsupported" ? null : decoded?.config;
   const shareError = !!route.encoded && !shared;
   const source = decoded && decoded !== "unsupported" ? decoded.letter : null;
-  if (!classic && ((!location.hash && !protectedDraft) || source)) {
+  if (reply || (!classic && ((!location.hash && !protectedDraft) || source))) {
     const { mountComposer } = await import("./app/composer");
     fillOptions(select("enterFx"), ENTER_IDS);
     fillOptions(select("holdFx"), HOLD_IDS);
     fillOptions(select("exitFx"), EXIT_IDS);
     composer = mountComposer({
       source: source ?? undefined,
+      reply,
       classicDraft: !!draft,
       preview: previewComposition,
       share: () => void openShareSheet(),
@@ -1722,7 +1693,8 @@ async function init(): Promise<void> {
   } else if (letterDraft) {
     showFromLink = true;
     cfg = letterDraft.base;
-    state = restoreLetterDraft(letterDraft);
+    const base = stateFromConfig(cfg);
+    state = restoreLetterDraft(letterDraft, raw => sanitizeState(raw, base)) ?? base;
     $("draftContext").hidden = false;
     $("deviceHint").hidden = true;
     $("tabHint").hidden = false;
@@ -1795,6 +1767,7 @@ async function init(): Promise<void> {
     wireStageResize();
     document.body.classList.remove("editor-pending");
     composer.play();
+    if (reply) $("letterText").focus({ preventScroll: true });
     return;
   }
   wireControls();
@@ -1804,7 +1777,6 @@ async function init(): Promise<void> {
   else if (shareError) showStageError(corruptLinkMsg());
   else if (protectedDraft) showStageError(t("draftPreserved"));
   if (letterDraft) {
-    syncLetterDraft();
     if ($("panelScroll").hidden) document.querySelector<HTMLButtonElement>('[data-pane="write"]')!.click();
     $("text").focus({ preventScroll: true });
   } else if (isLetterDraftHash(location.hash)) showStageError(t("draftExpired"));

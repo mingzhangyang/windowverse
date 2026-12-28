@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { DRAFT_KEY, serializeDraft, starterEditorState } from "../../src/app/editorState";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
+import { COMPOSITION_KEY } from "../../src/app/composition";
+import { sealLetter } from "./composer";
 import { decodeLink } from "./helpers";
 
 const oldDraft = serializeDraft({ ...starterEditorState("zh"), text: "草稿箱里的信" });
@@ -27,22 +29,23 @@ test("reply by keyboard, reload and reshare only the new letter", async ({ page 
   await page.locator("#playSeek").press("End");
   await page.locator("#playCta").press("Enter");
   await expect(page).toHaveURL(/#reply=/);
-  const text = page.locator("#text");
+  const text = page.locator("#letterText");
   await expect(text).toBeFocused();
   await expect(text).toHaveValue("");
-  await expect(page.locator("#sender")).toHaveValue("");
-  await expect(page.locator("#btnShare")).toBeDisabled();
-  await expect(page.locator("#envelope")).toHaveClass(/east/);
+  await expect(page.locator("#fromName")).toHaveValue("");
+  await expect(page.locator("#lightCity")).toBeDisabled();
+  await expect(page.locator("#sendLetter")).toBeHidden();
+  await expect(page.locator("#saveIssue")).toBeHidden();
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain("原");
   await page.screenshot({ path: info.outputPath("reply.png") });
   await text.fill("收到啦");
-  await page.locator("#sender").fill("小月");
+  await expect(page.locator("#saveIssue")).toContainText("当前标签页");
+  await text.press("Control+Enter");
+  await page.locator("#fromName").fill("小月");
   await page.reload();
   await expect(text).toHaveValue("收到啦");
-  await expect(page.locator("#sender")).toHaveValue("小月");
-  await page.locator("#btnShare").click();
-  await expect(page.locator("#shareCopy")).toBeEnabled();
-  const link = await page.locator("#shareLinkText").inputValue();
+  await expect(page.locator("#fromName")).toHaveValue("小月");
+  const { url: link } = await sealLetter(page);
   const decoded = await decodeLink(link);
   expect(decoded).toMatchObject({ title: "收到啦", sender: "小月", scenes: [{ text: "收到啦" }],
     theme: "winter-letter", seed: 776, playback: { loop: false }, replyWindow: "east" });
@@ -50,14 +53,18 @@ test("reply by keyboard, reload and reshare only the new letter", async ({ page 
   expect(link).not.toContain("#reply=");
   await page.locator("#shareClose").click();
   expect(await saved(page)).toBe(oldDraft);
-  await page.locator("#backToLetter").click();
+  await page.locator("#backToReceived").click();
   await expect(page).toHaveURL(url);
   await page.locator("#openRead").click();
   await expect(page.locator("#readerText")).toHaveText("原信正文");
   await page.locator("#readerReply").click();
   await expect(text).toHaveValue("收到啦");
-  await page.locator("#myDraft").click();
-  await expect(text).toHaveValue("草稿箱里的信");
+  // The recipient's own page knows nothing of the reply.
+  await page.locator(".mast strong a").click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(text).toHaveValue("");
+  await expect(page.locator("#resumeLetter")).toBeHidden();
+  expect(await page.evaluate(key => localStorage.getItem(key), COMPOSITION_KEY)).toBeNull();
   await page.goto(link);
   await expect(page.locator("#envelope")).toHaveClass(/east/);
   await page.locator("#openRead").click();
@@ -65,7 +72,8 @@ test("reply by keyboard, reload and reshare only the new letter", async ({ page 
   await expect(page.locator("#readerSender")).toContainText("小月");
   await page.locator("#readerReply").click();
   await expect(text).toHaveValue("");
-  await expect(page.locator("#envelope")).not.toHaveClass(/east/);
+  // Letters back and forth take turns at the two windows.
+  expect(await page.evaluate(() => history.state.letterDraft.base.replyWindow)).toBeUndefined();
 });
 
 test("phone static reading, copy, Back and Forward keep three drafts separate", async ({ page }, info) => {
@@ -74,14 +82,14 @@ test("phone static reading, copy, Back and Forward keep three drafts separate", 
   await letter(page);
   await page.locator("#openRead").click();
   await page.locator("#readerReply").click();
-  const text = page.locator("#text");
-  await expect(text).toBeFocused();
+  const text = page.locator("#text"), reply = page.locator("#letterText");
+  await expect(reply).toBeFocused();
   await page.screenshot({ path: info.outputPath("phone.png") });
-  await text.fill("尚未预览的回信");
+  await reply.fill("尚未预览的回信");
   await page.goBack();
   await expect(page.locator("#openRead")).toBeVisible();
   await page.goForward();
-  await expect(text).toHaveValue("尚未预览的回信");
+  await expect(reply).toHaveValue("尚未预览的回信");
   await page.goBack();
   await page.locator("#openRead").click();
   await page.locator("#readerEdit").click();
@@ -92,12 +100,11 @@ test("phone static reading, copy, Back and Forward keep three drafts separate", 
   await page.locator("#backToLetter").click();
   await page.locator("#openRead").click();
   await page.locator("#readerReply").click();
-  await expect(text).toHaveValue("尚未预览的回信");
-  await page.locator("#editorOptions summary").click();
-  await page.locator("#btnReset").click();
-  await expect(text).toHaveValue("");
-  await page.locator("#btnUndoReset").click();
-  await expect(text).toHaveValue("尚未预览的回信");
+  await expect(reply).toHaveValue("尚未预览的回信");
+  // The language button reloads the page. The reply stays.
+  await page.locator("#composeLang").click();
+  await expect(page.locator("#backToReceived")).toHaveText("Back to letter");
+  await expect(reply).toHaveValue("尚未预览的回信");
   expect(await saved(page)).toBe(oldDraft);
 });
 
@@ -108,7 +115,7 @@ test("direct play with session storage blocked uses history without writing to t
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#p=" + await encodeShowConfig(original));
   await page.locator("#playCta").click();
-  const text = page.locator("#text");
+  const text = page.locator("#letterText");
   await expect(text).toHaveValue("");
   await text.fill("不依赖存储");
   await page.reload();
@@ -117,6 +124,13 @@ test("direct play with session storage blocked uses history without writing to t
   await page.reload();
   await expect(text).toBeFocused();
   await expect(text).toHaveValue("");
-  await expect(page.locator("#btnShare")).toBeDisabled();
+  await expect(page.locator("#lightCity")).toBeDisabled();
   expect(await saved(page)).toBeNull();
+});
+
+test("a reply is written in the new page even when the letter was opened in the classic one", async ({ page }) => {
+  await page.goto("/?classic#l=" + await encodeShowConfig(original));
+  await page.locator("#openRead").click();
+  await page.locator("#readerReply").click();
+  await expect(page.locator("#letterText")).toBeFocused();
 });

@@ -2,27 +2,26 @@
 // public scenery fields only, including when the source has unknown extras.
 import { isCityLayout } from "../engine/city/city";
 import type { ShowConfig } from "../engine/config/showConfig";
-import { isAspectId, starterShowConfig } from "./editorState";
+import { createLetter, type Letter } from "../letter/document";
+import { chooseLayout, compose } from "./composition";
+import { isAspectId } from "./editorState";
 import { letterNavigation, type LetterDraft } from "./letterDraft";
 import { t } from "./i18n";
 
-export function replyBase(source: ShowConfig): ShowConfig {
+/** A new, unwritten letter in the city of the one received. */
+export function replyLetter(source: ShowConfig): Letter {
   const { seed, theme, city, lighting, weather, textColor, aspectRatio } = source;
-  const base = starterShowConfig("zh");
-  // This empty editor base never goes to the renderer or codec. The first
-  // valid input supplies both scenes and title through configFromState.
-  return {
-    ...base, title: "", scenes: [], seed, theme,
-    city: {
-      layout: isCityLayout(city.layout, theme) ? city.layout : "auto",
-      buildingCount: city.buildingCount, ...(city.textFit ? { textFit: city.textFit } : {}),
-    },
+  const letter = createLetter([""], seed);
+  const draft = compose({
+    ...letter, theme, buildingCount: city.buildingCount,
     lighting: { brightness: lighting.brightness, glow: lighting.glow, ambient: lighting.ambient },
     weather: { kind: weather.kind, intensity: weather.intensity },
-    aspectRatio: isAspectId(aspectRatio) ? aspectRatio : base.aspectRatio,
+    aspectRatio: isAspectId(aspectRatio) ? aspectRatio : letter.aspectRatio,
     ...(textColor ? { textColor } : {}),
-    ...(source.replyWindow === "east" ? {} : { replyWindow: "east" }),
-  };
+    ...(source.replyWindow === "east" ? {} : { replyWindow: "east" as const }),
+  });
+  chooseLayout(draft, isCityLayout(city.layout, theme) ? city.layout : "auto");
+  return draft.letter;
 }
 
 export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig): void {
@@ -53,7 +52,7 @@ export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig): 
   }
   history.replaceState({ ...sourceState, letterSlots: slots, letterFallbacks: fallbacks }, "");
   const entry: LetterDraft = {
-    hash: slots[kind]!, kind, base: kind === "reply" ? replyBase(source) : source,
+    hash: slots[kind]!, ...(kind === "reply" ? { kind, base: replyLetter(source) } : { kind, base: source }),
     ...(fallbacks[kind] ? { fallback: fallbacks[kind] } : {}),
   };
   history.pushState({ letterDraft: entry }, "", entry.hash);

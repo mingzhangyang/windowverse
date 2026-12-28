@@ -4,7 +4,7 @@ import { BLUEPRINT_THEMES, GOLD_LAYOUT, WINTER_LAYOUT } from "../../src/engine/c
 import { worldEligible } from "../../src/engine/renderer/world/support";
 import { createLetter, letterConfig, readLetter } from "../../src/letter/document";
 import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 
 describe("U30b · theme-linked cities", () => {
   it("starts new letters on the same settings as manual Golden Quay", () => {
@@ -63,7 +63,7 @@ describe("U30b · theme-linked cities", () => {
     letter.paragraphs[0]!.text = "我想你了";
     const config = await decodeShowConfig(await encodeShowConfig(letterConfig(letter)));
     expect(readLetter(config)?.cityId).toBe(GOLD_LAYOUT);
-    expect(replyBase(config).city).toMatchObject({ layout: GOLD_LAYOUT, textFit: "1" });
+    expect(replyLetter(config)).toMatchObject({ cityId: GOLD_LAYOUT, textFit: "1", camera: { track: "2" } });
     expect(restoreComposition(JSON.stringify(compose(letter, true))).letter.cityId).toBe(GOLD_LAYOUT);
   });
 

@@ -27,8 +27,8 @@ test("a reply keeps the candidate scenery and starts with no text", async ({ pag
   await page.evaluate(link => location.replace(link), url);
   await page.locator("#openRead").click();
   await page.locator("#readerReply").click();
-  await expect(page.locator("#text")).toHaveValue("");
-  await expect(page.locator("#layout")).toHaveValue(GOLD_LAYOUT);
+  await expect(page.locator("#letterText")).toHaveValue("");
+  await expect(page.locator("#layoutChoice")).toHaveValue(GOLD_LAYOUT);
 });
 
 test("covers and layout follow theme switches, a painting, reload and a manual override", async ({ page }) => {

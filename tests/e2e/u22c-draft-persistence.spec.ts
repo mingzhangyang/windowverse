@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
+import { sealLetter } from "./composer";
 import { decodeLink, openEditorPane } from "./helpers";
 
 async function sourceLetter(page: Page) {
@@ -11,11 +12,13 @@ async function sourceLetter(page: Page) {
   return page.url();
 }
 
+// A reply opens in the composer, a copy in the classic editor.
+const fields = { reply: "#letterText", copy: "#text" };
 async function openDraft(page: Page, kind: "reply" | "copy") {
   await page.locator("#openRead").click();
   await page.locator(kind === "reply" ? "#readerReply" : "#readerEdit").click();
   await expect(page).toHaveURL(new RegExp(`#${kind}=`));
-  await expect(page.locator("#text")).toBeFocused();
+  await expect(page.locator(fields[kind])).toBeFocused();
 }
 
 async function expectSharedSize(page: Page, size: number) {
@@ -46,12 +49,15 @@ test("isolated copy and reply keep matrix detail across reload and reopen", asyn
   await expect(glyph).toHaveValue("16");
   await page.locator("#backToLetter").click();
   await openDraft(page, "reply");
-  await page.locator("#text").fill("Hello");
-  await openEditorPane(page, "scene", true);
-  await glyph.selectOption("32");
+  await page.locator("#letterText").fill("Hello");
+  await page.locator("#lightCity").click();
+  await page.locator("#cityTab").click();
+  await page.locator("#cityPage summary").click();
+  const matrix = page.locator("#matrix");
+  await matrix.selectOption("32");
   await page.reload();
-  await expect(glyph).toHaveValue("32");
-  await expectSharedSize(page, 32);
+  await expect(matrix).toHaveValue("32");
+  expect((await decodeLink((await sealLetter(page)).url)).typography.matrixSize).toBe(32);
 });
 
 for (const mode of ["blocked", "quota"] as const) {
@@ -67,30 +73,30 @@ for (const mode of ["blocked", "quota"] as const) {
       }
     }, mode);
     const url = await sourceLetter(page);
-    const text = page.locator("#text");
+    const reply = page.locator(fields.reply), copy = page.locator(fields.copy);
     await openDraft(page, "reply");
-    await text.fill("reply draft");
+    await reply.fill("reply draft");
     await page.reload();
-    await expect(text).toHaveValue("reply draft");
-    await page.locator("#backToLetter").click();
+    await expect(reply).toHaveValue("reply draft");
+    await page.locator("#backToReceived").click();
     await expect(page).toHaveURL(url);
     await openDraft(page, "reply");
-    await expect(text).toHaveValue("reply draft");
-    await text.fill("latest reply");
+    await expect(reply).toHaveValue("reply draft");
+    await reply.fill("latest reply");
     await page.goBack();
     await expect(page).toHaveURL(url);
     await openDraft(page, "copy");
-    await text.fill("copy draft");
+    await copy.fill("copy draft");
     await page.locator("#backToLetter").click();
     await openDraft(page, "reply");
-    await expect(text).toHaveValue("latest reply");
-    await text.fill("");
-    await page.locator("#backToLetter").click();
+    await expect(reply).toHaveValue("latest reply");
+    await reply.fill("");
+    await page.locator("#backToReceived").click();
     await openDraft(page, "copy");
-    await expect(text).toHaveValue("copy draft");
+    await expect(copy).toHaveValue("copy draft");
     await page.locator("#backToLetter").click();
     await openDraft(page, "reply");
-    await expect(text).toHaveValue("");
+    await expect(reply).toHaveValue("");
   });
 }
 
@@ -108,15 +114,15 @@ test("storage recovery and truncated forward history keep the latest saved reply
   });
   const url = await sourceLetter(page);
   await page.evaluate(() => localStorage.setItem("test-letter-quota", "full"));
-  const text = page.locator("#text");
+  const text = page.locator(fields.reply);
   await openDraft(page, "reply");
   await text.fill("old history backup");
-  await page.locator("#backToLetter").click();
+  await page.locator("#backToReceived").click();
   await openDraft(page, "reply");
   await expect(text).toHaveValue("old history backup");
   await page.evaluate(() => localStorage.removeItem("test-letter-quota"));
   await text.fill("newest stored reply");
-  await page.locator("#backToLetter").click();
+  await page.locator("#backToReceived").click();
   await expect(page).toHaveURL(url);
   await expect(page.locator("#openRead")).toBeVisible();
   expect(await page.evaluate(() => !!history.state?.letterFallbacks?.reply)).toBe(true);
@@ -136,7 +142,6 @@ test("storage recovery and truncated forward history keep the latest saved reply
   await expect(text).toHaveValue("newest stored reply");
   await page.reload();
   await expect(text).toHaveValue("newest stored reply");
-  await page.locator("#btnShare").click();
-  await expect(page.locator("#shareCopy")).toBeEnabled();
-  expect((await decodeLink(await page.locator("#shareLinkText").inputValue())).scenes.map(s => s.text).join("")).toBe("newest stored reply");
+  await page.locator("#lightCity").click();
+  expect((await decodeLink((await sealLetter(page)).url)).scenes.map(s => s.text).join("")).toBe("newest stored reply");
 });

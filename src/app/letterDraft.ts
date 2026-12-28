@@ -1,18 +1,21 @@
 import type { ShowConfig } from "../engine/config/showConfig";
-import { sanitizeState, stateFromConfig, type EditorState } from "./editorState";
+import type { Letter } from "../letter/document";
 
 interface DraftRecord {
   revision: number;
-  state: EditorState;
+  state: unknown;
 }
 
-export interface LetterDraft {
+interface Draft {
   hash: string;
-  kind: "reply" | "copy";
-  base: ShowConfig;
-  fallback?: DraftRecord | EditorState;
+  fallback?: DraftRecord;
   revision?: number;
 }
+/** Written in the composer; `base` is the letter before its first word. */
+export interface ReplyDraft extends Draft { kind: "reply"; base: Letter }
+/** Written in the classic editor, starting from the received show. */
+export interface CopyDraft extends Draft { kind: "copy"; base: ShowConfig }
+export type LetterDraft = ReplyDraft | CopyDraft;
 
 // Navigation API state is separate from history.state and can be read from
 // the forward entry before a new push truncates it. Keep it tab-local.
@@ -39,33 +42,24 @@ function key(entry: LetterDraft): string {
   return "skyletter.letter.v1." + entry.hash;
 }
 
-function readRecord(raw: unknown, base: EditorState): DraftRecord | null {
-  if (!raw || typeof raw !== "object") return null;
-  const record = raw as Partial<DraftRecord> & Partial<EditorState>;
-  // Old unversioned editor states remain readable, but cannot outrank a
-  // revisioned save. Prefer the history backup if both are unversioned.
-  const legacy = typeof record.text === "string";
-  if (!legacy && (typeof record.revision !== "number" || !Number.isSafeInteger(record.revision) ||
-      record.revision < 1 || typeof record.state?.text !== "string")) return null;
-  const state = sanitizeState(legacy ? raw : record.state, base);
-  return state && { revision: legacy ? 0 : record.revision!, state };
-}
-
-export function restoreLetterDraft(entry: LetterDraft): EditorState {
-  const base = stateFromConfig(entry.base);
-  let latest = readRecord(entry.fallback, base);
-  try {
-    const raw = sessionStorage.getItem(key(entry));
-    const stored = raw && readRecord(JSON.parse(raw), base);
+/** What the kept draft of `entry` says, if `read` can still make sense of it. */
+export function restoreLetterDraft<T>(entry: LetterDraft, read: (state: unknown) => T | null): T | null {
+  let latest: { revision: number; state: T } | undefined;
+  const consider = (record?: Partial<DraftRecord> | null): void => {
+    const revision = record?.revision;
     // The source entry can retain an older backup after the forward entry
     // is truncated. Never let it override a newer successful storage save.
-    if (stored && (!latest || stored.revision > latest.revision)) latest = stored;
-  } catch { /* blocked storage or corrupt data */ }
+    if (!Number.isSafeInteger(revision) || revision! <= (latest?.revision ?? 0)) return;
+    const state = read(record!.state);
+    if (state) latest = { revision: revision!, state };
+  };
+  try { consider(entry.fallback); } catch { /* written by another version */ }
+  try { consider(JSON.parse(sessionStorage.getItem(key(entry))!)); } catch { /* blocked storage or corrupt data */ }
   entry.revision = Math.max(entry.revision ?? 0, latest?.revision ?? 0);
-  return latest?.state ?? base;
+  return latest?.state ?? null;
 }
 
-export function saveLetterDraft(entry: LetterDraft, state: EditorState): void {
+export function saveLetterDraft(entry: LetterDraft, state: unknown): void {
   if (location.hash !== entry.hash) return;
   // Advance beyond the restored/last save even within the same millisecond.
   const revision = Math.max(Date.now(), (entry.revision ?? 0) + 1);

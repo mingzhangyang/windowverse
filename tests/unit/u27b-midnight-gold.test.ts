@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 import { cityForShow, planSchedule } from "../../src/engine/animation/schedule";
 import { GOLD_LAYOUT, roofEnvelope } from "../../src/engine/city/city";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
@@ -57,7 +57,7 @@ describe("U27b · Golden Quay", () => {
     try {
       await e.load(cfg);
       expect(e.cameraAtTime(0).panX).toBeCloseTo(-0.015);
-      expect(replyBase(cfg).city.layout).toBe(GOLD_LAYOUT);
+      expect(replyLetter(cfg).cityId).toBe(GOLD_LAYOUT);
       expect(cityForShow({ ...cfg, theme: "winter-letter" }).blueprint).toBeUndefined();
     } finally { e.destroy(); }
   });
