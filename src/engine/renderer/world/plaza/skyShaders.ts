@@ -28,13 +28,15 @@ vec3 quarter(vec3 c,vec2 v){
     float at=p.x/wide+j*.37, id=floor(at), k=hash(vec2(id,j*7.+1.)), u=fract(at);
     float open=smoothstep(.06,.4,abs(p.x-.02));
     float top=(.012+.012*j)+(.028+.15*open)*(.2+.8*k*k)*(1.-.12*j);
-    // Steps and a mast on some.
+    // Steps on some, on a few a thin aerial.
     float s=hash(vec2(id+3.,j)); top+=.011*step(.45,s)*step(abs(u-.35-.3*s),.2);
-    if(s>.74) top=max(top,top+.03*step(abs(u-.5),.02+.01*j));
     if(u>.93-.1*s) top-=.03;
     float under=top-p.y;
-    if(under<0.) continue;
     vec3 body=mix(dusk(p)*(.86-.12*j)+skyUpper*.4,vec3(.0045,.0075,.017),.1+.17*j);
+    if(under<0.){
+      if(s>.74) c=mix(c,body,fade(.0001,.0006,abs(u-.5)*wide)*fade(.015,.02,-under));
+      continue;
+    }
     // Windows: rows of specks, most of them out.
     vec2 g=vec2(u*(4.+j),p.y*(210.-24.*j)), w=vec2(fract(g.x),fract(g.y));
     float on=step(.66,hash(floor(g)+vec2(id*13.,j)))*step(.2,w.x)*step(w.x,.72)*step(.25,w.y)*step(w.y,.75);
@@ -46,7 +48,7 @@ vec3 quarter(vec3 c,vec2 v){
     if(neon>.38&&abs(p.x)>.31){
       vec3 tube=neon>.86?vec3(.1,.5,1.):neon>.68?vec3(1.,.16,.6):vec3(.4,.2,1.);
       float px=.00042/wide;
-      body+=tube*(.34+.2*j)*(.75+.5*open)*(fade(px,2.4*px,abs(u-.05))+fade(px,2.4*px,abs(u-.88))+.7*fade(.0004,.0011,under)+.8*step(.74,s)*step(top-.03,p.y)*step(abs(u-.5),.02+.01*j)+.16*exp(-9.*min(u,1.-u))*exp(-under*22.));
+      body+=tube*(.34+.2*j)*(.75+.5*open)*(fade(px,2.4*px,abs(u-.05))+fade(px,2.4*px,abs(u-.88))+.7*fade(.0004,.0011,under)+.16*exp(-9.*min(u,1.-u))*exp(-under*22.));
     }
     c=mix(c,body,smoothstep(0.,.0011,under));
   }

@@ -5,7 +5,7 @@ import { harborVertex } from "../harborShaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
 import { carVertex } from "../streetShaders";
-import { BLOCK, CAR, CONCRETE, DOUBLE, LANTERN, STREAK, TREE, WALKER } from "./parts";
+import { BLOCK, CAR, CONCRETE, DOUBLE, LANTERN, STREAK, TREE, UMBRELLA, WALKER } from "./parts";
 
 /** Replace the one place where `from` occurs; fail at import if it is gone. */
 export function edit(source: string, from: string, to: string): string {
@@ -311,7 +311,7 @@ void main(){
 
 export const solidVS = edit(edit(edit(edit(vertex, "uniform float trainX", "uniform vec2 stage;\nuniform float trainX"), "pos=center.xyz+local;", `pos=center.xyz+local;
   // The lanterns and the trees by them (./square.ts) stand closer in a narrow frame.
-  if((kind==${LANTERN}||kind==${STREAK}||kind==${TREE}) && windowInfo.w>0.) pos.x+=(center.x-stage.x)*(stage.y-1.);`), harborVertex, `
+  if((kind==${LANTERN}||kind==${STREAK}||kind==${TREE}||kind==${UMBRELLA}) && windowInfo.w>0.) pos.x+=(center.x-stage.x)*(stage.y-1.);`), harborVertex, `
   if(kind>=${CONCRETE} && kind<${BLOCK}){
     if(vertex.y>0.) local.xz*=1.-grid.xy;
     local.y+=grid.z*local.x;
@@ -322,4 +322,9 @@ export const solidVS = edit(edit(edit(edit(vertex, "uniform float trainX", "unif
   // Cars and people cross the picture; without motion they stand where they start.
   if(kind==${CAR}) pos.x+=mod(windowInfo.y-abs(windowInfo.z)+windowInfo.x*traffic,windowInfo.y)-.5*windowInfo.y;
   if(kind==${WALKER}||kind==${DOUBLE}) pos.x+=mod(windowInfo.z+windowInfo.x*traffic+windowInfo.w,windowInfo.y)-.5*windowInfo.y-windowInfo.w;
+  // What lies on the stone runs from the foot of a thing towards the eye.
+  if(kind==${DOUBLE}||kind==${STREAK}){
+    float lead=(eye.x-pos.x+local.x)*(pos.z-grid.x)/max(1.,eye.z-grid.x);
+    pos.x+=lead; local.x+=lead;
+  }
 `);

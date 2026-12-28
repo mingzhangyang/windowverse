@@ -3,11 +3,13 @@
 // that face the square, all others are plain boxes.
 export const CONCRETE = 60, METAL = 61, LINE = 62, PAVILION = 63;
 export const BLOCK = 70, SHOPS = 71, PAVEMENT = 72, LANTERN = 73, BALCONY = 74;
-export const SIGN = 80, MAST = 81, LAMP = 83, WALKER = 84, TREE = 85;
+export const SIGN = 80, MAST = 81, LAMP = 83, WALKER = 84, TREE = 85, UMBRELLA = 86;
 /** Lies flat on the wet stone: a walker upside down. */
 export const DOUBLE = 90;
 /** Lies flat too: the light a lantern draws out over the stone. */
 export const STREAK = 91;
+/** The rows of lanterns: z of the farthest and the way to the next. */
+export const ROW = { from: 88, step: 84 } as const;
 /** Colours of a LINE. */
 export const CYAN = 0, PINK = 1, GOLD = 2, VIOLET = 3;
 export const CAR = 50;

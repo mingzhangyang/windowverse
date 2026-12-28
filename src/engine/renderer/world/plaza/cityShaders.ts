@@ -3,7 +3,7 @@
 // ./shaders.ts keep their early depth test.
 import { rooms } from "../homeShaders";
 import { roomScale } from "../lights";
-import { BALCONY, BLOCK, CAR, CONCRETE, DOUBLE, LAMP, LANTERN, LINE, MAST, METAL, PAVEMENT, PAVILION, RIVER, SHOPS, SIGN, STREAK, TREE, WALKER } from "./parts";
+import { BALCONY, BLOCK, CAR, CONCRETE, DOUBLE, LAMP, LANTERN, LINE, MAST, METAL, PAVEMENT, PAVILION, RIVER, ROW, SHOPS, SIGN, STREAK, TREE, UMBRELLA, WALKER } from "./parts";
 import { head } from "./shaders";
 
 const parts = `
@@ -67,25 +67,39 @@ const materials = `
     // Lit from below, the boards of a canopy glow.
     if(shape.w>1.5&&n.y<-.5) c=vec3(1.,.5,.17)*(.42+.35*exp(-sq(local.z/shape.z*2.)))*(1.-.4*joints(local.x,3.2,.2));
   }else if(kind==${PAVILION}){
-    // A glass room among the trees. The shadows of leaves lie on the glass.
-    float m=abs(fract(local.x/5.4+.5)-.5)*5.4, high=(p.y-shape.y*.28)/(shape.y*.72);
-    vec3 warmth=vec3(1.,.44,.12)*shape.w;
-    c=warmth*(.28+.82*smoothstep(.05,1.05,high))*(.75+.35*noise(vec2(floor(local.x/5.4)*3.7,cells.w)));
-    // A table or a plant here and there, dark against the back wall.
-    float item=noise(vec2(local.x*.45+cells.w*9.,2.))*.62;
-    c*=1.-.6*fade(item-.05,item+.05,high);
-    c*=mix(.22,1.,smoothstep(.4,.64,noise(vec2(local.x*.24+cells.w*5.,p.y*.27))+.5*high));
-    c*=1.-.72*fade(.2-w.x,.2+w.x,m)*min(1.,.35/w.x);
-    if(side) c*=.4;
+    // A penthouse in the glass and bronze of the walls below. pane: how far it
+    // is sunk into the roof, height of a floor, width of a bay.
+    if(abs(n.y)>.6){show(rock*light*.4,1.);return;}
+    float span=side?shape.z:shape.x, bays=max(1.,floor(span/pane.z)), bay=span/bays, at=(side?local.z:local.x)/bay+.5*bays, id=floor(at), x=(fract(at)-.5)*bay;
+    float up=p.y-pane.x, level=floor(max(0.,up)/pane.y), y=up-level*pane.y, high=min(pane.y,shape.y-pane.x+cells.z*local.x);
+    float a=hash(vec2(id+cells.w*7.+n.x*3.,level+1.)), b=hash(vec2(level+cells.w,id*3.+2.+n.x));
+    vec3 warm=mix(vec3(1.,.46,.14),vec3(1.,.62,.32),b)*shape.w;
+    // Lamps under the ceiling, the floor in half light.
+    vec3 room=warm*(.13+1.05*exp(-sq(x*.36)-sq((high-y-1.6)*.34))+.2*smoothstep(0.,high,y));
+    vec2 q=vec2(x-1.2*(a-.5),y);
+    float s=b<.34?min(length((q-vec2(0.,4.2))*vec2(1.,.62))-1.35-.45*sin(atan(q.y-4.2,q.x)*7.+a*20.),box2(q-vec2(0.,.9),vec2(.7,.9)))
+      :b<.7?min(min(box2(q-vec2(0.,2.9),vec2(1.7,.15)),box2(q-vec2(0.,1.4),vec2(.13,1.4))),box2(q-vec2(2.,2.),vec2(.3,2.)))
+      :min(length(q-vec2(0.,6.))-.6,box2(q-vec2(0.,2.9),vec2(.42,2.2))-.35);
+    room*=1.-.82*fade(-.12,.12+w.x,s);
+    room=mix(room,warm*(.3+.25*y/high)*(.84+.16*sin(x*8.)),.85*step(.72,fract(a*7.)));
+    // The garden before it throws its leaves on the glass and the curtains.
+    room*=mix(.3,1.,smoothstep(.36,.6,noise(vec2(local.x*.26+cells.w*5.,p.y*.3))+.42*up/(shape.y-pane.x)));
+    vec3 glass=glazing(vec2(x/bay,.5-y/high),a,b,side?.4*keyed(n):0.)*1.5;
+    c=mix(glass,room+glass*.4,mix(.08,1.,step(.3,fract(a*13.7))));
+    float post=band(abs(abs(x)-.5*bay),-.3,.3,w.x);
+    c=mix(c,rock*light*1.15,max(post,.7*band(x,-.1,.1,w.x)));
+    c=mix(c,rock*light*1.35,band(y,-.5,.75,w.y))+(level>.5?eaves(y,w.y)*.5:vec3(0.));
+    if(side) c*=.75;
   }else if(kind==${LINE}){
     c=(cells.w<.5?vec3(.1,.56,.95):cells.w<1.5?vec3(1.,.13,.6):cells.w<2.5?vec3(1.,.55,.2):vec3(.42,.2,1.))*shape.w;
   }else if(kind==${BLOCK}){
     if(abs(n.y)>.5){show(rock*light*.35,1.);return;}
-    float seed=hash(vec2(shape.x,pane.w));
+    // One face for the whole of a building: the fraction of shape.w.
+    float seed=fract(shape.w);
     rock=bronze(f,seed);
     c=rock*light*.8;
     bool front=n.z>.5;
-    vec2 pitch=cells.zw, count=vec2(pane.z,shape.w), q, id;
+    vec2 pitch=cells.zw, count=vec2(round((shape.x-2.*cells.x+pitch.x-pane.x)/pitch.x),floor(shape.w)), q, id;
     if(front){
       vec2 cell=(vec2(local.x,-local.y)+shape.xy*.5-cells.xy-.5*pane.xy)/pitch;
       id=floor(cell+.5); q=(cell-id)*pitch;
@@ -232,7 +246,7 @@ const materials = `
     vec2 d=walker(q,shape.w);
     if(d.x>.5*w.x) discard;
     // Dark against the lit street; the wet dome takes the avenue's colour on its right.
-    vec3 cloth=d.y>.5?mix(vec3(.05,.06,.085),mix(vec3(.42,.03,.08),vec3(.2,.17,.32),step(.6,fract(shape.w*.37))),step(.4,fract(shape.w*.71))):vec3(.02,.022,.03);
+    vec3 cloth=d.y>.5?mix(vec3(.05,.06,.085),mix(vec3(.05,.11,.26),vec3(.2,.17,.32),step(.6,fract(shape.w*.37))),step(.4,fract(shape.w*.71))):vec3(.02,.022,.03);
     c=cloth*(light*2.2+vec3(.05,.07,.12));
     c+=(rose*.12*keyed(vec3(1.,.3,0.))*smoothstep(-.4,1.2,q.x)+vec3(.014,.016,.034))*smoothstep(-.55,.05,d.x);
   }else if(kind==${TREE}){
@@ -240,6 +254,12 @@ const materials = `
     // blossom, hedge, strength of the lamp.
     vec2 u=vec2(local.x/shape.x*2.,p.y/shape.y), clump=vec2(0.);
     float seed=shape.w, d=9., low=cells.y, flower=step(.5,cells.x);
+    if(low>1.5){
+      // Leaves that hang over the parapet in strands of uneven length.
+      float leaf=.55*noise(p*1.1+seed*7.)+.45*noise(p.yx*2.3+seed), long2=(.35+.65*noise(vec2(p.x*.62+seed*5.,1.)))*fade(.5,1.,abs(u.x));
+      if(1.-u.y>long2||leaf<.36+.3*(1.-u.y)) discard;
+      show(vec3(.085,.17,.045)*(light*1.2+vec3(1.,.74,.26)*cells.z*.9*leaf*u.y)*(.5+leaf),1.);return;
+    }
     if(low>.5){
       // A clipped hedge, a spot in it every few steps.
       float leaf=.6*noise(p*.7+seed*7.)+.4*noise(p.yx*1.9+seed);
@@ -266,7 +286,7 @@ const materials = `
     // stays dark and only takes the colour of the sky.
     vec2 from=u-vec2(0.,.2);
     float reach=exp(-2.5*dot(from,from)), under=clamp(.62-.55*clump.y,0.,1.3);
-    vec3 green=vec3(.13,.22,.035)*(.75+.5*hash(vec2(seed,8.))), petal=mix(vec3(.4,.035,.2),vec3(.95,.34,.6),smoothstep(.4,.74,leaf));
+    vec3 green=mix(vec3(.115,.2,.045),vec3(.075,.17,.06),hash(vec2(seed,8.))), petal=mix(vec3(.4,.035,.2),vec3(.95,.34,.6),smoothstep(.4,.74,leaf));
     vec3 lampAt=mix(vec3(1.,.8,.24),vec3(1.,.62,.62),flower)*cells.z;
     if(open<=0.){
       c=mix(green,petal,flower)*(light*(1.15+.5*clump.y)+lampAt*reach*under*(.1+mix(6.5,2.3,flower)*leaf*leaf*leaf*2.)+rose*.6*keyed(vec3(1.,.2,0.))*smoothstep(-.6,.9,clump.x));
@@ -275,6 +295,22 @@ const materials = `
       // Boughs show through where the leaves are thin.
       if(bough<0.&&open>-.16) c=mix(c,vec3(.3,.17,.075)*lampAt*reach*1.6,.6);
     }else c=vec3(.3,.18,.09)*(light*.5+lampAt*(1.5*exp(-u.y*2.6)))*(.7+.5*noise(vec2(p.x*2.,p.y*.4)));
+  }else if(kind==${UMBRELLA}){
+    // Left open over a lantern, its stick against the frame. s runs up the
+    // stick from the ground, t across it. The wind only just moves it.
+    float lean=.42+.016*sin(traffic*1.1)+.007*sin(traffic*2.7);
+    vec2 up=vec2(sin(lean),cos(lean)), q=vec2(local.x,p.y), r=q-vec2(-6.5,.9);
+    float s=dot(r,up), t=dot(r,vec2(up.y,-up.x)), th=asin(clamp(t/6.2,-1.,1.)), rib=abs(sin(4.*th));
+    float dome=max(s-11.4-4.2*cos(th),11.4+.55*rib-s); dome=max(dome,abs(t)-6.2);
+    float stick=min(max(abs(t)-.17,max(-s,s-16.7)),max(abs(length(vec2(t+.75,s))-.75)-.17,s));
+    if(min(dome,stick)>.5*w.x) discard;
+    c=vec3(.16,.085,.05)*(light+shop*.7*exp(-.3*abs(p.y-6.)));
+    if(dome<.5*w.x){
+      // The lantern shines through the cloth, less towards the far rim and along the ribs.
+      float near=exp(-.06*dot(q-vec2(.6,9.4),q-vec2(.6,9.4))), seam=1.-.5*fade(.05,.32,rib)*min(1.,.4/w.x);
+      c=vec3(.5,.012,.022)*light*1.6+mix(vec3(1.,.05,.03),vec3(1.,.15,.04),near)*(.13+1.55*near)*seam*(.86+.14*rib);
+      c+=(rose*.16+vec3(.03,.035,.06))*smoothstep(-.7,.0,dome)*step(12.6,s);
+    }
   }else if(kind==${LANTERN}){
     // A stone lantern: paper behind fretwork, in a dark frame on a plinth.
     float across=side?local.z:local.x, half2=.5*shape.x, up=p.y/shape.y, aa=max(w.x,w.y);
@@ -300,12 +336,22 @@ void main(){
     pixel=vec4(.5*sqrt(waterDeep*.35),.33);return;
   }
   if(kind==${STREAK}){
-    // The last pass adds what is above the deep tone to the wet stone.
+    // The last pass adds what is above the deep tone to the wet stone. The cards
+    // of a row overlap and the nearest hides the others, so each one also
+    // carries the light of the lanterns behind it.
     if(n.y<.5) discard;
-    float reach=pos.z-cells.x, up=reach*(eye.y+1.)/max(1.,eye.z-pos.z), x=local.x+(eye.x-pos.x)*-reach/max(1.,eye.z-pos.z);
-    float shiver=noise(vec2(pos.x*.12,pos.z*.42)), wide=cells.y*(1.+.02*up);
-    vec3 glow=shop*cells.z*(2.4*exp(-sq((x+1.6*(shiver-.5))/wide))*smoothstep(.5,2.6,up)*exp(-up*.085)*(.45+1.1*shiver)+.05*exp(-length(vec2(local.x,reach*.5))*.09));
-    pixel=vec4(.5*sqrt(waterDeep+glow*step(0.,reach)),0.);return;
+    float foot=pos.x-local.x, shiver=noise(vec2(pos.x*.12,pos.z*.42));
+    vec3 glow=vec3(0.);
+    for(float i=0.;i<3.;i++){
+      float z=cells.x-i*${ROW.step}., reach=pos.z-z;
+      if(z<${ROW.from}.-1.||reach<0.) continue;
+      float up=reach*(eye.y+1.)/max(1.,eye.z-pos.z), x=pos.x-foot-(eye.x-pos.x)*reach/max(1.,eye.z-pos.z);
+      // cells.w: how many lanterns back the red umbrella leans, from 1.
+      float kept=step(abs(cells.w-1.-i),.1);
+      glow+=fade(80.,190.,reach)*shop*(2.4*exp(-sq((x+1.6*(shiver-.5))/(cells.y*(1.+.02*up))))*smoothstep(.5,2.6,up)*exp(-up*.085)*(1.-kept*smoothstep(7.,10.,up))*(.45+1.1*shiver)+.05*exp(-length(vec2(x,reach*.5))*.09));
+      glow+=fade(80.,190.,reach)*vec3(1.,.04,.04)*kept*(1.3*exp(-sq((x+1.5+.35*(up-12.))/5.6)-sq((up-12.+.4*x)/3.6))*(.6+.8*shiver)+.05*exp(-length(vec2(x+2.,reach*.4-6.))*.09));
+    }
+    pixel=vec4(.5*sqrt(waterDeep+glow*cells.z),0.);return;
   }
   vec3 fw=.55*fwidth(pos);
   if(kind>=${SIGN} && n.z<.5) discard;
