@@ -29,6 +29,31 @@ float panel(vec2 q){
   d=min(d,abs(length(q-vec2(1.,19.6))-2.)-.32);
   return min(d,max(abs(q.x-11.2-.22*(q.y-18.))-.32,abs(q.y-19.)-4.));
 }
+// One end of the scarf over the back of the bench, hanging from the rail with
+// the wind in it. p: across and down from the rail. xy: across (-1…1) and
+// down the wool, z: outside it above 0.
+vec3 tail(vec2 p,float lean,float len,float wide){
+  float s=clamp(p.y/len,0.,1.2), air=sin(traffic*.8+lean*9.)+.5*sin(traffic*1.9+2.);
+  float x=p.x-lean*p.y-1.35*s*s*air-.42*s*sin(p.y*.42-traffic*1.9)-.55*sin(s*4.4+lean*60.);
+  // Gathered on the rail, wider towards the end; every fold hangs its own length.
+  float h=wide*(.7+.34*smoothstep(.02,.75,s)+.045*sin(s*8.+lean*40.));
+  p.y+=s*(.62*sin(x*1.15+lean*30.)+.4*sin(x*.47+lean*70.)-.05*x);
+  float top=1.1*sq(x/h)+.4*sin(x*1.9+lean*20.);
+  // The fringe: knotted strands of uneven length, a plain edge when far away.
+  float strand=x/.95, k=hash(vec2(floor(strand),lean*50.));
+  float end=len+(p.y>len?(1.7+.9*k)*step(abs(fract(strand+.2*(k-.5)*(p.y-len))-.5),mix(.28,.5,smoothstep(.2,.32,fwidth(x)))):0.);
+  return vec3(x/h,p.y,max(abs(x)-h,max(top-p.y,p.y-end)));
+}
+// Thick ribbed wool, wine red with two pale stripes near the end.
+vec3 wool(vec3 t,float len,float wide,float seed,vec3 light,float lamp,vec2 w){
+  float x=t.x*wide, turn=t.x*(5.6-2.1*t.y/len)+seed+.9*sin(t.y*.19+seed);
+  float rib=abs(fract(x/1.15)-.5)*2., near=fade(.16,.42,w.x);
+  float knit=mix(.62,(1.-.75*rib*rib)*(.78+.3*step(.5,fract(t.y/.85+.55*rib))),near);
+  vec3 dye=mix(vec3(.27,.021,.03),vec3(.4,.32,.245),max(band(t.y,len-7.,len-5.7,w.y),band(t.y,len-4.4,len-3.1,w.y)));
+  // The nearer lantern warms the left of every fold, the moon edges the right.
+  vec3 lit=light*(1.2+1.1*max(0.,sin(turn-.9))+1.6*fade(.6,3.4,t.y))+amber*vec3(1.,1.25,1.6)*lamp*(.42+.8*max(0.,sin(turn+1.1)));
+  return dye*lit*(.26+.74*smoothstep(-1.,.75,sin(turn)))*(1.-.45*sq(sq(t.x)))*knit*1.5*(1.-.35*smoothstep(len-.4,len+.3,t.y));
+}
 float box2(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.))+min(max(d.x,d.y),0.);}
 // A spray of leaves: nearest first. x: depth of the leaf hit (0 none), y: its shade.
 // None reaches more than .7 of a cell from its middle, so four cells are enough.
@@ -126,11 +151,21 @@ export const terraceMaterials = `if(kind==${PAVING}){
     iron=min(iron,box2(q-vec2(39.,.6),vec2(1.9,.6)));
     iron=min(iron,max(abs(q.x-27.)-.35,abs(q.y-24.)-8.));
     float d=min(min(slat,seat),iron);
-    if(d>0.) discard;
+    // Somebody left a scarf on the rail: a long end over a short one.
+    vec2 at=vec2(local.x+18.,31.2-p.y);
+    vec3 over=tail(at+vec2(.6,0.),-.035,17.4,4.9), under2=tail(at-vec2(3.9,.3),.075,12.2,4.3);
+    float lamp2=.55*sqrt(lanterns(pos));
+    bool worn2=over.z<0., below=under2.z<0.;
+    if(!worn2&&!below&&d>0.) discard;
     float wood=noise(vec2(f.x*.09,f.y*2.6)), lip=smoothstep(-.9,-.1,d);
     c=iron<min(slat,seat)?vec3(.007,.009,.013)+vec3(.02,.028,.04)*smoothstep(-.5,0.,iron)
       :vec3(.034,.017,.0135)*(.35+wood)+vec3(.02,.024,.033)*lip;
     c+=amber*.1*lanterns(pos)*(.4+lip);
+    // It throws a soft shadow to the right, on the slats and on itself.
+    float shadow2=fade(0.,1.7,tail(at-vec2(1.2,.5),-.035,17.4,4.9).z);
+    if(below) c=wool(under2,12.2,4.3,2.6,light,lamp2,w)*(1.-.6*shadow2);
+    else c*=1.-.6*max(shadow2,fade(0.,1.7,tail(at-vec2(5.1,.8),.075,12.2,4.3).z));
+    if(worn2) c=wool(over,17.4,4.9,.4,light,lamp2,w);
   }else if(kind==${FLOWERS}){
     vec2 q=local.xy+cells.x*37., e=local.xy/shape.xy*2.;
     float full=bush(q);

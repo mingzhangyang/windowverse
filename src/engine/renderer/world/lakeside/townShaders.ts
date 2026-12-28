@@ -353,6 +353,7 @@ const materials = ` if(kind==${STONE}){
   }`;
 
 export const shoreFS = head + `
+uniform float traffic; // seconds, 0 when motion is reduced
 uniform vec2 stage; // middle of the terrace, and how close its sides stand
 ` + rooms + town + terrace + `
 void main(){

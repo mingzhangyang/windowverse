@@ -28,5 +28,6 @@ export function addTerrace(out: number[], cx: number) {
     part(s * 204, y - 9, 26, 46, 32, .1, FLOWERS, 1, 5 + s);
     part(s * 232, y - 6, 23, 48, 36, .1, FLOWERS, 1, 13 + s);
   }
-  part(-8, FLOOR - 1, 13, 76, 31, .1, BENCH);
+  // Room above the rail for the scarf that hangs on it.
+  part(-8, FLOOR - 1, 13, 76, 33, .1, BENCH);
 }

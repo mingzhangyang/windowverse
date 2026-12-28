@@ -87,6 +87,16 @@ it.each(Object.keys(ASPECTS) as AspectId[])("the terrace stays below the letter 
         if (p) expect(p.y).toBeGreaterThan(line.y);
       }
     }
+    // The scarf on the bench hangs 21.5 units down from the rail, fringe and all:
+    // above the seat's foot and inside the frame while the letter is read.
+    const bench = boxes.find(b => b[3] === BENCH)!, rail = face(bench).y0 + 31.2;
+    track(cam, ASPECTS[aspect], 17000);
+    for (const [x, y] of [[-28, rail + 1.5], [-8, rail - 21.5]] as const) {
+      const p = cam.project(bench[0]! + x, y, bench[2]!, 1, 1)!;
+      expect(p.x).toBeGreaterThan(0); expect(p.x).toBeLessThan(1);
+      expect(p.y).toBeGreaterThan(0); expect(p.y).toBeLessThan(1);
+    }
+    expect(face(bench).y1).toBeGreaterThan(rail + 1.4);
   } finally { engine.destroy(); }
 });
 
