@@ -9,6 +9,7 @@ import { buildPlaza, type PlazaWorld } from "./build";
 import { cityFS } from "./cityShaders";
 import { solidFS, solidVS } from "./shaders";
 import { finish, sky } from "./skyShaders";
+import { DRAWN } from "./square";
 
 export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
 
@@ -32,6 +33,8 @@ export const plaza: Skin = {
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform1f(loc("hush"), hush);
     gl.uniform1f(loc("middle"), cx);
+    // A narrow frame draws the two rows of lanterns in, still clear of the writing.
+    gl.uniform2f(loc("stage"), cx, gl.drawingBufferWidth > 1.4 * gl.drawingBufferHeight ? 1 : DRAWN);
   },
 };
 

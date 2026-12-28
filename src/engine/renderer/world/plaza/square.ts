@@ -8,6 +8,9 @@ const PEOPLE = [
   [-262, 300, 2.2, 1], [-251, 306, 2.2, 2], [176, 196, -2, 3], [-96, 128, 1.7, 4], [212, 470, -1.8, 5], [286, 236, -2.3, 6], [36, 148, 2, 7],
 ] as const;
 
+/** How far a narrow frame draws the two rows of lanterns in towards the middle. */
+export const DRAWN = .59;
+
 export function addSquare(out: number[], cx: number, plane: number) {
   const part = partsTo(out);
   // The pavement under the towers, and the avenue's far kerb.
@@ -25,12 +28,13 @@ export function addSquare(out: number[], cx: number, plane: number) {
     part(cx + i * 82 + 12 * Math.sin(i * 1.7), -.2, 6, h * 1.15, h, .1, TREE, i + 20, +(i % 3 === 0), 0, 1.3);
   }
   // Two rows of stone lanterns lead across the square, outside the writing
-  // and its reflection, with a blossoming tree behind every other one.
+  // and its reflection, with a blossoming tree behind every other one. The
+  // last value: 1 for what moves in towards the middle in a narrow frame.
   for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
     const z = 88 + 84 * i, x = cx + s * 345;
-    part(x, -1, z, 4.8, 11.5, 4.8, LANTERN, .85);
-    part(x, -.99, z + 70, 40, .01, 150, STREAK, 0, z, 3.4, .8);
-    if (i % 2 === 0) part(x + s * 34, -1, z + 6, 42, 38, .1, TREE, i * 2 + s + 40, 1, 0, 1.1);
+    part(x, -1, z, 4.8, 11.5, 4.8, LANTERN, .85, 0, 0, 0, 0, 0, 0, 0, 1);
+    part(x, -.99, z + 70, 40, .01, 150, STREAK, 0, z, 3.4, .8, 0, 0, 0, 0, 1);
+    if (i % 2 === 0) part(x + s * 34, -1, z + 6, 42, 38, .1, TREE, i * 2 + s + 40, 1, 0, 1.1, 0, 0, 0, 0, 1);
   }
   for (const [x, z, speed, seed] of PEOPLE) {
     part(cx + x, -1, z, 8, 9.4, .1, WALKER, seed, 0, 0, 0, 0, speed, 1500, 750, x);

@@ -5,7 +5,7 @@ import { harborVertex } from "../harborShaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
 import { carVertex } from "../streetShaders";
-import { BLOCK, CAR, CONCRETE, DOUBLE, WALKER } from "./parts";
+import { BLOCK, CAR, CONCRETE, DOUBLE, LANTERN, STREAK, TREE, WALKER } from "./parts";
 
 /** Replace the one place where `from` occurs; fail at import if it is gone. */
 export function edit(source: string, from: string, to: string): string {
@@ -49,6 +49,7 @@ vec3 lightOn(vec3 m){
   return vec3(.088,.094,.25)*(.74+.26*m.y+.0004*min(y,400.))+rose*3.4*keyed(m)
     +shop*(.7*exp(-y*.052)+.06*exp(-y*.013))*(.35+.65*max(0.,m.z));
 }
+float box2(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.))+min(max(d.x,d.y),0.);}
 // Share of a pixel, x ± w, that lies between a and b.
 float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
 // Satin bronze sheet: broad upright sheen, wet in streaks.
@@ -71,11 +72,11 @@ vec3 glazing(vec2 e,float a,float b,float turn){
 }
 // The railing before a tall window: a sheet of glass and its handrail.
 vec4 railing(float y,float top,float w){
-  float sheet=smoothstep(top-w,top+w,y), rail=band(y,top-.045,top,w);
-  return vec4(mix(vec3(.017,.03,.075)*(1.3-.6*y),vec3(.15,.13,.2),rail),max(.52*sheet,rail));
+  float sheet=smoothstep(top-w,top+w,y), rail=band(y,top-.034,top,w);
+  return vec4(mix(vec3(.017,.03,.075)*(1.3-.6*y),vec3(.18,.16,.24),rail),max(.52*sheet,rail));
 }
 // The lamps hidden under every floor's edge. s: height above the edge.
-vec3 eaves(float s,float w){return shop*(1.05*band(s,-.6,.12,w)+.2*exp(-.36*max(0.,-s))*step(s,0.));}
+vec3 eaves(float s,float w){return shop*(1.9*band(s,-.36,.02,w)+.2*exp(-.36*max(0.,-s))*step(s,0.));}
 void show(vec3 c,float mark){
   float away=1.-exp(-max(0.,street.z-pos.z-30.)*.0021), aside=abs(pos.x-middle);
   // The outer blocks stand further back in the rain than their plots say.
@@ -102,9 +103,106 @@ vec3 lodging(vec2 e,float a,float b,vec3 hot,vec3 low){
 }
 `;
 
+// The opening window and its neighbours, near enough to look in: a rented room
+// with one lamp over a small table. In the window the camera starts from,
+// somebody sits there with the letter. The scene stands in the wider leaf.
+const suite = `
+float limb(vec2 p,vec2 a,vec2 b,float r){vec2 d=b-a,q=p-a;return length(q-d*clamp(dot(q,d)/dot(d,d),0.,1.))-r;}
+vec3 suite(vec2 e,vec2 ray,float a,float b,float own,vec3 tone,float px){
+  // u: in window heights, the floor at .5; v: the back wall, which moves with the eye.
+  float hand=a>.5?1.:-1., soft=.7/px;
+  vec2 u=vec2(e.x*hand*pane.x/pane.y,e.y), v=u+vec2(ray.x*hand,ray.y)*.2;
+  // Three kinds of home: a table under a hanging lamp, a sofa and a standing
+  // lamp, a desk of plants with the lamp near the ceiling.
+  float way=own>.5?0.:floor(3.*fract(a*5.3+b*3.7));
+  vec2 lamp=way<.5?vec2(own>.5?.2:.1+.12*b,-.2+.06*b):way<1.5?vec2(.235,-.08):vec2(.09,-.4), d=u-lamp;
+  float glow=exp(-dot(d,d)*8.5);
+  vec3 c=mix(tone*.26,tone*1.4,glow)*vec3(1.1,.9,.74)*(.95+.05*noise(vec2(v.x*90.,3.)));
+  // Skirting, floor, and the pool of light on it.
+  c*=1.-.45*smoothstep(.375-soft,.375+soft,v.y);
+  c+=tone*.4*exp(-sq((u.x-lamp.x)*5.)-sq((u.y-.47)*16.));
+  // Shelves full of books behind the narrow leaf, a picture in other homes.
+  vec2 s=v-vec2(-.19,.02);
+  float shelf=box2(s,vec2(.1,.35));
+  if(own>.5||b>.45){
+    float row=floor((s.y+.35)/.14), y=fract((s.y+.35)/.14), book=floor(s.x*74.+row*3.), k=hash(vec2(book,row+a*9.));
+    vec3 back=mix(vec3(1.,.45,.3),vec3(.5,.75,1.),k)*(.4+.6*fract(k*7.));
+    vec3 inside=mix(tone*.12,tone*back*.75,step(.3+.4*fract(k*3.7),y)*step(.14,fract(k*11.)))*step(.09,y)*step(y,.96)+tone*.2*(1.-step(.09,y));
+    c=mix(c,inside*(.5+1.4*glow+.35*smoothstep(.35,-.35,s.y)),fade(-soft,soft,shelf));
+  }else{
+    float frame=box2(v-vec2(-.17,-.1),vec2(.085,.11));
+    c=mix(c,tone*mix(vec3(.3,.42,.6),vec3(1.1,.7,.4),smoothstep(-.17,-.04,v.y+.03*sin(v.x*40.)))*(.5+glow),fade(-soft,soft,frame));
+    c=mix(c,tone*.1,fade(.004,.004+soft,abs(frame)));
+  }
+  vec3 dark=vec3(.03,.015,.012)*(.6+tone);
+  // The lamp: a cord, an enamel shade, a bright bulb under it.
+  float cord=max(abs(d.x)-.0035,way>.5&&way<1.5?-d.y:d.y), shade=max(abs(d.x)-.014-.62*clamp(d.y+.035,0.,.07),abs(d.y)-.035);
+  c=mix(c,dark*2.,fade(-soft,soft,min(cord,shade)));
+  c+=vec3(1.7,1.25,.7)*(exp(-dot(d-vec2(0.,.045),d-vec2(0.,.045))*900.)+.2*exp(-dot(d-vec2(0.,.05),d-vec2(0.,.05))*90.));
+  // The table with a mug on it, and a chair.
+  vec2 t=u-vec2(lamp.x+.03,.22);
+  float sd=min(box2(t,vec2(.1,.009)),min(limb(t,vec2(0.),vec2(0.,.27),.008),box2(t-vec2(0.,.275),vec2(.05,.006))));
+  sd=min(sd,box2(t-vec2(.05,-.026),vec2(.014,.018)));
+  vec2 m=u-vec2(own>.5?.045:.02,0.);
+  float chair=min(limb(m,vec2(-.055,.08),vec2(-.035,.32),.009),min(limb(m,vec2(-.035,.32),vec2(.055,.32),.01),min(limb(m,vec2(-.035,.32),vec2(-.05,.5),.007),limb(m,vec2(.05,.32),vec2(.06,.5),.007))));
+  sd=min(sd,chair);
+  if(way>.5){
+    vec2 f=u-vec2(.1,.5);
+    if(way<1.5) sd=min(box2(f-vec2(-.01,-.085),vec2(.115,.035))-.018,min(box2(f-vec2(-.01,-.16),vec2(.095,.05))-.02,box2(f-vec2(-.13,-.11),vec2(.008,.05))-.015));
+    else{
+      sd=min(box2(f-vec2(0.,-.2),vec2(.17,.008)),min(box2(f-vec2(-.15,-.1),vec2(.006,.1)),box2(f-vec2(.15,-.1),vec2(.006,.1))));
+      for(int i=0;i<3;i++){
+        float x=-.11+.1*float(i), h=.05+.12*fract(b*7.+float(i)*.41);
+        vec2 l=f-vec2(x,-.24-h*.5);
+        sd=min(sd,min(box2(f-vec2(x,-.222),vec2(.02,.018)),length(l*vec2(1.5,.12/h+.2))-.03-.016*sin(atan(l.y,l.x)*7.+a*9.)));
+      }
+    }
+  }
+  vec3 body=dark+tone*.55*exp(-abs(sd)*70.)*glow;
+  c=mix(c,body,fade(-soft,soft,sd));
+  if(own>.5){
+    // The reader, in profile: hair in a knot, a wide sweater, both hands on the sheet.
+    float breath=.0025*sin(traffic*1.4);
+    m.y-=breath*step(m.y,.2);
+    float face=min(length((m-vec2(.028,-.03))*vec2(1.1,1.))-.04,limb(m,vec2(.055,-.022),vec2(.064,-.012),.008)), hair=min(length((m-vec2(.014,-.046))*vec2(1.,1.12))-.043,length(m-vec2(-.036,-.062))-.021);
+    float torso=min(limb(m,vec2(.008,.085),vec2(-.002,.25),.055),limb(m,vec2(.018,.01),vec2(.012,.05),.018));
+    float arm=min(limb(m,vec2(.012,.09),vec2(.058,.185),.021),limb(m,vec2(.058,.185),vec2(.122,.112),.015));
+    float legs=min(limb(m,vec2(.01,.295),vec2(.12,.29),.03),limb(m,vec2(.12,.29),vec2(.105,.49),.021));
+    vec3 lit=tone*(.35+1.5*glow);
+    float edge=.35+1.1*smoothstep(-.03,.06,m.x);
+    c=mix(c,vec3(.2,.16,.24)*lit,fade(-soft,soft,legs));
+    c=mix(c,vec3(.62,.2,.17)*lit*edge,fade(-soft,soft,torso));
+    c=mix(c,vec3(.86,.44,.27)*lit*edge*.85,fade(-soft,soft,face));
+    c=mix(c,vec3(.1,.055,.045)*lit*(1.+edge),fade(-soft,soft,hair)*(1.-smoothstep(.026,.034,m.x+.35*(m.y+.05))));
+    c=mix(c,vec3(.74,.25,.2)*lit*edge*(1.-.35*fade(0.,.012,abs(arm+.004))),fade(-soft,soft,arm));
+    vec2 q=mat2(.94,.34,-.34,.94)*(m-vec2(.14,.075));
+    c=mix(c,vec3(1.75,1.5,1.1)*(1.-.3*step(.55,fract(q.y*62.))*step(abs(q.x),.022)*step(abs(q.y),.042)),fade(-soft,soft,box2(q,vec2(.03,.052))));
+  }
+  // Sheers at the far side; in some homes drawn almost shut.
+  float drawn=own>.5?.02:.2*fract(b*9.1)*step(.35,fract(a*13.)), cloth=smoothstep(.27-drawn*1.3,.3-drawn*1.3,u.x+.012*sin(u.y*9.));
+  return mix(c,mix(tone*.5,tone*1.25,exp(-2.4*dot(d,d)))*(.72+.28*sin(u.x*170.+2.*sin(u.y*5.))),.86*cloth);
+}
+// Rain on the pane: beads that hold the room upside down, and here and there
+// one that runs. q in units of the city, y down.
+vec3 beads(vec2 q,vec3 behind,float seed,float w){
+  vec3 c=behind;
+  for(int i=0;i<2;i++){
+    float size=i<1?.34:.72, k=float(i)*7.+seed*13.;
+    vec2 g=q/size, id=floor(g), r=vec2(hash(id+k),hash(id.yx+k+4.));
+    vec2 o=(fract(g)-.5-.55*(r-.5))*size;
+    float far=.03+.075*r.x*r.y*(1.+.8*float(i)), m=fade(far-.6*w,far+.6*w,length(o*vec2(1.,.86)))*step(i<1?.35:.62,r.y)*min(1.,far/w);
+    c=mix(c,behind*(.42+1.25*smoothstep(-far,far,o.y))+vec3(.022,.028,.06)*step(o.y,-.3*far),.8*m);
+  }
+  float lane=floor(q.x/.9), h=hash(vec2(lane,seed*31.)), x=(fract(q.x/.9)-.5)*.9+.09*sin(q.y*2.3+h*20.)+.05*sin(q.y*6.1);
+  float head=fract(h*7.+traffic*.035*(.5+h))*2.2*pane.y-.8*pane.y, tail=q.y-head;
+  float run=step(.45,h)*fade(.035,.035+w,abs(x))*smoothstep(-3.6,0.,tail)*step(tail,0.);
+  return c*(1.+.35*run*sign(x+.01))+vec3(.012,.016,.035)*run;
+}
+`;
+
 export const solidFS = head + `
-uniform float focus, bustle, hush; // hush: above this height people are at home all evening
-` + rooms + bounce + flat2 + `
+uniform float focus, bustle, hush, traffic; // hush: above this height people are at home all evening
+` + rooms + bounce + flat2 + suite + `
 void main(){
   if(n.z<.5){
     if(n.y>.5){show(vec3(.1,.09,.12)*lightOn(n),1.);return;}
@@ -193,11 +291,14 @@ void main(){
     // High above the writing some never leave.
     float late=step(hush,pos.y+q.y)*step(.9,fract(a*13.7+b*5.3))*(1.-close);
     if(late>lit){lit=late;tone=vec3(.4,.19,.075);}
-    room=mix(lodging(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.7,.5,.4)),home(e,ray,a,b,mix(burn(ink),vec3(1.,.44,.12),.8)),max(detail,close))*(.55+.7*b)*mix(1.,.8+level,close);
+    room=mix(lodging(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.7,.5,.4)),home(e,ray,a,b,mix(burn(ink),vec3(1.,.44,.12),.8)),max(detail,close))*(.55+.7*b);
+    if(close>0.) room=mix(room,suite(e,ray,a,b,own,mix(tone,vec3(1.,.5,.17),.6),2.*px*pane.y/pane.x)*(.75+.35*max(own,b)),close);
     spill=tone*.5*(.55+.7*b);
   }
   room*=(1.-.78*bars)*(1.-.3*fade(.2,1.1,inside.y))*(1.-.62*guard.a);
-  c=mix(c,mix(glass,room,lit),fade(-aa,aa,sd));
+  glass=mix(glass,room,lit);
+  if(close>0.) glass=mix(glass,beads(q,glass,a,w.y),close*(1.-bars));
+  c=mix(c,glass,fade(-aa,aa,sd));
   // Its light on the reveal, on the slab above and below, on the posts beside it.
   float out2=max(0.,sd);
   c+=rock*spill*lit*step(0.,sd)*(.3*exp(-2.4*out2)+.045*exp(-.45*out2)+wide*.1*band(s,-.5,.62,w.y));
@@ -206,7 +307,9 @@ void main(){
 }
 `;
 
-export const solidVS = edit(edit(vertex, harborVertex, `
+export const solidVS = edit(edit(edit(edit(vertex, "uniform float trainX", "uniform vec2 stage;\nuniform float trainX"), "pos=center.xyz+local;", `pos=center.xyz+local;
+  // The lanterns and the trees by them (./square.ts) stand closer in a narrow frame.
+  if((kind==${LANTERN}||kind==${STREAK}||kind==${TREE}) && windowInfo.w>0.) pos.x+=(center.x-stage.x)*(stage.y-1.);`), harborVertex, `
   if(kind>=${CONCRETE} && kind<${BLOCK}){
     if(vertex.y>0.) local.xz*=1.-grid.xy;
     local.y+=grid.z*local.x;

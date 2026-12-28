@@ -8,7 +8,6 @@ import { head } from "./shaders";
 
 const parts = `
 uniform float traffic, hush; // seconds, 0 when motion is reduced; the quiet floors end here
-float box2(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.))+min(max(d.x,d.y),0.);}
 // Somebody under an umbrella. p from the ground between the feet, y up; the
 // figure is 7 tall. x: distance to the outline, y: 1 for the umbrella.
 vec2 walker(vec2 p,float seed){
@@ -133,8 +132,17 @@ const materials = `
     // under each slab. Between railing and slab one sees through.
     if(abs(n.y)>.5) discard;
     float y=fract(p.y/shape.w)*shape.w, along=side?local.z:local.x, slim=max(.01,w.y);
-    if(y>4.1&&y<shape.w-.7) discard;
-    c=vec3(.018,.032,.08)*(1.2+.5*noise(vec2(along*.8,floor(p.y/shape.w)*3.)))+rose*.3*keyed(n);
+    // Pots along the railing on some floors.
+    float level=floor(p.y/shape.w), pot=fract(along/3.4+hash(vec2(level,3.)))-.5, k=hash(vec2(floor(along/3.4+hash(vec2(level,3.))),level+cells.w));
+    float leaf=y-4.1-3.1*(k-.45)*(1.-3.4*pot*pot)+1.5*(noise(vec2(along,p.y)*2.6)-.5);
+    bool green=k>.52&&leaf<0.&&abs(pot)<.46;
+    if(y>4.1&&y<shape.w-.7&&!green) discard;
+    c=vec3(.018,.032,.08)*(1.2+.5*noise(vec2(along*.8,level*3.)))+rose*.3*keyed(n);
+    // Sheets of glass between slim posts, the plants dim behind them.
+    if(k>.52) c=mix(c,vec3(.016,.03,.014),.5*fade(.12,.46,abs(pot))*smoothstep(1.2,2.4,y));
+    float post=abs(fract(along/2.9+.5)-.5)*2.9;
+    c=mix(c,vec3(.1,.085,.13)*(.5+light*2.),fade(.05,.05+w.x,post)*min(1.,.1/w.x)*step(1.,y));
+    if(y>4.1) c=mix(vec3(.02,.045,.014),vec3(.05,.085,.022),noise(vec2(along,p.y)*4.))*(.6+light*2.+shop*.7*smoothstep(4.,8.,y));
     c=mix(c,vec3(.16,.14,.21)*(.6+light*3.),band(y,3.75,4.1,slim));
     c=mix(c,bronze(f,.2)*light*1.6,1.-smoothstep(1.-slim,1.+slim,y));
     if(y>shape.w-.7) c=vec3(0.);
@@ -152,7 +160,7 @@ const materials = `
     vec3 store=tone*(.62+2.1*exp(-sq((q.y-top*.86)*.34)-sq(q.x/half2*.9)))*(.72+.4*noise(vec2(q.x*.7+id*9.,q.y*.9)));
     // Shelves along the back, a counter, and whoever waits out the rain.
     store*=1.-.4*step(b,.6)*joints(q.y+.8,3.1,.32)*step(3.,abs(q.x));
-    store*=1.-.6*max(band(q.y,0.,3.6,w.y)*step(abs(q.x-3.*(a-.5)),half2*.5),step(.4,b)*fade(-.2,.2,min(length(q-vec2(9.*(b-.7),7.1))-1.,box2(q-vec2(9.*(b-.7),3.4),vec2(1.2,3.)))));
+    store*=1.-.6*max(band(q.y,0.,3.6,w.y)*step(abs(q.x-3.*(a-.5)),half2*.5),step(.55,b)*fade(-.2,.2,min(length(q-vec2(17.*(b-.78),6.4+1.2*a))-.85,box2(q-vec2(17.*(b-.78),3.1+.6*a),vec2(.7,1.9))-.4)));
     store*=1.-.5*fade(.2,.5,abs(abs(q.x)-half2*.36));
     c=mix(c,mix(store*.85,vec3(.02,.024,.034)*(1.+.4*sin(q.y*5.)),shut),fade(-aa,aa,sd));
     // The fascia above: a dim painted board.
@@ -191,19 +199,34 @@ const materials = `
     if(min(d,bulb)>.1) discard;
     c=bulb<.1?vec3(2.1,1.35,.72):vec3(.012,.014,.02)+shop*.05*exp(-p.y*.12);
   }else if(kind==${CAR}){
-    // Lamps at the two ends, a dark wet body and a cabin.
-    float along=local.x/shape.x*sign(pane.x)+.5, up=p.y/shape.y;
+    // Lamps at the two ends, a wet body on wheels and a cabin with dark glass.
+    float along=local.x/shape.x*sign(pane.x)+.5, up=p.y/shape.y, x=(along-.5)*shape.x, aa=max(w.x,w.y);
     bool bus=shape.w>.86;
-    if(!bus && up>.56 && abs(along-.46)>.31-.16*(up-.56)) discard;
+    if(!bus&&n.z<.5) discard;
+    float wheel=length(vec2(abs(x)-.31*shape.x,p.y-1.15))-1.15;
+    float shell=bus?box2(vec2(x,p.y-.55*shape.y),vec2(.5*shape.x-.8,.45*shape.y-.8))-.8
+      :min(box2(vec2(x,p.y-2.2),vec2(.5*shape.x-.8,.7))-.8,box2(vec2(x+.8+.55*max(0.,p.y-2.6)*(x+.8>0.?1.:-.35),p.y-.72*shape.y),vec2(.24*shape.x-.4*max(0.,p.y-2.6),.27*shape.y-.6))-.6);
+    if(min(shell,wheel)>.1) discard;
     if(n.z>.5){
-      c=mix(vec3(.05,.055,.07),vec3(.2,.03,.03),step(.88,fract(shape.w*7.)))*light*2.+murk(pos.x,0.)*.1;
-      if(bus) c=mix(c,vec3(.34,.27,.17)*(.5+.4*step(.3,fract(along*9.))),band(up,.42,.82,w.y/shape.y)*step(abs(along-.5),.47));
-      else if(up>.6) c=vec3(.006,.008,.014)+murk(pos.x,40.)*.3;
-      c+=vec3(1.,.9,.72)*2.6*smoothstep(.93,.97,along)*band(up,.24,.44,w.y/shape.y);
-      c+=vec3(1.5,.05,.03)*fade(.03,.07,along)*band(up,.26,.46,w.y/shape.y);
+      vec3 paint=mix(vec3(.05,.055,.075),vec3(.24,.03,.035),step(.88,fract(shape.w*7.)));
+      c=paint*light*(1.5+1.3*smoothstep(.2,.62,up))+murk(pos.x,0.)*.1;
+      // The shoulder catches the shop windows behind the camera's side of the street.
+      c+=vec3(.05,.045,.06)*band(p.y,2.7,3.,aa)*(bus?0.:1.);
+      vec3 pane2=vec3(.006,.009,.018)+murk(pos.x,40.)*.5*smoothstep(.55,1.,up);
+      if(bus){
+        float seat=abs(fract(x/4.1)-.5)*4.1, row=band(up,.42,.8,w.y/shape.y)*step(abs(x),.5*shape.x-1.2);
+        float head2=length(vec2(seat-.9,p.y-.5*shape.y))-.75;
+        c=mix(c,vec3(.42,.32,.18)*(1.-.75*fade(0.,aa,head2)*step(.45,hash(vec2(floor(x/4.1),shape.w*9.)))),row*(1.-.8*fade(.12,.12+aa,abs(seat-2.05))));
+      }else{
+        float glass=box2(vec2(x+.8+.55*max(0.,p.y-2.6)*(x+.8>0.?1.:-.35),p.y-.76*shape.y),vec2(.24*shape.x-.9-.4*max(0.,p.y-2.6),.15*shape.y));
+        c=mix(c,pane2,fade(-aa,aa,glass)*(1.-fade(.16,.16+aa,abs(x+.9))));
+      }
+      c+=vec3(1.,.9,.72)*2.6*smoothstep(.94,.975,along)*band(up,.3,.47,w.y/shape.y);
+      c+=vec3(1.5,.05,.03)*fade(.025,.06,along)*band(up,.32,.5,w.y/shape.y);
       if(shape.w<.24 && up>.9 && abs(along-.46)<.08) c=vec3(1.3,.85,.4);
+      c=mix(c,vec3(.004,.005,.008)+vec3(.05,.05,.07)*fade(.4,.4+aa,wheel+1.15),fade(0.,aa,wheel));
     }else c=vec3(.02,.024,.034)+murk(pos.x,0.)*.3*max(0.,n.y);
-    if(abs(n.x)>.5) c=(n.x*pane.x>0.?vec3(2.4,2.1,1.7):vec3(1.3,.05,.03))*band(up,.22,.46,.1)*step(.2,abs(local.z)/shape.z);
+    if(abs(n.x)>.5) c=(n.x*pane.x>0.?vec3(2.4,2.1,1.7):vec3(1.3,.05,.03))*band(up,.26,.46,.1)*step(.2,abs(local.z)/shape.z);
   }else if(kind==${WALKER}){
     vec2 q=vec2(local.x,p.y);
     vec2 d=walker(q,shape.w);

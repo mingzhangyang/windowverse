@@ -111,7 +111,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
   /** The writing one window wide: 鎏金水岸 as the residential waterfront,
-   *  `?materials=1` for 雪岸夜车, 归航灯塔 and 月落长阶, and `?strokes=1` for the five
+   *  `?materials=1` for 雪岸夜车, 归航灯塔, 月落长阶 and 霓虹天轨, and `?strokes=1` for the five
    *  non-gold cities as they are.
    *  Null keeps the show as loaded, as do letters with words in the sky:
    *  those need the original roofs, on every page of the show. */
