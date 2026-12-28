@@ -5,7 +5,7 @@ import { CityLightEngineImpl } from "../../src/engine/engine";
 import { Camera } from "../../src/engine/renderer/world/camera";
 import { beaconDirection } from "../../src/engine/renderer/world/harbor";
 import { dress, PIXEL_MATRIX, port } from "../../src/engine/renderer/world/port/kit";
-import { BAY, HULL, ROCK, STAY } from "../../src/engine/renderer/world/port/parts";
+import { BAY, CASTING, HULL, ROCK, STAY } from "../../src/engine/renderer/world/port/parts";
 import { createTrack, scriptFrom, textPanes } from "../../src/engine/renderer/world/track";
 import { buildWorld, paneRect, stride, worldConfig } from "../../src/engine/renderer/world/world";
 
@@ -45,8 +45,21 @@ it.each([false, true])("the port keeps its lantern, roof heights, opening pane a
     }
     const shore = boxes.slice(world.shoreStart);
     expect(boxes.slice(0, world.shoreStart).every(b => b[3] === 1 || b[3] === 2)).toBe(true);
-    expect(shore.filter(b => b[3] === HULL)).toHaveLength(1);
-    for (const k of [ROCK, STAY, 20, 24, 11]) expect(shore.some(b => b[3] === k)).toBe(true);
+    // The plating is watertight: every frame starts at the height and width
+    // where its neighbour ends.
+    const frames = shore.filter(b => b[3] === HULL && b[7]! < 2);
+    expect(frames.length).toBeGreaterThan(8);
+    frames.slice(1).forEach((b, i) => {
+      const a = frames[i]!, top = (f: Float32Array, side: number) => f[1]! + f[5]! / 2 + f[8 + side]!;
+      expect(b[0]! - b[4]! / 2).toBeCloseTo(a[0]! + a[4]! / 2, 3);
+      expect(top(b, 0)).toBeCloseTo(top(a, 1), 3);
+      expect(b[10]).toBe(a[11]);
+    });
+    // Boulders leave the keeper's door in sight.
+    for (const b of shore.filter(b => b[3] === ROCK && Math.abs(b[0]! - world.beacon!.x) < 9)) {
+      expect(b[1]! + b[5]! / 2).toBeLessThan(9);
+    }
+    for (const k of [ROCK, STAY, CASTING, 20, 24, 11]) expect(shore.some(b => b[3] === k)).toBe(true);
     expect(port.shaders.solidFS).not.toContain("discard");
     expect(world.instances.every(Number.isFinite)).toBe(true);
   } finally { engine.destroy(); }
@@ -66,7 +79,8 @@ it.each(Object.keys(ASPECTS) as AspectId[])("the trawler clears the letter and t
       expect(p.y).toBeGreaterThan(0);
       const line = cam.project(world.cx, bottom, world.plane, 1, 1)!;
       for (const b of boat) {
-        const half = b[3] === STAY ? .5 * Math.abs(b[4]! * b[9]!) : .5 * b[5]!;
+        const lift = b[3] === HULL ? Math.max(b[8]!, b[9]!) : 0;
+        const half = b[3] === STAY ? .5 * Math.abs(b[4]! * b[9]!) : .5 * b[5]! + lift;
         const highest = b[1]! + half + 1; // includes the maximum heave
         expect(cam.project(b[0]!, highest, b[2]! - b[6]! / 2, 1, 1)!.y).toBeGreaterThan(line.y);
       }

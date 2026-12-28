@@ -1,4 +1,5 @@
 import { edit } from "./edit";
+import { harborAir } from "../harborShaders";
 import { sky as nightSky, finish as composite } from "../shaders";
 
 // Keep the stage's moon, stars, weather and compositing. Replace just the
@@ -9,37 +10,49 @@ function section(src: string, start: string, end: string, body: string) {
   return src.slice(0, a) + body + src.slice(b);
 }
 
-export const sky = section(nightSky, `float lift=max(e,0.)`, `c=mix(c,fogTone(),sweep.z`, `
+/** The city's beam in a warmer light. It opens wider and frays into streaks,
+ *  and the lantern's halo is held back so that its ironwork stays red. */
+export const beamAir = edit(edit(edit(harborAir, "radius=3.+u*.047", "radius=3.+u*.056"),
+  "beam*=(1.", "beam*=(.93+.07*sin(atan(miss.y,3.+.056*u)*13.+u*.006))*(1."),
+  "mix(accent,vec3(1.),.32)*(beam*(.34+.26*sweep.z)+halo*(.44+1.6*facing))", "vec3(1.,.56,.2)*(beam*(.36+.26*sweep.z)+halo*(.2+1.6*facing))");
+
+export const sky = section(edit(nightSky, harborAir, beamAir), `float lift=max(e,0.)`, `c=mix(c,fogTone(),sweep.z`, `
   // Long strands of cirrus. Curl the bank towards the moon.
   vec2 v2=dir.xy/max(.1,-dir.z);
   vec2 st=vec2(v2.x,v2.y-.22*sq(v2.x+.14))*vec2(.55,3.)+vec2(seconds*.001,.15);
   st.y+=.13*density(st*.82);
   float thin=density(st)*.74+density(st*3.7)*.26;
-  c+=cool*.11*smoothstep(.49,.78,thin)*smoothstep(.04,.16,e)*smoothstep(1.,2.,r);
+  c+=vec3(.028,.062,.095)*smoothstep(.49,.8,thin)*smoothstep(.04,.16,e)*smoothstep(1.,2.,r);
   if(v2.y<.26){
-    // Three headlands at different depths. The road down each slope
-    // falls into a bank of sea mist before the next ridge.
-    for(int i=0;i<3;i++){
-      float j=float(i), z=4200.-j*1470.;
-      vec2 point=(eye.xy+v2*(eye.z+z))/(1160.+z);
-      float x=point.x+j*2.7, y=point.y;
-      float coast=.071-j*.026+.082*noise(vec2(x*7.,j));
-      float hill=coast+.019*noise(vec2(x*23.,7.))+.009*noise(vec2(x*52.,j))+.004*noise(vec2(x*224.,j))+.002*noise(vec2(x*695.,j));
-      float dep=hill-y;
-      vec2 here=vec2(x,y);
-      float fog=density(here*vec2(2.,10.)+seconds*.0015);
-      float rock=density(here*vec2(8.,3.));
-      float haze=smoothstep(.001,.074,coast-y+.095*(fog-.5));
-      vec3 ridge=mix(vec3(.013,.046,.078),vec3(.001,.006,.013),j*.45)*(.31+rock);
-      ridge+=cool*(.009+.19*haze)*fog;
-      float road=coast-.012+.005*noise(vec2(x*25.,j));
-      float lx=x*303., k=floor(lx);
-      float lamps=hash(vec2(k,j));
-      float lit=smoothstep(.18,.57,noise(vec2(x*14.,8.)))*smoothstep(.28,.72,lamps);
-      vec2 d=vec2(fract(lx)-.5,(y-road)*303.+lamps*1.3-.6);
-      ridge+=accent*lit*(1.6*exp(-dot(d,d)*27.)+.12*exp(-dot(d,d)*2.));
-      ridge+=accent*.037*exp(-abs(y-road)*208.)*smoothstep(.14,.61,noise(vec2(x*14.,8.)));
-      c=mix(c,ridge,smoothstep(-.0006,.0006,dep));
+    // Rounded, wooded hills in four depths. Sea mist pools at the foot of each,
+    // so the next one stands dark in front of it. Villages gather along the
+    // shore: clusters of lamps at uneven heights, with dark coast in between.
+    for(int i=0;i<4;i++){
+      float j=float(i), z=5200.-j*1430.;
+      vec2 at=(eye.xy+v2*(eye.z+z))/(1160.+z);
+      float x=at.x+j*2.7, y=at.y;
+      float hill=.077-j*.004+(.082-.016*j)*noise(vec2(x*4.3,j))+.018*noise(vec2(x*13.,j+5.));
+      hill+=.0024*noise(vec2(x*90.,j))+.0018*noise(vec2(x*330.,j));
+      float under=hill-y;
+      if(under<-.001) continue;
+      float drift=density(vec2(x*.9+seconds*.0012,y*3.2+j*.31));
+      float mist=smoothstep(.004,.082,under+.09*(drift-.5));
+      float canopy=.62+.5*noise(vec2(x*150.,y*210.))+.3*noise(vec2(x*41.,y*66.));
+      vec3 tone=mix(vec3(.0105,.03,.043),vec3(.0016,.0062,.0098),j/3.)*canopy;
+      tone+=cool*.011*exp(-under*230.);
+      tone=mix(tone,mix(vec3(.07,.122,.15),vec3(.044,.088,.113),j/3.)*(.38+1.3*drift*drift+.3*drift),mist*.94);
+      if(i<3){
+        float shore=.069-.008*j+.05*noise(vec2(x*3.7,j+9.));
+        float town=smoothstep(.36,.66,noise(vec2(x*7.3,j*5.+13.)))*smoothstep(.0,.014,hill-shore);
+        tone+=accent*town*(.05*exp(-abs(y-shore)*170.)+.014*exp(-abs(y-shore)*42.));
+        for(int r=0;r<3;r++){
+          float lane=float(r), lx=x*(330.+lane*37.), k=floor(lx);
+          float h=hash(vec2(k,j*7.+lane));
+          vec2 d=vec2(fract(lx)-.3-.4*fract(h*37.),(y-shore-lane*(.0016+.0034*noise(vec2(x*19.,j))))*330.+h*1.6-.8);
+          tone+=vec3(1.,.55,.17)*step(1.-.72*town*(1.-.28*lane),h)*(.5+2.3*fract(h*91.))*exp(-dot(d,d)*30.);
+        }
+      }
+      c=mix(c,tone,smoothstep(-.0006,.0006,under));
     }
   }
   `);
@@ -47,30 +60,36 @@ export const sky = section(nightSky, `float lift=max(e,0.)`, `c=mix(c,fogTone(),
 // Integrate the lit elevation vertically at the reflected longitude. Each
 // wave samples the same instantaneous lights but never a legible upside-down page.
 export const finish = section(edit(composite, "uniform float seconds", "uniform vec2 skiff;\nuniform float seconds"), `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
-  const vec2 tile=vec2(170,88);
+  const vec2 tile=vec2(128,57);
   vec2 slope=textureGrad(weather,hit.xz/tile+seconds*vec2(.008,-.023),dx/tile,dy/tile).gb-.5;
   vec2 fine=textureGrad(weather,hit.xz/tile*2.9+seconds*vec2(-.02,.046),dx/tile*2.9,dy/tile*2.9).gb-.5;
   vec2 ripple=(slope+.58*fine)*(1.+wet);
-  float glint=smoothstep(-.06,.35,ripple.y+.37*ripple.x);
-  vec3 reflected=reflect(view,normalize(vec3(-.061*ripple.x,1.,-.16*ripple.y)));
+  float glint=smoothstep(-.1,.34,ripple.y+.3*ripple.x);
+  vec3 reflected=reflect(view,normalize(vec3(-.085*ripple.x,1.,-.16*ripple.y)));
   float x=hit.x+(hit.z-street.z)*reflected.x/max(.1,-reflected.z);
-  vec3 water=waterDeep+vec3(.13,.65,.94)*(.01+.048*glint*glint);
+  // Quiet water: deep blue, a little sky on the backs of the waves.
+  vec3 water=waterDeep+vec3(.1,.52,.86)*(.018+.031*glint*glint)*(.75+.25*smoothstep(700.,0.,hit.z));
   float u=onScreen(vec3(x,0.,street.z)).x;
   vec3 sum=vec3(0.);
   for(int i=0;i<7;i++){
     float v=onScreen(vec3(x,26.+float(i)*37.,street.z)).y;
     if(v>.0 && v<1.) sum+=decode(textureLod(mediumGlow,vec2(clamp(u,.01,.99),v),0.).rgb);
   }
+  // Lit writing makes columns; ordinary rooms leave just a trace of warmth,
+  // so there is dark water between them. The sea turns lamplight to amber.
+  float lit=dot(sum,vec3(.3,.6,.1));
+  sum=mix(sum,vec3(1.55,.7,.19)*lit,.82)*(.1+.9*smoothstep(.5,2.4,lit));
   float lamp=hit.x+(hit.z-street.y)*reflected.x/max(.1,-reflected.z);
   float post=1./(1.+sq(lampOffset(lamp)/(1.5+.007*reach)));
   float bx=hit.x+(hit.z-beacon.z)*reflected.x/max(.1,-reflected.z)-beacon.x;
   float flash=pow(max(0.,dot(sweep.xy,normalize(eye.xz-beacon.xz))),12.);
   float path=(1.3+flash*2.)/(1.+sq(bx/(4.+reach*.015)));
-  float strength=(.014+.19*glint+1.91*sq(sq(glint)))*(.78+.72*fine.x);
-  water+=strength*(sum*.42+accent*(path+.51*post*(1.-smoothstep(-80.,-36.,hit.x-beacon.x)))*vec3(1.,.85,.41));
+  float strength=(.035+.26*glint+1.25*glint*glint*glint)*(.8+.6*fine.x);
+  water+=strength*(sum*.4+accent*(path+.9*post*exp(-reach*.005)*(1.-smoothstep(-80.,-36.,hit.x-beacon.x)))*vec3(1.,.9,.6));
   // Broken line of foam at the toe of the boulders.
   float foam=exp(-sq((hit.z-108.+slope.x*17.)*.084))*smoothstep(-101.,-48.,hit.x-beacon.x);
-  water+=cool*foam*(.062+.59*glint);
+  float spray=noise(vec2(hit.x*.12,seconds*.35))*noise(vec2(hit.x*.7,hit.z*.5+seconds*.8));
+  water+=vec3(.36,.47,.54)*foam*(.05+.5*glint+1.6*spray*spray);
   vec2 boat=hit.xz-skiff;
   if(boat.y>0.){
     water*=1.-.84*exp(-sq(boat.y*.018)-sq(boat.x*.019));

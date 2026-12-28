@@ -6,7 +6,7 @@ import { trimmer } from "../strokes/trim";
 import type { Unit } from "../strokes/grid";
 import { nearBankZ, stride, waterY, type World } from "../world";
 import { addCrane, addTrawler } from "./rigging";
-import { builder, BRICK, BAY, CRATE, IRON, LAMP, PAVING, QUAY, ROCK, SPACING, TYRE, VENT, type Part } from "./parts";
+import { builder, turned, BRICK, BAY, CRATE, IRON, LAMP, PAVING, QUAY, ROCK, ROPE, SPACING, TYRE, VENT, type Part } from "./parts";
 
 function warehouse(part: Part, facade: Float32Array, rise: number) {
   const x = facade[0]!, w = facade[4]!, h = facade[5]!, front = facade[2]! + facade[6]! / 2;
@@ -34,7 +34,8 @@ function warehouse(part: Part, facade: Float32Array, rise: number) {
   }
 }
 
-function docks(part: Part, cx: number, lens: number) {
+function docks(batch: number[], cx: number, lens: number) {
+  const part = builder(batch);
   // Coping projects over the quay. Set the piles, rings and crates out
   // in the same rhythm as the lights reflected in the water.
   part(cx, -12, -110, 4400, 12, 220, PAVING);
@@ -52,25 +53,25 @@ function docks(part: Part, cx: number, lens: number) {
       part(x - 9 - (j % 3) * 7, 2.6 + Math.floor(j / 3) * 6, 5, 6.9, 6, 6, CRATE);
     }
   }
-  // Three overlapping rows. Vary the pitch as well as width and taper so
-  // moonlight catches broken planes along the waterline.
-  for (let row = 0; row < 3; row++) {
-    for (let i = 0; i < 32; i++) {
-      const a = Math.sin(23 * i + row * 7), b = Math.cos(12 * i + row * 31);
-      const x = lens - 100 + i * 14 + 6 * a + row * 7;
-      const h = (29 - 7 * row + 8 * b) * Math.min(1, .33 + i * .23);
-      part(x, -16, 44 + 21 * row + b * 10, 27 + a * 8, 7 + h, 47, ROCK, b, .67 + .2 * a, b * 7, a * .63);
+  // Boulders, small at the water's edge and larger behind. Each is one box
+  // that the fragment shader carves. They stay below the lighthouse door.
+  for (let row = 0; row < 4; row++) {
+    for (let i = 0; i < 26; i++) {
+      const a = Math.sin(23 * i + row * 7), b = Math.cos(12 * i + row * 31), c = Math.sin(7 * i - row * 5);
+      const x = lens - 92 + i * 17 + 5 * b + (row % 2) * 8, door = Math.abs(x - lens) < 26 ? .48 : 1.1;
+      const size = 25 + 7 * a, rise = Math.min(door, .45 + i * .14);
+      part(x, -15 + row * 2.4 * rise, 96 - 15 * row + 5 * c, size * 1.3 + 5 * c, size * (.8 + .1 * b) * rise, size, ROCK, i * 1.7 + row * 9.1);
     }
   }
   part(cx, waterY - 2, nearBankZ / 2, 9000, 2, nearBankZ, 11);
   part(cx, -8, nearBankZ + 600, 9000, 10, 1200, PAVING, 1);
   for (let i = -5; i <= 5; i++) {
-    const x = cx + 62 + i * 145;
-    part(x, 2, nearBankZ + 10, 19, 1.5, 10, IRON);
-    for (const s of [-5, 5]) {
-      part(x + s, 3, nearBankZ + 10, 5, 8, 5, VENT);
-      part(x + s, 10, nearBankZ + 10, 7, 1.6, 7, VENT, 1);
-    }
+    const x = cx + 62 + i * 145, z = nearBankZ + 12;
+    turned(batch, x, 2, z, 8.5, 8, 1.6);
+    turned(batch, x, 3.6, z, 5, 4, 6);
+    turned(batch, x, 9.6, z, 5, 7, 1.6);
+    turned(batch, x, 11.2, z, 7, 5.4, 1.5);
+    if (i % 2) part(x + 19, 2, z + 5, 25, 1.7, 12, ROPE);
   }
 }
 
@@ -96,7 +97,7 @@ export function buildPort(city: City, units: readonly Unit[] = [], pane: string 
       coast.push(...box);
     }
   }
-  docks(part, world.cx, world.beacon!.x);
+  docks(coast, world.cx, world.beacon!.x);
   addTrawler(builder(coast, true), ...boatAt(world.cx));
   return {
     ...world, instances: new Float32Array([...blocks, ...coast]), shoreStart: blocks.length / stride,

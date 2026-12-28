@@ -16,11 +16,11 @@ export const port: Skin = {
     const set = (slot: LookSlot, r: number, g: number, b: number) => look.palette.set([r, g, b], LOOK_SLOTS.indexOf(slot) * 3);
     set("accent", 1, .48, .094);
     set("cool", .18, .56, 1);
-    set("skyUpper", .0004, .008, .018);
+    set("skyUpper", .0006, .0074, .0155);
     set("skyTop", .0006, .002, .007);
-    set("skyHorizon", .009, .049, .089);
-    set("hazeTone", .012, .036, .06);
-    set("waterDeep", .0008, .005, .009);
+    set("skyHorizon", .013, .046, .07);
+    set("hazeTone", .02, .048, .066);
+    set("waterDeep", .001, .0074, .0132);
     return { ...look, moonHalo: look.moonHalo * .53, moonPhase: 0, stars: look.stars * 2 };
   },
   uniforms(gl, loc, world) {

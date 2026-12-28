@@ -1,18 +1,20 @@
 import { edit } from "./edit";
 // Two programs keep the cut-outs of the fenders away from the deep window grids.
-import { harborAir, harborVertex } from "../harborShaders";
+import { harborVertex } from "../harborShaders";
 import { bounce, fade, joints, rooms } from "../homeShaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
-import { BAY, BRICK, CABIN, CRATE, GLASS, HULL, IRON, LAMP, PAVING, QUAY, ROCK, STAY, TYRE, VENT } from "./parts";
+import { BAY, BRICK, BUOY, CABIN, CASTING, CRATE, GLASS, HULL, IRON, LAMP, NET, PAVING, QUAY, ROCK, ROPE, STAY, TYRE, VENT } from "./parts";
+import { beamAir } from "./seaShaders";
 
-const head = common + harborAir + fade + joints + `
+const head = common + beamAir + fade + joints + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
 flat in int kind;
 in vec3 pos, local;
 uniform vec3 eye;
-const vec3 copper=vec3(.027,.073,.077), gold=vec3(1.,.38,.07);
+uniform vec2 skiff;
+const vec3 copper=vec3(.036,.076,.062), gold=vec3(1.,.38,.07);
 float seam(vec2 at,vec2 pitch,float width){
   return max(joints(at.x,pitch.x,width),joints(at.y,pitch.y,width));
 }
@@ -134,7 +136,9 @@ void main(){
       }
       stay*=1.-near;
     }
-    vec3 light=home(e,ray,a,b,mix(burn(ink),gold,.79))*(.53+.66*b);
+    // Mostly lamplight; here and there a cooler tube.
+    vec3 hue=fract(a*7.3)>.87?vec3(.6,.62,.56):vec3(1.,.53,.14);
+    vec3 light=home(e,ray,a,b,mix(burn(ink),hue,.8))*(.5+.6*b);
     if(close>0.){
       vec3 scene=office(e,ray,chosen,a)*(.52+.51*b);
       if(chosen<.5){
@@ -157,17 +161,32 @@ export const solidVS = edit(edit(vertex, harborVertex, `
     mat2 turn=mat2(grid.x,grid.y,-grid.y,grid.x);
     local.xy=turn*local.xy;
     n.xy=turn*n.xy;
-  }else ${harborVertex}
-  // Give the breakwater depth and blunt, uneven crests.
-  if(kind==${ROCK}){
-    local.z*=1.-.54*(vertex.y+.5);
-    local.y+=.29*local.z*dimensions.w;
-    n=normalize(n+vec3(0.,.56*abs(n.z),-.29*dimensions.w*n.y));
-  }
+  }else if(kind==${HULL}){
+    // Each frame of plating runs from one height and width to the next.
+    float along=vertex.x+.5;
+    if(vertex.y>0.) local.y+=mix(grid.x,grid.y,along);
+    else if(dimensions.w<1.5){local.z*=.7; local.x-=8.*along*dimensions.w;}
+    local.z*=mix(grid.z,grid.w,along);
+    n=normalize(n+vec3(abs(n.z)*(grid.z-grid.w)*.5*dimensions.z/dimensions.x,0.,0.));
+  }else if(kind!=${ROCK} && kind!=${NET} && kind!=${BUOY}) ${harborVertex}
 `), "pos=center.xyz+local;", `pos=center.xyz+local;
   if(kind>=${IRON} && windowInfo.x>0.) pos.y+=.67*sin(traffic*1.6)+.29*sin(traffic*2.7);`);
 
 export const shoreFS = head + `
+// Round things in a box: the box stands for the ellipsoid inside it, dented
+// by the first argument. Leaves out the pixels that miss it, returns its normal.
+float lumps(vec3 v,float seed){return noise(v.xy+seed)+noise(v.yz+seed*1.7)+noise(v.zx+seed*2.3)-1.5;}
+vec3 carve(float rough,float grain,float seed){
+  vec3 size=.5*shape.xyz, o=(eye-pos+local)/size, d=normalize((pos-eye)/size);
+  vec3 c=o-d*dot(o,d);
+  float m=dot(c,c), r=1.-rough+rough*.55*lumps(normalize(c+1e-4)*1.7,seed);
+  if(m>r*r) discard;
+  vec3 at=c-d*sqrt(r*r-m);
+  r=1.-rough+rough*.55*lumps(normalize(at)*1.7,seed);
+  at=c-d*sqrt(max(.02,r*r-m));
+  vec3 q=at*grain+seed;
+  return normalize(at/size*size.x+rough*3.4*(vec3(noise(q.yz),noise(q.zx),noise(q.xy))-.5));
+}
 vec3 ashlar(vec2 p){
   vec2 t=p+vec2(6.*mod(floor(p.y/5.),2.),0.);
   return vec3(.055,.054,.052)*(.6+.73*hash(floor(t/vec2(12.,5.))))*
@@ -181,9 +200,10 @@ vec3 loading(vec2 p){
   float arch=max(x-radius,st.y-h*.82+sq(x/radius)*h*.16);
   float aa=max(.04,.52*fwidth(arch));
   vec2 bulb=vec2(abs(local.x)-.5*shape.x+7.,p.y-h*.65);
-  float pool=1./(1.+dot(bulb,bulb)*.018);
-  vec3 c=brick(pos.xy)*(1.+1.2*fade(1.6,2.8,abs(arch-2.)));
-  c+=gold*pool*(.51+noise(p)*.3);
+  float pool=1./(1.+dot(bulb,bulb)*.026);
+  // Light falls on the brick, it does not cover it.
+  vec3 c=brick(pos.xy)*(1.+.9*fade(1.6,2.8,abs(arch-2.)))*(1.+vec3(15.,11.,6.5)*pool);
+  c+=gold*.6*exp(-dot(bulb,bulb)*.09);
   vec3 door=vec3(.011,.015,.019);
   float line=seam(st,vec2(6.,8.),.64);
   float rib=joints(st.y,1.8,.23);
@@ -195,7 +215,7 @@ vec3 loading(vec2 p){
     door+=gold*exp(-.13*x-.083*abs(st.y-.54*h))*(.48-.32*rib);
     if(x<2.5 && abs(st.y-.59*h)<.9) door=gold*3.;
   }
-  return mix(c,door*smoothstep(0.,3.,-arch)+gold*pool*.21,fade(-aa,aa,arch));
+  return mix(c,door*smoothstep(0.,3.,-arch)+gold*pool*.09,fade(-aa,aa,arch));
 }
 void main(){
   if(kind==11){pixel=vec4(.5*sqrt(waterDeep),0.);return;}
@@ -216,28 +236,38 @@ void main(){
   }else if(kind==${BAY}){
     c=n.z>.5?loading(local.xy+.5*shape.xy):brick(p)*.42;
   }else if(kind==${ROCK}){
-    vec2 t=vec2(pos.x,pos.y+pos.z*.48);
-    float grain=noise(t*1.36), fault=noise(t*.23+.24*grain);
-    float ridge=fade(.0,.13,abs(fault-.45));
-    float wet=fade(-6.,-1.,pos.y+grain*2.);
-    c=(vec3(.006,.008,.012)+cool*key*.043+gold*.15*key*lamp)*grit;
-    c*=(.45+.89*fault)*(1.-.71*ridge);
-    c+=(cool*.083+gold*.28*lamp)*rim*grain;
-    c+=cool*wet*(.035+.34*smoothstep(.46,.77,grain));
+    vec3 m=carve(.24,2.3,cells.x);
+    float lichen=noise(pos.xy*.2+cells.x), pits=mix(.5,noise(pos.xy*.9+cells.x),fade(.25,.9,fwidth(pos.x)));
+    float moonlit=max(0.,dot(m,normalize(vec3(-.6,.7,.4))));
+    // Lamps on the quay and over the door behind catch the upper sides.
+    float warm=max(0.,dot(m,normalize(vec3(sin(cells.x),.75,.25))));
+    float wet=fade(-7.,1.,pos.y+3.*lichen), high=smoothstep(-.55,.75,m.y);
+    c=vec3(.034,.034,.035)*(.45+.65*lichen)*(.6+.7*pits);
+    c=mix(c,vec3(.024,.028,.012),.55*smoothstep(.45,.75,lichen)*(1.-wet));
+    c*=.05+1.6*high*(.1+moonlit);
+    c+=gold*vec3(1.,1.15,1.6)*.05*warm*warm*(.4+pits)*(1.-.6*wet)+cool*.013*moonlit*moonlit;
+    c+=(vec3(.05,.075,.09)+gold*.04)*wet*pow(moonlit,9.)*pits;
   }else if(kind==${QUAY}){
     c=ashlar(p)*(.43+key)+gold*(.014+.27*lamp)*grit*exp(-.19*abs(pos.y-2.));
     if(shape.w>.5) c+=gold*.083;
   }else if(kind==${PAVING}){
-    float near=shape.w;
+    float near=shape.w, deep=pos.z-street.w;
     vec2 t=pos.xz+vec2(10.*mod(floor(pos.z/11.),2.),0.);
     float dx=near>.5?mod(local.x-62.+72.5,145.)-72.5:lampOffset(pos.x);
-    float pool=1./(1.+sq(dx*.105)+near*sq((pos.z-street.w-14.)*.042));
-    c=(vec3(.017,.024,.031)+gold*pool*(near>.5?.5:1.1))*(.35+.95*noise(pos.xz*.5));
-    c*=1.-.79*seam(t,vec2(20.,11.),.32);
+    float pool=1./(1.+sq(dx*.105)+near*sq((deep-14.)*.042));
+    float fine=mix(.5,noise(pos.xz*2.1),fade(.25,.8,2.1*fwidth(pos.x)));
+    float slab=hash(floor(t/vec2(20.,11.))), worn=noise(pos.xz*vec2(.21,.33));
+    c=(vec3(.014,.019,.024)*(.6+.7*slab)+vec3(.5,.2,.045)*pool*(near>.5?.42:1.5)*(.55+.45*slab))*(.3+.6*worn+.5*fine);
+    if(near>.5){
+      // Damp stone under the lamps: the hollows keep a broken amber gleam.
+      float damp=smoothstep(.42,.72,worn*.75+.25*noise(pos.xz*vec2(.9,.22)));
+      c+=gold*vec3(1.,1.2,1.4)*damp*(.35+.9*fine)*(1.25*pool*pool+.1/(1.+sq(dx*.03)+sq(deep*.02)));
+    }
+    c*=1.-.82*seam(t,vec2(20.,11.),.26);
   }else if(kind==${TYRE}){
     float r=length(local.xy/shape.xy);
-    if(r>.49 || (r<.28 && shape.w<.5)) discard;
-    c=(shape.w>.5?vec3(.44,.064,.009):vec3(.009,.013,.017))*(.47+smoothstep(-.4,.4,local.y/shape.y));
+    if(r>.49 || r<.28) discard;
+    c=vec3(.009,.013,.017)*(.47+smoothstep(-.4,.4,local.y/shape.y));
     c+=vec3(.08)*exp(-sq((r-.445)*29.));
   }else if(kind==${CRATE}){
     vec2 q=abs(local.xy/shape.xy);
@@ -246,16 +276,52 @@ void main(){
   }else if(kind==${LAMP} || kind==4){
     c=gold*shape.w+vec3(1.,.85,.52)*fade(.15,.6,length(local.xy/shape.xy));
   }else if(kind==${HULL}){
-    float y=pos.y-.024*local.x;
-    c=vec3(.17,.031,.012)*grit*(.18+.62*smoothstep(-7.,9.,y));
-    c*=1.-.42*joints(pos.x,8.,.35);
-    c+=gold*.23*fade(.0,.6,abs(y-5.));
-    c+=cool*.03*fade(-7.,-5.,y);
-    c*=.59+.41*noise(pos.xy*vec2(1.5,.09));
-    c+=gold*.2*fade(.08,.21,abs(fract(pos.x*.5)-.5))*fade(.0,.22,abs(y-3.));
+    // Measured down from the gunwale, so that strakes follow the sheer.
+    float down=.5*shape.y+mix(cells.x,cells.y,local.x/shape.x+.5)-local.y;
+    float stain=noise(vec2(pos.x*.62,down*.11)), chip=noise(vec2(pos.x*1.1,down*1.4)+7.)*.7+.3*noise(vec2(pos.x*3.1,down*.5));
+    float glow=exp(-sq((pos.x-skiff.x-16.)*.03));
+    if(shape.w>1.5) c=vec3(.21,.052,.02)*(.5+.7*stain)*(.35+.8*key);
+    else if(n.y>.5) c=(vec3(.05,.033,.022)+gold*.05*glow)*(.5+.8*noise(vec2(pos.x*.13,pos.z*1.7)))*(1.-.6*joints(pos.z,2.3,.16));
+    else{
+      c=vec3(.15,.023,.011)*(.3+.95*stain);
+      c=mix(c,vec3(.06,.024,.012),.85*smoothstep(.55,.85,chip+.18*stain));
+      c*=1.-.45*joints(pos.x,17.,.16)-.4*joints(down-6.4,40.,.22);
+      c*=.42+.3*n.x+.42*fade(2.,17.,down);
+      c+=vec3(.3,.13,.055)*fade(.7,1.2,down)*(.35+.5*stain);
+      c+=gold*.045*fade(.9,2.4,abs(down-3.))*chip;
+      c=mix(c,vec3(.016,.012,.01),smoothstep(.4,-.6,pos.y+4.6));
+      c+=vec3(.05,.07,.075)*fade(.0,.7,abs(pos.y+6.4))*chip;
+    }
   }else if(kind==${CABIN}){
-    c=(vec3(.153,.108,.07)+gold*.19*exp(-abs(local.x)*.1))*grit*(.51+.53*key);
-    c*=1.-.5*joints(local.x,6.,.23);
+    float streak=noise(vec2(pos.x*1.3+pos.z,pos.y*.16));
+    c=vec3(.36,.3,.215)*(.3+.75*key+.22*n.z)*(.62+.55*streak);
+    c=mix(c,vec3(.13,.05,.018),.75*smoothstep(.66,.85,streak)*fade(-.2,.5,local.y/shape.y));
+    c*=1.-.35*joints(local.x,9.,.12);
+    c+=gold*.12*exp(-sq((local.y-.8)*.3))*n.z;
+  }else if(kind==${NET}){
+    vec3 m=carve(.3,2.,shape.w);
+    vec2 t=vec2(pos.x+pos.y,pos.x-pos.y)+2.5*m.xz;
+    float mesh=max(joints(t.x,2.1,.2),joints(t.y,2.1,.2));
+    c=vec3(.03,.085,.05)*(.25+.9*max(0.,dot(m,vec3(-.4,.7,.6))))*(.35+1.15*mesh);
+    c+=gold*vec3(1.,1.3,.8)*.06*max(0.,dot(m,vec3(.6,.6,.5)))*mesh;
+  }else if(kind==${BUOY}){
+    vec3 m=carve(.02,1.,1.);
+    float sun=.16+.8*max(0.,dot(m,normalize(vec3(-.5,.7,.6))));
+    c=(shape.w>1.5?vec3(.12,.075,.04)*(.4+.6*step(.4,fract(length(local.xy)*.9))):shape.w>.5?vec3(.4,.37,.31):vec3(.62,.115,.022))*sun;
+    c+=vec3(.3,.24,.18)*pow(max(0.,dot(m,normalize(vec3(-.35,.6,.75)))),24.)*step(shape.w,1.5);
+  }else if(kind==${ROPE}){
+    vec2 e=2.*local.xz/shape.xz;
+    float r=length(e), lay=(r-.4)*7.;
+    if(n.y<.5 || r>1. || r<.4) discard;
+    c=vec3(.23,.135,.062)*(.3+.9*sin(3.1416*fract(lay)))*(.72+.28*sin(atan(e.y,e.x)*46.+lay*5.));
+    c*=.3+1.4/(1.+sq((local.x+19.)*.05));
+  }else if(kind==${CASTING}){
+    // Round off the sectors; worn iron, bright where hands and ropes rub.
+    vec3 m=normalize(n.y>.5?vec3(local.x*.12,2.,local.z*.12):vec3(local.x,.001+n.y*4.,local.z));
+    float rub=noise(vec2(pos.x*1.1,pos.z*.7+pos.y*1.4));
+    c=vec3(.052,.036,.026)*(.35+.9*rub)*(.3+.9*max(0.,dot(m,vec3(-.62,.55,.55))));
+    c+=gold*.16*pow(max(0.,dot(m,normalize(vec3(.35,.75,.55)))),3.)*(.4+.6*rub);
+    c+=cool*.02*sq(1.-abs(dot(m,normalize(eye-pos))));
   }else if(kind==${GLASS}){
     float lit=hash(vec2(floor(local.x/6.),5.));
     c=gold*(.082+1.72*lit)*(.65+.35*cos(local.y*.6))*(1.-.97*joints(local.x,6.,.72));
@@ -276,7 +342,10 @@ void main(){
     float sun=max(0.,dot(n,vec3(-.87,.22,.39)));
     float wear=noise(p*vec2(.63,.18));
     c=paint*(.084+.82*sun)*grit*(.45+.78*wear)*(1.-.23*joints(pos.y,3.,.12));
-    c+=cool*.089*rim+gold*.23*exp(-.14*(shape.y*.5-local.y));
+    // Rust runs down from the seams between the bands.
+    float run=noise(vec2(atan(n.x,n.z)*9.+p.x*.5,pos.y*.05))*(.35+.65*fract(level));
+    c=mix(c,vec3(.1,.036,.013)*(.2+sun),.7*smoothstep(.45,.75,run));
+    c+=cool*.05*rim+gold*.23*exp(-.14*(shape.y*.5-local.y));
     vec2 q=vec2(local.x, (fract(level)-.5)*shape.y/6.);
     if(mod(level,2.)<1. && abs(q.x)<4. && abs(q.y)<8.){
       c=vec3(.019,.013,.012);
@@ -290,9 +359,13 @@ void main(){
     c=copper*grit*(.5+.7*key+.47*joints(t.x,3.,.38));
     c=mix(c,gold*(.31+.57*noise(t*.16))*(1.-.87*bars),smoothstep(-.2,.7,opening));
   }else if(kind==22 || kind==23){
-    c=copper*(.38+key+.74*joints(pos.z,3.5,.27))*grit;
-    c+=cool*.26*step(.5,n.y)*step(shape.z*.5-2.,local.z);
-    if(n.z>.6) c+=cool*.12;
+    if(abs(pos.x-beacon.x)<60.) c=vec3(.052,.047,.042)*grit*(.4+key)+gold*.03*exp(-abs(pos.y-24.)*.1);
+    else{
+      // Old copper: verdigris in runs, bare brown metal between, standing seams.
+      float run=noise(vec2(pos.z*.16,local.x*.13+pos.x*.02));
+      c=mix(vec3(.036,.03,.022),copper*1.35,smoothstep(.2,.62,run))*(.34+key+.6*joints(pos.z,3.5,.27))*grit;
+      c+=copper*(.7*step(.5,n.y)*step(shape.z*.5-1.2,local.z)+.75*step(.6,n.z));
+    }
   }else if(kind==24){
     float face=pow(max(0.,dot(sweep.xy,normalize(eye.xz-beacon.xz))),16.);
     c=(gold+vec3(.26,.29,.21))*(1.1+2.*face+2.*exp(-sq(local.y*.13)))*(.8+.2*cos(local.y*1.9));
@@ -301,7 +374,10 @@ void main(){
   }else if(kind==27){
     c=ashlar(p)*(.66+.9*key)+gold*.47*grit*exp(-length(vec2(local.x,pos.y-23.))*.119);
   }else if(kind==21){
+    if(abs(pos.x-beacon.x)<60.) c=vec3(.06,.05,.042)*grit*(.35+key);
     c+=gold*.24*exp(-abs(pos.y-beacon.y)*.046);
+    // The keeper's door, painted green under its lamp.
+    if(shape.x==14. && shape.y==22.) c=vec3(.03,.082,.042)*(.5+.5*grit)*(.5+2.6*exp(-(22.-pos.y)*.11))*(1.-.5*joints(local.x,4.6,.2));
   }
   show(c,pos.z>500.?.5:1.);
 }
