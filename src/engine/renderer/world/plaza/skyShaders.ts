@@ -15,8 +15,8 @@ ${fade}${market}
 // Light of the city on the underside of the cloud and in the rain below it,
 // for a line of sight given by its tangents.
 vec3 dusk(vec2 v){
-  float up=max(0.,v.y), d=(v.x-.315)/(.125+.4*up);
-  return rose*.6*exp(-d*d)*exp(-up*8.8)+vec3(.022,.0185,.078)*exp(-up*3.6)*(.75+.25*exp(-sq(v.x*2.4)));
+  float up=max(0.,v.y), d=(v.x-.315)/(.115+.3*up);
+  return rose*(.72*exp(-d*d)*exp(-up*8.6)+1.7*exp(-3.*d*d)*exp(-up*17.))+vec3(.036,.028,.125)*exp(-up*3.8)*(.75+.25*exp(-sq(v.x*2.4)));
 }
 // Towers behind towers, each row a little paler. They keep clear of the middle.
 vec3 quarter(vec3 c,vec2 v){
@@ -37,15 +37,16 @@ vec3 quarter(vec3 c,vec2 v){
     vec3 body=mix(dusk(p)*(.86-.12*j)+skyUpper*.4,vec3(.0045,.0075,.017),.1+.17*j);
     // Windows: rows of specks, most of them out.
     vec2 g=vec2(u*(4.+j),p.y*(210.-24.*j)), w=vec2(fract(g.x),fract(g.y));
-    float on=step(.74,hash(floor(g)+vec2(id*13.,j)))*step(.2,w.x)*step(w.x,.72)*step(.25,w.y)*step(w.y,.75);
+    float on=step(.66,hash(floor(g)+vec2(id*13.,j)))*step(.2,w.x)*step(w.x,.72)*step(.25,w.y)*step(w.y,.75);
     vec3 tone=mix(vec3(1.,.55,.25),vec3(.5,.75,1.),step(.6,hash(vec2(id,floor(g.y)+j))));
-    body+=tone*on*(.018+.016*j)*(.5+k);
+    body+=tone*on*(.1+.05*j)*(.5+k);
     // Tubes up the edges and masts of a few, paler with distance.
     float neon=hash(vec2(id+11.,j+2.));
-    if(neon>.5){
+    // None stands next to the writing.
+    if(neon>.38&&abs(p.x)>.31){
       vec3 tube=neon>.86?vec3(.1,.5,1.):neon>.68?vec3(1.,.16,.6):vec3(.4,.2,1.);
       float px=.00042/wide;
-      body+=tube*(.05+.06*j)*(.75+.5*open)*(fade(px,2.4*px,abs(u-.05))+fade(px,2.4*px,abs(u-.88))+.7*fade(.0004,.0011,under)+.8*step(.74,s)*step(top-.03,p.y)*step(abs(u-.5),.02+.01*j)+.16*exp(-9.*min(u,1.-u))*exp(-under*22.));
+      body+=tube*(.34+.2*j)*(.75+.5*open)*(fade(px,2.4*px,abs(u-.05))+fade(px,2.4*px,abs(u-.88))+.7*fade(.0004,.0011,under)+.8*step(.74,s)*step(top-.03,p.y)*step(abs(u-.5),.02+.01*j)+.16*exp(-9.*min(u,1.-u))*exp(-under*22.));
     }
     c=mix(c,body,smoothstep(0.,.0011,under));
   }
@@ -75,7 +76,7 @@ export const sky = section(edit(edit(night, `void main(){
 // same light, drawn out towards the camera, lies over it in long streaks.
 export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuniform float seconds", `uniform vec4 lens;\n${fade}${market}uniform float seconds`),
   "t=(-7.0-eye.y)/down", "t=(-1.-eye.y)/down"),
-  ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.02+decode(texture(mediumGlow,uv).rgb)*.06+wide*.13"),
+  ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.035+decode(texture(mediumGlow,uv).rgb)*.08+wide*.125"),
   `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
   vec2 at=hit.xz-vec2(middle,0.), foot=vec2(abs(dx.x)+abs(dy.x),abs(dx.y)+abs(dy.y));
   // Slabs, 26 by 26, with a gutter at every sixth.
@@ -123,8 +124,8 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
   vec2 k1=clamp(onScreen(vec3(column+2.*slope.x,9.,street.z)),vec2(.004),vec2(.996)), k2=clamp(onScreen(vec3(column+3.*slope.x,24.,street.z)),vec2(.004),vec2(.996));
   vec3 kerb=decode(textureLod(small,k1,1.).rgb)*1.5*exp(-.0135*down2)+decode(textureLod(mediumGlow,k2,0.).rgb)*exp(-.0085*down2);
   most=max(kerb.r,max(kerb.g,kerb.b));
-  film+=kerb*(.25+.75*kerb/max(.0004,most))*smoothstep(.01,.2,most)*(.35+.9*noise(vec2(column*.19,down2*.03)))*.8*step(66.,hit.z);
-  float grazing=clamp(1.+view.y,0.,1.), fresnel=.1+.62*sq(sq(grazing))*grazing;
+  film+=kerb*(.25+.75*kerb/max(.0004,most))*smoothstep(.01,.2,most)*(.3+.95*noise(vec2(column*.19,down2*.03)))*.6*step(66.,hit.z);
+  float grazing=clamp(1.+view.y,0.,1.), fresnel=.14+.68*sq(sq(grazing))*grazing;
   vec3 stone=vec3(.0095,.0095,.027)*(.6+.55*slab+.25*noise(at*.5))*(1.-.6*seam);
   stone+=murk(hit.x,0.)*.12*(.7+.6*slab)+shop*.022*exp(-max(0.,hit.z-10.)*.02);
   if(road>0.){
@@ -134,6 +135,6 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
     tar+=vec3(.05,.055,.065)*(fade(.3,.5+aa.y,lane)*dash+fade(.3,.6+aa.y,abs(hit.z-35.)))*min(1.,.7/aa.y);
     stone=mix(stone,tar,road);
   }
-  vec3 water=stone*mix(.9,.45,pool)+film*fresnel*(1.9-.5*pool)*(.8+.4*slab)+clear*fresnel*1.75*pool;
+  vec3 water=stone*mix(.9,.45,pool)+film*fresnel*(2.1-.5*pool)*(.8+.4*slab)+clear*fresnel*2.05*pool;
   water=mix(water,stone*.4,.55*channel);
   `);

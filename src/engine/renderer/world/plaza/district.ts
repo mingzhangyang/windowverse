@@ -4,7 +4,7 @@
 import type { City } from "../../../city/city";
 import type { Facade, World } from "../world";
 import { addCrown, addGarden } from "./build";
-import { BLOCK, CONCRETE, CYAN, GOLD, LINE, MAST, partsTo, PINK, SHOPS, SIGN, TANK, VIOLET } from "./parts";
+import { BLOCK, CONCRETE, CYAN, GOLD, LINE, MAST, partsTo, PINK, SHOPS, SIGN, VIOLET } from "./parts";
 
 /** From the roof down: share of the rows, shift along the street, how far the
  *  box stands forward, and how much wider than its windows it is. */
@@ -38,10 +38,10 @@ export function addDistrict(out: number[], city: City, facades: ReadonlyMap<stri
       if (k) {
         // What a box leaves free of the one below it is a garden.
         part(x + dx, y, front - d / 2, wide + 1.6, 1.3, d + 1.6, CONCRETE, 1.15);
-        if (dz > tiers[k - 1]![2]) addGarden(part, x + dx, wide, y + 1.3, front, seed + k * 3.1, 17, .34);
+        if (dz > tiers[k - 1]![2]) addGarden(part, x + dx, wide, y + 1.3, front, seed + k * 3.1, 20, .8);
       }
       // One thin tube up the edge that shows most.
-      if (k === (seed % 2)) part(x + dx + (left ? .5 : -.5) * wide, y - high, front + .4, .8, high, .5, LINE, .42, 0, 0, 0, left ? seed % 2 ? VIOLET : CYAN : PINK);
+      if (k === (seed % 2)) part(x + dx + (left ? .5 : -.5) * wide, y - high, front + .4, .8, high, .5, LINE, 1.7, 0, 0, 0, left ? seed % 2 ? VIOLET : CYAN : PINK);
       if (last) {
         part(x + dx, 0, front + 1, wide + 1, 20, 3, SHOPS, 3, seed * 5.3 + 2);
         part(x + dx, 20, front + 2.4, wide + 1.4, 1.4, 7, CONCRETE, 1.1);
@@ -49,9 +49,8 @@ export function addDistrict(out: number[], city: City, facades: ReadonlyMap<stri
       y -= high; row += rows;
     });
     const [rx, rw, front, top] = roof!;
-    addCrown(part, rx, rw, top, front, 44, b.neonRoof!, .34, seed % 3 ? left ? CYAN : PINK : GOLD);
-    if (seed % 2) part(rx, top + 1.6, front - 30, 5, 30 + 6 * (seed % 3), .1, MAST, seed);
-    else part(rx - 10, top + 1.6, front - 34, 15, 17, .1, TANK, seed);
+    addCrown(part, rx, rw, top, front, 44, b.neonRoof!, seed + 11, seed % 3 ? left ? CYAN : PINK : GOLD, .8);
+    if (seed % 2) part(rx, top + 1.6, front - 38, 6, 46 + 8 * (seed % 3), .1, MAST, seed);
   }
   // Neon, all of it on the outer blocks and off the line of the writing.
   const at = (id: string) => { const f = facades.get(id)!, b = city.buildings.find((t) => t.id === id)!; return [f.left, b.width * world.scale, f.z] as const; };

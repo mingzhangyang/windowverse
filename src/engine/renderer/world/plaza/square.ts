@@ -28,7 +28,7 @@ export function addSquare(out: number[], cx: number, plane: number) {
   // and its reflection, with a blossoming tree behind every other one.
   for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
     const z = 88 + 84 * i, x = cx + s * 345;
-    part(x, -1, z, 4.8, 11.5, 4.8, LANTERN, .52);
+    part(x, -1, z, 4.8, 11.5, 4.8, LANTERN, .85);
     part(x, -.99, z + 70, 40, .01, 150, STREAK, 0, z, 3.4, .8);
     if (i % 2 === 0) part(x + s * 34, -1, z + 6, 42, 38, .1, TREE, i * 2 + s + 40, 1, 0, 1.1);
   }

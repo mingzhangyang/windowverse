@@ -9,7 +9,7 @@ import type { Unit } from "../strokes/grid";
 import { textPanes } from "../track";
 import { stride, type Facade, type World } from "../world";
 import { addDistrict } from "./district";
-import { CONCRETE, CYAN, GOLD, LINE, METAL, partsTo, RIVER, SHOPS, TANK, MAST, TREE, type Part } from "./parts";
+import { CONCRETE, GOLD, LINE, METAL, partsTo, PAVILION, RIVER, SHOPS, TREE, type Part } from "./parts";
 import { addSquare } from "./square";
 
 /** Heights of the blueprint, as drawn here: y → LOW + SQUASH · y. */
@@ -44,37 +44,48 @@ export function lowered(f: Facade): Facade {
   };
 }
 
-/** A blade or a split crown, as the blueprint has it: dark ribbed metal with
- *  one thin line of light along its edge. */
-export function addCrown(part: Part, x: number, w: number, top: number, front: number, d: number, roof: { kind: string; rise: number; facing: number }, glow: number, tone = CYAN) {
-  const rise = SQUASH * roof.rise, side = (u: number) => x + (roof.facing === 1 ? u - .5 : .5 - u) * w, z = front - d / 2;
+/** One tree, `k` 0–1 its own number: size, blossom and place all follow it. */
+const at = (i: number, seed: number) => { const r = Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453; return r - Math.floor(r); };
+
+/** A roof garden inside the blueprint's outline. Its blade or split crown is a
+ *  thin canopy here, over a glass pavilion on the high side; tall trees stand
+ *  on the low side, more behind, and every one has a lamp at its foot. */
+export function addCrown(part: Part, x: number, w: number, top: number, front: number, d: number, roof: { kind: string; rise: number; facing: number }, seed: number, tone = GOLD, glow = 1) {
+  const rise = SQUASH * roof.rise, split = roof.kind === "split", side = (u: number) => x + (roof.facing === 1 ? u - .5 : .5 - u) * w, turn = roof.facing === 1 ? 1 : -1;
+  const deck = top + 1.6, z = front - d * .5, keep = (at: number, h: number) => Math.max(x - w / 2 + h * .52, Math.min(x + w / 2 - h * .52, at));
   part(x, top, z, w + 2.4, 1.6, d + 2.4, CONCRETE, 1.2);
-  if (roof.kind === "split") {
-    for (const [a, b, h] of [[.06, .5, rise * .56], [.5, .95, rise]] as const) {
-      const cx = (side(a) + side(b)) / 2, cw = Math.abs(side(b) - side(a));
-      part(cx, top + 1.6, z, cw, h, d * .8, METAL, 1);
-      part(cx, top + h + 1.2, front - d * .1 + .3, cw, .7, .4, LINE, glow, 0, 0, 0, tone);
-    }
-    return;
+  // The coping, lit along its edge.
+  part(x, top - .2, front + 1.4, w + 2.6, 1, .5, LINE, .95 * glow, 0, 0, 0, GOLD);
+  const from = split ? .5 : .4, cw = (.97 - from) * w, cx = side((from + .97) / 2), slope = split ? 0 : turn * rise * .34 / cw, mid = rise * (split ? .98 : .8);
+  part(cx, deck - rise * .3, front - 17, cw * .82, mid + rise * .3 - 1, 14, PAVILION, glow, 0, 0, slope, seed);
+  part(cx, deck + mid - 1, front - 16, cw, 1.7, 26, METAL, 2, 0, 0, slope);
+  part(cx, deck + mid - .7, front - 2.8, cw, 1.1, .4, LINE, 1.05 * glow, 0, 0, slope, tone);
+  for (const u of [-.46, 0, .46]) part(cx + u * cw, deck, front - 4.5, .8, mid + u * cw * slope - 1, .8, METAL, 1);
+  // Tall trees on the low side, a back row that rises over the canopy.
+  const free = from * w, tall = Math.min(rise * 1.25, free * .8), count = Math.max(2, Math.round(free / (tall * .62)));
+  for (let i = 0; i < count; i++) {
+    const k = at(i, seed), h = tall * (.78 + .34 * k);
+    part(keep(side(from * (i + .5) / count), h), deck, front - 5 - 7 * k, h * 1.18, h, .1, TREE, seed * 9 + i, 0, 0, 1.5 * glow);
   }
-  const near = side(.05), far = side(.95), cw = Math.abs(far - near), slope = rise * .56 / (far - near);
-  part((near + far) / 2, top - rise * .3, z, cw, rise * 1.02, d * .8, METAL, 1, 0, 0, slope);
-  part((near + far) / 2, top + rise * .72 - .5, front - d * .1 + .3, cw, .7, .4, LINE, glow, 0, 0, slope, tone);
+  for (let i = 0; i < 4; i++) {
+    const k = at(i + 9, seed), h = Math.min(rise * (1.02 + .3 * k), w * .42);
+    part(keep(side(.14 + .25 * i + .05 * k), h), deck, front - 34, h * 1.2, h, .1, TREE, seed * 9 + i + 20, 0, 0, .55 * glow);
+  }
+  // One in blossom before the pavilion.
+  const small = tall * .74;
+  part(side(from + .03), deck, front - 3.4, small * 1.25, small, .1, TREE, seed * 7 + 3, 1, 0, 1.25 * glow);
+  part(x, deck - .2, front - 1.6, w - 2, 5.6, .1, TREE, seed + .5, 0, 1, 1.3 * glow);
 }
 
-/** Trees along the edge of a roof or a terrace, a lamp at the foot of each,
- *  and the lit coping they stand behind. */
-export function addGarden(part: Part, x: number, w: number, top: number, front: number, seed: number, tall = 22, glow = .5) {
-  part(x, top - .3, front + .5, w + 1.6, .8, .5, LINE, glow, 0, 0, 0, GOLD);
-  const count = Math.max(2, Math.round(w / (tall * 1.05)));
+/** Smaller trees and a hedge on a terrace, behind the lit edge of the slab. */
+export function addGarden(part: Part, x: number, w: number, top: number, front: number, seed: number, tall = 19, glow = 1) {
+  part(x, top - .6, front + 1, w + 1.8, .9, .5, LINE, .8 * glow, 0, 0, 0, GOLD);
+  const count = Math.max(2, Math.round(w / (tall * .95)));
   for (let i = 0; i < count; i++) {
-    const r = Math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453, k = r - Math.floor(r);
-    if (k < .16) continue;
-    const h = tall * (.6 + .55 * k);
-    part(x + ((i + .5) / count - .5 + (k - .5) * .05) * (w - tall * .6), top + .4, front - 3 - 5 * k, h * 1.3, h, .1, TREE, seed * 9 + i, +(k > .8), 0, .9);
+    const k = at(i, seed), h = tall * (.7 + .5 * k);
+    part(x + ((i + .5) / count - .5 + (k - .5) * .05) * (w - tall * .5), top, front - 3 - 5 * k, h * 1.2, h, .1, TREE, seed * 9 + i, +(k > .74), 0, 1.3 * glow);
   }
-  // A hedge between them.
-  part(x, top + .4, front - 1.6, w - 3, tall * .26, .1, TREE, seed + .5, 0, 1, .5);
+  part(x, top - .2, front - 1.2, w - 2, tall * .28, .1, TREE, seed + .5, 0, 1, 1.2 * glow);
 }
 
 export interface PlazaWorld extends World {
@@ -103,11 +114,7 @@ export function buildPlaza(city: City, units: readonly Unit[] = [], pane: string
     for (const s of [-1, 1]) if (wide > .3) part(x + s * (w - wide) / 2, foot, f.z + .5, wide, f.top - foot, 2.4, CONCRETE, 2, 0, 0, 0, rank);
     part(x, 0, f.z + 1.4, w + 1, foot - 1.4, 3.6, SHOPS, 6, rank * 3.7 + 1);
     part(x, foot - 1.6, f.z + 3.4, w + 1.4, 1.5, 9, CONCRETE, 1.1);
-    addCrown(part, x, w, f.top, f.z, 52, b.neonRoof!, .3, GOLD);
-    addGarden(part, x, w, f.top + 1.6, f.z, rank + 1);
-    const roof = f.top + 1.6;
-    part(x + (rank % 2 ? 30 : -34), roof, f.z - 40, 17, 19, .1, TANK, rank);
-    part(x + (rank % 2 ? -52 : 50), roof, f.z - 34, 7, 40 + 9 * (rank % 3), .1, MAST, rank);
+    addCrown(part, x, w, f.top, f.z, 52, b.neonRoof!, rank + 1);
     rank++;
   }
   const towers = city.buildings.filter((b) => b.isDisplay), first = facades.get(towers[0]!.id)!;

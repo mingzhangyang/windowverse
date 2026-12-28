@@ -3,7 +3,7 @@
 // ./shaders.ts keep their early depth test.
 import { rooms } from "../homeShaders";
 import { roomScale } from "../lights";
-import { BLOCK, CAR, CONCRETE, DOUBLE, LAMP, LANTERN, LINE, MAST, METAL, PAVEMENT, RIVER, SHOPS, SIGN, STREAK, TANK, TREE, WALKER } from "./parts";
+import { BLOCK, CAR, CONCRETE, DOUBLE, LAMP, LANTERN, LINE, MAST, METAL, PAVEMENT, PAVILION, RIVER, SHOPS, SIGN, STREAK, TREE, WALKER } from "./parts";
 import { head } from "./shaders";
 
 const parts = `
@@ -62,6 +62,19 @@ const materials = `
     c=vec3(.2,.19,.23)*(light*(.75+.5*mix(.5,k,soft))+rose*.3*keyed(vec3(1.,0.,0.))*mix(.5,step(.5,fract(t)),soft));
     c*=1.-.35*joints(p.y,6.,.16);
     c+=vec3(.0065,.006,.017)*smoothstep(.3,1.,p.y/shape.y)+shop*.022*exp(-p.y*.13);
+    // Lit from below, the boards of a canopy glow.
+    if(shape.w>1.5&&n.y<-.5) c=vec3(1.,.5,.17)*(.42+.35*exp(-sq(local.z/shape.z*2.)))*(1.-.4*joints(local.x,3.2,.2));
+  }else if(kind==${PAVILION}){
+    // A glass room among the trees. The shadows of leaves lie on the glass.
+    float m=abs(fract(local.x/5.4+.5)-.5)*5.4, high=(p.y-shape.y*.28)/(shape.y*.72);
+    vec3 warmth=vec3(1.,.44,.12)*shape.w;
+    c=warmth*(.28+.82*smoothstep(.05,1.05,high))*(.75+.35*noise(vec2(floor(local.x/5.4)*3.7,cells.w)));
+    // A table or a plant here and there, dark against the back wall.
+    float item=noise(vec2(local.x*.45+cells.w*9.,2.))*.62;
+    c*=1.-.6*fade(item-.05,item+.05,high);
+    c*=mix(.22,1.,smoothstep(.4,.64,noise(vec2(local.x*.24+cells.w*5.,p.y*.27))+.5*high));
+    c*=1.-.72*fade(.2-w.x,.2+w.x,m)*min(1.,.35/w.x);
+    if(side) c*=.4;
   }else if(kind==${LINE}){
     c=(cells.w<.5?vec3(.1,.56,.95):cells.w<1.5?vec3(1.,.13,.6):cells.w<2.5?vec3(1.,.55,.2):vec3(.42,.2,1.))*shape.w;
   }else if(kind==${BLOCK}){
@@ -85,23 +98,26 @@ const materials = `
     float s=abs(abs(q.y)-.5*pitch.y);
     c*=1.+.4*band(s,0.,.4,w.y);
     // Some floors are lit from under their edge. Balconies on some, fins on others.
-    if(seed>.42) c+=eaves((q.y>0.?.5:-.5)*pitch.y-q.y,w.y)*(front?.17:.42);
+    if(seed>.42) c+=eaves((q.y>0.?.5:-.5)*pitch.y-q.y,w.y)*(front?.62:.8);
     if(seed>.55 && front) c*=1.-.45*band(q.y,h.y+.4,.5*pitch.y,w.y)*step(.5,fract(id.x*.5));
     else if(front) c=mix(c,rock*light*1.35,band(abs(abs(q.x)-.5*pitch.x),0.,.45,w.x));
+    // The garden lamps on the terrace below reach a few floors up, and the
+    // trees before them throw their shadows on the wall.
+    c+=rock*vec3(1.,.5,.13)*(front?2.3:1.2)*exp(-p.y*.072)*mix(.22,1.,smoothstep(.34,.62,noise(pos.xy*vec2(.2,.12)+seed*7.)+p.y*.004));
     if(open){
       float a=hash(id+pane.w*.37+n.x), b=hash(id.yx+pane.w*.71+9.), level=0.;
-      vec3 ink=vec3(1.,.55,.22);
+      vec3 ink=vec3(1.,.5,.17);
       if(front){
         int i=int(pane.w+id.y*pane.z+id.x);
         vec4 data=texelFetch(lamps,ivec2(i&255,i>>8),0);
-        level=round(255.*data.a)/${roomScale.toFixed(1)}; ink=mix(data.rgb*data.rgb,vec3(1.,.44,.14),.72);
+        level=round(255.*data.a)/${roomScale.toFixed(1)}; ink=mix(data.rgb*data.rgb,vec3(1.,.42,.11),.82);
         // The evening goes quiet while the letter is read; every third home stays.
-        level=min(1.2,level)*step(.8,a+.35*b);
-      }else level=step(.88,a)*.6;
+        level=min(1.2,level)*step(.62,a+.35*b);
+      }else level=step(.74,a)*.7;
       vec3 glass=vec3(.0028,.0032,.0105)*(.6+a)+murk(pos.x,pos.y)*(.08+.3*b)*(.6+.4*sin(id.x*.7+seed*9.));
       if(!front) glass+=rock*light*.3;
       if(front) glass=mix(glass,vec3(.02,.022,.03),.5*step(.66,b)*fade(-.1,.1,q.y/pane.y+.3-a*.6));
-      vec3 room=home(q/pane.xy,vec2(0.),a,b,ink)*(.2+.42*b)*level;
+      vec3 room=home(q/pane.xy,vec2(0.),a,b,ink)*(.6+1.05*b)*level;
       c=mix(c*(1.+.5*band(sd,0.,.45,aa)),glass+room*(1.-.5*band(abs(q.x),0.,.2,w.x)),fade(-aa,aa,sd));
       c+=rock*ink*level*.16*step(0.,sd)*exp(-1.2*max(0.,sd));
     }
@@ -114,15 +130,15 @@ const materials = `
     vec2 q=vec2(p.x-(id+.5)*W,p.y);
     float half2=.5*W-1.4, top=shape.y*.72, aa=max(w.x,w.y), sd=max(abs(q.x)-half2,max(q.y-top,.8-q.y));
     c=rock*light*.8;
-    vec3 tone=a<.86?shop*vec3(1.,.9+.3*b,.7+1.1*b):mix(vec3(1.,.2,.62),vec3(.36,.32,1.),smoothstep(-.4,.4,q.x/half2+.5*sin(q.y*.4+a*40.)));
+    vec3 tone=a<.86?shop*vec3(1.,.8+.28*b,.45+.9*b):mix(vec3(1.,.2,.62),vec3(.36,.32,1.),smoothstep(-.4,.4,q.x/half2+.5*sin(q.y*.4+a*40.)));
     float shut=step(.93,b);
     // Shelves and counters against a bright back wall, somebody here and there.
-    vec3 store=tone*(.4+1.15*exp(-sq((q.y-top*.86)*.34)-sq(q.x/half2*.9)))*(.72+.4*noise(vec2(q.x*.7+id*9.,q.y*.9)));
+    vec3 store=tone*(.62+2.1*exp(-sq((q.y-top*.86)*.34)-sq(q.x/half2*.9)))*(.72+.4*noise(vec2(q.x*.7+id*9.,q.y*.9)));
     // Shelves along the back, a counter, and whoever waits out the rain.
     store*=1.-.4*step(b,.6)*joints(q.y+.8,3.1,.32)*step(3.,abs(q.x));
     store*=1.-.6*max(band(q.y,0.,3.6,w.y)*step(abs(q.x-3.*(a-.5)),half2*.5),step(.4,b)*fade(-.2,.2,min(length(q-vec2(9.*(b-.7),7.1))-1.,box2(q-vec2(9.*(b-.7),3.4),vec2(1.2,3.)))));
     store*=1.-.5*fade(.2,.5,abs(abs(q.x)-half2*.36));
-    c=mix(c,mix(store*.72,vec3(.02,.024,.034)*(1.+.4*sin(q.y*5.)),shut),fade(-aa,aa,sd));
+    c=mix(c,mix(store*.85,vec3(.02,.024,.034)*(1.+.4*sin(q.y*5.)),shut),fade(-aa,aa,sd));
     // The fascia above: a dim painted board.
     float board=max(abs(q.x)-half2,abs(q.y-top-.13*shape.y)-.075*shape.y);
     c=mix(c,tone*.07*(1.-shut*.7)*(.8+.4*step(.5,fract(q.x*.23+a))),fade(-aa,aa,board));
@@ -130,7 +146,7 @@ const materials = `
   }else if(kind==${PAVEMENT}){
     // Wet kerb and flags in the light of the shops.
     if(n.y<.5) c=rock*light*.6;
-    else c=vec3(.05,.05,.075)*(.5+.5*noise(pos.xz*.3))*(1.+9.*shop*exp(-max(0.,pos.z-street.z)*.09)*step(street.z,pos.z));
+    else c=vec3(.05,.05,.075)*(.5+.5*noise(pos.xz*.3))*(1.+16.*shop*exp(-max(0.,pos.z-street.z)*.09)*step(street.z,pos.z));
   }else if(kind==${SIGN}){
     // Bent tube on a dark board, bolted to the wall. Never as bright as the writing.
     float edge=box2(local.xy,.5*shape.xy-1.2)-1.2;
@@ -142,7 +158,7 @@ const materials = `
     vec3 one=pos.x<middle?vec3(.1,.5,.95):vec3(1.,.14,.56), two=vec3(1.,.5,.2);
     vec3 tube=mix(one,two,g.y);
     c=vec3(.006,.007,.012)+rock*light*.05;
-    c+=tube*(.85*fade(.035,.075+px,g.x)*min(1.,.11/px+.35)+.12*exp(-7.*g.x));
+    c+=tube*(1.15*fade(.035,.075+px,g.x)*min(1.,.11/px+.35)+.12*exp(-7.*g.x));
     c+=one*.55*fade(.25,.5+w.x,abs(edge+1.1))*min(1.,.7/w.x);
     c*=shape.w;
   }else if(kind==${MAST}){
@@ -152,14 +168,6 @@ const materials = `
     float lampAt=length(vec2(local.x,p.y-shape.y+1.2))-.9;
     if(min(d,lampAt)>.12) discard;
     c=lampAt<.12?vec3(1.5,.1,.08):murk(pos.x,pos.y)*.35+vec3(.003,.004,.007);
-  }else if(kind==${TANK}){
-    // Water tank on a steel stand.
-    vec2 q=vec2(local.x,p.y)/shape.x*17.;
-    float d=max(abs(q.x)-6.6,abs(q.y-12.)-5.), hat=max(abs(q.x)*.42+q.y-19.3,17.-q.y), leg=max(min(abs(abs(q.x)-5.4)-.4,abs(q.y-3.6)-.3),q.y-8.);
-    leg=min(leg,max(abs(abs(q.x)-q.y*.75)-.25,q.y-7.5));
-    if(min(min(d,hat),leg)>0.||abs(q.x)>7.6) discard;
-    float round=clamp(q.x/6.6,-1.,1.);
-    c=vec3(.2,.2,.22)*(lightOn(vec3(round*.9,.1,.4))*1.1)*(.8+.3*step(.5,fract(q.x*.5)));
   }else if(kind==${LAMP}){
     // A street lamp with one arm: the only lights that stand in the open.
     vec2 q=vec2(local.x*(shape.w>.5?1.:-1.),p.y);
@@ -189,27 +197,45 @@ const materials = `
     c=cloth*(light*2.2+vec3(.05,.07,.12));
     c+=(rose*.12*keyed(vec3(1.,.3,0.))*smoothstep(-.4,1.2,q.x)+vec3(.014,.016,.034))*smoothstep(-.55,.05,d.x);
   }else if(kind==${TREE}){
-    // A trunk and six clumps of leaves, lit from a lamp at its foot. cells.x: blossom.
+    // A trunk, boughs and nine clumps of leaves over a lamp at its foot. cells:
+    // blossom, hedge, strength of the lamp.
     vec2 u=vec2(local.x/shape.x*2.,p.y/shape.y), clump=vec2(0.);
-    float seed=shape.w, d=9., low=cells.y;
-    for(int i=0;i<6;i++){
-      float k=float(i), r=.3+.15*hash(vec2(seed+k,5.));
-      vec2 at=vec2((k/5.-.5)*1.2+.2*(hash(vec2(seed,k))-.5),mix(.54,.34,low)+.2*hash(vec2(k+1.,seed+3.))+.14*(1.-2.6*sq(k/5.-.5)*2.));
-      vec2 o=(u-at)/vec2(r*1.05,r*.74);
+    float seed=shape.w, d=9., low=cells.y, flower=step(.5,cells.x);
+    if(low>.5){
+      // A clipped hedge, a spot in it every few steps.
+      float leaf=.6*noise(p*.7+seed*7.)+.4*noise(p.yx*1.9+seed);
+      if(u.y>.62+.7*(leaf-.4)) discard;
+      float spot=exp(-sq((fract(local.x/13.+seed*.37)-.5)*3.4))*exp(-1.1*u.y);
+      c=vec3(.14,.24,.045)*(light+vec3(1.,.74,.26)*cells.z*spot*(.2+3.4*leaf*leaf));
+      show(c,1.);return;
+    }
+    for(int i=0;i<9;i++){
+      float k=float(i), ring=k<5.?1.:0., t=k<5.?k/4.-.5:(k-5.)/3.-.5, r=.25+.13*hash(vec2(seed+k,5.));
+      vec2 at=vec2(t*mix(.85,1.32,ring)+.16*(hash(vec2(seed,k))-.5),mix(.8,.57,ring)-.42*t*t+.09*(hash(vec2(k+1.,seed+3.))-.5));
+      vec2 o=(u-at)/vec2(r*1.02,r*.7);
       float e=length(o)-1.;
       if(e<d){d=e;clump=o;}
     }
     vec2 g=mat2(.8,.6,-.6,.8)*p;
-    float leaf=.42*noise(g*.45+seed*7.)+.33*noise(p.yx*.93+seed)+.25*noise(g*2.1+seed), open=d*.62+1.35*(leaf-.47);
-    float bough=min(abs(u.x-.07*sin(u.y*7.+seed))-.035-.02*(1.-u.y),min(abs(u.x-(u.y-.3)*.9)-.018,abs(u.x+(u.y-.26)*1.05)-.018)+step(u.y,.3));
-    bough=max(bough,u.y-.62)+low*9.;
+    float leaf=.4*noise(g*.5+seed*7.)+.35*noise(p.yx*1.03+seed)+.25*noise(g*2.3+seed), open=d*.7+1.15*(leaf-.44);
+    float wave=.05*sin(u.y*8.+seed), bough=abs(u.x-wave)-.03-.035*exp(-u.y*9.);
+    bough=min(bough,max(min(abs(u.x-wave-(u.y-.24)*.95),abs(u.x-wave+(u.y-.3)*1.1))-.02,.25-u.y));
+    bough=min(bough,max(min(abs(u.x-wave-(u.y-.36)*.45),abs(u.x-wave+(u.y-.34)*.5))-.016,.34-u.y));
+    bough=max(bough,u.y-.74);
     if(open>0.&&bough>0.) discard;
-    float flower=step(.5,cells.x), up=exp(-2.*max(0.,u.y-.36))*(.6-.4*clump.y);
-    vec3 green=vec3(.16,.27,.04)*(.7+.7*hash(vec2(seed,8.))), petal=mix(vec3(.5,.055,.27),vec3(.75,.3,.5),smoothstep(.45,.75,leaf));
-    c=mix(green,petal,flower)*(light*(1.1+.5*clump.y)+mix(vec3(1.,.72,.24),vec3(1.,.6,.5),flower)*cells.z*up*(.1+3.*leaf*leaf)*mix(1.,.62,flower)+rose*.5*keyed(vec3(1.,.2,0.))*smoothstep(-.6,.9,clump.x));
-    // Small lamps hung among the blossom.
-    c+=vec3(1.,.62,.42)*flower*cells.z*.55*smoothstep(.72,.9,noise(g.yx*.9+seed*3.));
-    if(open>0.) c=vec3(.028,.02,.018)*(light*2.+shop*cells.z*1.6*exp(-u.y*3.));
+    // The lamp reaches the underside and the heart of the crown; the outside
+    // stays dark and only takes the colour of the sky.
+    vec2 from=u-vec2(0.,.2);
+    float reach=exp(-2.5*dot(from,from)), under=clamp(.62-.55*clump.y,0.,1.3);
+    vec3 green=vec3(.13,.22,.035)*(.75+.5*hash(vec2(seed,8.))), petal=mix(vec3(.4,.035,.2),vec3(.95,.34,.6),smoothstep(.4,.74,leaf));
+    vec3 lampAt=mix(vec3(1.,.8,.24),vec3(1.,.62,.62),flower)*cells.z;
+    if(open<=0.){
+      c=mix(green,petal,flower)*(light*(1.15+.5*clump.y)+lampAt*reach*under*(.1+mix(6.5,2.3,flower)*leaf*leaf*leaf*2.)+rose*.6*keyed(vec3(1.,.2,0.))*smoothstep(-.6,.9,clump.x));
+      // Fairy lights in the blossom.
+      c+=vec3(1.,.66,.5)*flower*cells.z*.7*smoothstep(.74,.9,noise(g.yx*.9+seed*3.));
+      // Boughs show through where the leaves are thin.
+      if(bough<0.&&open>-.16) c=mix(c,vec3(.3,.17,.075)*lampAt*reach*1.6,.6);
+    }else c=vec3(.3,.18,.09)*(light*.5+lampAt*(1.5*exp(-u.y*2.6)))*(.7+.5*noise(vec2(p.x*2.,p.y*.4)));
   }else if(kind==${LANTERN}){
     // A stone lantern: paper behind fretwork, in a dark frame on a plinth.
     float across=side?local.z:local.x, half2=.5*shape.x, up=p.y/shape.y, aa=max(w.x,w.y);
@@ -239,7 +265,7 @@ void main(){
     if(n.y<.5) discard;
     float reach=pos.z-cells.x, up=reach*(eye.y+1.)/max(1.,eye.z-pos.z), x=local.x+(eye.x-pos.x)*-reach/max(1.,eye.z-pos.z);
     float shiver=noise(vec2(pos.x*.12,pos.z*.42)), wide=cells.y*(1.+.02*up);
-    vec3 glow=shop*cells.z*(1.5*exp(-sq((x+1.6*(shiver-.5))/wide))*smoothstep(.5,2.6,up)*exp(-up*.085)*(.45+1.1*shiver)+.05*exp(-length(vec2(local.x,reach*.5))*.09));
+    vec3 glow=shop*cells.z*(2.4*exp(-sq((x+1.6*(shiver-.5))/wide))*smoothstep(.5,2.6,up)*exp(-up*.085)*(.45+1.1*shiver)+.05*exp(-length(vec2(local.x,reach*.5))*.09));
     pixel=vec4(.5*sqrt(waterDeep+glow*step(0.,reach)),0.);return;
   }
   vec3 fw=.55*fwidth(pos);

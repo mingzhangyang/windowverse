@@ -20,12 +20,12 @@ export const market = `
 uniform float middle; // x between the message towers
 // The neon at the end of the avenue behind the last message tower, right of it;
 // and the gold of shops, eaves and garden lamps.
-const vec3 rose=vec3(1.,.15,.56), shop=vec3(1.,.5,.17);
+const vec3 rose=vec3(1.,.15,.56), shop=vec3(1.,.47,.13);
 vec3 stalls(){return vec3(middle+372.,46.,-300.);}
 // Rain haze at a place: indigo, and pink towards the avenue.
 vec3 murk(float x,float y){
   float d=(x-middle-372.)/215.;
-  return vec3(.0165,.0175,.062)*(.5+.6*exp(-max(0.,y)*.007))+rose*.21*exp(-d*d)*exp(-max(0.,y-20.)*.0075);
+  return vec3(.021,.0215,.08)*(.5+.6*exp(-max(0.,y)*.007))+rose*.4*exp(-d*d)*exp(-max(0.,y-15.)*.0105);
 }
 `;
 
@@ -46,8 +46,8 @@ float keyed(vec3 m){
 // from below by the shops. What turns towards the avenue is pink.
 vec3 lightOn(vec3 m){
   float y=max(0.,pos.y);
-  return vec3(.062,.067,.17)*(.74+.26*m.y+.0004*min(y,400.))+rose*1.7*keyed(m)
-    +shop*(.2*exp(-y*.062)+.045*exp(-y*.015))*(.35+.65*max(0.,m.z));
+  return vec3(.088,.094,.25)*(.74+.26*m.y+.0004*min(y,400.))+rose*3.4*keyed(m)
+    +shop*(.7*exp(-y*.052)+.06*exp(-y*.013))*(.35+.65*max(0.,m.z));
 }
 // Share of a pixel, x ± w, that lies between a and b.
 float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
@@ -56,7 +56,7 @@ float tiles(vec2 p){
   return .66+.24*noise(p*vec2(.9,.23))+.26*noise(vec2(p.x*.7,p.y*.03))+.12*noise(p*2.7);
 }
 // The lamps hidden under every floor's edge. s: height above the edge.
-vec3 eaves(float s,float w){return shop*(.62*band(s,-.5,.12,w)+.075*exp(-.42*max(0.,-s))*step(s,0.));}
+vec3 eaves(float s,float w){return shop*(1.05*band(s,-.6,.12,w)+.2*exp(-.36*max(0.,-s))*step(s,0.));}
 void show(vec3 c,float mark){
   float away=1.-exp(-max(0.,street.z-pos.z-30.)*.0021), aside=abs(pos.x-middle);
   // The outer blocks stand further back in the rain than their plots say.
@@ -110,7 +110,7 @@ void main(){
   float power=round(255.*data.a);
   vec3 ink=data.rgb*data.rgb, light=lightOn(n);
   // Grazing light from the market: on every edge that turns to it.
-  vec3 graze=rose*1.7*keyed(vec3(1.,0.,0.))*.42;
+  vec3 graze=rose*2.4*keyed(vec3(1.,0.,0.))*.42;
 
   // The wall: a stone of its own on every tower, a paler slab at each floor.
   float seed=hash(vec2(shape.x,pane.w));
@@ -118,6 +118,8 @@ void main(){
   vec3 c=rock*light;
   float slab=abs(q.y)-.5*cells.w, s=q.y>0.?-slab:slab;
   c*=1.+.55*band(s,-.42,.42,w.y)-.4*band(s,-1.25,-.42,w.y);
+  // The coping above throws its light down the top floors.
+  c+=rock*shop*.6*exp(-.11*p.y);
   // Every fifth pier stands out: rose on its right, a shadow and a drain on its left.
   float mid=.5*count.x, turn=mod(count.x,2.)>.5?2.5:0., near=id.x+step(0.,q.x)-mid, x=q.x-sign(q.x)*.5*cells.z;
   if(mod(abs(near)+turn+.1,5.)<.3 && id.x+step(0.,q.x)>.5 && id.x+step(0.,q.x)<count.x-.5){
@@ -163,7 +165,7 @@ void main(){
     // most flats, a warmer bulb in every fourth.
     float top=max(ink.r,max(ink.g,ink.b)), pale=.6+.2*b;
     vec3 tube=mix(vec3(.93,1.,1.04),vec3(1.16,1.,.8),step(.76,fract(a*5.1+b*2.3))*.85+.2*(a-.5));
-    vec3 hot=mix(ink,vec3(top),pale)*tube*3.5, low=mix(ink,vec3(top),.26)*tube*.62;
+    vec3 hot=mix(ink,vec3(top),pale)*tube*3.7, low=mix(ink,vec3(top),.3)*tube*.74;
     room=mix(lodging(e,a,b,hot,low),home(e,ray,a,b,mix(ink,vec3(top),.5))*2.,.7*detail)*(.66+.62*fract(a*5.7+b*3.1));
     lit=level; room*=mix(1.,level,step(.5,level));
     spill=mix(low,hot,.22);
@@ -193,7 +195,7 @@ void main(){
   c=mix(c,mix(glass,room,lit),fade(-aa,aa,sd));
   // Its light on the reveal, the hood, the sill and the wall around.
   float out2=max(0.,sd);
-  c+=rock*spill*lit*step(0.,sd)*(.34*exp(-1.6*out2)+.05*exp(-.45*out2)+wide*(.4*band(q.y,h.y+.05,h.y+.6,w.y)+.2*band(q.y,-h.y-1.25,-h.y-.75,w.y)));
+  c+=rock*spill*lit*step(0.,sd)*(.42*exp(-1.6*out2)+.09*exp(-.45*out2)+wide*(.4*band(q.y,h.y+.05,h.y+.6,w.y)+.2*band(q.y,-h.y-1.25,-h.y-.75,w.y)));
   if(close<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(.05,.055,.075)*(1.-close)*step(0.,sd);
   show(c,.96);
 }

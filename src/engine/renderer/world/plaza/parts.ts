@@ -1,9 +1,9 @@
 // What 霓虹天轨's rain-plaza preview is made of. The number of a kind tells the
 // vertex stage how to shape it: 60–69 lean or slope, 80 and above are cards
 // that face the square, all others are plain boxes.
-export const CONCRETE = 60, METAL = 61, LINE = 62;
+export const CONCRETE = 60, METAL = 61, LINE = 62, PAVILION = 63;
 export const BLOCK = 70, SHOPS = 71, PAVEMENT = 72, LANTERN = 73;
-export const SIGN = 80, MAST = 81, TANK = 82, LAMP = 83, WALKER = 84, TREE = 85;
+export const SIGN = 80, MAST = 81, LAMP = 83, WALKER = 84, TREE = 85;
 /** Lies flat on the wet stone: a walker upside down. */
 export const DOUBLE = 90;
 /** Lies flat too: the light a lantern draws out over the stone. */

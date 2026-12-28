@@ -19,10 +19,10 @@ export const plaza: Skin = {
     const set = (slot: LookSlot, r: number, g: number, b: number) => look.palette.set([r, g, b], LOOK_SLOTS.indexOf(slot) * 3);
     set("accent", 1, .16, .6);
     set("cool", .2, .5, 1);
-    set("skyTop", .0022, .0026, .0145);
-    set("skyUpper", .0072, .0066, .0315);
-    set("skyHorizon", .019, .0155, .066);
-    set("hazeTone", .0165, .0105, .042);
+    set("skyTop", .0032, .0038, .0225);
+    set("skyUpper", .0098, .0088, .046);
+    set("skyHorizon", .03, .022, .1);
+    set("hazeTone", .024, .0145, .06);
     set("waterDeep", .0032, .0036, .0105);
     return { ...look, moonHalo: 0, stars: .4 };
   },
