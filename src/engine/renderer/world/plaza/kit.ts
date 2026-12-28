@@ -17,13 +17,13 @@ export const plaza: Skin = {
   look(theme) {
     const look = lookFromTheme(theme);
     const set = (slot: LookSlot, r: number, g: number, b: number) => look.palette.set([r, g, b], LOOK_SLOTS.indexOf(slot) * 3);
-    set("accent", 1, .2, .34);
+    set("accent", 1, .16, .6);
     set("cool", .2, .5, 1);
-    set("skyTop", .0012, .0026, .0085);
-    set("skyUpper", .0032, .0056, .0168);
-    set("skyHorizon", .0125, .0165, .041);
-    set("hazeTone", .012, .012, .028);
-    set("waterDeep", .0026, .0042, .0088);
+    set("skyTop", .0022, .0026, .0145);
+    set("skyUpper", .0072, .0066, .0315);
+    set("skyHorizon", .019, .0155, .066);
+    set("hazeTone", .0165, .0105, .042);
+    set("waterDeep", .0032, .0036, .0105);
     return { ...look, moonHalo: 0, stars: .4 };
   },
   base: (aspect) => aspect > 1.4 ? .69 : aspect > .9 ? .71 : .7,

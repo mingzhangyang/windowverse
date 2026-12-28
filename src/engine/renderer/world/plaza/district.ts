@@ -3,8 +3,8 @@
 // another. Their windows keep the addresses they had, box by box.
 import type { City } from "../../../city/city";
 import type { Facade, World } from "../world";
-import { addCrown } from "./build";
-import { BLOCK, CONCRETE, LINE, MAST, partsTo, SHOPS, SIGN, TANK } from "./parts";
+import { addCrown, addGarden } from "./build";
+import { BLOCK, CONCRETE, CYAN, GOLD, LINE, MAST, partsTo, PINK, SHOPS, SIGN, TANK, VIOLET } from "./parts";
 
 /** From the roof down: share of the rows, shift along the street, how far the
  *  box stands forward, and how much wider than its windows it is. */
@@ -26,7 +26,7 @@ export function addDistrict(out: number[], city: City, facades: ReadonlyMap<stri
   for (const b of city.buildings) {
     if (b.isDisplay) continue;
     const f = facades.get(b.id)!, w = b.width * world.scale, x = f.left + w / 2, d = 50, seed = n++;
-    const start = world.indices.get(`${b.id}:0:0`)!, tiers = STACKS[b.id] ?? [[1, 0, 0, 0]], grid = f.cols * f.pitchX;
+    const start = world.indices.get(`${b.id}:0:0`)!, tiers = STACKS[b.id] ?? [[1, 0, 0, 0]], grid = f.cols * f.pitchX, left = x < world.cx;
     let row = 0, y = f.top, roof: [number, number, number, number] | undefined;
     tiers.forEach(([share, dx, dz, more], k) => {
       // The ground floor takes what is left of the wall below the last row.
@@ -35,7 +35,13 @@ export function addDistrict(out: number[], city: City, facades: ReadonlyMap<stri
       roof ??= [x + dx, wide, front, f.top];
       out.push(x + dx, y - high / 2, front - d / 2, BLOCK, wide, high, d, rows,
         (wide - grid) / 2 + (f.pitchX - f.paneW) / 2, (f.pitchY - f.paneH) / 2, f.pitchX, f.pitchY, f.paneW, f.paneH, f.cols, start + row * f.cols);
-      if (k) part(x + dx, y, front - d / 2, wide + 1.6, 1.3, d + 1.6, CONCRETE, 1.15);
+      if (k) {
+        // What a box leaves free of the one below it is a garden.
+        part(x + dx, y, front - d / 2, wide + 1.6, 1.3, d + 1.6, CONCRETE, 1.15);
+        if (dz > tiers[k - 1]![2]) addGarden(part, x + dx, wide, y + 1.3, front, seed + k * 3.1, 17, .34);
+      }
+      // One thin tube up the edge that shows most.
+      if (k === (seed % 2)) part(x + dx + (left ? .5 : -.5) * wide, y - high, front + .4, .8, high, .5, LINE, .42, 0, 0, 0, left ? seed % 2 ? VIOLET : CYAN : PINK);
       if (last) {
         part(x + dx, 0, front + 1, wide + 1, 20, 3, SHOPS, 3, seed * 5.3 + 2);
         part(x + dx, 20, front + 2.4, wide + 1.4, 1.4, 7, CONCRETE, 1.1);
@@ -43,7 +49,7 @@ export function addDistrict(out: number[], city: City, facades: ReadonlyMap<stri
       y -= high; row += rows;
     });
     const [rx, rw, front, top] = roof!;
-    addCrown(part, rx, rw, top, front, 44, b.neonRoof!, .3, Number(rx > world.cx));
+    addCrown(part, rx, rw, top, front, 44, b.neonRoof!, .34, seed % 3 ? left ? CYAN : PINK : GOLD);
     if (seed % 2) part(rx, top + 1.6, front - 30, 5, 30 + 6 * (seed % 3), .1, MAST, seed);
     else part(rx - 10, top + 1.6, front - 34, 15, 17, .1, TANK, seed);
   }

@@ -18,13 +18,14 @@ export function edit(source: string, from: string, to: string): string {
  *  blocks and every wall read these, so they always agree. */
 export const market = `
 uniform float middle; // x between the message towers
-// A night market in the street behind the last message tower, right of it.
-const vec3 rose=vec3(1.,.27,.25), shop=vec3(1.,.5,.17);
+// The neon at the end of the avenue behind the last message tower, right of it;
+// and the gold of shops, eaves and garden lamps.
+const vec3 rose=vec3(1.,.15,.56), shop=vec3(1.,.5,.17);
 vec3 stalls(){return vec3(middle+372.,46.,-300.);}
-// Rain haze at a place: blue, and rose towards the market.
+// Rain haze at a place: indigo, and pink towards the avenue.
 vec3 murk(float x,float y){
   float d=(x-middle-372.)/215.;
-  return vec3(.0125,.0205,.043)*(.7+.6*exp(-max(0.,y)*.006))+rose*.185*exp(-d*d)*exp(-max(0.,y-30.)*.0062);
+  return vec3(.0165,.0175,.062)*(.5+.6*exp(-max(0.,y)*.007))+rose*.21*exp(-d*d)*exp(-max(0.,y-20.)*.0075);
 }
 `;
 
@@ -36,28 +37,30 @@ in vec3 pos, local;
 uniform vec3 eye, sweep;
 uniform vec4 lens;
 uniform sampler2D lamps;
-// How much of the market's light a wall turned to m gets here.
+// How much of the avenue's light a wall turned to m gets here.
 float keyed(vec3 m){
   vec3 to=stalls()-pos;
   return max(0.,dot(m,normalize(to)))/(1.+dot(to,to)*.0000105);
 }
-// Fronts face away from it: they lie in the blue of the low cloud, warmed from
-// below by the shops. What turns towards the market is rose.
+// Fronts face away from it: they lie in the indigo of the low cloud, warmed
+// from below by the shops. What turns towards the avenue is pink.
 vec3 lightOn(vec3 m){
   float y=max(0.,pos.y);
-  return vec3(.054,.082,.145)*(.74+.26*m.y+.0004*min(y,400.))+rose*1.25*keyed(m)
+  return vec3(.062,.067,.17)*(.74+.26*m.y+.0004*min(y,400.))+rose*1.7*keyed(m)
     +shop*(.2*exp(-y*.062)+.045*exp(-y*.015))*(.35+.65*max(0.,m.z));
 }
 // Share of a pixel, x ± w, that lies between a and b.
 float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
-// Small glazed tiles, run with rain for forty years.
+// Dark honed stone, streaked by rain.
 float tiles(vec2 p){
-  return .62+.3*noise(p*vec2(.9,.23))+.26*noise(vec2(p.x*.7,p.y*.03))+.14*noise(p*2.7);
+  return .66+.24*noise(p*vec2(.9,.23))+.26*noise(vec2(p.x*.7,p.y*.03))+.12*noise(p*2.7);
 }
+// The lamps hidden under every floor's edge. s: height above the edge.
+vec3 eaves(float s,float w){return shop*(.62*band(s,-.5,.12,w)+.075*exp(-.42*max(0.,-s))*step(s,0.));}
 void show(vec3 c,float mark){
   float away=1.-exp(-max(0.,street.z-pos.z-30.)*.0021), aside=abs(pos.x-middle);
   // The outer blocks stand further back in the rain than their plots say.
-  away=max(away,(.15+.0004*aside)*smoothstep(312.,322.,aside)*step(pos.z,-4.));
+  away=max(away,(.08+.00036*aside)*smoothstep(312.,322.,aside)*step(pos.z,-4.));
   c=mix(c,murk(pos.x,pos.y),away);
   float fog=sweep.z*(1.-exp(-max(0.,length(pos-eye)-260.)*.0012))*(.22+.78*exp(-max(pos.y,0.)*.006));
   c=mix(c,fogTone(),(kind==1?.16:.8)*fog);
@@ -84,7 +87,17 @@ export const solidFS = head + `
 uniform float focus, bustle, hush; // hush: above this height people are at home all evening
 ` + rooms + bounce + flat2 + `
 void main(){
-  if(n.z<.5){show(vec3(.36,.37,.4)*tiles(pos.zy)*lightOn(n)*(n.y>.5?.4:1.),1.);return;}
+  if(n.z<.5){
+    vec3 end=vec3(.3,.3,.34)*tiles(pos.zy)*lightOn(n);
+    if(n.y>.5) end*=.4;
+    else{
+      // Galleries round the end of every floor, each lit from under its edge.
+      float w=max(.01,.55*fwidth(pos.y)), at=fract((.5*shape.y-local.y-cells.y-.5*pane.y)/cells.w), s=(.5-at)*cells.w;
+      end*=1.-.5*band(abs(s+.16*cells.w),0.,.26*cells.w,w)*step(4.,.5*shape.z-abs(local.z));
+      end+=eaves(s,w)*.8;
+    }
+    show(end,1.);return;
+  }
   vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.55*fwidth(p));
   vec2 count=vec2(pane.z,shape.w), cell=(p-cells.xy-.5*pane.xy)/cells.zw, id=clamp(floor(cell+.5),vec2(0.),count-1.);
   vec2 q=(cell-id)*cells.zw, h=.5*pane.xy, e=q/pane.xy;
@@ -97,11 +110,11 @@ void main(){
   float power=round(255.*data.a);
   vec3 ink=data.rgb*data.rgb, light=lightOn(n);
   // Grazing light from the market: on every edge that turns to it.
-  vec3 graze=rose*1.25*keyed(vec3(1.,0.,0.))*.42;
+  vec3 graze=rose*1.7*keyed(vec3(1.,0.,0.))*.42;
 
-  // The wall: a tile of its own on every tower, a paler slab at each floor.
+  // The wall: a stone of its own on every tower, a paler slab at each floor.
   float seed=hash(vec2(shape.x,pane.w));
-  vec3 rock=mix(mix(vec3(.33,.37,.39),vec3(.42,.36,.35),step(.3,seed)),vec3(.36,.4,.36),step(.66,seed))*tiles(pos.xy);
+  vec3 rock=mix(mix(vec3(.27,.29,.34),vec3(.33,.28,.31),step(.3,seed)),vec3(.29,.3,.31),step(.66,seed))*tiles(pos.xy);
   vec3 c=rock*light;
   float slab=abs(q.y)-.5*cells.w, s=q.y>0.?-slab:slab;
   c*=1.+.55*band(s,-.42,.42,w.y)-.4*band(s,-1.25,-.42,w.y);
@@ -131,7 +144,7 @@ void main(){
 
   // Night in the glass: the last of the cloud's light, blinds and curtains.
   float gleam=smoothstep(-.1,.2,-ray.y+.1*(a-.5)+.05*(noise(pos.xy*.05)-.5));
-  vec3 glass=vec3(.0022,.0034,.0082)*(.6+.9*a)+vec3(.0072,.0098,.022)*gleam*(.3+1.4*b*b)*(.8-.5*e.y);
+  vec3 glass=vec3(.0024,.0028,.0092)*(.6+.9*a)+vec3(.0082,.0085,.027)*gleam*(.3+1.4*b*b)*(.8-.5*e.y);
   glass+=vec3(.0095,.0105,.017)*step(.58,b)*smoothstep(.08,.2,(a>.5?e.x:-e.x)+.2*a);
   glass+=vec3(.013,.0145,.021)*step(b,.28)*fade(-.02,.06,e.y+.42-.8*fract(a*7.3)*fract(b*31.));
   vec2 inside=vec2(h.x-q.x,q.y+h.y);

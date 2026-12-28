@@ -2,10 +2,14 @@
 // vertex stage how to shape it: 60–69 lean or slope, 80 and above are cards
 // that face the square, all others are plain boxes.
 export const CONCRETE = 60, METAL = 61, LINE = 62;
-export const BLOCK = 70, SHOPS = 71, PAVEMENT = 72;
-export const SIGN = 80, MAST = 81, TANK = 82, LAMP = 83, WALKER = 84;
+export const BLOCK = 70, SHOPS = 71, PAVEMENT = 72, LANTERN = 73;
+export const SIGN = 80, MAST = 81, TANK = 82, LAMP = 83, WALKER = 84, TREE = 85;
 /** Lies flat on the wet stone: a walker upside down. */
 export const DOUBLE = 90;
+/** Lies flat too: the light a lantern draws out over the stone. */
+export const STREAK = 91;
+/** Colours of a LINE. */
+export const CYAN = 0, PINK = 1, GOLD = 2, VIOLET = 3;
 export const CAR = 50;
 /** The square itself, drawn by the last pass. */
 export const RIVER = 11;

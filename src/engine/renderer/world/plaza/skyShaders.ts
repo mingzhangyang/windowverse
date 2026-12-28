@@ -15,8 +15,8 @@ ${fade}${market}
 // Light of the city on the underside of the cloud and in the rain below it,
 // for a line of sight given by its tangents.
 vec3 dusk(vec2 v){
-  float up=max(0.,v.y), d=(v.x-.315)/(.13+.5*up);
-  return rose*.46*exp(-d*d)*exp(-up*8.6)+vec3(.017,.029,.063)*exp(-up*4.2)*(.75+.25*exp(-sq(v.x*2.4)));
+  float up=max(0.,v.y), d=(v.x-.315)/(.125+.4*up);
+  return rose*.6*exp(-d*d)*exp(-up*8.8)+vec3(.022,.0185,.078)*exp(-up*3.6)*(.75+.25*exp(-sq(v.x*2.4)));
 }
 // Towers behind towers, each row a little paler. They keep clear of the middle.
 vec3 quarter(vec3 c,vec2 v){
@@ -39,7 +39,14 @@ vec3 quarter(vec3 c,vec2 v){
     vec2 g=vec2(u*(4.+j),p.y*(210.-24.*j)), w=vec2(fract(g.x),fract(g.y));
     float on=step(.74,hash(floor(g)+vec2(id*13.,j)))*step(.2,w.x)*step(w.x,.72)*step(.25,w.y)*step(w.y,.75);
     vec3 tone=mix(vec3(1.,.55,.25),vec3(.5,.75,1.),step(.6,hash(vec2(id,floor(g.y)+j))));
-    body+=tone*on*(.014+.014*j)*(.5+k);
+    body+=tone*on*(.018+.016*j)*(.5+k);
+    // Tubes up the edges and masts of a few, paler with distance.
+    float neon=hash(vec2(id+11.,j+2.));
+    if(neon>.5){
+      vec3 tube=neon>.86?vec3(.1,.5,1.):neon>.68?vec3(1.,.16,.6):vec3(.4,.2,1.);
+      float px=.00042/wide;
+      body+=tube*(.05+.06*j)*(.75+.5*open)*(fade(px,2.4*px,abs(u-.05))+fade(px,2.4*px,abs(u-.88))+.7*fade(.0004,.0011,under)+.8*step(.74,s)*step(top-.03,p.y)*step(abs(u-.5),.02+.01*j)+.16*exp(-9.*min(u,1.-u))*exp(-under*22.));
+    }
     c=mix(c,body,smoothstep(0.,.0011,under));
   }
   return c;
@@ -63,9 +70,9 @@ export const sky = section(edit(edit(night, `void main(){
   if(dir.z<-.05) c=quarter(c,v2);
   `);
 
-// The flooded square. Where water stands it is a mirror: the lookup goes to
-// the facades the ray would meet, row by row, so a letter keeps its shape.
-// Where only a film lies the same light is drawn out towards the camera.
+// The flooded square: polished stone under a skin of water. The lookup goes to
+// the facades the ray would meet, row by row, so a letter keeps its shape; the
+// same light, drawn out towards the camera, lies over it in long streaks.
 export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuniform float seconds", `uniform vec4 lens;\n${fade}${market}uniform float seconds`),
   "t=(-7.0-eye.y)/down", "t=(-1.-eye.y)/down"),
   ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.02+decode(texture(mediumGlow,uv).rgb)*.06+wide*.13"),
@@ -79,9 +86,9 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
   // Hollows hold water, the rest is wet.
   float low=textureGrad(weather,at/vec2(560.,330.)+vec2(.18,.4),dx/vec2(560.,330.),dy/vec2(560.,330.)).r+.07*(slab-.5);
   low+=.05*(textureGrad(weather,at/130.,dx/130.,dy/130.).r-.5);
-  float pool=smoothstep(.42,.5,low)*(1.-.75*channel)*(1.-.35*road);
+  float pool=(.72+.28*smoothstep(.36,.54,low))*(1.-.8*channel)*(1.-.5*seam)*(1.-.35*road);
   // Rain: rings that spread and fade, and the shiver they leave.
-  vec2 slope=(textureGrad(weather,hit.xz/vec2(150.,64.)+seconds*vec2(.008,-.02),dx/vec2(150.,64.),dy/vec2(150.,64.)).gb-.5)*(.35+1.3*wet);
+  vec2 slope=(textureGrad(weather,hit.xz/vec2(150.,64.)+seconds*vec2(.008,-.02),dx/vec2(150.,64.),dy/vec2(150.,64.)).gb-.5)*(.3+.75*wet);
   for(int i=0;i<2;i++){
     float size=i<1?17.:29.;
     vec2 cell=hit.xz/size+float(i)*.37, id=floor(cell);
@@ -97,18 +104,29 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
   for(int i=0;i<5;i++){
     float k=float(i)-2.;
     // Low rays meet the traffic before they meet the towers.
-    float Y=back*rise-1.+k*(.8+.0024*back), z=street.z;
+    float Y=back*rise-1.+k*(.7+.0012*back), z=street.z;
     float Y1=(hit.z-38.)*rise-1.+k*1.4;
     vec3 far=vec3(hit.x+back*aside,max(.4,Y),z);
     if(hit.z>38.&&Y1<12.) far=vec3(hit.x+(hit.z-38.)*aside,max(.2,Y1),38.);
     vec2 s=clamp(onScreen(far),vec2(.004),vec2(.996));
     clear+=decode(textureLod(small,s,0.).rgb)*(k==0.?.4:abs(k)<1.5?.2:.1);
-    vec2 m=clamp(onScreen(vec3(far.x+1.5*slope.x,max(.4,Y+k*(5.+.035*back)),z)),vec2(.004),vec2(.996));
-    film+=decode(textureLod(mediumGlow,m,0.).rgb)*.2;
+    vec2 m=clamp(onScreen(vec3(far.x+2.*slope.x,max(.4,(Y+4.)*exp2(k*.75)),z)),vec2(.004),vec2(.996));
+    film+=decode(textureLod(mediumGlow,m,0.).rgb)*(k==0.?.3:abs(k)<1.5?.22:.13);
   }
+  // Colour streaks over the stone; white light stays in the mirror, so the
+  // letters keep their strokes.
+  float most=max(film.r,max(film.g,film.b)), least=min(film.r,min(film.g,film.b));
+  film*=smoothstep(.3,.8,1.-least/max(.0004,most));
+  // The shops and the lit trees at the kerb reach further: columns of their
+  // colour run down the square and leave the stone under the letters dark.
+  float down2=back*rise, column=hit.x+back*aside;
+  vec2 k1=clamp(onScreen(vec3(column+2.*slope.x,9.,street.z)),vec2(.004),vec2(.996)), k2=clamp(onScreen(vec3(column+3.*slope.x,24.,street.z)),vec2(.004),vec2(.996));
+  vec3 kerb=decode(textureLod(small,k1,1.).rgb)*1.5*exp(-.0135*down2)+decode(textureLod(mediumGlow,k2,0.).rgb)*exp(-.0085*down2);
+  most=max(kerb.r,max(kerb.g,kerb.b));
+  film+=kerb*(.25+.75*kerb/max(.0004,most))*smoothstep(.01,.2,most)*(.35+.9*noise(vec2(column*.19,down2*.03)))*.8*step(66.,hit.z);
   float grazing=clamp(1.+view.y,0.,1.), fresnel=.1+.62*sq(sq(grazing))*grazing;
-  vec3 stone=vec3(.0105,.015,.027)*(.55+.7*slab+.3*noise(at*.5))*(1.-.6*seam);
-  stone+=murk(hit.x,0.)*.16*(.7+.6*slab)+shop*.022*exp(-max(0.,hit.z-10.)*.02);
+  vec3 stone=vec3(.0095,.0095,.027)*(.6+.55*slab+.25*noise(at*.5))*(1.-.6*seam);
+  stone+=murk(hit.x,0.)*.12*(.7+.6*slab)+shop*.022*exp(-max(0.,hit.z-10.)*.02);
   if(road>0.){
     // Asphalt with lane marks, between the kerb and the square.
     float lane=abs(abs(hit.z-35.)-12.), dash=step(.4,fract(hit.x/26.));
@@ -116,6 +134,6 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
     tar+=vec3(.05,.055,.065)*(fade(.3,.5+aa.y,lane)*dash+fade(.3,.6+aa.y,abs(hit.z-35.)))*min(1.,.7/aa.y);
     stone=mix(stone,tar,road);
   }
-  vec3 water=mix(stone*.9+film*fresnel*1.15,stone*.3+clear*fresnel*1.7,pool);
+  vec3 water=stone*mix(.9,.45,pool)+film*fresnel*(1.9-.5*pool)*(.8+.4*slab)+clear*fresnel*1.75*pool;
   water=mix(water,stone*.4,.55*channel);
   `);
