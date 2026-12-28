@@ -3,7 +3,8 @@
 // its windows' addresses. The whole elevation is drawn a little lower, so that
 // a mansard roof fits under the moon, and gets an arcade, corner piers and a
 // cornice of stone. Between them the grid is a wall with windows in it, all of
-// one size from the arcade to the attic; ./shaders.ts lays the stone. ./village.ts and ./terrace.ts build the rest.
+// one size from the arcade to the attic; ./shaders.ts lays the stone.
+// ./village.ts and ./terrace.ts build the rest.
 import type { City } from "../../../city/city";
 import { strokeWorld, type Grid } from "../strokes/kit";
 import type { Unit } from "../strokes/grid";

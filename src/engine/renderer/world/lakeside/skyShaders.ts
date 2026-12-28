@@ -136,7 +136,8 @@ export const sky = section(edit(edit(night, `void main(){
 // Light on the lake. Every wave looks up the lit shore at the height it would
 // mirror, so arches lie near the quay and the writing further out, both as
 // broken gold; the moon has a road of its own.
-// The night stays black between its lights: less of the widest glow.
+// Every lamp has a halo and the night between them stays black: more of the
+// two tighter glows than the other cities have, less of the widest.
 export const finish = section(edit(composite, ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.03+decode(texture(mediumGlow,uv).rgb)*.1+wide*.085"), `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
   const vec2 tile=vec2(118,78);
   vec2 slope=textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.019),dx/tile,dy/tile).gb-.5;
