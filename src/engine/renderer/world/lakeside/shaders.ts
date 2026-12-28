@@ -32,6 +32,8 @@ vec3 stone(vec2 p){
   float grain=.5*noise(p*1.7)+.5*noise(p*.31), run=noise(vec2(p.x*.55,p.y*.035));
   return vec3(.45,.415,.36)*(.6+.52*grain+.22*run);
 }
+// Share of a pixel, x ± w, that lies between a and b.
+float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
 float seam(vec2 at,vec2 pitch,float width){return max(joints(at.x,pitch.x,width),joints(at.y,pitch.y,width));}
 void show(vec3 c,float mark){
   // Aerial perspective, then weather. The writing keeps most of its contrast.
@@ -86,54 +88,89 @@ vec3 suite(vec2 e,vec2 ray,float a,float b,float own,vec3 tone,float px){
 }
 `;
 
+// A room as the writing shows it, from across the lake: lamplight in the
+// middle, curtains drawn a different way in every window, furniture below.
+const evening = `
+vec3 evening(vec2 e,float a,float b,vec3 hot,vec3 low){
+  vec2 d=(e-vec2((a-.5)*.42,.02+.3*(b-.5)))*vec2(1.15,.95);
+  float halo=exp(-dot(d,d)*6.5);
+  float gap=.27+.16*b, cloth=smoothstep(gap-.05,gap+.07,abs(e.x+.16*(a-.5)));
+  float under=smoothstep(.3,.4,e.y+.1*a)*step(.35,b);
+  return mix(low,hot,halo*(1.-.62*cloth))*(.86+.34*halo)*(1.-.26*cloth)*(1.-.3*under);
+}
+`;
+
 export const solidFS = head + `
-uniform float focus, bustle;
-` + rooms + bounce + suite + `
+uniform float focus, bustle, hush; // hush: above this height people are at home all evening
+` + rooms + bounce + suite + evening + `
 void main(){
   if(n.z<.5){show(stone(vec2(pos.z,pos.y))*lightOn(n)*.5,1.);return;}
   vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.55*fwidth(p));
-  vec2 cell=(p-cells.xy-.5*pane.xy)/cells.zw, id=floor(cell+.5), q=(cell-id)*cells.zw, e=q/pane.xy, count=vec2(pane.z,shape.w);
+  vec2 count=vec2(pane.z,shape.w), cell=(p-cells.xy-.5*pane.xy)/cells.zw, id=clamp(floor(cell+.5),vec2(0.),count-1.);
+  vec2 q=(cell-id)*cells.zw, h=.5*pane.xy, e=q/pane.xy;
   vec2 ray=(pos.xy-eye.xy)*vec2(1.,-1.)/max(1.,eye.z-pos.z);
   float a=hash(id+pane.w*.37), b=hash(id.yx+pane.w*.71+9.);
-  float px=pane.x/(2.*w.x), detail=smoothstep(4.,15.,px);
+  float px=pane.x/(2.*w.x), detail=smoothstep(9.,26.,px);
   float close=smoothstep(.03,.075,pane.x*lens.x/max(1.,eye.z-pos.z));
-  if(any(lessThan(id,vec2(0.)))||any(greaterThanEqual(id,count))){show(stone(pos.xy)*lightOn(n)*.6,.96);return;}
   int i=int(pane.w+id.y*pane.z+id.x);
   vec4 data=texelFetch(lamps,ivec2(i&255,i>>8),0);
   float power=round(255.*data.a);
-  vec3 ink=data.rgb*data.rgb;
-  // Iron and glass from pier to pier: slim posts, a deeper transom at every
-  // floor, and in each light one bar across and one down.
-  vec2 rim=.5*cells.zw-abs(q);
-  float post=fade(.24-w.x,.24+w.x,rim.x), floors=fade(.62-w.y,.62+w.y,rim.y);
-  vec2 bar=vec2(abs(q.x),abs(q.y+.2*pane.y));
-  float bars=max(fade(.13-w.x,.13+w.x,bar.x),fade(.13-w.y,.13+w.y,bar.y));
-  bars*=min(1.,.36/max(w.x,w.y));
-  vec3 iron=vec3(.021,.025,.034)*(.8+.5*noise(pos.xy*.7))+vec3(.02,.023,.03)*fade(0.,.5,rim.x);
-  iron+=vec3(.034,.037,.047)*fade(.12,.3,abs(rim.y-.4))*step(0.,-q.y);
-  // The lake's night in the panes: each hangs a hair out of true.
-  float gleam=smoothstep(-.12,.2,-ray.y+.1*(a-.5)+.05*(noise(pos.xy*.05)-.5));
-  vec3 glass=vec3(.0024,.0054,.0135)*(.6+.9*a)+vec3(.009,.0185,.041)*gleam*(.25+1.1*b*b)*(.8-.55*e.y);
-  // Pale curtains hang behind some of them.
-  glass+=vec3(.0066,.0085,.014)*step(.62,b)*smoothstep(.1,.16,(a>.5?e.x:-e.x)+.2*a)*(1.+.4*sin(e.x*52.));
-  vec3 c=mix(glass,iron,max(max(post,floors),bars*.8));
+  vec3 ink=data.rgb*data.rgb, light=lightOn(n), rock=stone(pos.xy);
 
-  if(close<1.) c+=bounce(cell,count,pane.w,vec2(0.))*vec3(.05,.027,.012)*(1.-close);
-  vec2 off=abs(q)-.5*pane.xy;
-  float sd=max(off.x,off.y);
+  // The wall: dressed blocks, two to a window and four to a storey.
+  float up=count.y-1.-id.y, aa=max(w.x,w.y);
+  vec2 block=vec2(.5*cells.z,.25*cells.w), t=p-cells.xy-.5*pane.xy;
+  float course=floor(t.y/block.y);
+  t.x+=.5*block.x*mod(course,2.);
+  vec3 c=rock*light*(1.+.2*hash(vec2(floor(t.x/block.x),course)))*(1.-.42*seam(t,block,.07));
+  // Every fifth pier is a pilaster, every fourth floor stands on a moulded belt.
+  float mid=.5*count.x, turn=mod(count.x,2.)>.5?2.5:0., gapX=(id.x+step(0.,q.x)-mid), x=q.x-sign(q.x)*.5*cells.z;
+  if(mod(abs(gapX)+turn+.1,5.)<.3){
+    c*=1.+.62*band(x,-1.15,1.15,w.x)-.6*band(x,-1.75,-1.15,w.x)+.4*band(x,.5,1.15,w.x);
+  }
+  float edge=abs(q.y)-.5*cells.w, over=q.y>0.?up:up+1., s=q.y>0.?-edge:edge; // s: above the floor line
+  bool belt=mod(over,4.)<.5&&over>.5||over>count.y-1.5&&over<count.y-.5;
+  if(belt) c*=1.+.95*band(s,-.85,.75,w.y)-.55*band(s,-2.1,-.85,w.y);
+
+  // The opening: a round head on the top floor, straight heads below.
+  float crown=id.y<.5?1.:0., head2=-q.y-h.y+h.x*crown;
+  float sd=max(head2>0.&&crown>.5?length(vec2(q.x,head2))-h.x:max(abs(q.x)-h.x,-q.y-h.y),q.y-h.y);
+  // Architrave, a hood on small brackets, and a sill that throws a shadow.
+  float trim=band(sd,0.,.72,aa), wide=band(q.x,-h.x-1.05,h.x+1.05,w.x);
+  c*=1.+.42*trim-.34*band(sd,.72,1.05,aa);
+  if(crown<.5) c*=1.+wide*(.6*band(q.y,-h.y-1.35,-h.y-.7,w.y)-.4*band(q.y,-h.y-.7,-h.y-.3,w.y));
+  c*=1.+wide*(.75*band(q.y,h.y+.1,h.y+.95,w.y)-.5*band(q.y,h.y+.95,h.y+1.75,w.y));
+
+  // Night in the glass, deep in its reveal: the moon stands high on the right.
+  float gleam=smoothstep(-.12,.2,-ray.y+.1*(a-.5)+.05*(noise(pos.xy*.05)-.5));
+  vec3 glass=vec3(.0024,.0054,.0135)*(.6+.9*a)+vec3(.009,.0185,.041)*gleam*(.35+1.3*b*b)*(.8-.55*e.y);
+  // Pale curtains behind some of them, a blind let down in others.
+  glass+=vec3(.012,.0155,.025)*step(.6,b)*smoothstep(.08,.2,(a>.5?e.x:-e.x)+.2*a);
+  glass+=vec3(.017,.022,.034)*step(b,.26)*fade(-.02,.06,e.y+.42-.8*fract(a*7.3)*fract(b*31.));
+  vec2 inside=vec2(h.x-q.x,q.y+h.y);
+  float shade=1.-.62*max(fade(.25,.95,inside.x),fade(.3,1.3,inside.y));
+  glass*=shade;
+  // Painted sashes: a frame, one post and one bar.
+  float bars=max(band(sd,-.42,0.,aa),max(band(q.x,-.2,.2,w.x),band(q.y+.2*pane.y,-.2,.2,w.y)));
+  glass=mix(glass,vec3(.4,.41,.4)*light*(.35+.65*shade),bars*.72);
+
+  float lit=0.;
+  vec3 room=vec3(0.), spill=vec3(0.);
   if(power>=128.){
     float level=(power-128.)/127.;
-    // Lamplight, whatever the ink: whites burn to candle yellow.
-    float warm=max(smoothstep(.5,.9,min(ink.g,ink.b)/max(.01,max(ink.r,ink.b))),smoothstep(.12,.5,ink.r-ink.b));
-    vec3 lit=mix(ink*mix(vec3(3.4,3.,2.8),vec3(4.5,1.85,.56),warm),home(e,ray,a,b,mix(burn(ink),ink,.3))*1.9,.62*detail);
-    lit*=(.9+.24*a)*(1.-.62*bars*detail);
-    // Keep a dark line between two lit windows at every size.
-    c=mix(c,lit*mix(1.,level,step(.5,level)),level*fade(-min(2.4*max(w.x,w.y),.4*pane.x),0.,sd));
-  }else if(power>0.){
+    // Lamplight, whatever the ink: whites burn to candle yellow, and no two
+    // lamps are the same.
+    float warm=max(smoothstep(.35,.7,min(ink.r,min(ink.g,ink.b))/max(.01,max(ink.r,max(ink.g,ink.b)))),smoothstep(.12,.5,ink.r-ink.b));
+    vec3 hot=ink*mix(vec3(2.3,2.1,2.1),mix(vec3(7.2,3.1,1.),vec3(6.6,3.3,1.35),a),warm);
+    vec3 low=ink*mix(vec3(.8,.78,.85),vec3(2.7,.86,.17),warm);
+    room=mix(evening(e,a,b,hot,low),home(e,ray,a,b,mix(burn(ink),ink,.3))*2.,.7*detail)*(.74+.42*fract(a*5.7+b*3.1));
+    lit=level; room*=mix(1.,level,step(.5,level));
+    spill=mix(low,hot,.3);
+  }else{
     float level=power/${roomScale.toFixed(1)}, own=1.-step(.5,abs(float(i)-focus));
     // Rooms go dark while the writing is up, first of all beside it.
     float stay=max(close,bustle*smoothstep(.4,1.,bustle+.35*b))*.85;
-    if(stay<.8||close<1.){
+    if(power>0.&&(stay<.8||close<1.)){
       float near=0.;
       for(int k=0;k<9;k++){
         vec2 at=id+vec2(k%3-1,k/3-1);
@@ -144,11 +181,24 @@ void main(){
       stay=mix(stay*(1.-near),1.,close);
     }
     vec3 tone=mix(ink,vec3(1.,.55,.2),.8);
-    vec3 lit=home(e,ray,a,b,mix(burn(ink),amber,.8))*(.4+.8*b);
-    if(close>0.) lit=mix(lit,suite(e,ray,a,b,own,tone,px),close);
-    lit*=level*stay*(1.-.9*bars*max(.5,detail));
-    c=mix(c,max(c,lit),fade(-w.x,w.x,sd));
-    c+=tone*level*stay*(.012+.09*floors)*exp(-1.4*max(0.,sd))*step(0.,sd);
+    lit=min(1.,level*stay*1.4);
+    // High above the writing some never leave.
+    float late=step(hush,pos.y+q.y)*step(.91,fract(a*13.7+b*5.3))*(1.-close);
+    if(late>lit){lit=late;tone=vec3(.62,.27,.075);}
+    room=mix(evening(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.8,.52,.36)),home(e,ray,a,b,mix(burn(ink),amber,.8)),max(detail,close))*(.55+.7*b);
+    if(close>0.) room=mix(room,suite(e,ray,a,b,own,tone,px)*level,close);
+    spill=tone*.55*(.55+.7*b);
+  }
+  room*=(1.-.8*bars)*(1.-.3*fade(.2,1.1,inside.y));
+  c=mix(c,mix(glass,room,lit),fade(-aa,aa,sd));
+  // Its light on the reveal, the sill and the wall around.
+  c+=rock*spill*lit*step(0.,sd)*(.3*exp(-1.5*max(0.,sd))+.34*wide*band(q.y,h.y+.1,h.y+.95,w.y));
+  if(close<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(.2,.085,.024)*(1.-close)*step(0.,sd);
+  // Iron balconies on the floors that stand on a belt.
+  if(mod(up,4.)<.5&&up>.5){
+    float foot=h.y+.1-q.y, rail=max(band(foot,2.35,2.75,w.y),band(foot,0.,.3,w.y));
+    rail=max(rail,band(foot,0.,2.6,w.y)*mix(band(abs(fract(q.x/.9)-.5)*.9,0.,.13,w.x),.28,smoothstep(.2,.45,w.x)));
+    c=mix(c,vec3(.0026,.0036,.006)+light*.03,.9*rail*wide);
   }
   show(c,.96);
 }

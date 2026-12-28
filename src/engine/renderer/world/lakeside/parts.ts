@@ -3,7 +3,7 @@
 // are cards that face the lake, all others are plain boxes.
 export const STONE = 60, SLATE = 61, TILE = 62;
 export const SALON = 70, ARCADE = 71, VILLA = 72, WALL = 73, PAVING = 74, PILLAR = 75;
-export const DORMER = 80, CREST = 81, BALUSTRADE = 82, TREE = 83, CYPRESS = 84, SLOPE = 85, BELFRY = 86, CHAPEL = 87,
+export const DORMER = 80, CREST = 81, TREE = 83, CYPRESS = 84, SLOPE = 85, BELFRY = 86, CHAPEL = 87,
   STAIRS = 88, POST = 89, RAILING = 90, LANTERN = 91, BENCH = 92, FLOWERS = 93, URN = 94;
 export const RIVER = 11;
 

@@ -41,6 +41,16 @@ it.each([false, true])("no stone stands before a written window, and every tower
     expect(solid.every(b => b[3] === 1)).toBe(true);
     // The one-window grid keeps all its columns, and the blueprint's own when the text scrolls.
     for (const b of towers) expect(world.facades.get(b.id)!.cols).toBe(scroll ? b.windowCols : 15);
+    // Windows in a wall, not dots on a display: more stone than opening, and
+    // the same windows go on above the writing as far as the frieze.
+    towers.forEach((b, i) => {
+      const f = world.facades.get(b.id)!, box = solid[i]!, top = f.top - box[9]!;
+      expect(f.paneW * f.paneH / (f.pitchX * f.pitchY)).toBeLessThan(.45);
+      expect([box[10], box[11], box[12], box[13]].map(v => +v!.toFixed(4))).toEqual([f.pitchX, f.pitchY, f.paneW, f.paneH].map(v => +v.toFixed(4)));
+      expect(f.top - top).toBeLessThan(2.2 * f.pitchY);
+      expect(f.rows).toBeGreaterThanOrEqual(b.windowRows - 4);
+      expect(world.hush).toBeGreaterThan(Math.max(...written.map(p => p.y1)) + 2 * f.pitchY);
+    });
     for (const b of shore) {
       const f = face(b);
       if (f.z <= world.plane - 4 || f.z > world.plane + 40) continue;

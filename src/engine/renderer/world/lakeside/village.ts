@@ -74,14 +74,14 @@ export function addVillage(out: number[], site: Site) {
   // The narrow house that leans on the first tower.
   const z = plane - 16, w = 53, x = site.from - w / 2 + 1, top = site.top - 27;
   part(x, 0, z - 24, w - 1, top, 48, STONE, .7);
-  part(x, 41, z + .8, w - 9, top - 41 - 11, 2, SALON, 6, 1, 7.3);
+  part(x, 43, z + .8, w - 9, top - 43 - 11, 2, SALON, 21, 4, 7.3);
   for (const s of [-1, 1]) part(x + s * (w / 2 - 3.6), 41, z + 1, 8, top - 41 - 9, 3, STONE, 2);
   part(x, 0, z + 1, w + .5, 41, 3, WALL, 77, 1, 11, 18);
   part(x, 40.4, z + 1.4, w + 3, 2, 4.8, STONE, 1.25);
   part(x, top - 10, z + 1, w, 8.6, 3, STONE, 3);
   part(x, top - 2, z - 22, w + 5, 2.8, 54, STONE, 1.4);
   part(x, top + .8, z - 22, w + 2, 34, 50, SLATE, 1, .3, .6);
-  part(x - 1, top - 1, z + 3, 18, 26, .1, DORMER, 0, 3.3);
+  for (const s of [-1, 1]) part(x + s * 10, top - 1, z + 3, 11.6, 17.5, .1, DORMER, 0, 3.3 + s);
   for (const s of [-1, 1]) { part(x + s * 17 + 4, top + 12, z - 24, 9, 36, 8, STONE, 4); part(x + s * 17 + 4, top + 48, z - 24, 12, 2, 11, STONE, 1.35); }
 
   // --- Right ----------------------------------------------------------------

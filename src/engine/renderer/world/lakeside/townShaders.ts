@@ -4,7 +4,7 @@
 import { rooms } from "../homeShaders";
 import { roomScale } from "../lights";
 import {
-  ARCADE, BALUSTRADE, BELFRY, CHAPEL, CREST, CYPRESS, DORMER, POST, RIVER, SALON, SLATE, SLOPE, STAIRS, STONE, TILE, TREE, URN, VILLA, WALL,
+  ARCADE, BELFRY, CHAPEL, CREST, CYPRESS, DORMER, POST, RIVER, SALON, SLATE, SLOPE, STAIRS, STONE, TILE, TREE, URN, VILLA, WALL,
 } from "./parts";
 import { head } from "./shaders";
 import { terrace, terraceMaterials } from "./terraceShaders";
@@ -24,13 +24,13 @@ float opening(vec2 q,vec2 h,float round){
   float side=up>0.&&round>0.?length(vec2(q.x,up/round))-h.x:max(abs(q.x)-h.x,q.y-h.y);
   return max(side,-h.y-q.y);
 }
-vec3 pane0(vec2 e,float wide,float seed,float on){
+vec3 pane0(vec2 e,float seed,float on){
   float a=hash(vec2(seed,3.1)), b=hash(vec2(seed,8.7));
   vec3 dark=vec3(.004,.009,.021)*(1.2+.9*e.y+a);
   if(on<=0.) return dark;
   // Heavy curtains leave the middle of the room; its lamp stands off to one side.
-  vec3 c=home(vec2(e.x,-e.y),vec2(0.),a,b,amber)*(wide>9.?.3+.22*b:.95+.45*b);
-  c*=1.-(wide>9.?.88:.55)*smoothstep(.2+.1*a,.33+.08*b,abs(e.x+.12*(b-.5)));
+  vec3 c=home(vec2(e.x,-e.y),vec2(0.),a,b,amber)*(.95+.45*b);
+  c*=1.-.55*smoothstep(.2+.1*a,.33+.08*b,abs(e.x+.12*(b-.5)));
   return mix(dark,c,on);
 }
 // A window with its architrave, sill and bars, set into the wall c.
@@ -42,9 +42,9 @@ vec3 window(vec3 c,vec3 rock,vec3 light,vec2 q,vec2 h,float round,float seed,flo
   float sill=max(abs(q.x)-h.x-1.8,abs(q.y+h.y+.6)-.7);
   c=mix(c,trim*1.25,fade(-aa,aa,sill));
   c+=(trim+.02)*amber*on*(1.1*exp(-max(0.,sd)*.6)+.35*exp(-max(0.,sd)*.12));
-  vec3 g=pane0(q/(2.*h),h.x,seed,on);
-  // Leaves and a transom light, deep in the reveal; wide ones have two posts.
-  float bars=max(fade(.34-w.x,.34+w.x,h.x>9.?abs(abs(q.x)-h.x*.36)-.35:abs(q.x)),fade(.26-w.y,.26+w.y,abs(q.y-h.y*.34)));
+  vec3 g=pane0(q/(2.*h),seed,on);
+  // Leaves and a transom light, deep in the reveal.
+  float bars=max(fade(.34-w.x,.34+w.x,abs(q.x)),fade(.26-w.y,.26+w.y,abs(q.y-h.y*.34)));
   bars=max(bars,fade(.7,.9+aa,-sd));
   g*=1.-min(1.,.8/aa)*.9*bars;
   return mix(c,g,fade(-aa,aa,sd));
@@ -58,7 +58,7 @@ vec3 dining(vec2 q,float r,float s,float seed,float on){
   c*=1.-.55*step(abs(u.x-(a-.5)*.9),.17)*step(u.y,.52);
   // Chandelier: a curve of candles under a dark stem.
   vec2 l=vec2(u.x-.16*(b-.5),u.y-.7);
-  float candle=length(vec2((abs(fract(l.x*6.)-.5)-0.)/6.,l.y-.9*l.x*l.x));
+  float candle=length(vec2(abs(fract(l.x*6.)-.5)/6.,l.y-.9*l.x*l.x));
   c+=vec3(4.2,2.1,.68)*fade(.012,.05,candle)*step(abs(l.x),.34)+amber*.8*exp(-dot(l,l)*13.);
   for(int i=0;i<2;i++){
     // A table, its cloth, a lamp on it, and who sits there.
@@ -140,15 +140,6 @@ vec3 slates(vec2 p,vec2 tile,vec3 tone){
   float x=p.x+.5*tile.x*mod(row,2.);
   return tone*(.6+.7*hash(vec2(floor(x/tile.x),row)))*(1.-.45*joints(p.y,tile.y,.1*tile.y))*(1.-.25*joints(x,tile.x,.1));
 }
-float ironwork(vec2 q,float h,vec2 w){
-  // A balcony rail: uprights, two bars and a row of rings.
-  float d=min(abs(q.y-h+.35)-.35,abs(q.y-.5)-.3);
-  d=min(d,abs(abs(fract(q.x/1.9)-.5)*1.9-.95)-.16);
-  vec2 c=vec2(abs(fract(q.x/3.8)-.5)*3.8-0.,q.y-h*.56);
-  d=min(d,abs(length(c)-1.15)-.16);
-  float aa=max(w.x,w.y);
-  return (q.y>h||q.y<0.)?0.:mix(fade(-aa,aa,d),.7,smoothstep(.12,.5,aa));
-}
 `;
 
 const materials = ` if(kind==${STONE}){
@@ -189,29 +180,12 @@ const materials = ` if(kind==${STONE}){
     // A little snow light where the slope leans back.
     c+=vec3(.02,.029,.046)*smoothstep(.45,.8,noise(f*vec2(.1,.3)+3.)*.6+.4*noise(f*1.3))*smoothstep(.2,.8,n.y)*t;
   }else if(kind==${SALON}){
-    float W=shape.x/cells.x, S=shape.y/shape.w;
-    vec2 id=floor(p/vec2(W,S)), q=p-(id+vec2(.5,0.))*vec2(W,S);
-    bool lone=cells.x<1.5, mid=!lone&&id.x==1.;
-    float seed=cells.y+id.x*3.1+id.y*7.7, top=shape.w-1.-id.y;
-    float hw=lone?7.4:mid?W*.27:W*.36, foot=lone?3.:1.6, tall=S*(lone?.8:.86)-foot;
-    float round=!lone&&top<.5?(mid?1.:.35):0.;
-    c=rock*ashlar(f,vec2(11.,5.5))*light;
-    if(!lone){
-      // Attached columns between the bays.
-      float col=.5*W-abs(q.x);
-      c*=1.+.32*fade(2.,2.6,col)*(.4+.9*sin(clamp((p.x-floor(p.x/W+.5)*W)/2.4,-1.,1.)*1.2+.6))-.3*band(col,2.4,3.4,w.x);
-      c*=1.+.35*band(q.y,S-2.,S-.8,w.y);
-    }
-    float h=hash(vec2(seed,2.3)), on=(mid?step(.55,h):lone?step(.1,h):step(.16,h))*level(fract(h*7.7));
-    c=window(c,rock,light,q-vec2(0.,foot+.5*tall),vec2(hw,.5*tall),round,seed,on,w);
-    // Balcony: a slab on brackets and its rail, black against the lit room.
-    float reach=hw+(lone?3.4:3.), rail=.27*S;
-    if(abs(q.x)<reach+w.x){
-      float a=band(q.x,-reach,reach,w.x);
-      c=mix(c,vec3(.0026,.004,.007)+amber*.01*on,.96*a*ironwork(vec2(q.x,q.y-1.2),rail,w));
-      c=mix(c,rock*light*1.35,a*band(q.y,-.2,1.2,w.y));
-    }
-    c*=1.-.45*band(q.y,S-1.4,S-.2,w.y);
+    // Storeys of windows of the size of the towers' own.
+    vec2 W=shape.xy/vec2(cells.x,shape.w), id=floor(p/W), q=p-(id+.5)*W;
+    float seed=cells.y+id.x*3.1+id.y*7.7, h=hash(vec2(seed,2.3));
+    c=rock*ashlar(f,vec2(.5*W.x,.25*W.y))*light;
+    if(mod(id.y,4.)<.5) c*=1.+.6*band(q.y,-.5*W.y,1.5-.5*W.y,w.y);
+    c=window(c,rock,light,q,vec2(2.5,3.9),id.y>shape.w-1.5?1.:0.,seed,step(.8,h)*level(fract(h*7.7)),w);
   }else if(kind==${ARCADE}){
     c=rock*ashlar(f,vec2(12.,5.))*light;
     // Entablature with dentils; flat pilasters between the arches.
@@ -273,17 +247,12 @@ const materials = ` if(kind==${STONE}){
     float h=hash(vec2(cells.x,floor(pos.x*.1)));
     vec2 size=main2?vec2(5.6,8.6):vec2(3.2,5.4);
     c=window(c,rock,light,q-vec2(0.,main2?20.4:9.6),size,1.,h*50.+cells.x,main2?1.:level(h)*step(.14,h),w/s);
-  }else if(kind==${CREST} || kind==${BALUSTRADE}){
-    float a;
-    if(kind==${BALUSTRADE}) a=ironwork(p,shape.y,w);
-    else {
-      float x=abs(fract(local.x/3.+.5)-.5)*3.;
-      float d=min(min(abs(p.y-.5)-.35,abs(p.y-3.5)-.22),max(x-.2,p.y-4.1));
-      d=min(d,min(abs(length(vec2(x-1.5,p.y-2.))-1.)-.17,max(abs(length(vec2(x,p.y-4.7))-.65)-.2,0.)));
-      a=fade(-w.x,w.x,d)*min(1.,.7/w.x+.3);
-    }
-    if(a<.5) discard;
-    c=kind==${CREST}?vec3(.045,.066,.105)*(.7+.6*p.y/shape.y):vec3(.006,.008,.013);
+  }else if(kind==${CREST}){
+    float x=abs(fract(local.x/3.+.5)-.5)*3.;
+    float d=min(min(abs(p.y-.5)-.35,abs(p.y-3.5)-.22),max(x-.2,p.y-4.1));
+    d=min(d,min(abs(length(vec2(x-1.5,p.y-2.))-1.)-.17,max(abs(length(vec2(x,p.y-4.7))-.65)-.2,0.)));
+    if(fade(-w.x,w.x,d)*min(1.,.7/w.x+.3)<.5) discard;
+    c=vec3(.045,.066,.105)*(.7+.6*p.y/shape.y);
   }else if(kind==${TREE}){
     vec2 e=local.xy/shape.xy*2., q=f+shape.w*31.;
     float s=clamp(shape.y/34.,.8,2.6);
@@ -385,7 +354,6 @@ const materials = ` if(kind==${STONE}){
 
 export const shoreFS = head + `
 uniform vec2 stage; // middle of the terrace, and how close its sides stand
-float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
 ` + rooms + town + terrace + `
 void main(){
   if(kind==${RIVER}){pixel=vec4(.5*sqrt(waterDeep),0.);return;}

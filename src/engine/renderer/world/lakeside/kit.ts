@@ -34,8 +34,9 @@ export const lakeside: Skin = {
   },
   base: (aspect) => aspect > 1.4 ? .7 : aspect > .9 ? .72 : .69,
   uniforms(gl, loc, world) {
-    const { cx, focus, flues, homes } = world as LakesideWorld;
+    const { cx, focus, flues, homes, hush } = world as LakesideWorld;
     gl.uniform1f(loc("focus"), focus ?? -1);
+    gl.uniform1f(loc("hush"), hush);
     gl.uniform2fv(loc("homes"), homes);
     gl.uniform3fv(loc("flues"), flues);
     // A narrow frame draws the ends of the terrace in towards the bench.
