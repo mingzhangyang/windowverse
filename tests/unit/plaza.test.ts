@@ -9,6 +9,7 @@ import { BALCONY, BLOCK, CAR, DOUBLE, LAMP, LANTERN, LINE, PAVILION, RIVER, SHOP
 import { DRAWN } from "../../src/engine/renderer/world/plaza/square";
 import { createTrack, scriptFrom, textPanes } from "../../src/engine/renderer/world/track";
 import { paneRect, stride, worldConfig } from "../../src/engine/renderer/world/world";
+import { getTheme } from "../../src/engine/themes/themes";
 
 async function show(aspect: AspectId, scroll = false, reduced = false) {
   const engine = new CityLightEngineImpl(undefined, true);
@@ -77,6 +78,12 @@ it.each([false, true])("nothing stands before a written window, and every tower 
 it("the window grids never discard: they alone write the marks of the letter", () => {
   expect(plaza.shaders.solidFS).not.toContain("discard");
   expect(plaza.shaders.shoreFS).toContain("discard");
+});
+
+it("only the theme's own ink is paled to daylight, a chosen one keeps its colour", () => {
+  const linear = [1, 3, 5].map(i => (parseInt(getTheme("neon-future").textColor.slice(i, i + 2), 16) / 255) ** 2);
+  const [, r, g, b] = plaza.shaders.solidFS.match(/distance\(ink\/max\(\.001,top\),vec3\(([\d.]+),([\d.]+),([\d.]+)\)\)/)!;
+  [r, g, b].forEach((v, i) => expect(+v!).toBeCloseTo(linear[i]! / Math.max(...linear), 2));
 });
 
 it.each(Object.keys(ASPECTS) as AspectId[])("the square stays below the letter and the roofs stay in frame at %s", async aspect => {

@@ -266,10 +266,12 @@ void main(){
     float level=(power-128.)/127.;
     // The ink colours the room, its lamp stays nearly white: daylight tubes in
     // most flats, a warmer bulb in every fourth.
-    float top=max(ink.r,max(ink.g,ink.b)), pale=.6+.2*b;
+    // Only the theme's own cyan is paled like this: an ink somebody chose keeps
+    // its colour.
+    float top=max(ink.r,max(ink.g,ink.b)), chosen=smoothstep(.12,.4,distance(ink/max(.001,top),vec3(.24,.953,1.))), pale=mix(.6+.2*b,.12+.08*b,chosen);
     vec3 tube=mix(vec3(.93,1.,1.04),vec3(1.16,1.,.8),step(.76,fract(a*5.1+b*2.3))*.85+.2*(a-.5));
-    vec3 hot=mix(ink,vec3(top),pale)*tube*3.7, low=mix(ink,vec3(top),.3)*tube*.74;
-    room=mix(lodging(e,a,b,hot,low),home(e,ray,a,b,mix(ink,vec3(top),.5))*2.,.7*detail)*(.66+.62*fract(a*5.7+b*3.1));
+    vec3 hot=mix(ink,vec3(top),pale)*tube*3.7, low=mix(ink,vec3(top),.3*(1.-.8*chosen))*tube*(.74+.5*chosen);
+    room=mix(lodging(e,a,b,hot,low),home(e,ray,a,b,mix(ink,vec3(top),.5*(1.-.8*chosen)))*2.,.7*detail)*(.66+.62*fract(a*5.7+b*3.1));
     lit=level; room*=mix(1.,level,step(.5,level));
     spill=mix(low,hot,.22);
   }else{

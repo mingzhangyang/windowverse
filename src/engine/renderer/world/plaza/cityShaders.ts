@@ -112,7 +112,7 @@ const materials = `
         int i=int(pane.w+id.y*pane.z+id.x);
         vec4 data=texelFetch(lamps,ivec2(i&255,i>>8),0);
         level=round(255.*data.a)/${roomScale.toFixed(1)}; ink=mix(data.rgb*data.rgb,vec3(1.,.42,.11),.82);
-        // The evening goes quiet while the letter is read; every third home stays.
+        // The evening goes quiet while the letter is read; more than half of the homes stay.
         level=min(1.2,level)*step(.62,a+.35*b);
       }else level=step(.74,a)*.7;
       vec3 glass=glazing(q/size,a,b,front?0.:.4*keyed(n))*mix(1.35,1.,b)+murk(pos.x,pos.y)*.1*b;
