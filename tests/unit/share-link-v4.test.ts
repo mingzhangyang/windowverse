@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createDefaultShowConfig, createTextShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
 import { EmbeddedGlyphSource } from "../../src/engine/glyph/glyph";
 import { createLetter as createNewLetter, letterConfig, type Letter } from "../../src/letter/document";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 import { chooseTheme, compose } from "../../src/app/composition";
 import { starterShowConfig } from "../../src/app/editorState";
 import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
@@ -198,7 +198,7 @@ describe("share-link v4 encoder", () => {
     const configs: ShowConfig[] = [
       d, starterShowConfig("zh"), starterShowConfig("en"),
       { ...createTextShowConfig(d, "晚安 Hi 🌙"), sender: "小北", replyWindow: "east", finale: "city" },
-      { ...replyBase(letterConfig(fullLetter())), title: "回信", scenes: [{ text: "回信" }] },
+      letterConfig({ ...replyLetter(letterConfig(fullLetter())), paragraphs: [{ id: "p1", text: "回信" }] }),
       withSnaps(letterConfig(createLetter(["Hi 🌙", "晚安♡"], 42, "goodnight"))),
       withSnaps(createTextShowConfig(d, "生日快乐")),
     ];

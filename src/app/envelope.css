@@ -151,21 +151,6 @@ body.play-mode #loadingOverlay { pointer-events: none; }
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-body:not(.play-mode) #envelope {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  justify-content: center;
-  padding: 0;
-}
-body:not(.play-mode) #envelope .open-actions { display: none; }
-body:not(.play-mode) #envelopeTitle {
-  font-size: clamp(16px, 3cqw, 26px);
-  margin: 0 0 min(5vh, 42px);
-  padding: 0 16px;
-  text-wrap: balance;
-}
-body:not(.play-mode) #envelope svg { height: min(22vw + 64px, 26vh); }
 @media (max-width: 420px) {
   .letter-masthead { column-gap: 4px; }
   .letter-masthead #playBrand { font-size: 11px; letter-spacing: .04em; }

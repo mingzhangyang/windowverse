@@ -156,9 +156,9 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
     await expect(play.locator("#playError")).toBeHidden();
     await play.locator("#playSeek").press("End");
     await play.locator("#playCta").click();
-    await expect(play.locator("#text")).toBeFocused();
-    await expect(play.locator("#text")).toHaveValue("");
-    await expect(play.locator("#btnShare")).toBeDisabled();
+    await expect(play.locator("#letterText")).toBeFocused();
+    await expect(play.locator("#letterText")).toHaveValue("");
+    await expect(play.locator("#lightCity")).toBeDisabled();
     await context.setOffline(false);
     expect(problems).toEqual([]);
   } finally {

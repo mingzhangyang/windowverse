@@ -1,5 +1,5 @@
 // U30b: refresh the six checked-in thumbnails with the real WebGL2 pipeline,
-// and the two stills behind the landing page (src/app/composer.css).
+// and the two stills behind the landing page (index.html).
 // Run from the repository root. Production builds do not need a browser.
 import { chromium } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";

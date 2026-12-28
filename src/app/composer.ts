@@ -9,18 +9,21 @@ import {
   followsBlueprint, moveParagraph, panes, restoreComposition, type Composition,
 } from "./composition";
 import { getLang, localName, setLang, t } from "./i18n";
+import { restoreLetterDraft, saveLetterDraft, type ComposerDraft } from "./letterDraft";
 import covers from "virtual:skyletter-theme-covers";
 import { composerTemplate } from "./composerTemplate";
 import "./composer.css";
 
 interface Options {
   source?: Letter;
+  /** A reply to a received letter or a copy of it, kept in this tab. */
+  letterDraft?: ComposerDraft;
   classicDraft: boolean;
   preview(config: ShowConfig, blank: boolean, show?: ShowPerformance): void;
   share(): void;
 }
 
-export function mountComposer({ source, classicDraft, preview, share }: Options) {
+export function mountComposer({ source, letterDraft, classicDraft, preview, share }: Options) {
   const en = getLang() === "en";
   const tr = (zh: string, english: string) => en ? english : zh;
   const root = document.createElement("section");
@@ -45,6 +48,15 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   const classic = el("classicLink") as HTMLAnchorElement;
   classic.textContent = classicDraft && !source ? tr("继续经典草稿","Classic draft") : tr("经典编辑器","Classic editor");
   if (source) classic.href += location.hash;
+  if (letterDraft) {
+    if (letterDraft.kind === "reply") text.placeholder = tr("从另一扇窗，写一封回信","Write back from another window");
+    const back = document.createElement("button");
+    back.id = "backToReceived";
+    back.textContent = document.getElementById("backToLetter")!.textContent;
+    back.onclick = () => history.back();
+    classic.replaceWith(back);
+    el("saveIssue").textContent = document.getElementById("tabHint")!.textContent;
+  }
   el("composeLang").onclick = () => {
     if (source || history.state?.composition) persist();
     setLang(en ? "zh" : "en");
@@ -61,8 +73,9 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     control.innerHTML = document.getElementById(phase+"Fx")!.innerHTML;
     control.add(new Option(tr("跟随情绪","Follow mood"), ""), 0);
   }
-  if (source && ![16, 24, 32].includes(source.typography.matrixSize)) {
-    const size = String(source.typography.matrixSize);
+  const given = source ?? letterDraft?.letter;
+  if (given && ![16, 24, 32].includes(given.typography.matrixSize)) {
+    const size = String(given.typography.matrixSize);
     select("matrix").add(new Option(size + "×" + size, size));
   }
   for (const aspect of ASPECT_PRESETS) select("frameChoice").add(new Option(aspect.id, aspect.id));
@@ -73,14 +86,19 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   const blueprints = query.get("blueprints") !== "0";
   const follow = new Option(tr("跟随主题 · 天际线", "Follow theme · Skyline"), "follow");
   if (blueprints) select("layoutChoice").add(follow, 0);
-  let draft = compose(source, blueprints);
+  // The entry keeps its letter as it was: a copy is what gets edited.
+  let draft = compose(given && structuredClone(given), blueprints);
+  if (letterDraft) {
+    draft.expanded = letterDraft.kind === "copy";
+    draft = restoreLetterDraft(letterDraft, raw => restoreComposition(JSON.stringify(raw))) ?? draft;
+  }
   let saved: Composition | undefined;
   let localRevision: string | null = null;
   let protect = false;
   const unavailable = tr("草稿未写入设备，请在离开前寄出。","Draft not saved on this device. Share before leaving.");
   const entry = history.state?.composition;
   try {
-    const raw = source ? null : localStorage.getItem(COMPOSITION_KEY);
+    const raw = given ? null : localStorage.getItem(COMPOSITION_KEY);
     if (raw !== null) {
       const stored = restoreComposition(raw) as Composition & { saveRevision?: unknown };
       saved = stored;
@@ -102,6 +120,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   let folded = false;
   let timer: number | undefined;
   function persist() {
+    if (letterDraft) return saveLetterDraft(letterDraft, draft);
     // Store a fresh write identity atomically with the draft, including when
     // the author returns to identical content after a history-only edit.
     const saveRevision = crypto.getRandomValues(new Uint32Array(4)).join("-");
@@ -171,20 +190,17 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
   // index.html's: the still behind the stage has the same framing.
   const tall = matchMedia("(max-aspect-ratio:1),(max-width:520px)");
   const land = (on: boolean) => document.documentElement.classList.toggle("landing", on);
+  const blank = () => !draft.expanded && !text.value.trim();
   function previewBlank() {
-    const cfg = starterShowConfig();
-    if (blueprints) {
-      const { theme, cityId, buildingCount, textFit, camera } = draft.letter;
-      cfg.theme = theme;
-      cfg.city = { layout: cityId, buildingCount, textFit };
-      cfg.camera = { ...camera };
-    }
-    if (land(cfg.city.layout === GOLD_LAYOUT) && tall.matches) cfg.aspectRatio = "6:13";
+    const { seed, theme, cityId, buildingCount, textFit, lighting, weather, camera } = draft.letter;
+    const cfg = { ...starterShowConfig(), seed, theme, lighting, weather, camera: { ...camera }, city: { layout: cityId, buildingCount, textFit } };
+    land(cityId === GOLD_LAYOUT);
+    if (tall.matches && isBlueprintLayout(cityId)) cfg.aspectRatio = "6:13";
     preview(cfg, true);
   }
   function play() {
     clearTimeout(timer);
-    if (!draft.expanded && !text.value.trim()) {
+    if (blank()) {
       el("letterIssue").textContent = "";
       showPace(null);
       previewBlank();
@@ -198,7 +214,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     } else if (!hasStage) previewBlank();
   }
 
-  tall.addEventListener("change", () => { if (document.documentElement.classList.contains("landing")) play(); });
+  tall.addEventListener("change", () => { if (blank()) play(); });
 
   function updateTools() {
     const letter = draft.letter;
@@ -218,6 +234,7 @@ export function mountComposer({ source, classicDraft, preview, share }: Options)
     const count = draft.letter.paragraphs.reduce((sum, p) => sum + p.text.length, 0);
     el("letterCount").textContent = count + "/" + LIMITS.textLength;
     el("resumeLetter").hidden = !saved || !!text.value;
+    el("saveIssue").hidden = !!letterDraft && blank();
   }
 
   function render() {

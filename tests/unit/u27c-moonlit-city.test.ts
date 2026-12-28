@@ -1,7 +1,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { beforeAll, expect, it } from "vitest";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 import { cityForShow, planSchedule } from "../../src/engine/animation/schedule";
 import { MOON_LAYOUT, roofEnvelope } from "../../src/engine/city/city";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
@@ -70,7 +70,7 @@ it("preserves the old moon and rejects cross-theme layouts", () => {
   const cfg = moonlit("9:16");
   const original = { ...getTheme(cfg.theme).moon };
   expect(cityForShow(cfg).blueprint!.theme.moon.radius).toBeGreaterThan(original.radius);
-  expect(replyBase(cfg).city.layout).toBe(MOON_LAYOUT);
+  expect(replyLetter(cfg).cityId).toBe(MOON_LAYOUT);
   expect(cityForShow({ ...cfg, theme: "winter-letter" }).blueprint).toBeUndefined();
   cfg.city.layout = "skyline";
   expect(cityForShow(cfg).blueprint).toBeUndefined();

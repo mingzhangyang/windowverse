@@ -75,6 +75,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   $("playErrorBtn").addEventListener("click", () => { location.href = location.pathname; });
   let show: Awaited<ReturnType<typeof decodeSharedShow>>["performance"];
   let cfg: ShowConfig;
+  let written: Awaited<ReturnType<typeof decodeSharedShow>>["letter"];
   let body: string;
   let readerTitle: string;
   try {
@@ -82,8 +83,9 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
     const shared = await decodeSharedShow(decodeURIComponent(encoded));
     cfg = shared.config;
     show = shared.performance;
-    body = shared.letter?.paragraphs.map(p => p.text).join("\n") ?? cfg.scenes.map(s => s.text).join("");
-    readerTitle = shared.letter ? shared.letter.recipient ?? "" : cfg.title === body ? "" : cfg.title;
+    written = shared.letter;
+    body = written?.paragraphs.map(p => p.text).join("\n") ?? cfg.scenes.map(s => s.text).join("");
+    readerTitle = written ? written.recipient ?? "" : cfg.title === body ? "" : cfg.title;
   } catch (e) {
     console.warn("SkyLetter: share link could not be opened:", e);
     showError(e instanceof UnsupportedLetterVersion ? t("letterVersion") : encoded ? t("playCorrupt") : t("playEmpty"));
@@ -93,8 +95,8 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   document.title = t("showTitle", { title: t("posterKicker") });
   applyChromeTheme(cfg.theme);
   const urls = shareUrls(location.origin, location.pathname, decodeURIComponent(encoded));
-  const reply = () => openLetterDraft("reply", cfg);
-  const edit = () => openLetterDraft("copy", cfg);
+  const reply = () => openLetterDraft("reply", cfg, written);
+  const edit = () => openLetterDraft("copy", cfg, written);
   $("readerReply").addEventListener("click", reply);
   $("readerEdit").addEventListener("click", edit);
   $("envelope").classList.toggle("east", cfg.replyWindow === "east");

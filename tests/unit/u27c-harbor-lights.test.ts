@@ -1,7 +1,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { beforeAll, expect, it } from "vitest";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
-import { replyBase } from "../../src/app/letterReply";
+import { replyLetter } from "../../src/app/letterReply";
 import { cityForShow, planSchedule } from "../../src/engine/animation/schedule";
 import { HARBOR_LAYOUT, roofEnvelope } from "../../src/engine/city/city";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
@@ -74,7 +74,7 @@ it("keeps the legacy waterfront unchanged and inherits the new layout in replies
   const cfg = harbor("1:1");
   const old = getTheme(cfg.theme).water.reflectionAlpha;
   expect(cityForShow(cfg).blueprint!.theme.water.reflectionAlpha).toBeLessThan(old);
-  expect(replyBase(cfg).city.layout).toBe(HARBOR_LAYOUT);
+  expect(replyLetter(cfg).cityId).toBe(HARBOR_LAYOUT);
   expect(cityForShow({ ...cfg, theme: "winter-letter" }).blueprint).toBeUndefined();
   cfg.city.layout = "skyline";
   expect(cityForShow(cfg).blueprint).toBeUndefined();

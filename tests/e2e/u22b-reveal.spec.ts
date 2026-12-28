@@ -130,7 +130,7 @@ test("the ending action opens the editor and Back restores the unopened letter",
   await page.locator("#playSeek").press("End");
   await page.locator("#playCta").click();
   await expect(page).toHaveURL(/#reply=/);
-  await expect(page.locator("#text")).toBeVisible();
+  await expect(page.locator("#letterText")).toBeFocused();
   await page.goBack();
   await expect(page).toHaveURL(original);
   await expect(page.locator("#envelopeTitle")).toBeFocused();

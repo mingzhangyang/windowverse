@@ -11,8 +11,13 @@
   ![手机首页，左为 `?blueprints=0` 的天际线，右为现在的鎏金水岸](assets/home-waterfront-phone.jpg)
 
 - 首页先显示同一帧的预渲染静态图（[竖](../src/app/landing-tall.webp)、[横](../src/app/landing-wide.webp)），三维画面准备好后在原位淡入。设备用不了三维舞台时一直显示静态图。浏览器只下载当前方向的那一张。两张图不进离线预缓存，收信人不会下载。改动鎏金水岸的画面后要运行 `node scripts/render-world-covers.mjs` 重新生成，[首页用例](../tests/e2e/home-waterfront.spec.ts)会比对静态图和实时画面是否重合。
-- 静态图从第一次绘制就在，刷新时不会先闪出加载文字。[boot.js](../src/app/boot.js) 是放在样式前的同源小脚本，在首次绘制前判断这次打开的是不是空白首页，是就请求静态图。它不能写成内联脚本，内容安全策略会拦截。图片到达前显示一层取自静态图的渐变。其他页面仍用加载文字，但推迟 0.4 秒出现，加载快就看不到。
-- `?classic` 打开经典编辑器，也可在首页进入。旧版编辑链接、独立回信与同款继续使用经典编辑器。下文的 URL 自动同步、播放模式和草稿规则适用于经典编辑器。
+- 静态图从第一次绘制就在，刷新时不会先闪出加载文字。[boot.js](../src/app/boot.js) 是放在样式前的同源小脚本，在首次绘制前判断这次打开的是不是空白首页（或还没写字的鎏金水岸回信），是就请求静态图。它不能写成内联脚本，内容安全策略会拦截。图片到达前显示一层取自静态图的渐变。其他页面仍用加载文字，但推迟 0.4 秒出现，加载快就看不到。
+- 「回一封信」也在这里写：背景是来信的那座城，停在同一帧，输入框直接获得焦点。六座城在竖窗里都用 6:13 取景。左上角的站名回到自己的首页，「返回原信」回到来信。草稿规则见[回信与同款](#reply-and-copy-drafts)。
+  ![桌面回信页，左为原来的经典编辑器，右为现在的写信页](assets/reply-page-desk.jpg)
+  ![手机回信页，左为原来的经典编辑器，右为现在的写信页](assets/reply-page-phone.jpg)
+
+- 「编辑同款」同样在这里打开，段落、重点、情绪、节奏、收件人、署名和城市都与来信相同。用经典编辑器做的演出除外：播放模式、预设和变速只有经典编辑器能改，所以仍在那里打开。
+- `?classic` 打开经典编辑器，也可在首页进入。经典编辑器做的演出，编辑链接和同款也在那里打开。下文的 URL 自动同步、播放模式和草稿规则适用于经典编辑器。
 - 新信从「鎏金水岸」开始，换主题会一起换成对应的城市（[六城联动](U30b.md)）。切到绘画主题会临时使用天际线，切回时恢复蓝图。手选「天际线」或其他经典布局会固定选择，再手选一座蓝图城市即可恢复联动。`?blueprints=0` 在当前页面恢复原来的天际线首页和新信，用于对照。
 
 ### 验收记录
@@ -54,9 +59,9 @@ The Write pane includes an optional signature. Changing only the signature prese
 
 ## Reply and copy drafts
 
-The two recipient actions create separate history entries, each with its own random identifier. The tab stores input in `sessionStorage` under `skyletter.letter.v1.#reply=<id>` or `skyletter.letter.v1.#copy=<id>`. The entry holds the starting configuration. A reply entry has only the filtered scenery and an empty message. Keystrokes are saved before the preview debounce. Reload, Back followed by Forward, and reopening the action on the same letter entry recover the input. If session storage is unavailable, the current history entry holds the input for reload and Back/Forward.
+The two recipient actions create separate history entries, each with its own random identifier. The tab stores input in `sessionStorage` under `skyletter.letter.v1.#reply=<id>` or `skyletter.letter.v1.#copy=<id>`. The entry holds the starting configuration. Both open the letter composer. A reply entry holds a new letter with only the filtered scenery and an empty paragraph, a copy entry the whole letter as its author wrote it. A copy of a show made in the classic editor goes back to that editor and holds the show. Keystrokes are saved before the preview debounce. Reload, Back followed by Forward, and reopening the action on the same letter entry recover the input. If session storage is unavailable, the current history entry holds the input for reload and Back/Forward.
 
-Reset returns to the starting reply or copy and supports Undo. Both operations leave the ordinary editor draft and its legacy key alone. These private draft addresses work only within their history entries. Use Send before closing the tab to keep a portable link. The normal editor rules below apply outside these drafts.
+The composer has Undo and Redo. In the classic editor, Reset returns to the starting show and supports Undo. Neither touches the drafts of the home page or the classic editor. These private draft addresses work only within their history entries. Use Send before closing the tab to keep a portable link. The normal editor rules below apply outside these drafts.
 
 ## State flow
 

@@ -24,8 +24,9 @@ it("preserves supported matrix detail and the isolated base on invalid input", (
 it("restores the newest valid revision across storage failure and recovery", () => {
   const base = createDefaultShowConfig();
   const defaults = stateFromConfig(base);
-  const hash = "#reply=" + "a".repeat(32);
-  const draft: LetterDraft = { hash, kind: "reply", base };
+  const hash = "#copy=" + "a".repeat(32);
+  const draft: LetterDraft = { hash, kind: "copy", base };
+  const restored = (entry: LetterDraft) => restoreLetterDraft(entry, raw => sanitizeState(raw, defaults))?.text;
   let stored: string | null = null;
   let blocked = false;
   vi.stubGlobal("location", { hash });
@@ -40,24 +41,29 @@ it("restores the newest valid revision across storage failure and recovery", () 
   });
   const clock = vi.spyOn(Date, "now").mockReturnValue(100);
   try {
+    expect(restored({ ...draft })).toBeUndefined();
     saveLetterDraft(draft, { ...defaults, text: "stored first" });
     blocked = true;
     saveLetterDraft(draft, { ...defaults, text: "history newer" });
     const oldBackup = draft.fallback;
-    expect(restoreLetterDraft({ ...draft }).text).toBe("history newer");
-    const reopened = { hash, kind: "reply" as const, base, fallback: oldBackup };
-    expect(restoreLetterDraft(reopened).text).toBe("history newer");
+    expect(restored({ ...draft })).toBe("history newer");
+    const reopened = { hash, kind: "copy" as const, base, fallback: oldBackup };
+    expect(restored(reopened)).toBe("history newer");
     blocked = false;
     saveLetterDraft(reopened, { ...defaults, text: "stored newest" });
     // No forward entry remains to clear the source backup.
-    const stale = { hash, kind: "reply" as const, base, fallback: oldBackup };
-    expect(restoreLetterDraft(stale).text).toBe("stored newest");
+    const stale = { hash, kind: "copy" as const, base, fallback: oldBackup };
+    expect(restored(stale)).toBe("stored newest");
     // A subsequent failed write, even deliberately blank, is newer again.
     blocked = true;
     saveLetterDraft(stale, { ...defaults, text: "" });
-    expect(restoreLetterDraft({ ...stale }).text).toBe("");
+    expect(restored({ ...stale })).toBe("");
     stored = JSON.stringify({ revision: 999, state: null });
-    expect(restoreLetterDraft({ ...stale }).text).toBe("");
+    expect(restored({ ...stale })).toBe("");
+    // A reader that rejects one copy still gets the other.
+    stored = JSON.stringify({ revision: 999, state: "other version" });
+    const strict = (raw: unknown) => { if (typeof raw === "string") throw Error("unreadable"); return raw as { text: string }; };
+    expect(restoreLetterDraft({ ...stale }, strict)?.text).toBe("");
   } finally {
     clock.mockRestore();
     vi.unstubAllGlobals();
