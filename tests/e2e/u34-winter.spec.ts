@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// 雪岸夜车 and 归航灯塔 are opt-in: `?materials=1` loads one more chunk
+// 雪岸夜车, 归航灯塔 and 月落长阶 are opt-in: `?materials=1` loads one more chunk
 // and the small font slices of the one-window strokes. Every other page and
 // every other city keeps its picture and never asks for it.
 
@@ -39,15 +39,16 @@ const webgl2 = (page: Page) => page.evaluate(() => !!document.createElement("can
 
 function watch(page: Page): string[] {
   const seen: string[] = [];
-  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter|port)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
+  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter|port|lakeside)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
   return seen;
 }
 
 for (const [city, module, other] of [
-  ["winter-letter-v1", "/winter/", "/port/"],
-  ["harbor-lights-v1", "/port/", "/winter/"],
+  ["winter-letter-v1", "/winter/", /\/(port|lakeside)\//],
+  ["harbor-lights-v1", "/port/", /\/(winter|lakeside)\//],
+  ["moonlit-city-v1", "/lakeside/", /\/(winter|port)\//],
 ] as const) test.describe(city, () => {
-  test("the switch builds the towers in brick and keeps the timeline", async ({ page }) => {
+  test("the switch brings the city's own materials and keeps the timeline", async ({ page }) => {
     test.setTimeout(120_000);
     const seen = watch(page);
     await page.goto("/?blueprints=0&renderer=world");
@@ -71,7 +72,7 @@ for (const [city, module, other] of [
       expect([own.durationMs, own.pages]).toEqual([plain[i]!.durationMs, plain[i]!.pages]);
     }
     expect(seen.some((u) => u.includes(module))).toBe(true);
-    expect(seen.some((u) => u.includes(other))).toBe(false);
+    expect(seen.some((u) => other.test(u))).toBe(false);
   });
 
   test("without its font the city keeps today's picture", async ({ page }) => {
@@ -87,7 +88,7 @@ for (const [city, module, other] of [
   });
 });
 
-for (const city of ["midnight-gold-v1", "moonlit-city-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
+for (const city of ["midnight-gold-v1", "neon-future-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
@@ -97,5 +98,5 @@ for (const city of ["midnight-gold-v1", "moonlit-city-v1"]) test(`${city}: the s
   await page.goto("/?blueprints=0&materials=1&renderer=world");
   expect((await play(page, city)).picture).toBe(own.picture);
   // 鎏金水岸 always brings its own files, and only those.
-  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port)\//.test(url))).toEqual([]);
+  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port|lakeside)\//.test(url))).toEqual([]);
 });
