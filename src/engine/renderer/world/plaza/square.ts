@@ -1,0 +1,26 @@
+// The square and the avenue behind it: traffic at the foot of the towers,
+// street lamps, a few people under umbrellas. All of it lies lower in the
+// frame than the lowest line of writing.
+import { CAR, DOUBLE, LAMP, partsTo, PAVEMENT, WALKER } from "./parts";
+
+/** x from the middle of the towers, z, units a second, seed. */
+const PEOPLE = [
+  [-262, 300, 2.2, 1], [-251, 306, 2.2, 2], [176, 196, -2, 3], [-96, 128, 1.7, 4], [212, 470, -1.8, 5], [286, 236, -2.3, 6], [36, 148, 2, 7],
+] as const;
+
+export function addSquare(out: number[], cx: number, plane: number) {
+  const part = partsTo(out);
+  // The pavement under the towers, and the avenue's far kerb.
+  part(cx, -1, plane - 60, 4000, 1, 2 * (plane + 72), PAVEMENT);
+  // Two lanes each way. windowInfo: speed, stretch it runs over, start, depth of its lane.
+  for (let i = 0; i < 40; i++) {
+    const lane = i % 4, east = lane > 1, r = Math.sin(i * 78.233 + 1.7) * 43758.5453, k = r - Math.floor(r);
+    const long = k > .86 ? 34 : 17 + 2 * k, high = k > .86 ? 11 : 5.2 + k;
+    part(cx, -1, 17 + 12 * lane, long, high, 7, CAR, k, 0, 0, 0, 0, (east ? 1 : -1) * (21 + 9 * k), 1900, 1900 * ((i * .618034) % 1), k);
+  }
+  for (let i = -9; i <= 9; i++) part(cx + (i + .5) * 82, -.2, 9, 13, 30, .1, LAMP, i & 1);
+  for (const [x, z, speed, seed] of PEOPLE) {
+    part(cx + x, -1, z, 8, 9.4, .1, WALKER, seed, 0, 0, 0, 0, speed, 1500, 750, x);
+    part(cx + x, -.99, z + 34, 8, .01, 68, DOUBLE, seed, z, 0, 0, 0, speed, 1500, 750, x);
+  }
+}
