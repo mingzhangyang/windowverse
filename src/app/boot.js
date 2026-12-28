@@ -11,7 +11,7 @@
     const { composition, letterDraft: reply } = history.state;
     let draft;
     if (reply?.kind === "reply" && reply.hash === location.hash) {
-      draft = (JSON.parse(sessionStorage.getItem("skyletter.letter.v1." + reply.hash)) ?? reply.fallback)?.state ?? { letter: reply.base };
+      draft = (JSON.parse(sessionStorage.getItem("skyletter.letter.v1." + reply.hash)) ?? reply.fallback)?.state ?? reply;
       blank = true;
     } else draft = JSON.parse(composition.raw);
     const { letter, expanded } = draft;

@@ -60,11 +60,11 @@ Letter links use the U18a clock. The prologue wakes the city. The first entrance
 
 ### U22c · Reply and edit a copy
 
-After the first reveal, 「回一封信 ✦」 opens an empty reply. 「编辑同款」 starts with the received show, including its text and signature. The static reader offers both choices without starting playback. Direct play links keep early access to both.
+After the first reveal, 「回一封信 ✦」 opens an empty reply. 「编辑同款」 starts with the received letter, including its text, paragraphs, mood and signature. A show made in the classic editor opens there again, since only that editor has its settings. The static reader offers both choices without starting playback. Direct play links keep early access to both.
 
 A reply is a new letter, written in the [composer](EDITOR.md) over the city of the one received. It keeps the seed, recognized city layout, building count, theme, lighting, weather, optional text color and supported aspect ratio. Mood, camera, type and timing start as in any new letter. On the envelope the reply arrives in, the lit window and its reflection move to the other pane of the tower. The reply has no original title, sender, scenes, glyph snapshots, custom separator or other playback settings. Its first message supplies its own title. A blank reply cannot be sent.
 
-Each received history entry has a separate reply and copy. The editor uses a random tab-local draft address. Use Send to share a normal letter, direct play or editor URL. These URLs contain only the current show. 「返回原信」 goes back to the source. In a reply the site name opens the home page with its own draft, in a copy 「我的草稿」 opens the classic editor. See [editor storage](EDITOR.md) for the lifetime of each draft.
+Each received history entry has a separate reply and copy. The editor uses a random tab-local draft address. Use Send to share a normal letter, direct play or editor URL. These URLs contain only the current show. 「返回原信」 goes back to the source. The site name opens the home page with its own draft. In the classic editor, 「我的草稿」 opens the draft kept there. See [editor storage](EDITOR.md) for the lifetime of each draft.
 
 ## Cross-device glyph determinism
 ### Bundled font (primary)

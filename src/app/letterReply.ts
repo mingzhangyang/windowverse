@@ -24,7 +24,9 @@ export function replyLetter(source: ShowConfig): Letter {
   return draft.letter;
 }
 
-export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig): void {
+/** Leave `source` for a reply to it or a copy of it. `letter` is what its
+ *  author wrote, unless it is a show from the classic editor. */
+export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig, letter: Letter | null): void {
   // Back → reply again resumes the same draft. Another letter (or copy)
   // gets a separate slot, even if the two letters have identical text.
   const sourceState = history.state ?? {};
@@ -52,7 +54,7 @@ export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig): 
   }
   history.replaceState({ ...sourceState, letterSlots: slots, letterFallbacks: fallbacks }, "");
   const entry: LetterDraft = {
-    hash: slots[kind]!, ...(kind === "reply" ? { kind, base: replyLetter(source) } : { kind, base: source }),
+    hash: slots[kind]!, ...(kind === "reply" ? { kind, letter: replyLetter(source) } : letter ? { kind, letter } : { kind, base: source }),
     ...(fallbacks[kind] ? { fallback: fallbacks[kind] } : {}),
   };
   history.pushState({ letterDraft: entry }, "", entry.hash);

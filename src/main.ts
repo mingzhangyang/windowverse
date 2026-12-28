@@ -94,10 +94,11 @@ const QUALITY_KEYS: MessageKey[] = ["qualityHigh", "qualityMedium", "qualityLow"
 
 let composer: ReturnType<typeof import("./app/composer").mountComposer> | undefined;
 const classic = new URLSearchParams(location.search).has("classic");
-// 「编辑同款」 opens in the classic editor, 「回一封信」 in the composer.
+// 「回一封信」 and 「编辑同款」 open in the composer, except a copy of a show from
+// the classic editor, which goes back there.
 const openedDraft = currentLetterDraft();
-const letterDraft = openedDraft?.kind === "copy" ? openedDraft : null;
-const reply = openedDraft?.kind === "reply" ? openedDraft : undefined;
+const composerDraft = openedDraft && "letter" in openedDraft ? openedDraft : undefined;
+const letterDraft = openedDraft && "base" in openedDraft ? openedDraft : null;
 let state: EditorState = starterEditorState();
 let cfg: ShowConfig = starterShowConfig();
 let loaded = false;
@@ -1678,14 +1679,14 @@ async function init(): Promise<void> {
   const shared = decoded === "unsupported" ? null : decoded?.config;
   const shareError = !!route.encoded && !shared;
   const source = decoded && decoded !== "unsupported" ? decoded.letter : null;
-  if (reply || (!classic && ((!location.hash && !protectedDraft) || source))) {
+  if (composerDraft || (!classic && ((!location.hash && !protectedDraft) || source))) {
     const { mountComposer } = await import("./app/composer");
     fillOptions(select("enterFx"), ENTER_IDS);
     fillOptions(select("holdFx"), HOLD_IDS);
     fillOptions(select("exitFx"), EXIT_IDS);
     composer = mountComposer({
       source: source ?? undefined,
-      reply,
+      letterDraft: composerDraft,
       classicDraft: !!draft,
       preview: previewComposition,
       share: () => void openShareSheet(),
@@ -1767,7 +1768,7 @@ async function init(): Promise<void> {
     wireStageResize();
     document.body.classList.remove("editor-pending");
     composer.play();
-    if (reply) $("letterText").focus({ preventScroll: true });
+    if (composerDraft) $("letterText").focus({ preventScroll: true });
     return;
   }
   wireControls();

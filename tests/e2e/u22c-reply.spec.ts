@@ -3,6 +3,8 @@ import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { DRAFT_KEY, serializeDraft, starterEditorState } from "../../src/app/editorState";
 import { encodeShowConfig } from "../../src/sharing/codec/codec";
 import { COMPOSITION_KEY } from "../../src/app/composition";
+import { WINTER_LAYOUT } from "../../src/engine/city/city";
+import { createLetter, letterConfig } from "../../src/letter/document";
 import { sealLetter } from "./composer";
 import { decodeLink } from "./helpers";
 
@@ -73,7 +75,7 @@ test("reply by keyboard, reload and reshare only the new letter", async ({ page 
   await page.locator("#readerReply").click();
   await expect(text).toHaveValue("");
   // Letters back and forth take turns at the two windows.
-  expect(await page.evaluate(() => history.state.letterDraft.base.replyWindow)).toBeUndefined();
+  expect(await page.evaluate(() => history.state.letterDraft.letter.replyWindow)).toBeUndefined();
 });
 
 test("phone static reading, copy, Back and Forward keep three drafts separate", async ({ page }, info) => {
@@ -133,4 +135,45 @@ test("a reply is written in the new page even when the letter was opened in the 
   await page.locator("#openRead").click();
   await page.locator("#readerReply").click();
   await expect(page.locator("#letterText")).toBeFocused();
+});
+
+for (const path of ["/", "/?classic"]) test(`a copy of a letter opened at ${path} keeps everything its author chose`, async ({ page }, info) => {
+  const letter = createLetter(["今天下雪了。", "我想你了♡"], 776, "goodnight");
+  Object.assign(letter, { theme: "winter-letter", cityId: WINTER_LAYOUT, textFit: "1", camera: { ...letter.camera, track: "2" },
+    recipient: "小北", sender: "小南", aspectRatio: "9:16", weather: { kind: "heavy-rain", intensity: .4 } });
+  letter.paragraphs[1]!.emphasis = true;
+  await page.goto(path + "#l=" + await encodeShowConfig(letterConfig(letter)));
+  const url = page.url();
+  await page.locator("#openRead").click();
+  await page.locator("#readerEdit").click();
+  await expect(page).toHaveURL(/#copy=/);
+  const text = page.locator("#letterText"), paragraphs = page.locator("#paragraphIndex");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue("今天下雪了。");
+  await expect(paragraphs.locator("option")).toHaveCount(2);
+  await expect(page.locator("#toName")).toHaveValue("小北");
+  await expect(page.locator("#fromName")).toHaveValue("小南");
+  await expect(page.locator("#saveIssue")).toContainText("当前标签页");
+  await page.screenshot({ path: info.outputPath("copy.png") });
+
+  const same = await decodeLink((await sealLetter(page)).url);
+  expect(same).toMatchObject(JSON.parse(JSON.stringify(letterConfig(letter))));
+  await page.locator("#shareClose").click();
+
+  await text.fill("昨天下雪了。");
+  await page.reload();
+  await expect(text).toHaveValue("昨天下雪了。");
+  await paragraphs.selectOption({ index: 1 });
+  await expect(page.locator("#emphasis")).toBeChecked();
+  const changed = await decodeLink((await sealLetter(page)).url);
+  expect(changed).toMatchObject({ scenes: [{ text: "昨天下雪了。" }, { text: "我想你了♡", emphasis: true }], skyLetter: { mood: "goodnight", recipient: "小北" } });
+  await page.locator("#shareClose").click();
+  expect(await page.evaluate(key => localStorage.getItem(key), COMPOSITION_KEY)).toBeNull();
+
+  await page.locator("#backToReceived").click();
+  await expect(page).toHaveURL(url);
+  await page.locator("#openRead").click();
+  await expect(page.locator("#readerText")).toHaveText("今天下雪了。\n我想你了♡");
+  await page.locator("#readerEdit").click();
+  await expect(paragraphs.locator("option").first()).toHaveText("1 · 昨天下雪了。");
 });

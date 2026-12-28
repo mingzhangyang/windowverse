@@ -11,11 +11,13 @@ interface Draft {
   fallback?: DraftRecord;
   revision?: number;
 }
-/** Written in the composer; `base` is the letter before its first word. */
-export interface ReplyDraft extends Draft { kind: "reply"; base: Letter }
-/** Written in the classic editor, starting from the received show. */
-export interface CopyDraft extends Draft { kind: "copy"; base: ShowConfig }
-export type LetterDraft = ReplyDraft | CopyDraft;
+/** Written in the composer, starting from `letter`: the one received, or a
+ *  reply before its first word. */
+export interface ComposerDraft extends Draft { kind: "reply" | "copy"; letter: Letter }
+/** 「编辑同款」 of a show from the classic editor, whose settings only that
+ *  editor has. */
+export interface ClassicDraft extends Draft { kind: "copy"; base: ShowConfig }
+export type LetterDraft = ComposerDraft | ClassicDraft;
 
 // Navigation API state is separate from history.state and can be read from
 // the forward entry before a new push truncates it. Keep it tab-local.
