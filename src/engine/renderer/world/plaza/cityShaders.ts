@@ -3,11 +3,11 @@
 // ./shaders.ts keep their early depth test.
 import { rooms } from "../homeShaders";
 import { roomScale } from "../lights";
-import { BLOCK, CAR, CONCRETE, DOUBLE, LAMP, LANTERN, LINE, MAST, METAL, PAVEMENT, PAVILION, RIVER, SHOPS, SIGN, STREAK, TREE, WALKER } from "./parts";
+import { BALCONY, BLOCK, CAR, CONCRETE, DOUBLE, LAMP, LANTERN, LINE, MAST, METAL, PAVEMENT, PAVILION, RIVER, SHOPS, SIGN, STREAK, TREE, WALKER } from "./parts";
 import { head } from "./shaders";
 
 const parts = `
-uniform float traffic; // seconds, 0 when motion is reduced
+uniform float traffic, hush; // seconds, 0 when motion is reduced; the quiet floors end here
 float box2(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.))+min(max(d.x,d.y),0.);}
 // Somebody under an umbrella. p from the ground between the feet, y up; the
 // figure is 7 tall. x: distance to the outline, y: 1 for the umbrella.
@@ -51,9 +51,12 @@ const materials = `
     c=rock*light;
     if(shape.w<1.9) c*=shape.w*(shape.y<4.?.8+.6*smoothstep(-.1,.4,local.y/shape.y):1.);
     else if(n.z>.4){
-      // The solid end of a floor plan: slabs run on, a drain comes down.
-      c*=1.-.5*band(abs(local.x),0.,.34,w.x);
-      c+=eaves((fract(p.y/11.76+.5)-.5)*11.76,w.y)*.3;
+      // Behind the balconies a glass door on every floor, lit only above the writing.
+      float floors=p.y/pane.x, id=floor(floors), y=fract(floors), a=hash(vec2(id,round(pos.x-local.x))), b=hash(vec2(cells.w+5.,id));
+      vec2 e=vec2(local.x/shape.x,.56-y);
+      c*=.7;
+      vec3 door=glazing(e*1.1,a,b,0.)*1.5+vec3(1.,.46,.13)*step(.6,a)*step(hush,pos.y)*(.25+.5*exp(-7.*dot(e,e)));
+      c=mix(c,door*(1.-.6*band(local.x,-.09,.09,w.x)),band(local.x,-.4*shape.x,.4*shape.x,w.x)*band(y,.08,.84,w.y/pane.x));
     }
     if(n.y>.5) c*=.5;
   }else if(kind==${METAL}){
@@ -80,8 +83,8 @@ const materials = `
   }else if(kind==${BLOCK}){
     if(abs(n.y)>.5){show(rock*light*.35,1.);return;}
     float seed=hash(vec2(shape.x,pane.w));
-    rock*=mix(vec3(.8,.82,1.),vec3(1.,.86,.96),seed);
-    c=rock*light;
+    rock=bronze(f,seed);
+    c=rock*light*.8;
     bool front=n.z>.5;
     vec2 pitch=cells.zw, count=vec2(pane.z,shape.w), q, id;
     if(front){
@@ -93,14 +96,13 @@ const materials = `
       count=vec2(floor(shape.z/pitch.x),floor(shape.y/pitch.y));
     }
     bool open=all(greaterThanEqual(id,vec2(0.)))&&all(lessThan(id,count));
-    vec2 h=.5*pane.xy;
-    float aa=max(w.x,w.y), sd=max(abs(q.x)-h.x,abs(q.y)-h.y);
-    float s=abs(abs(q.y)-.5*pitch.y);
-    c*=1.+.4*band(s,0.,.4,w.y);
-    // Some floors are lit from under their edge. Balconies on some, fins on others.
-    if(seed>.42) c+=eaves((q.y>0.?.5:-.5)*pitch.y-q.y,w.y)*(front?.62:.8);
-    if(seed>.55 && front) c*=1.-.45*band(q.y,h.y+.4,.5*pitch.y,w.y)*step(.5,fract(id.x*.5));
-    else if(front) c=mix(c,rock*light*1.35,band(abs(abs(q.x)-.5*pitch.x),0.,.45,w.x));
+    // Glass from post to post, wider than the message towers dare.
+    vec2 size=pitch*vec2(.8,seed>.42?.7:.8), h=.5*size;
+    float aa=max(w.x,w.y), sd=max(abs(q.x)-h.x,abs(q.y)-h.y), s=(q.y>0.?.5:-.5)*pitch.y-q.y;
+    c=mix(c,rock*light*1.4,band(s,-.4,.5,w.y));
+    c=mix(c,rock*light*1.5+rose*rock*.5*keyed(vec3(1.,0.,0.)),band(abs(abs(q.x)-.5*pitch.x),0.,.22,w.x));
+    // Some floors are lit from under their edge.
+    if(seed>.42) c+=eaves(s,w.y)*(front?.62:.8);
     // The garden lamps on the terrace below reach a few floors up, and the
     // trees before them throw their shadows on the wall.
     c+=rock*vec3(1.,.5,.13)*(front?2.3:1.2)*exp(-p.y*.072)*mix(.22,1.,smoothstep(.34,.62,noise(pos.xy*vec2(.2,.12)+seed*7.)+p.y*.004));
@@ -114,15 +116,29 @@ const materials = `
         // The evening goes quiet while the letter is read; every third home stays.
         level=min(1.2,level)*step(.62,a+.35*b);
       }else level=step(.74,a)*.7;
-      vec3 glass=vec3(.0028,.0032,.0105)*(.6+a)+murk(pos.x,pos.y)*(.08+.3*b)*(.6+.4*sin(id.x*.7+seed*9.));
-      if(!front) glass+=rock*light*.3;
-      if(front) glass=mix(glass,vec3(.02,.022,.03),.5*step(.66,b)*fade(-.1,.1,q.y/pane.y+.3-a*.6));
-      vec3 room=home(q/pane.xy,vec2(0.),a,b,ink)*(.6+1.05*b)*level;
-      c=mix(c*(1.+.5*band(sd,0.,.45,aa)),glass+room*(1.-.5*band(abs(q.x),0.,.2,w.x)),fade(-aa,aa,sd));
-      c+=rock*ink*level*.16*step(0.,sd)*exp(-1.2*max(0.,sd));
+      vec3 glass=glazing(q/size,a,b,front?0.:.4*keyed(n))*mix(1.35,1.,b)+murk(pos.x,pos.y)*.1*b;
+      vec3 room=home(q/size,vec2(0.),a,b,ink)*vec3(1.,.74,.42)*(.55+.85*b)*level;
+      glass+=room*(1.-.5*band(abs(q.x),0.,.2,w.x));
+      if(seed>.42){vec4 guard=railing(q.y/size.y,.24,w.y/size.y); glass=mix(glass,guard.rgb*(front?1.:1.6)+room*.2,guard.a);}
+      c=mix(c,glass,fade(-aa,aa,sd));
+      c+=rock*ink*level*.2*step(0.,sd)*exp(-1.2*max(0.,sd));
     }
+    // The corners are rounded: they turn away into the light at the side.
+    float bend=smoothstep(7.,0.,.5*(front?shape.x:shape.z)-abs(front?local.x:local.z));
+    if(front) c+=rock*rose*1.6*keyed(vec3(sign(local.x),0.,.2))*bend*bend*.5;
     c*=1.-.25*fade(0.,1.4,.5*(front?shape.x:shape.z)-abs(front?local.x:local.z));
 
+  }else if(kind==${BALCONY}){
+    // Balconies one above the other round the corner of a block, the light
+    // under each slab. Between railing and slab one sees through.
+    if(abs(n.y)>.5) discard;
+    float y=fract(p.y/shape.w)*shape.w, along=side?local.z:local.x, slim=max(.01,w.y);
+    if(y>4.1&&y<shape.w-.7) discard;
+    c=vec3(.018,.032,.08)*(1.2+.5*noise(vec2(along*.8,floor(p.y/shape.w)*3.)))+rose*.3*keyed(n);
+    c=mix(c,vec3(.16,.14,.21)*(.6+light*3.),band(y,3.75,4.1,slim));
+    c=mix(c,bronze(f,.2)*light*1.6,1.-smoothstep(1.-slim,1.+slim,y));
+    if(y>shape.w-.7) c=vec3(0.);
+    c+=eaves(y>.5*shape.w?y-shape.w:y,slim)*.45;
   }else if(kind==${SHOPS}){
     // A row of shops under one canopy, each with its own light.
     if(n.z<.5){show(rock*light*.5,1.);return;}
@@ -274,7 +290,7 @@ void main(){
   vec2 f=vec2(side?pos.z:pos.x,abs(n.y)>.75?pos.z:pos.y), w=max(vec2(.01),side?fw.zy:abs(n.y)>.75?fw.xz:fw.xy);
   // p: from the lower left corner of the box, y up. f: in the world, for grain.
   vec2 p=local.xy+.5*shape.xy;
-  vec3 light=lightOn(n), c=vec3(.004,.006,.01), rock=vec3(.36,.38,.41)*tiles(f);
+  vec3 light=lightOn(n), c=vec3(.004,.006,.01), rock=bronze(f,.45);
   ${materials}
   show(c,1.);
 }

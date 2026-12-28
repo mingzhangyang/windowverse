@@ -9,13 +9,13 @@ import type { Unit } from "../strokes/grid";
 import { textPanes } from "../track";
 import { stride, type Facade, type World } from "../world";
 import { addDistrict } from "./district";
-import { CONCRETE, GOLD, LINE, METAL, partsTo, PAVILION, RIVER, SHOPS, TREE, type Part } from "./parts";
+import { BALCONY, CONCRETE, GOLD, LINE, METAL, partsTo, PAVILION, RIVER, SHOPS, TREE, type Part } from "./parts";
 import { addSquare } from "./square";
 
 /** Heights of the blueprint, as drawn here: y → LOW + SQUASH · y. */
 export const SQUASH = .84, LOW = 11;
 /** Share of a cell that the opening takes. The rest is wall. */
-const OPEN = { x: .57, y: .63 };
+const OPEN = { x: .62, y: .74 };
 /** Rows that the shops may take, and rows that stay whole below the writing. */
 const GROUND_ROWS = 1, KEEP_BELOW = 1;
 /** Level of the wet stone. */
@@ -110,10 +110,12 @@ export function buildPlaza(city: City, units: readonly Unit[] = [], pane: string
     own.push(...box);
     const w = b.width * world.scale, x = f.left + w / 2, grid = f.cols * f.pitchX, half = (f.pitchY - f.paneH) / 2;
     const foot = f.top - f.oy + half - f.rows * f.pitchY, wide = (w - grid) / 2;
-    // Party walls either side of the grid, a plinth of shops, the roof.
-    for (const s of [-1, 1]) if (wide > .3) part(x + s * (w - wide) / 2, foot, f.z + .5, wide, f.top - foot, 2.4, CONCRETE, 2, 0, 0, 0, rank);
+    // Balconies round the front corners, party walls behind them, shops, the roof.
+    for (const s of [-1, 1]) if (wide > .3) part(x + s * (w - wide) / 2, foot, f.z + .5, wide, f.top - foot, 2.4, CONCRETE, 2, 0, 0, 0, rank, f.pitchY);
+    for (const s of [-1, 1]) part(x + s * (w / 2 - wide + (wide + 3) / 2), foot, f.z - 6, wide + 3, f.top - foot, 17, BALCONY, f.pitchY);
     part(x, 0, f.z + 1.4, w + 1, foot - 1.4, 3.6, SHOPS, 6, rank * 3.7 + 1);
     part(x, foot - 1.6, f.z + 3.4, w + 1.4, 1.5, 9, CONCRETE, 1.1);
+    part(x, foot - 1.5, f.z + 8, w + 1.4, .7, .3, LINE, .7, 0, 0, 0, GOLD);
     addCrown(part, x, w, f.top, f.z, 52, b.neonRoof!, rank + 1);
     rank++;
   }
