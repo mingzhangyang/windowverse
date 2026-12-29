@@ -3,7 +3,7 @@
 // lit rooms in ochre, trees holding their last gold leaves, and a wet square
 // that carries every light down towards the viewer.
 import { mulberry32 } from "../../city/city";
-import { Board, dab, hatch, hex, mix, pick, ramp, scatter, vary, type Rand, type Rgb } from "./board";
+import { Board, dab, hatch, hex, march, mix, pick, ramp, scatter, vary, type Dice, type Rand, type Rgb } from "./board";
 import { roofline, type House, type Town } from "./town";
 import type { Scene } from "./scene";
 
@@ -33,9 +33,10 @@ function noise(seed: string) {
   return (x: number, y: number) => a.reduce((s, [fx, fy, p, k], i) => s + Math.sin(x * fx * (i & 1 ? -1 : 1) + y * fy + p) * k, 0) / sum * 1.7;
 }
 
-export function paintOil(b: Board, t: Town, rand: Rand): Scene {
+export function paintOil(b: Board, t: Town, rand: Dice): Scene {
   const { W, H, u, horizon: hz, seed } = t;
-  const x0 = b.x0, x1 = b.x0 + b.w, y0 = b.y0, y1 = b.y0 + b.h;
+  // Strokes that begin outside the board reach into it.
+  const reach = 150 * u, x0 = b.x0 - reach, x1 = b.x0 + b.w + reach, y0 = b.y0 - reach, y1 = b.y0 + b.h + reach, takes = (x: number, y: number) => b.takes(x, y, reach);
   const wind = noise(`${seed}|oil-wind`), cloud = noise(`${seed}|oil-cloud`);
   const lean = (x: number, y: number) => -0.42 + wind(x / H, y / H * 1.6) * 0.75;
   const skyAt = (x: number, y: number) => ramp(SKY, y / hz + cloud(x / H * 0.7, y / H) * 0.07);
@@ -44,29 +45,28 @@ export function paintOil(b: Board, t: Town, rand: Rand): Scene {
   b.fill(hex("#5b4a4a"));
   scatter(rand, x0, y0, x1, hz + 20 * u, 40 * u, (x, y) =>
     dab(b, x, y, (120 + rand() * 90) * u, (48 + rand() * 18) * u, lean(x, y), 0.08 * (rand() - 0.5), vary(skyAt(x, y), rand, 14),
-      { with: vary(skyAt(x, y + 40 * u), rand, 20), dry: 0.12 }), 34 * u);
+      { with: vary(skyAt(x, y + 40 * u), rand, 20), dry: 0.12 }), 34 * u, 0, hz + 20 * u, takes);
   scatter(rand, x0, y0, x1, hz, 30 * u, (x, y) => {
     const here = skyAt(x, y), k = cloud(x / H + 3, y / H * 1.7);
     let c = mix(here, pick(rand, SKY_TOUCH), 0.18 + rand() * 0.3), d = mix(here, pick(rand, SKY_TOUCH), 0.2);
     if (k > 0.22) { c = mix(here, pick(rand, CLOUD), Math.min(0.62, (k - 0.1) * 0.9)); d = mix(c, here, 0.5); }
     dab(b, x, y, (56 + rand() * 60) * u, (18 + rand() * 13) * u, lean(x, y) + (rand() - 0.5) * 0.3, 0.16 * (rand() - 0.5), vary(c, rand, 12), { with: vary(d, rand, 14), dry: 0.42, alpha: 0.92 });
-  });
+  }, 30 * u, 0, hz, takes);
   // a few late touches, and the first stars
   scatter(rand, x0, y0, x1, hz * 0.86, 74 * u, (x, y) => {
     const k = rand();
     if (k < 0.4) dab(b, x, y, (22 + rand() * 26) * u, (7 + rand() * 6) * u, lean(x, y), 0.1, vary(mix(skyAt(x, y), k < 0.16 ? CLOUD[3]! : CLOUD[2]!, 0.55), rand, 14), { dry: 0.5 });
     else if (k > 0.82 && y < hz * 0.6) dab(b, x, y, (5 + rand() * 5) * u, (4 + rand() * 3) * u, rand() * 3, 0, k > 0.93 ? hex("#ffe7ae") : hex("#e9b768"), { dry: 0, alpha: 0.9 });
-  });
+  }, 74 * u, 0, hz * 0.86, takes);
 
   // --- roofs far away ----------------------------------------------------
-  const far = mulberry32(`${seed}|oil-far`);
-  for (let x = x0 - 20 * u; x < x1; ) {
-    const w = (34 + far() * 58) * u, h = (90 + far() * 120) * u * (far() < 0.12 ? 1.6 : 1), top = hz - h;
+  const far = rand;
+  march(rand, x0, x1, 56 * u, (at) => {
+    const x = at + (far() - 0.5) * 16 * u, w = (44 + far() * 50) * u, h = (90 + far() * 120) * u * (far() < 0.12 ? 1.6 : 1), top = hz - h;
     const c = mix(mix(skyAt(x, hz * 0.8), hex("#3d4573"), 0.62), DARK, 0.15 + far() * 0.15), peak = (18 + far() * 30) * u;
     hatch(b, far, [x, hz, x, top, x + w / 2, top - peak, x + w, top, x + w, hz], Math.PI / 2, 15 * u, 70 * u, () => [vary(c, far, 12), vary(mix(c, SKY[3][1], 0.2), far, 12)], { dry: 0.3 });
     for (let i = 0; i < 3; i++) if (far() < 0.5) dab(b, x + w * (0.2 + far() * 0.6), top + h * (0.15 + far() * 0.6), 7 * u, 4.5 * u, 1.57, 0, mix(LAMP[1], c, 0.25), { dry: 0 });
-    x += w * (0.72 + far() * 0.3);
-  }
+  });
 
   // --- the houses -----------------------------------------------------------
   const tones = new Map<string, readonly [Rgb, Rgb]>();
@@ -81,11 +81,11 @@ export function paintOil(b: Board, t: Town, rand: Rand): Scene {
   for (const h of t.houses) house(b, rand, t, h, tones.get(h.id)!, lamps);
 
   // --- the wet square ---------------------------------------------------------
-  const deepEnd = H - hz, wet = [hex("#1b4a58"), hex("#12323f"), hex("#26305a"), hex("#2c6468")];
-  scatter(rand, x0, hz + 4 * u, x1, y1, 30 * u, (x, y) => {
+  const deepEnd = H - hz, square = Math.min(y1, H * 1.05), wet = [hex("#1b4a58"), hex("#12323f"), hex("#26305a"), hex("#2c6468")];
+  scatter(rand, x0, hz + 4 * u, x1, square, 30 * u, (x, y) => {
     const k = (y - hz) / deepEnd;
     dab(b, x, y, (70 + rand() * 90) * u, (14 + k * 14 + rand() * 8) * u, (rand() - 0.5) * 0.12, 0.05 * (rand() - 0.5), vary(mix(pick(rand, wet), DARK, k * 0.35), rand, 12), { with: vary(pick(rand, wet), rand, 12), dry: 0.18 });
-  }, 14 * u);
+  }, 14 * u, 0, hz + 4 * u, takes);
   // Each house is smeared straight down into the water.
   for (const h of t.houses) {
     const [wall, shade] = tones.get(h.id)!;
@@ -106,19 +106,24 @@ export function paintOil(b: Board, t: Town, rand: Rand): Scene {
   };
   for (const [x] of lamps) glow(x, 0.45 + rand() * 0.35, 26 * u, 0.8);
   // stones and puddle edges catch the sky
-  scatter(rand, x0, hz + 10 * u, x1, y1, 58 * u, (x, y) => {
+  scatter(rand, x0, hz + 10 * u, x1, square, 58 * u, (x, y) => {
     const k = (y - hz) / deepEnd, c = rand() < 0.24 ? mix(LAMP[2], wet[0]!, 0.45) : rand() < 0.5 ? CLOUD[0]! : hex("#3b5f8a");
     dab(b, x, y, (16 + k * 34 + rand() * 20) * u, (3 + k * 4) * u, (rand() - 0.5) * 0.1, (rand() - 0.45) * 0.12, vary(c, rand, 14), { dry: 0.6, alpha: 0.55 });
-  }, 17 * u);
+  }, 17 * u, 0, hz + 10 * u, takes);
   // the edge of the pavement: a run of strokes, never one ruled line
-  for (let x = x0; x < x1; x += (26 + rand() * 40) * u)
-    dab(b, x, hz + (1 + rand() * 4) * u, (40 + rand() * 50) * u, (6 + rand() * 5) * u, (rand() - 0.5) * 0.05, 0, vary(rand() < 0.4 ? hex("#7a5a3c") : hex("#152a38"), rand, 14), { dry: 0.35 });
+  march(rand, x0, x1, 45 * u, (x) =>
+    dab(b, x + rand() * 30 * u, hz + (1 + rand() * 4) * u, (40 + rand() * 50) * u, (6 + rand() * 5) * u, (rand() - 0.5) * 0.05, 0, vary(rand() < 0.4 ? hex("#7a5a3c") : hex("#152a38"), rand, 14), { dry: 0.35 }));
 
   // --- people, lamps and trees in front ---------------------------------------
   b.marking = true;
   const ground = H * 0.952;
-  scatter(rand, x0, ground, x1, y1 + 6 * u, 34 * u, (x, y) =>
-    dab(b, x, y + 5 * u, (60 + rand() * 80) * u, (12 + rand() * 9) * u, (rand() - 0.5) * 0.1, 0.06 * (rand() - 0.5), vary(pick(rand, [DARK, hex("#1a2f3f"), hex("#2b2a40"), hex("#33302f")]), rand, 9), { with: vary(hex("#24434e"), rand, 10), dry: 0.25 }), 11 * u);
+  const stone = [DARK, hex("#1a2f3f"), hex("#2b2a40"), hex("#33302f")];
+  // Below the picture the pavement goes on, darker towards the viewer.
+  scatter(rand, x0, H, x1, y1, 60 * u, (x, y) => dab(b, x, y, (150 + rand() * 90) * u, (44 + rand() * 16) * u, (rand() - 0.5) * 0.12, 0.04, vary(pick(rand, stone), rand, 7), { with: DARK, dry: 0.08 }), 30 * u, 0, H, takes);
+  scatter(rand, x0, ground, x1, y1, 34 * u, (x, y) => {
+    const k = Math.min(1, Math.max(0, y / H - 1) / 1.1), c = rand() < 0.1 * Math.min(1, k * 8) ? mix(wet[3]!, DARK, 0.3) : pick(rand, stone);
+    dab(b, x, y + 5 * u, (60 + rand() * 80) * (1 + k * 0.5) * u, (12 + rand() * 9) * (1 + k * 0.5) * u, (rand() - 0.5) * 0.1, 0.06 * (rand() - 0.5), vary(mix(c, DARK, k * 0.6), rand, 9), { with: vary(mix(hex("#24434e"), DARK, k * 0.6), rand, 10), dry: 0.25 });
+  }, 11 * u, 0, ground, takes);
   const spots = rand() < 0.5 ? 1 : -1;
   const foliage: Scene["leaves"] = [];
   const room = { left: t.keep.min, right: W - t.keep.max };
@@ -132,22 +137,27 @@ export function paintOil(b: Board, t: Town, rand: Rand): Scene {
     if (near && space > 300 * u) tree(b, rand, t, at(0.44), ground - 6 * u, 0.42 * H, side, foliage);
   }
   // No room for a tree beside tall houses: a branch reaches in from above.
-  if (t.portrait && !(t.words && t.words.top < H * 0.3)) bough(b, rand, t, rand() < 0.5 ? -1 : 1, foliage);
+  if (t.portrait && !(t.words && t.words.top < H * 0.3)) {
+    const from = rand() < 0.5 ? -1 : 1;
+    // Its tree stands outside the picture, where only a wider page shows it.
+    tree(b, rand, t, from < 0 ? -W * 0.3 : W * 1.3, ground + 12 * u, H * 0.96, from, []);
+    bough(b, rand, t, from, foliage);
+  }
   // Two people under one umbrella, walking home.
   const free = Math.max(room.left, room.right) > 260 * u, right = room.right >= room.left;
   if (free) couple(b, rand, right ? t.keep.max + (room.right * 0.36) : t.keep.min - room.left * 0.36, ground + 16 * u, 118 * u);
   else couple(b, rand, W * (rand() < 0.5 ? 0.3 : 0.72), ground + 14 * u, 92 * u);
   // fallen leaves
-  for (let i = 0; i < (t.portrait ? 50 : 110); i++) {
-    const y = hz + deepEnd * (0.35 + 0.64 * Math.sqrt(rand())), x = x0 + rand() * (x1 - x0);
-    if (y < ground && x > t.keep.min + 40 * u && x < t.keep.max - 40 * u) continue;
+  scatter(rand, x0, hz + deepEnd * 0.35, x1, y1, 84 * u, (x, y) => {
+    const k = (y - hz) / deepEnd;
+    if (rand() > Math.min(1, k * 0.95) / Math.max(1, k * 0.8) || y < ground && x > t.keep.min + 40 * u && x < t.keep.max - 40 * u) return;
     dab(b, x, y, (8 + rand() * 9) * u, (4 + rand() * 4) * u, (rand() - 0.5) * 0.9, 0.15, vary(pick(rand, LEAF), rand, 16), { dry: 0.1, taper: [0.5, 0.3] });
-  }
+  }, 40 * u, 0, hz + deepEnd * 0.35, takes);
   b.marking = false;
   return { leaves: foliage, glows: [], flow: [], room: [LAMP[0], LAMP[1], hex("#c9632a")], wash: [hex("#6e4636"), hex("#83562f"), hex("#54405a")] };
 }
 
-function house(b: Board, rand: Rand, t: Town, h: House, [wall, shade]: readonly [Rgb, Rgb], lamps: [number, number][]): void {
+function house(b: Board, rand: Dice, t: Town, h: House, [wall, shade]: readonly [Rgb, Rgb], lamps: [number, number][]): void {
   const { u, horizon: hz } = t, tall = hz - h.top;
   const lit = h.display ? 0.32 : 0.8, foot = h.display ? 0.16 : 0.34, mist = h.display ? 0 : (1 - h.depth) * 0.12;
   const at = (x: number, y: number): readonly [Rgb, Rgb] => {
@@ -246,13 +256,14 @@ function tree(b: Board, rand: Rand, t: Town, x: number, y: number, tall: number,
     if (!clear(x0 + Math.cos(angle) * len, 34 * u)) angle = Math.PI - angle;
     const bend = (rand() - 0.5) * 0.5, x1 = x0 + Math.cos(angle) * len * 0.5, y1 = y0 + Math.sin(angle) * len * 0.5;
     const x2 = x1 + Math.cos(angle + bend) * len * 0.5, y2 = y1 + Math.sin(angle + bend) * len * 0.5;
-    limbs.push([[x0, y0, x1, y1, x2, y2], w]);
+    // A limb starts inside the one it grows from: strokes end ragged.
+    limbs.push([[x0 - Math.cos(angle) * w * 0.7, y0 - Math.sin(angle) * w * 0.7, x1, y1, x2, y2], w]);
     if (depth > 1) tips.push([x2, y2, len]);
     if (depth > 4 || w < 1.6 * u) return;
     const kids = depth ? 2 + Number(rand() < 0.35) : 3;
     for (let i = 0; i < kids; i++) grow(x2, y2, len * (0.62 + rand() * 0.2), angle + bend * 0.5 + (i / (kids - 1) - 0.5) * (1.15 + rand() * 0.5) + (rand() - 0.5) * 0.2, w * (0.58 + rand() * 0.14), depth + 1);
   };
-  const trunk = tall * 0.4, foot = Math.max(12 * u, tall * 0.03);
+  const trunk = tall * 0.4, foot = Math.max(12 * u, tall * 0.03), big = Math.max(1, tall / (930 * u));
   b.stroke([x - foot * 0.2, y, x + side * 4 * u, y - trunk * 0.55, x + side * 10 * u, y - trunk], foot, BARK, { with: BARK_LIT, dry: 0.15, taper: [1.35, 0.78] });
   b.stroke([x - side * foot * 0.36, y, x + side * 1 * u - side * foot * 0.3, y - trunk * 0.95], foot * 0.3, hex("#a8693a"), { dry: 0.62, alpha: 0.8 });
   grow(x + side * 10 * u, y - trunk + 4 * u, tall * 0.2, -Math.PI / 2 + side * 0.12, foot * 0.72, 0);
@@ -261,7 +272,7 @@ function tree(b: Board, rand: Rand, t: Town, x: number, y: number, tall: number,
   let top = Infinity, bottom = -Infinity;
   for (const [, ty] of tips) { top = Math.min(top, ty); bottom = Math.max(bottom, ty); }
   const laid: [number, number, number][] = [];
-  for (const [tx, ty, len] of tips) for (let i = 0; i < 9; i++) {
+  for (const [tx, ty, len] of tips) for (let i = 0; i < 9 * Math.pow(big, 1.5); i++) {
     const a = rand() * 6.283, r = Math.sqrt(rand()) * Math.max(26 * u, len * 0.95), lx = tx + Math.cos(a) * r * 1.15, ly = ty + Math.sin(a) * r * 0.85;
     if (clear(lx, 14 * u)) laid.push([lx, ly, rand()]);
   }
@@ -269,7 +280,7 @@ function tree(b: Board, rand: Rand, t: Town, x: number, y: number, tall: number,
   for (const [lx, ly, k] of laid) {
     const shade = (ly - top) / Math.max(1, bottom - top) + (k - 0.5) * 0.7;
     const c = shade < 0.25 ? pick(rand, [LEAF[0]!, LEAF[2]!, LEAF[5]!]) : shade < 0.65 ? pick(rand, [LEAF[0]!, LEAF[1]!, LEAF[5]!]) : pick(rand, [LEAF[3]!, LEAF[4]!, LEAF[1]!, LEAF[6]!]);
-    dab(b, lx, ly, (11 + rand() * 13) * u, (7 + rand() * 6) * u, -0.5 + (rand() - 0.5) * 1.7, 0.16, vary(c, rand, 18), { with: vary(mix(c, LEAF[3]!, 0.4), rand, 14), dry: 0.12, taper: [0.6, 0.45] });
+    dab(b, lx, ly, (11 + rand() * 13) * u * Math.sqrt(big), (7 + rand() * 6) * u * Math.sqrt(big), -0.5 + (rand() - 0.5) * 1.7, 0.16, vary(c, rand, 18), { with: vary(mix(c, LEAF[3]!, 0.4), rand, 14), dry: 0.12, taper: [0.6, 0.45] });
   }
   for (let i = 0; i < 10; i++) { const [lx, ly] = pick(rand, laid.length ? laid : [[x, y - trunk, 0]]); falling.push({ x: lx!, y: ly!, color: pick(rand, LEAF), size: (9 + rand() * 7) * u, phase: rand() }); }
 }

@@ -17,6 +17,9 @@ export interface Scene {
   wash: readonly [Rgb, Rgb, Rgb];
 }
 
+/** A stretch of the picture, in its own units: the stage is [0, 0, W, H]. */
+export interface View { left: number; top: number; right: number; bottom: number }
+
 /** A finished painting, as the worker hands it over. */
 export interface Painted {
   data: Uint8ClampedArray<ArrayBuffer>;

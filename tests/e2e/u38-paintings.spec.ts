@@ -74,6 +74,90 @@ test("without the worker the page paints", async ({ page }) => {
   expect(here.picture).toBe(painting.picture);
 });
 
+/** Open the letter as its recipient does, on a phone. */
+async function receive(page: Page, theme: string, viewport: { width: number; height: number }, aspect = "16:9") {
+  await page.setViewportSize(viewport);
+  await page.goto("/?blueprints=0");
+  const hash = await page.evaluate(async ({ theme, aspect }) => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { createLetter } = await load("/src/letter/document.ts");
+    const { directLetter } = await load("/src/letter/director.ts");
+    const { encodeShowConfig } = await load("/src/sharing/codec/codec.ts");
+    const letter = createLetter(["我想你了"], 20261129);
+    letter.theme = theme;
+    letter.cityId = "skyline";
+    letter.aspectRatio = aspect;
+    return encodeShowConfig(directLetter(letter).config);
+  }, { theme, aspect });
+  await page.goto("about:blank");
+  await page.goto(`/?blueprints=0#p=${encodeURIComponent(hash)}`);
+  await expect(page.locator("#stage")).toHaveAttribute("data-text-band", /,/, { timeout: 20_000 });
+}
+const edges = (page: Page, how: string) => expect(page.locator("#playBleed")).toHaveAttribute("data-edges", how, { timeout: 30_000 });
+/** Along each edge of the letter that is on screen. `line`: how much the
+ *  picture changes across it, against the most uneven places beside it (more
+ *  than 1 shows as a line). `strokes`: how much brushwork there is outside,
+ *  against inside. */
+const seams = (page: Page) => page.evaluate(() => {
+  const stage = document.getElementById("stage") as HTMLCanvasElement, bleed = document.getElementById("playBleed") as HTMLCanvasElement;
+  const s = stage.getBoundingClientRect(), b = bleed.getBoundingClientRect(), k = bleed.width / b.width;
+  const all = document.createElement("canvas"), ctx = all.getContext("2d")!;
+  all.width = bleed.width;
+  all.height = bleed.height;
+  ctx.drawImage(bleed, 0, 0);
+  ctx.drawImage(stage, (s.x - b.x) * k, (s.y - b.y) * k, s.width * k, s.height * k);
+  const { data, width: W, height: H } = ctx.getImageData(0, 0, all.width, all.height);
+  /** Mean difference between row (column) `at` and the one before it, or between neighbours along it. */
+  const change = (at: number, upright: boolean, along: boolean) => {
+    let sum = 0;
+    const n = upright ? H : W;
+    for (let i = 1; i < n; i++) for (let c = 0; c < 3; c++) {
+      const p = upright ? (i * W + at) * 4 : (at * W + i) * 4, q = p - (upright === along ? W : 1) * 4;
+      sum += Math.abs(data[p + c]! - data[q + c]!);
+    }
+    return sum / n;
+  };
+  const mean = (list: number[]) => list.reduce((a, v) => a + v, 0) / list.length;
+  return ([[(s.y - b.y) * k, false, -1], [(s.bottom - b.y) * k, false, 1], [(s.x - b.x) * k, true, -1], [(s.right - b.x) * k, true, 1]] as const).flatMap(([edge, upright, out]) => {
+    const at = Math.round(edge), most = upright ? W : H;
+    if (at < 20 || at > most - 20) return [];
+    const near = Array.from({ length: 31 }, (_, i) => i - 15).filter((d) => Math.abs(d) > 2).map((d) => change(at + d, upright, false)).sort((p, q) => p - q);
+    const side = (to: number) => mean(Array.from({ length: 12 }, (_, i) => change(at + to * (i + 4), upright, true)));
+    return [{ line: Math.max(...[-1, 0, 1].map((d) => change(at + d, upright, false))) / near[Math.floor(near.length * 0.9)]!, strokes: side(out) / side(-out) }];
+  });
+});
+
+for (const [theme, viewport, aspect] of [["starry-night", { width: 390, height: 844 }, "16:9"], ["painted-night", { width: 844, height: 390 }, "9:16"]] as const)
+  test(`${theme} is painted past the edges of its letter on a phone of ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    const { errors } = watch(page);
+    await receive(page, theme, viewport, aspect);
+    await edges(page, "painted");
+    // The stretched edges fade out over the painting.
+    await page.waitForTimeout(800);
+    const lines = await seams(page);
+    expect(lines).toHaveLength(2);
+    for (const { line, strokes } of lines) {
+      expect(line).toBeLessThan(1.3);
+      expect(strokes).toBeGreaterThan(0.3);
+    }
+    expect(errors).toEqual([]);
+  });
+
+test("without the worker, and in the other themes, the edges are stretched as before", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { errors } = watch(page);
+  await page.route(/renderer\/painting\/worker/, (r) => r.abort());
+  await receive(page, "starry-night", { width: 390, height: 844 });
+  await page.waitForTimeout(2500);
+  await edges(page, "stretched");
+  for (const { strokes } of await seams(page)) expect(strokes).toBeLessThan(0.3);
+  await receive(page, "midnight-gold", { width: 390, height: 844 });
+  await page.waitForTimeout(1000);
+  await edges(page, "stretched");
+  expect(errors).toEqual([]);
+});
+
 test("the editor shows, resizes and edits a painting", async ({ page }) => {
   test.setTimeout(90_000);
   const { errors } = watch(page);

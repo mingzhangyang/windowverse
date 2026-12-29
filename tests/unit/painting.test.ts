@@ -183,6 +183,69 @@ describe("the painted themes as paintings", () => {
   });
 });
 
+describe("the picture beyond the stage", () => {
+  it("is the same picture, stroke for stroke, and leaves the stage bare", async () => {
+    const size = [320, 180] as const, scale = 0.35;
+    for (const theme of THEMES) {
+      const { engine, town } = await plan(show(theme, "想你", size), size), { W, H } = town, m = 0.03;
+      const main = paintPicture(theme, town, scale), out = paintPicture(theme, town, scale, { left: -W * m, top: -H * m, right: W * 1.6, bottom: H * 1.5 });
+      expect(same(paintPicture(theme, town, scale, { left: -W * m, top: -H * m, right: W * 1.6, bottom: H * 1.5 }).data, out.data), theme).toBe(true);
+      let bare = 0, seen = 0, off = 0;
+      for (let y = 0; y < main.h; y++) for (let x = 0; x < main.w; x++) {
+        const px = (x + 0.5) / scale - W * m, py = (y + 0.5) / scale - H * m, i = (y * main.w + x) * 4, j = (y * out.w + x) * 4, edge = 1 / scale;
+        if (px > edge && px < W - edge && py > edge && py < H - edge) { bare = Math.max(bare, out.data[j + 3]!); continue; }
+        if (px > -edge && px < W + edge && py > -edge && py < H + edge) continue;
+        seen++;
+        for (let k = 0; k < 3; k++) off += Math.abs(main.data[i + k]! - out.data[j + k]!) / 3;
+      }
+      expect(bare, theme).toBe(0);
+      expect(seen).toBeGreaterThan(1000);
+      expect(off / seen, theme).toBeLessThan(0.5);
+      // Nothing on the larger page is left unpainted.
+      for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) {
+        const px = (x + 0.5) / scale - W * m, py = (y + 0.5) / scale - H * m;
+        if (px < -4 || px > W + 4 || py < -4 || py > H + 4) if (out.data[(y * out.w + x) * 4 + 3] !== 255) throw new Error(`${theme}: bare at ${x}, ${y}`);
+      }
+      engine.destroy();
+    }
+  }, 20_000);
+
+  // The stage on an upright and on a wide page, as a phone shows it.
+  for (const [size, box] of [[[480, 270], { width: 340, height: 730, x: -70, y: 240 }], [[270, 480], { width: 960, height: 480, x: 345, y: 0 }]] as const) for (const theme of THEMES)
+    it(`meets the ${size.join(" × ")} stage of ${theme} without a line, wherever the camera goes`, async () => {
+      const [W, H] = size, page = { ...box, w: W, h: H };
+      for (const kind of ["clear", "heavy-rain"] as const) {
+        const { engine, at } = await stage({ ...show(theme, "想你", size), weather: { kind, intensity: 0.8 } }, size), painting = rendererOf(engine).painting!;
+        at(5000);
+        // It is painted in the background, once.
+        if (!painting.reaches(page)) { await painting.full(); expect(painting.reaches(page)).toBe(true); }
+        const seg = engine.schedule!.segments[0]!, canvas = createCanvas(page.width, page.height), ctx = canvas.getContext("2d");
+        for (const mode of CAMERA_MODES) for (const t of [seg.enterMs, seg.enterMs + seg.holdMs * 0.9]) {
+          engine.config!.camera.mode = mode;
+          const inside = at(engine.openingMs + seg.startMs + t);
+          ctx.clearRect(0, 0, page.width, page.height);
+          painting.surround(ctx as unknown as CanvasRenderingContext2D, page);
+          const around = ctx.getImageData(0, 0, page.width, page.height).data;
+          // It reaches under the rim of the stage: there both show the same.
+          let off = 0, n = 0;
+          const compare = (x: number, y: number) => {
+            const X = x + page.x, Y = y + page.y;
+            if (X < 0 || Y < 0 || X >= page.width || Y >= page.height) return;
+            for (let k = 0; k < 3; k++) off += Math.abs(inside[(y * W + x) * 4 + k]! - around[(Y * page.width + X) * 4 + k]!) / 3;
+            n++;
+          };
+          if (box.y) for (let x = 0; x < W; x++) { compare(x, 0); compare(x, H - 1); }
+          if (box.x > 0) for (let y = 0; y < H; y++) { compare(0, y); compare(W - 1, y); }
+          expect(n).toBeGreaterThan(400);
+          expect(off / n, `${kind} ${mode} ${t}`).toBeLessThan(2);
+          expect(around[3]).toBe(255);
+          expect(around[((page.y + (H >> 1)) * page.width + (page.width >> 1)) * 4 + 3]).toBe(0);
+        }
+        engine.destroy();
+      }
+    }, 30_000);
+});
+
 describe("the writing on the painted houses", () => {
   it("stands upright inside its walls, clear of roofs and street doors", async () => {
     for (const size of SIZES) for (const text of ["家", "晚安", "我想你了", "生日快乐，愿你平安喜乐"]) {

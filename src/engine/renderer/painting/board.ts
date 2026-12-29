@@ -8,10 +8,28 @@
 //
 // The board is a plain RGBA array filled in JavaScript, so the same city is
 // the same picture in every browser, and nothing is read back from a canvas.
-import { mulberry32 } from "../../city/city";
+import { hashSeed, mulberry32 } from "../../city/city";
 
 export type Rgb = readonly [number, number, number];
 export type Rand = () => number;
+
+/** Chance with a memory for places. What is thrown at a place of a field is
+ *  the same however much of the field is painted, and so is all that follows
+ *  the field: a larger board holds the same picture, and more around it. */
+export interface Dice extends Rand { field(): number; place(field: number, i: number, j: number): void }
+const stir = (h: number, k: number) => { const m = Math.imul(h ^ k, 0x9e3779b1); return m ^ m >>> 15; };
+export function dice(seed: string): Dice {
+  const base = hashSeed(seed);
+  let a = base, fields = 0;
+  const next = () => {
+    a = a + 0x6d2b79f5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+  return Object.assign(next, { field: () => ++fields, place: (f: number, i: number, j: number) => { a = stir(stir(stir(base, f), i), j); } });
+}
+const END = 1 << 30;
 
 const ACROSS = 64, ALONG = 256;
 /** How loaded each bristle is along the stroke, and how the two colours mix. */
@@ -71,6 +89,8 @@ export class Board {
   private readonly marks: Uint8Array;
   private readonly mw: number;
   marking = false;
+  /** the stage, when what is painted here lies around it: left bare */
+  hole: { left: number; top: number; right: number; bottom: number } | null = null;
   private mask = new Uint8Array(0);
   private tone = new Uint8Array(0);
 
@@ -83,9 +103,25 @@ export class Board {
     this.marks = new Uint8Array(this.mw * (Math.ceil(h / MARK) + 1));
   }
 
+  /** The hole in pixels, [left, top, right, bottom). */
+  private bare(): readonly [number, number, number, number] {
+    const { hole, scale, x0, y0 } = this;
+    return hole ? [Math.round((hole.left - x0) * scale), Math.round((hole.top - y0) * scale), Math.round((hole.right - x0) * scale), Math.round((hole.bottom - y0) * scale)] : [0, 0, 0, 0];
+  }
+
   fill(c: Rgb): void {
-    const { data } = this;
-    for (let i = 0; i < data.length; i += 4) { data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255; }
+    const { data, pw, ph } = this, [l, t, r, b] = this.bare();
+    for (let y = 0, i = 0; y < ph; y++) for (let x = 0; x < pw; x++, i += 4) {
+      if (x >= l && x < r && y >= t && y < b) continue;
+      data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+    }
+  }
+
+  /** Can a stroke that reaches this far from (x, y) leave paint here? */
+  takes(x: number, y: number, reach: number): boolean {
+    const { x0, y0, w, h, hole } = this;
+    return x > x0 - reach && x < x0 + w + reach && y > y0 - reach && y < y0 + h + reach
+      && !(hole && x > hole.left + reach && x < hole.right - reach && y > hole.top + reach && y < hole.bottom - reach);
   }
 
   /** Is this point behind something painted in the foreground? */
@@ -119,6 +155,8 @@ export class Board {
     // picture must not depend on where its edge happens to be.
     const row0 = Math.floor(this.rand() * ACROSS), col0 = Math.floor(this.rand() * ALONG), end0 = Math.floor(this.rand() * ends.length);
     if (bw <= 0 || bh <= 0 || total < 0.5) return;
+    const [hl, ht, hr, hb] = this.bare();
+    if (bx >= hl && ex <= hr && by >= ht && ey <= hb) return;
     if (this.mask.length < bw * bh) { this.mask = new Uint8Array(bw * bh * 2); this.tone = new Uint8Array(bw * bh * 2); }
     const { mask, tone } = this;
     // A short touch has a soft round end, a long sweep a ragged one.
@@ -190,6 +228,7 @@ export class Board {
         const v = mask[m]!;
         if (!v) continue;
         mask[m] = 0;
+        if (x + bx >= hl && x + bx < hr && y + by >= ht && y + by < hb) continue;
         const a = v / 255 * alpha, t = tone[m]! / 255, under = data[p + 3]! / 255;
         const out = a + under * (1 - a);
         if (out <= 0) continue;
@@ -231,14 +270,29 @@ export function ramp(stops: readonly (readonly [number, Rgb])[], t: number): Rgb
 }
 
 /** Points of a loose grid over a box in no particular order: even coverage
- *  without rows. */
-export function scatter(rand: Rand, x0: number, y0: number, x1: number, y1: number, step: number, lay: (x: number, y: number) => void, stepY = step): void {
-  const cols = Math.ceil((x1 - x0) / step), rows = Math.ceil((y1 - y0) / stepY), n = cols * rows;
-  if (n <= 0) return;
-  const order = new Uint32Array(n);
-  for (let i = 0; i < n; i++) order[i] = i;
-  for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)), t = order[i]!; order[i] = order[j]!; order[j] = t; }
-  for (const i of order) lay(x0 + (i % cols + rand()) * step, y0 + (Math.floor(i / cols) + rand()) * stepY);
+ *  without rows. The grid hangs from (`ax`, `ay`), so another box over the
+ *  same field finds the same points. `takes`: points worth painting. */
+export function scatter(rand: Dice, x0: number, y0: number, x1: number, y1: number, step: number, lay: (x: number, y: number) => void, stepY = step, ax = x0, ay = y0, takes?: (x: number, y: number) => boolean): void {
+  const f = rand.field(), i0 = Math.floor((x0 - ax) / step + 1e-6), j0 = Math.floor((y0 - ay) / stepY + 1e-6);
+  const cols = Math.ceil((x1 - ax) / step - 1e-6) - i0, rows = Math.ceil((y1 - ay) / stepY - 1e-6) - j0, n = Math.max(0, cols) * Math.max(0, rows);
+  // Every point has its own turn, whoever else is there.
+  const order = new Float64Array(n);
+  for (let k = 0; k < n; k++) order[k] = (stir(stir(f, i0 + k % cols), j0 + Math.floor(k / cols)) >>> 0) * 1048576 + k;
+  order.sort();
+  for (const o of order) {
+    const k = o % 1048576, i = i0 + k % cols, j = j0 + Math.floor(k / cols);
+    rand.place(f, i, j);
+    const x = ax + (i + rand()) * step, y = ay + (j + rand()) * stepY;
+    if (!takes || takes(x, y)) lay(x, y);
+  }
+  rand.place(f, END, 0);
+}
+
+/** Places along a line, `step` apart from 0 on, from left to right. */
+export function march(rand: Dice, x0: number, x1: number, step: number, lay: (x: number) => void): void {
+  const f = rand.field();
+  for (let i = Math.floor(x0 / step); i * step < x1; i++) { rand.place(f, i, 0); lay(i * step); }
+  rand.place(f, END, 0);
 }
 
 /** Fill a shape [x, y, …] with strokes laid at `angle`: every stroke starts and

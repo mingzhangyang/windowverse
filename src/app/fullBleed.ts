@@ -1,8 +1,10 @@
 import { fitCanvasSize, MAX_CANVAS_PIXELS, STAGE_DPR_CAP } from "../engine/renderer/renderer";
+import type { Painting } from "../engine/renderer/painting/kit";
 // U9: the recipient letter fills a phone screen without touching the
 // sender's composition. The stage canvas keeps the show's aspect and is
 // rendered exactly as before; a second canvas behind it continues the
 // picture's own top edge upward (sky) and its bottom edge downward (water).
+// A painting is not stretched: more of it is painted (engine/renderer/painting).
 // The header and the controls may float over those extensions, and over
 // the stage's own sky and water, but never over the band that carries text.
 
@@ -189,6 +191,11 @@ export interface BleedSky {
   starAlpha: number;
 }
 
+/** Pixels of the extension when it is a painting: no more than its picture has. */
+const PAGE_PIXELS = 4.3e6;
+/** How long the painted extension takes to replace the stretched edges, ms. */
+const FADE_MS = 500;
+
 /**
  * Paints the extension canvas from the live stage. Called after each stage
  * render; the work is a handful of tiny down-samples and large stretched
@@ -205,19 +212,71 @@ export class StageBleed {
   private mid = strip(SAMPLES * 8, 8);
   private rect: StageRect | null = null;
   private field: ReturnType<typeof stars> = [];
+  private viewW = 1;
+  private viewH = 1;
+  /** The stretched edges, while a painted extension fades in over them. */
+  private old: { canvas: HTMLCanvasElement; since: number } | null = null;
+  private stretched = false;
 
-  constructor(private canvas: HTMLCanvasElement, private sky: BleedSky) {
+  /** `painting`: the show on stage, if it is one of the painted themes. */
+  constructor(private canvas: HTMLCanvasElement, private sky: BleedSky, private painting: () => Painting | null = () => null) {
     this.field = stars(sky.seed, 160);
   }
 
   /** Set the bleed canvas size (CSS px of the viewport) and the stage rect. */
   layout(viewW: number, viewH: number, rect: StageRect | null): void {
-    // The extension is smooth colour; a 1× backing store is plenty.
-    const w = Math.max(1, Math.round(viewW));
-    const h = Math.max(1, Math.round(viewH));
+    this.viewW = Math.max(1, Math.round(viewW));
+    this.viewH = Math.max(1, Math.round(viewH));
+    if (!rect) this.size(this.viewW, this.viewH);
+    this.rect = rect;
+  }
+
+  private size(w: number, h: number): void {
     if (this.canvas.width !== w) this.canvas.width = w;
     if (this.canvas.height !== h) this.canvas.height = h;
-    this.rect = rect;
+  }
+
+  /** The painting goes on beyond the stage, as sharp as on it. False: there
+   *  is none, or that part of it is still being painted. */
+  private paintOn(stage: HTMLCanvasElement, r: StageRect): boolean {
+    const painting = this.painting();
+    if (!painting) return false;
+    const { canvas, viewW, viewH } = this, k = Math.min(stage.width / r.width, Math.sqrt(PAGE_PIXELS / (viewW * viewH)));
+    const page = { width: Math.round(viewW * k), height: Math.round(viewH * k), x: r.x * k, y: r.y * k, w: r.width * k, h: r.height * k };
+    if (!painting.reaches(page)) return false;
+    if (this.stretched && canvas.width === viewW && canvas.height === viewH) {
+      const old = document.createElement("canvas");
+      old.width = viewW;
+      old.height = viewH;
+      old.getContext("2d")?.drawImage(canvas, 0, 0);
+      this.old = { canvas: old, since: performance.now() };
+    }
+    this.stretched = false;
+    // For checks and debugging.
+    canvas.dataset.edges = "painted";
+    this.size(page.width, page.height);
+    const ctx = canvas.getContext("2d")!;
+    painting.surround(ctx, page);
+    // The sky deepens upward, behind the header's words.
+    if (page.y > 0) {
+      const g = ctx.createLinearGradient(0, 0, 0, page.y * 0.8);
+      g.addColorStop(0, `rgba(5,8,15,${Math.min(0.5, 0.5 * page.y / (page.h * 0.5))})`);
+      g.addColorStop(1, "rgba(5,8,15,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, page.width, page.y * 0.8);
+    }
+    if (this.old) {
+      const left = 1 - (performance.now() - this.old.since) / FADE_MS;
+      if (left <= 0 || this.old.canvas.width !== viewW || this.old.canvas.height !== viewH) this.old = null;
+      else {
+        ctx.globalAlpha = left;
+        ctx.drawImage(this.old.canvas, 0, 0, page.width, page.height);
+        ctx.globalAlpha = 1;
+        // A show that stands still renders no frame to go on with.
+        requestAnimationFrame(() => { if (this.old) this.paint(stage); });
+      }
+    }
+    return true;
   }
 
   private sample(stage: HTMLCanvasElement, into: Strip, sx: number, sy: number, sw: number, sh: number): void {
@@ -242,6 +301,12 @@ export class StageBleed {
     const r = this.rect;
     const ctx = this.canvas.getContext("2d");
     if (!ctx) return;
+    if (r && stage.width && stage.height && this.paintOn(stage, r)) return;
+    // Stretched edges are smooth colour; a 1× backing store is plenty.
+    this.size(this.viewW, this.viewH);
+    this.old = null;
+    this.stretched = !!r;
+    this.canvas.dataset.edges = r ? "stretched" : "";
     const W = this.canvas.width;
     const H = this.canvas.height;
     ctx.clearRect(0, 0, W, H);

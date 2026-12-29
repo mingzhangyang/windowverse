@@ -2,8 +2,7 @@
 // the side, coils into two great eddies and circles every star, and each
 // stroke is drawn along it. Below lie blue hills, a village outlined in
 // dark blue, a cypress like a flame, and a river that carries the lights.
-import { mulberry32 } from "../../city/city";
-import { Board, dab, hatch, hex, mix, pick, ramp, scatter, vary, type Rand, type Rgb } from "./board";
+import { Board, dab, hatch, hex, march, mix, pick, ramp, scatter, vary, type Dice, type Rand, type Rgb } from "./board";
 import { roofline, type House, type Town } from "./town";
 import type { Scene } from "./scene";
 
@@ -21,15 +20,16 @@ const DEEP: readonly (readonly [Rgb, Rgb])[] = [
 const ROOFS = [hex("#4a5a78"), hex("#6a5c4a"), hex("#36507a"), hex("#54706e")];
 
 interface Eddy { x: number; y: number; r: number; turn: 1 | -1 }
-interface Star { x: number; y: number; r: number }
+interface Star { x: number; y: number; r: number; phase: number }
 interface Sky { eddies: Eddy[]; stars: Star[]; moon: Star }
 
 /** Where things hang: the eddies and stars keep to the open sky, above the
- *  roofs beside the writing and over the towers that carry it. */
+ *  roofs beside the writing and over the towers that carry it. The sky does
+ *  not end where the picture does: a page that is larger shows more of it. */
 export function planSky(t: Town, rand: Rand): Sky {
   const { W, H, u, horizon: hz, keep, crest, words, portrait } = t, flip = !portrait && keep.min < W - keep.max;
   const X = (f: number) => W * (flip ? 1 - f : f), size = Math.min(W, H);
-  const moon: Star = portrait ? { x: W * 0.83, y: crest * 0.2, r: size * 0.062 } : { x: X(0.905), y: hz * 0.17, r: size * 0.066 };
+  const moon: Star = portrait ? { x: W * 0.83, y: crest * 0.2, r: size * 0.062, phase: 0 } : { x: X(0.905), y: hz * 0.17, r: size * 0.066, phase: 0 };
   const eddies: Eddy[] = portrait
     ? [{ x: W * 0.4, y: crest * 0.42, r: W * 0.2, turn: 1 }, { x: W * 0.7, y: crest * 0.66, r: W * 0.115, turn: 1 }]
     : [{ x: X(0.3), y: hz * 0.25, r: Math.min(H * 0.17, crest * 0.62), turn: 1 }, { x: X(0.735), y: hz * 0.42, r: H * 0.1, turn: 1 }];
@@ -42,25 +42,53 @@ export function planSky(t: Town, rand: Rand): Sky {
     // A word written among the stars must not be read through them.
     if (words && x > words.left - r * 2.6 && x < words.right + r * 2.6 && y > words.top - r * 2.6 && y < words.bottom + r * 2.6) continue;
     if (stars.some((s) => Math.hypot(x - s.x, y - s.y) < (r + s.r) * 3.6)) continue;
-    stars.push({ x, y, r });
+    stars.push({ x, y, r, phase: rand() * 6.283 });
+  }
+  // Around the picture: eddies far enough out to leave it alone, and stars
+  // that thin out as the sky deepens.
+  for (const [f, y, r] of [[0.4, -600, 235], [0.69, -1010, 150], [0.3, -1480, 230], [0.72, -1830, 140]] as const) eddies.push({ x: X(f), y: y * u, r: r * u, turn: 1 });
+  for (const side of [-1, 1] as const) for (const [d, y, r] of [[600, 0.3, 215], [1130, 0.46, 135], [1640, 0.27, 210]] as const) eddies.push({ x: side < 0 ? -d * u : W + d * u, y: hz * y, r: r * u, turn: 1 });
+  const cell = 270 * u, out = 2000 * u;
+  for (let y = -out; y < hz * 0.5; y += cell) for (let x = -out; x < W + out; x += cell) {
+    const r = size * (0.011 + rand() * 0.0155), sx = x + (0.2 + rand() * 0.6) * cell, sy = y + (0.2 + rand() * 0.6) * cell, phase = rand() * 6.283, luck = rand();
+    if (sx > 0 && sx < W && sy > -r || sy > hz * 0.55 || luck > 0.8 - 0.4 * Math.max(0, -sy) / out) continue;
+    if (Math.hypot(sx - moon.x, sy - moon.y) < moon.r * 3.4 + r * 3 || eddies.some((e) => Math.hypot(sx - e.x, sy - e.y) < e.r * 0.92 + r * 3) || stars.some((s) => Math.hypot(sx - s.x, sy - s.y) < (r + s.r) * 3.6)) continue;
+    stars.push({ x: sx, y: sy, r, phase });
   }
   return { eddies, stars, moon };
 }
 
-export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
-  const { W, H, u, horizon: hz, seed } = t;
-  const x0 = b.x0, x1 = b.x0 + b.w, y0 = b.y0, y1 = b.y0 + b.h;
+export function paintStarry(b: Board, t: Town, rand: Dice): Scene {
+  const { W, H, u, horizon: hz } = t;
+  // Strokes that begin outside the board reach into it.
+  const reach = 90 * u, x0 = b.x0 - reach, x1 = b.x0 + b.w + reach, y0 = b.y0 - reach, y1 = b.y0 + b.h + reach, takes = (x: number, y: number) => b.takes(x, y, reach);
   const sky = planSky(t, rand), lights = [...sky.stars, sky.moon], p1 = rand() * 6.283, p2 = rand() * 6.283;
   const swell = (x: number) => 0.05 * Math.sin(x / H * 4.1 + p1) + 0.022 * Math.sin(x / H * 9.7 + p2);
+  /** What is close enough to a point to bend the wind there. */
+  const known = new Map<number, { eddies: Eddy[]; lights: Star[] }>(), square = 180 * u;
+  const near = (x: number, y: number) => {
+    const i = Math.floor(x / square), j = Math.floor(y / square), key = i * 4096 + j;
+    let v = known.get(key);
+    if (!v) {
+      const close = (s: Star, far: number) => Math.hypot(s.x - (i + 0.5) * square, s.y - (j + 0.5) * square) < s.r * far + square * 0.71;
+      known.set(key, v = { eddies: sky.eddies.filter((e) => close({ ...e, phase: 0 }, 2.7)), lights: lights.filter((s) => close(s, 8)) });
+    }
+    return v;
+  };
   /** The current at a point, as an angle: a wind with the eddies laid over it. */
   const current = (x: number, y: number): number => {
     let vx = 1, vy = 0.2 * Math.cos(x / H * 4.1 + p1) + 0.2 * Math.cos(x / H * 9.7 + p2);
-    for (const e of sky.eddies) {
-      const dx = (x - e.x) / e.r, dy = (y - e.y) / e.r, d2 = dx * dx + dy * dy, k = 5 * Math.exp(-d2 * 0.95), d = Math.sqrt(d2) + 1e-6;
+    const { eddies, lights } = near(x, y);
+    for (const e of eddies) {
+      const dx = (x - e.x) / e.r, dy = (y - e.y) / e.r, d2 = dx * dx + dy * dy;
+      if (d2 > 7.29) continue;
+      const k = 5 * Math.exp(-d2 * 0.95), d = Math.sqrt(d2) + 1e-6;
       vx += (-dy * e.turn - dx * 0.24) / Math.max(0.35, d) * k; vy += (dx * e.turn - dy * 0.24) / Math.max(0.35, d) * k;
     }
     for (const s of lights) {
-      const dx = (x - s.x) / s.r, dy = (y - s.y) / s.r, d2 = dx * dx + dy * dy, k = 9 * Math.exp(-d2 * (s === sky.moon ? 0.16 : 0.085)), d = Math.sqrt(d2) + 1e-6;
+      const dx = (x - s.x) / s.r, dy = (y - s.y) / s.r, d2 = dx * dx + dy * dy;
+      if (d2 > 64) continue;
+      const k = 9 * Math.exp(-d2 * (s === sky.moon ? 0.16 : 0.085)), d = Math.sqrt(d2) + 1e-6;
       vx += -dy / d * k; vy += dx / d * k;
     }
     return Math.atan2(vy, vx);
@@ -75,6 +103,7 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
   };
   /** The colour the current carries here. */
   const tint = (x: number, y: number): readonly [Rgb, Rgb, number] => {
+    const { eddies, lights } = near(x, y);
     for (const s of lights) {
       const d = Math.hypot(x - s.x, y - s.y) / s.r, moon = s === sky.moon, far = moon ? 2.9 : 4.4;
       if (d > far) continue;
@@ -84,7 +113,7 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
       if (k < 0.55) return [ring > -0.35 ? pick(rand, GOLD) : pick(rand, [PALE[3]!, PALE[4]!, GOLD[3]!]), GOLD[1]!, 1];
       if (rand() > (k - 0.55) * 1.7) return [ring > 0 ? pick(rand, PALE) : pick(rand, [GOLD[2]!, PALE[3]!, PALE[4]!]), PALE[2]!, 1];
     }
-    for (const e of sky.eddies) {
+    for (const e of eddies) {
       const dx = x - e.x, dy = y - e.y, d = Math.hypot(dx, dy) / e.r;
       if (d > 1.5) continue;
       const arm = Math.sin(d * 11 - Math.atan2(dy, dx) * e.turn);
@@ -97,6 +126,9 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
     // a milky wave rolls along the hills
     const wave = Math.abs(y / hz - 0.79 - swell(x) * 1.5);
     if (wave < 0.045 && rand() < 0.75) return [pick(rand, PALE), pick(rand, BLUE), 1];
+    // Far above the town the night is deeper, and its threads are fewer.
+    const deep = Math.min(1, Math.max(0, -y / (1500 * u)));
+    if (rand() < deep * 0.6) return [pick(rand, NIGHT), pick(rand, BLUE), 0];
     if (band > 0.72 && rand() < 0.55) return [pick(rand, [PALE[2]!, BLUE[3]!, PALE[4]!]), BLUE[1]!, 0.5];
     if (band > -0.25 || rand() < low * 0.8) return [pick(rand, BLUE), pick(rand, NIGHT), 0.2];
     return [pick(rand, NIGHT), pick(rand, BLUE), 0];
@@ -104,11 +136,11 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
 
   // --- the sky -------------------------------------------------------------
   b.fill(hex("#16265a"));
-  scatter(rand, x0, y0, x1, hz, 46 * u, (x, y) => b.stroke(trace(x, y, 110 * u, 14 * u), (34 + rand() * 12) * u, vary(pick(rand, NIGHT), rand, 9), { with: vary(BLUE[2]!, rand, 9), dry: 0.1 }), 34 * u);
+  scatter(rand, x0, y0, x1, hz, 46 * u, (x, y) => b.stroke(trace(x, y, 110 * u, 14 * u), (34 + rand() * 12) * u, vary(pick(rand, NIGHT), rand, 9), { with: vary(BLUE[2]!, rand, 9), dry: 0.1 }), 34 * u, 0, hz, takes);
   scatter(rand, x0, y0, x1, hz, 15.5 * u, (x, y) => {
     const [c, d, k] = tint(x, y);
     b.stroke(trace(x, y, (30 + rand() * 34) * u), (7.4 + rand() * 4 + k * 1.2) * u, vary(c, rand, 13), { with: vary(mix(c, d, 0.5), rand, 12), dry: 0.22, fray: 0.7, taper: [0.75, 0.6] });
-  }, 11 * u);
+  }, 11 * u, 0, hz, takes);
   for (const s of sky.stars) star(b, rand, s, u);
   crescent(b, rand, sky.moon, u);
 
@@ -118,12 +150,12 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
     [1, 0.115, [hex("#274a8a"), hex("#33609a"), hex("#1f3c78"), hex("#4a7a94")]],
   ] as const) {
     const q = rand() * 6, ridge = (x: number) => hz - H * (lift + 0.035 * Math.sin(x / H * 3.3 + q) + 0.018 * Math.sin(x / H * 8.1 + q * 2));
-    for (let x = x0; x < x1; x += 13 * u) for (let y = ridge(x); y < hz; y += 13 * u) {
+    march(rand, x0, x1, 13 * u, (x) => { for (let y = ridge(x); y < hz; y += 13 * u) {
       if (k === 0 && y > hz - H * 0.09) break;
       const px = x + rand() * 13 * u, py = y + rand() * 10 * u, a = Math.atan2(ridge(px + 5 * u) - ridge(px - 5 * u), 10 * u) + 0.25 * Math.sin(py / u * 0.05);
       dab(b, px, py, (30 + rand() * 26) * u, (9 + rand() * 5) * u, a, 0.08, vary(pick(rand, colors), rand, 10), { with: vary(pick(rand, colors), rand, 12), dry: 0.18 });
-    }
-    for (let x = x0; x < x1; x += 34 * u) if (rand() < 0.86) b.stroke([x, ridge(x), x + 22 * u, ridge(x + 22 * u), x + 44 * u, ridge(x + 44 * u)], (4 + rand() * 2.5) * u, LINE, { dry: 0.35, alpha: 0.85 });
+    } });
+    march(rand, x0, x1, 34 * u, (x) => { if (rand() < 0.86) b.stroke([x, ridge(x), x + 22 * u, ridge(x + 22 * u), x + 44 * u, ridge(x + 44 * u)], (4 + rand() * 2.5) * u, LINE, { dry: 0.35, alpha: 0.85 }); });
   }
 
   // --- the village --------------------------------------------------------------
@@ -142,11 +174,11 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
   for (const h of t.houses) house(b, rand, t, h, tones.get(h.id)!);
 
   // --- the river -------------------------------------------------------------------
-  const deepEnd = H - hz, river = [[0, hex("#2f62a4")], [0.35, hex("#234a92")], [0.75, hex("#183472")], [1, hex("#12245a")]] as const;
-  scatter(rand, x0, hz + 2 * u, x1, y1, 22 * u, (x, y) => {
+  const deepEnd = H - hz, shore = Math.min(y1, H * 1.03), river = [[0, hex("#2f62a4")], [0.35, hex("#234a92")], [0.75, hex("#183472")], [1, hex("#12245a")]] as const;
+  scatter(rand, x0, hz + 2 * u, x1, shore, 22 * u, (x, y) => {
     const k = Math.max(0, (y - hz) / deepEnd), c = ramp(river, k + (rand() - 0.5) * 0.22);
     dab(b, x, y, (44 + k * 40 + rand() * 36) * u, (8 + k * 7 + rand() * 4) * u, (rand() - 0.5) * 0.1 + 0.05 * Math.sin(x / u * 0.012), 0.06 * (rand() - 0.5), vary(c, rand, 12), { with: vary(rand() < 0.35 ? BLUE[4]! : c, rand, 16), dry: 0.16 });
-  }, 8.5 * u);
+  }, 8.5 * u, 0, hz + 2 * u, takes);
   for (const h of t.houses) {
     const [wall] = tones.get(h.id)!;
     scatter(rand, h.x, hz + 3 * u, h.x + h.w, hz + deepEnd * (h.display ? 0.62 : 0.4), 24 * u, (x, y) => {
@@ -154,10 +186,10 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
       dab(b, x, y, (26 + rand() * 24) * u, (6 + rand() * 4) * u, 0, 0, vary(mix(wall, INK, 0.35), rand, 9), { dry: 0.3, alpha: 0.75 });
     }, 10 * u);
   }
-  scatter(rand, x0, hz + 8 * u, x1, y1, 66 * u, (x, y) => {
+  scatter(rand, x0, hz + 8 * u, x1, shore, 66 * u, (x, y) => {
     const k = (y - hz) / deepEnd;
     dab(b, x, y, (24 + k * 34 + rand() * 24) * u, (4 + k * 3.4) * u, (rand() - 0.5) * 0.12, (rand() - 0.45) * 0.13, vary(rand() < 0.5 ? mix(pick(rand, PALE), BLUE[1]!, rand() * 0.5) : BLUE[3]!, rand, 12), { dry: 0.42, alpha: 0.75 });
-  }, 19 * u);
+  }, 19 * u, 0, hz + 8 * u, takes);
   // every star and lamp comes down to the viewer as a ladder of gold
   const ladder = (x: number, reach: number, width: number) => {
     for (let y = hz + 7 * u; y < hz + deepEnd * reach; y += (8.5 + rand() * 8) * u) {
@@ -168,14 +200,23 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
   };
   for (const h of t.houses) if (!h.display && rand() < 0.75) ladder(h.x + h.w * (0.3 + rand() * 0.4), 0.3 + rand() * 0.4, 24 * u);
   if (sky.moon.x < t.keep.min || sky.moon.x > t.keep.max) ladder(sky.moon.x, 0.86, 54 * u);
-  for (let x = x0; x < x1; x += (24 + rand() * 30) * u) dab(b, x, hz + rand() * 4 * u, (38 + rand() * 40) * u, (5 + rand() * 4) * u, (rand() - 0.5) * 0.05, 0, vary(rand() < 0.35 ? hex("#8a8f5a") : LINE, rand, 9), { dry: 0.3 });
+  march(rand, x0, x1, 38 * u, (x) => dab(b, x + rand() * 24 * u, hz + rand() * 4 * u, (42 + rand() * 40) * u, (5 + rand() * 4) * u, (rand() - 0.5) * 0.05, 0, vary(rand() < 0.35 ? hex("#8a8f5a") : LINE, rand, 9), { dry: 0.3 }));
 
   // --- near bank, cypress, people ------------------------------------------------------
   b.marking = true;
   const bank = (x: number) => H * (0.948 + 0.01 * Math.sin(x / H * 3 + p1));
   const earth = [hex("#243a3a"), hex("#3c4a38"), hex("#1c2c4c"), hex("#5c5a3a"), hex("#1f3a48")];
-  for (let x = x0; x < x1; x += 11 * u) for (let y = bank(x); y < y1 + 8 * u; y += 9 * u)
-    dab(b, x + rand() * 11 * u, y + rand() * 9 * u + 4 * u, (30 + rand() * 30) * u, (7 + rand() * 4) * u, -0.18 + (rand() - 0.5) * 0.5, 0.12, vary(pick(rand, earth), rand, 11), { with: vary(pick(rand, earth), rand, 11), dry: 0.2 });
+  // Below the picture the bank becomes a field, darker towards the viewer. Its
+  // furrows roll like the sky does: crests of dry grass, blue in between.
+  const crests = [hex("#7d713a"), hex("#978243"), hex("#66733a"), hex("#6f7f5a")], hollows = [hex("#1c3a3a"), hex("#1d3558"), hex("#22402e"), INK];
+  const wave = (x: number, y: number) => 58 * u * Math.sin(x / (270 * u) + p2 + y / (330 * u)) + 17 * u * Math.sin(x / (88 * u) + p1 - y / (120 * u));
+  scatter(rand, x0, H, x1, y1, 40 * u, (x, y) => dab(b, x, y, (90 + rand() * 60) * u, (30 + rand() * 12) * u, -0.18 + (rand() - 0.5) * 0.3, 0.08, vary(pick(rand, [earth[0]!, earth[2]!, INK]), rand, 7), { with: earth[2]!, dry: 0.08 }), 24 * u, 0, H, takes);
+  march(rand, x0, x1, 11 * u, (x) => { for (let y = bank(x); y < y1; y += 9 * u) {
+    const px = x + rand() * 11 * u, py = y + rand() * 9 * u + 4 * u, k = Math.min(1, Math.max(0, py / H - 1) / 1.1), roll = Math.min(1, k * 6);
+    const crest = Math.sin(38 * Math.log(1 + (py - H + wave(px, py)) / (620 * u))), own = () => pick(rand, rand() < roll * (0.12 + 0.75 * Math.abs(crest)) ? crest > 0 ? crests : hollows : earth);
+    const level = -0.18 + (rand() - 0.5) * 0.5, run = Math.atan2(wave(px, py) - wave(px + 20 * u, py), 20 * u) + (rand() - 0.5) * 0.18;
+    if (takes(px, py)) dab(b, px, py, (30 + rand() * 30) * (1 + roll * 0.8 + k * 0.5) * u, (7 + rand() * 4) * (1 + k * 0.6) * u, level + (run - level) * roll, 0.12 * (1 - roll * 0.6), vary(mix(own(), INK, k * 0.5), rand, 11), { with: vary(mix(own(), INK, k * 0.35), rand, 11), dry: 0.2 });
+  } });
   const left = t.keep.min, right = W - t.keep.max, side = left >= right ? -1 : 1, room = Math.max(left, right);
   if (room > 100 * u) {
     const wide = Math.min(165 * u, room * 0.5), cx = side < 0 ? left - wide * 0.62 - room * 0.3 : t.keep.max + wide * 0.62 + room * 0.3;
@@ -188,17 +229,23 @@ export function paintStarry(b: Board, t: Town, rand: Rand): Scene {
   b.marking = false;
 
   // --- the part of the sky that keeps moving ----------------------------------------------
+  // Around the stage or on it: a stroke that travels stays on its side.
+  const around = !!b.hole, own = (x: number, y: number) => (x > 6 * u && x < W - 6 * u && y > 6 * u && y < H) !== around && (!around || x < -6 * u || x > W + 6 * u || y < -6 * u);
   const flow: Scene["flow"] = [], open = (x: number, y: number) => y < hz * 0.76 && !b.covered(x, y)
     && !t.houses.some((h) => x > h.x - 16 * u && x < h.x + h.w + 16 * u && y > h.top - h.rise - (h.chimney ? h.rise * 0.2 : 0) - 14 * u);
-  for (let i = 0; flow.length < (t.portrait ? 90 : 150) && i < 1200; i++) {
-    const e = pick(rand, sky.eddies), near = i % 2 === 0, a = rand() * 6.283, r = Math.sqrt(rand()) * e.r * 1.3;
-    const x = near ? e.x + Math.cos(a) * r : rand() * W, y = near ? e.y + Math.sin(a) * r : rand() * hz * 0.76, line = trace(x, y, 130 * u, 9 * u);
+  const field = around ? { x: b.x0, y: b.y0, w: b.w, h: Math.max(1, hz * 0.76 - b.y0) } : { x: 0, y: 0, w: W, h: hz * 0.76 }, area = field.w * field.h / (W * hz * 0.76);
+  const many = (t.portrait ? 90 : 150) * (around ? Math.min(2, Math.max(0, area - 1)) : 1), coils = sky.eddies.filter((e) => e.x > field.x && e.x < field.x + field.w && e.y > field.y && e.y < field.y + field.h);
+  for (let i = 0; flow.length < many && i < 8 * many; i++) {
+    const e = coils.length && i % 2 === 0 ? pick(rand, coils) : null, a = rand() * 6.283, r = Math.sqrt(rand()) * (e?.r ?? 0) * 1.3;
+    const x = e ? e.x + Math.cos(a) * r : field.x + rand() * field.w, y = e ? e.y + Math.sin(a) * r : field.y + rand() * field.h, line = trace(x, y, 130 * u, 9 * u);
     let ok = true;
-    for (let k = 0; ok && k < line.length; k += 2) ok = line[k + 1]! > 6 * u && open(line[k]!, line[k + 1]!) && Math.hypot(line[k]! - sky.moon.x, line[k + 1]! - sky.moon.y) > sky.moon.r * 1.2;
+    for (let k = 0; ok && k < line.length; k += 2) ok = own(line[k]!, line[k + 1]!) && open(line[k]!, line[k + 1]!) && Math.hypot(line[k]! - sky.moon.x, line[k + 1]! - sky.moon.y) > sky.moon.r * 1.2;
     if (ok) { const [c] = tint(x, y); flow.push({ line, width: (6.5 + rand() * 3) * u, color: mix(c, PALE[1]!, 0.3), phase: rand(), speed: 0.09 + rand() * 0.06 }); }
   }
+  // The light of a star on the edge turns on both sides of it.
+  const shines = (s: Star) => { const r = s.r * 2.8; return around ? b.takes(s.x, s.y, r) && !(s.x > r && s.x < W - r && s.y > r) : s.x > -r && s.x < W + r && s.y > -r; };
   return {
-    leaves: [], glows: sky.stars.filter((s) => open(s.x, s.y) && Array.from({ length: 12 }, (_, i) => i * 0.5236).every((a) => open(s.x + Math.cos(a) * s.r * 2.8, s.y + Math.sin(a) * s.r * 2.8))).map((s) => ({ ...s, phase: rand() * 6.283 })), flow,
+    leaves: [], glows: sky.stars.filter((s) => shines(s) && open(s.x, s.y) && Array.from({ length: 12 }, (_, i) => i * 0.5236).every((a) => open(s.x + Math.cos(a) * s.r * 2.8, s.y + Math.sin(a) * s.r * 2.8))), flow,
     room: [GOLD[2]!, GOLD[1]!, hex("#c97a20")], wash: [hex("#3f668a"), hex("#66724f"), hex("#345a92")],
   };
 }
@@ -215,7 +262,7 @@ function star(b: Board, rand: Rand, s: Star, u: number): void {
     b.stroke(arc(r, a, Math.min(2.4, 20 * u / Math.max(5 * u, r))), 8 * u, vary(mix(hex("#fffbe0"), GOLD[2]!, r / s.r), rand, 7), { dry: 0.08, with: hex("#fff3b8") });
 }
 
-function crescent(b: Board, rand: Rand, m: Star, u: number): void {
+function crescent(b: Board, rand: Dice, m: Star, u: number): void {
   const bx = m.x + m.r * 0.52, by = m.y - m.r * 0.3, br = m.r * 0.92;
   const inside = (x: number, y: number) => Math.hypot(x - m.x, y - m.y) < m.r * 0.97 && Math.hypot(x - bx, y - by) > br * 1.02;
   scatter(rand, m.x - m.r, m.y - m.r, m.x + m.r, m.y + m.r, 8 * u, (x, y) => {
@@ -232,7 +279,7 @@ function crescent(b: Board, rand: Rand, m: Star, u: number): void {
   edge(bx, by, br, (x, y) => Math.hypot(x - m.x, y - m.y) < m.r * 0.98, hex("#e8901f"));
 }
 
-function house(b: Board, rand: Rand, t: Town, h: House, [wall, shade]: readonly [Rgb, Rgb]): void {
+function house(b: Board, rand: Dice, t: Town, h: House, [wall, shade]: readonly [Rgb, Rgb]): void {
   const { u, horizon: hz } = t, roof = pick(rand, ROOFS), spire = h.rise > h.w * 1.6;
   if (h.chimney) {
     const cx = h.x + h.w * h.chimney, cw = Math.min(15 * u, h.w * 0.16), ct = h.top - h.rise * 1.1;

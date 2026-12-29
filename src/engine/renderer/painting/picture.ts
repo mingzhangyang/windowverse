@@ -1,7 +1,6 @@
-import { mulberry32 } from "../../city/city";
-import { Board, scatter } from "./board";
+import { Board, dice, scatter } from "./board";
 import { paintOil } from "./oil";
-import type { Mark, Painted } from "./scene";
+import type { Mark, Painted, View } from "./scene";
 import { paintStarry } from "./starry";
 import type { Town } from "./town";
 
@@ -9,11 +8,16 @@ import type { Town } from "./town";
  *  camera drifts by at most 2% of the frame. */
 export const MARGIN = 0.03;
 
-/** Paint the town at `scale` pixels to the picture unit. */
-export function paintPicture(theme: string, town: Town, scale: number): Painted {
-  const { W, H, u, horizon: hz, seed } = town, rand = mulberry32(`${seed}|painting|${theme}`);
-  const b = new Board(W * (1 + 2 * MARGIN), H * (1 + 2 * MARGIN), -W * MARGIN, -H * MARGIN, rand, scale);
+/** Paint the town at `scale` pixels to the picture unit. With `view`, paint
+ *  what that shows around the stage, and leave the stage itself bare: every
+ *  stroke of the picture has its place, so the two fit together. */
+export function paintPicture(theme: string, town: Town, scale: number, view?: View): Painted {
+  const { W, H, u, horizon: hz, seed } = town, rand = dice(`${seed}|painting|${theme}`);
+  const v = view ?? { left: -W * MARGIN, top: -H * MARGIN, right: W * (1 + MARGIN), bottom: H * (1 + MARGIN) };
+  const b = new Board(v.right - v.left, v.bottom - v.top, v.left, v.top, rand, scale);
+  if (view) b.hole = { left: 0, top: 0, right: W, bottom: H };
   const scene = (theme === "starry-night" ? paintStarry : paintOil)(b, town, rand);
+  if (view) return { data: b.data as Uint8ClampedArray<ArrayBuffer>, w: b.pw, h: b.ph, scene, hidden: [], bars: [], patches: [] };
   const behind = (x: number, y: number, w: number, h: number, most = 1) => {
     let n = 0;
     for (const dx of [-0.35, 0.35]) for (const dy of [-0.35, 0, 0.35]) n += Number(b.covered(x + w * dx, y + h * dy));

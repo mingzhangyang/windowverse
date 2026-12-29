@@ -72,6 +72,7 @@ import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
 import { loadPaintingKit } from "./renderer/painting/support";
+import type { Painting } from "./renderer/painting/kit";
 import { disableWorld, loadWorldStage, wantsWorld, worldEligible } from "./renderer/world/support";
 import type { WorldStage } from "./renderer/world/stage";
 
@@ -579,6 +580,12 @@ export class CityLightEngineImpl implements CityLightEngine {
     this.settling = false;
   }
 
+  /** The show as a painting, once there is one to look at (painted themes). */
+  get painting(): Painting | null {
+    const painting = this.renderer?.painting;
+    return painting?.shown ? painting : null;
+  }
+
   /** U9: the vertical band of the stage that ever carries text during this
    *  show, as fractions of the canvas height (0 = top edge, 1 = bottom),
    *  before any camera motion, plus its horizontal span (fractions of the
@@ -606,7 +613,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     let top = Infinity;
     let bottom = -Infinity;
     // A painting writes on its houses in its own proportion.
-    const painted = !unclamped && this.renderer?.painting?.shown ? this.renderer.painting.writing : null;
+    const painted = unclamped ? null : this.painting?.writing;
     if (painted) ({ top, bottom, left, right } = painted);
     const addWindow = (b: City["buildings"][number], win: City["buildings"][number]["windows"][number]): void => {
       const y0 = horizon - (b.height - win.y) * sy;
