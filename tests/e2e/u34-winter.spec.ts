@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// 雪岸夜车, 归航灯塔 and 月落长阶 are opt-in: `?materials=1` loads one more chunk
+// 雪岸夜车, 归航灯塔, 月落长阶 and 霓虹天轨 are opt-in: `?materials=1` loads one more chunk
 // and the small font slices of the one-window strokes. Every other page and
 // every other city keeps its picture and never asks for it.
 
-async function play(page: Page, city: string, text: string[] = ["我想你了"]) {
-  return page.evaluate(async ({ city, text }) => {
+async function play(page: Page, city: string, text: string[] = ["我想你了"], still = false) {
+  return page.evaluate(async ({ city, text, still }) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
     const { createLetter } = await load("/src/letter/document.ts");
@@ -16,6 +16,7 @@ async function play(page: Page, city: string, text: string[] = ["我想你了"])
     letter.textFit = "1";
     letter.camera.track = "2";
     letter.sender = "北";
+    if (still) { letter.lowMotion = true; letter.weather = { kind: "light-rain", intensity: .8 }; }
     const canvas = document.createElement("canvas");
     [canvas.width, canvas.height] = [640, 360];
     const engine = new CityLightEngineImpl(canvas, true);
@@ -28,25 +29,34 @@ async function play(page: Page, city: string, text: string[] = ["我想你了"])
       const at = (ms: number) => { engine.renderAt(ms); return canvas.toDataURL(); };
       const picture = at(17000);
       at(12000);
+      const stable = picture === at(17000);
+      // The windows of one moment under a clock that runs on: what differs now is
+      // the scenery alone, not the slow light of the letter and the homes.
+      // The world keeps an engine of its own, so this holds the class.
+      const cls = CityLightEngineImpl.prototype, raw = cls.rawFrameAt;
+      cls.rawFrameAt = function () { return raw.call(this, 17000); };
+      const moves = at(17000) !== at(19300);
+      cls.rawFrameAt = raw;
       return {
-        why: engine.worldFallback, backend: engine.rendererBackend, picture, stable: picture === at(17000), durationMs: engine.durationMs,
+        why: engine.worldFallback, backend: engine.rendererBackend, picture, stable, moves, durationMs: engine.durationMs,
         pages: engine.schedule.segments.map((s: { kind: string; text: string; startMs: number; endMs: number }) => [s.kind, s.text, s.startMs, s.endMs]),
       };
     } finally { engine.destroy(); }
-  }, { city, text });
+  }, { city, text, still });
 }
 const webgl2 = (page: Page) => page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
 
 function watch(page: Page): string[] {
   const seen: string[] = [];
-  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter|port|lakeside)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
+  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter|port|lakeside|plaza)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
   return seen;
 }
 
 for (const [city, module, other] of [
-  ["winter-letter-v1", "/winter/", /\/(port|lakeside)\//],
-  ["harbor-lights-v1", "/port/", /\/(winter|lakeside)\//],
-  ["moonlit-city-v1", "/lakeside/", /\/(winter|port)\//],
+  ["winter-letter-v1", "/winter/", /\/(port|lakeside|plaza)\//],
+  ["harbor-lights-v1", "/port/", /\/(winter|lakeside|plaza)\//],
+  ["moonlit-city-v1", "/lakeside/", /\/(winter|port|plaza)\//],
+  ["neon-future-v1", "/plaza/", /\/(winter|port|lakeside)\//],
 ] as const) test.describe(city, () => {
   test("the switch brings the city's own materials and keeps the timeline", async ({ page }) => {
     test.setTimeout(120_000);
@@ -88,7 +98,17 @@ for (const [city, module, other] of [
   });
 });
 
-for (const city of ["midnight-gold-v1", "neon-future-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
+test("reduced motion stills all the scenery of 霓虹天轨, rain included", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?blueprints=0&materials=1&renderer=world");
+  test.skip(!await webgl2(page));
+  const moving = await play(page, "neon-future-v1"), still = await play(page, "neon-future-v1", ["我想你了"], true);
+  expect([moving.backend, still.backend, still.why]).toEqual(["world", "world", null]);
+  expect(moving.moves).toBe(true);
+  expect(still.moves).toBe(false);
+});
+
+for (const city of ["midnight-gold-v1", "minimal-noir-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
@@ -98,5 +118,5 @@ for (const city of ["midnight-gold-v1", "neon-future-v1"]) test(`${city}: the sw
   await page.goto("/?blueprints=0&materials=1&renderer=world");
   expect((await play(page, city)).picture).toBe(own.picture);
   // 鎏金水岸 always brings its own files, and only those.
-  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port|lakeside)\//.test(url))).toEqual([]);
+  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port|lakeside|plaza)\//.test(url))).toEqual([]);
 });
