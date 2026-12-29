@@ -117,6 +117,11 @@ Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`)
 
 Stone and metal walls in every theme except Noir are graded toward the sky's hue and a night value (`stone.cool`, `stone.darken`) with a warm street bounce at the foot (`stone.bounce`).
 
+> **Preview.** `?painting=1` repaints Painted Night and Starry Night stroke
+> by stroke as flat pictures, without relief, bloom or parallax; see
+> [重画成一幅画](PAINTINGS.md). It is off by default. The sections below
+> describe the default look.
+
 ## Painted Night (夜色油画)
 
 The seventh theme is an oil-painting evening in an old town: a teal-blue
