@@ -1,6 +1,5 @@
-// 月落长阶 as a stone town by a mountain lake (`?materials=1`): its own chunk,
-// loaded by the world stage only when the page asks for it. See
-// docs/LAKESIDE.md.
+// 月落长阶 as a stone town by a mountain lake: its own chunk, loaded by the
+// world stage with the city (`?materials=0` keeps it out). See docs/LAKESIDE.md.
 import type { City } from "../../../city/city";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";

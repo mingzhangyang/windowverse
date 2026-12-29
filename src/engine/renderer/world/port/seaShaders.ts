@@ -18,11 +18,14 @@ export const beamAir = edit(edit(edit(harborAir, "radius=3.+u*.047", "radius=3.+
 
 export const sky = section(edit(nightSky, harborAir, beamAir), `float lift=max(e,0.)`, `c=mix(c,fogTone(),sweep.z`, `
   // Long strands of cirrus. Curl the bank towards the moon.
+  // In a tall frame they melt away before its top edge, where a phone's page
+  // carries the sky on in one soft colour: a strand cut off there shows a seam.
+  float tall=step(1.1*dFdy(uv.y),dFdx(uv.x));
   vec2 v2=dir.xy/max(.1,-dir.z);
   vec2 st=vec2(v2.x,v2.y-.22*sq(v2.x+.14))*vec2(.55,3.)+vec2(seconds*.001,.15);
   st.y+=.13*density(st*.82);
   float thin=density(st)*.74+density(st*3.7)*.26;
-  c+=vec3(.028,.062,.095)*smoothstep(.49,.8,thin)*smoothstep(.04,.16,e)*smoothstep(1.,2.,r);
+  c+=vec3(.028,.062,.095)*smoothstep(.49,.8,thin)*smoothstep(.04,.16,e)*smoothstep(1.,2.,r)*(1.-tall*smoothstep(.84,.985,uv.y));
   if(v2.y<.26){
     // Rounded, wooded hills in four depths. Sea mist pools at the foot of each,
     // so the next one stands dark in front of it. Villages gather along the

@@ -1,7 +1,8 @@
-// One-window strokes for the five blueprint cities (`?strokes=1`): its own
-// chunk, loaded by the world stage only when the page asks for it. Buildings,
-// colours and light stay each city's own; the message towers get the pixel
-// face, wider windows and dimmer rooms beside the writing. See docs/STROKES.md.
+// One-window strokes for the five blueprint cities as they were before their
+// own materials (`?materials=0&strokes=1`): its own chunk, loaded by the world
+// stage only when the page asks for it. Buildings, colours and light stay each
+// city's own; the message towers get the pixel face, wider windows and dimmer
+// rooms beside the writing. See docs/STROKES.md.
 import type { City } from "../../../city/city";
 import * as shaders from "../shaders";
 import type { Skin } from "../skin";

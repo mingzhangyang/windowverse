@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// One-window strokes for the five blueprint cities are opt-in: `?strokes=1`
-// loads one more chunk and a few small font slices. Every other page keeps
-// its picture and never asks for either.
+// One-window strokes for the five blueprint cities as they were before their
+// own materials: `?materials=0&strokes=1` loads one more chunk and a few small
+// font slices. `?materials=0` alone asks for neither.
 const CITIES = ["winter-letter-v1", "moonlit-city-v1", "harbor-lights-v1", "neon-future-v1", "minimal-noir-v1"];
 
 async function play(page: Page, city: string, text: string[] = ["我想你了"]) {
@@ -46,12 +46,12 @@ function watch(page: Page): string[] {
 for (const city of CITIES) test(`${city}: the switch changes the strokes and keeps the timeline`, async ({ page }) => {
   test.setTimeout(120_000);
   const seen = watch(page);
-  await page.goto("/?blueprints=0&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&renderer=world");
   test.skip(!await webgl2(page));
   const plain = await play(page, city);
   expect(plain.why).toBeNull();
   expect(seen).toEqual([]);
-  await page.goto("/?blueprints=0&strokes=1&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&strokes=1&renderer=world");
   const own = await play(page, city);
   expect(own.why).toBeNull();
   expect(own.backend).toBe("world");
@@ -66,11 +66,11 @@ for (const city of CITIES) test(`${city}: the switch changes the strokes and kee
 test("moving lines, Latin letters, digits and emoji all take the pixel face", async ({ page }) => {
   test.setTimeout(120_000);
   const letters = [["北京今天下雪了。", "突然想起那年冬天。"], ["Miss you ♡"], ["520"], ["想你🌙"]];
-  await page.goto("/?blueprints=0&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&renderer=world");
   test.skip(!await webgl2(page));
   const plain = [];
   for (const text of letters) plain.push(await play(page, "winter-letter-v1", text));
-  await page.goto("/?blueprints=0&strokes=1&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&strokes=1&renderer=world");
   for (const [i, text] of letters.entries()) {
     const own = await play(page, "winter-letter-v1", text);
     expect(own.why, text.join()).toBeNull();
@@ -79,13 +79,13 @@ test("moving lines, Latin letters, digits and emoji all take the pixel face", as
   }
 });
 
-test("without its font a city keeps today's picture", async ({ page }) => {
+test("without its font a city keeps its earlier picture", async ({ page }) => {
   test.setTimeout(120_000);
   await page.route(/fusion-pixel/, (route) => route.abort());
-  await page.goto("/?blueprints=0&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&renderer=world");
   test.skip(!await webgl2(page));
   const plain = await play(page, "harbor-lights-v1");
-  await page.goto("/?blueprints=0&strokes=1&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&strokes=1&renderer=world");
   const own = await play(page, "harbor-lights-v1");
   expect(own.why).toBeNull();
   expect(own.picture).toBe(plain.picture);

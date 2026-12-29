@@ -1,5 +1,5 @@
-// 雪岸夜车 in brick, stone and snow (`?materials=1`): its own chunk, loaded by
-// the world stage only when the page asks for it. See docs/WINTER.md.
+// 雪岸夜车 in brick, stone and snow: its own chunk, loaded by the world stage
+// with the city (`?materials=0` keeps it out). See docs/WINTER.md.
 import type { City } from "../../../city/city";
 import * as shaders from "../shaders";
 import type { Skin } from "../skin";

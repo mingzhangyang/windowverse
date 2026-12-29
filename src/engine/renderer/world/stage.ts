@@ -9,7 +9,7 @@
 // (./gpu). Loaded lazily; see ./support.
 import { CityLightEngineImpl } from "../../engine";
 import { blueprintFor } from "../../city/blueprints";
-import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, WINTER_LAYOUT } from "../../city/city";
+import { GOLD_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT, WINTER_LAYOUT } from "../../city/city";
 import type { Schedule } from "../../animation/schedule";
 import { aspectRatioValue, type ShowConfig } from "../../config/showConfig";
 import { GlSlowFrameGuard } from "../gl/glSupport";
@@ -110,17 +110,18 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         && page.startMs === source.startMs && page.endMs === source.endMs;
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
-  /** The writing one window wide: 鎏金水岸 as the residential waterfront,
-   *  `?materials=1` for 雪岸夜车, 归航灯塔, 月落长阶 and 霓虹天轨, and `?strokes=1` for the five
-   *  non-gold cities as they are.
+  /** The writing one window wide: 鎏金水岸 as the residential waterfront, and
+   *  since 2026-12-29 the five others in their own materials (docs/VISUAL-ROADMAP.md
+   *  lists them). `?materials=0` shows those five as they were before, and with
+   *  `&strokes=1` their old look with the new strokes.
    *  Null keeps the show as loaded, as do letters with words in the sky:
    *  those need the original roofs, on every page of the show. */
   async function dressed(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
     const { layout } = o.config.city, gold = layout === GOLD_LAYOUT, query = new URLSearchParams(globalThis.location?.search);
-    const own = query.get("materials") === "1" && [WINTER_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT].indexOf(layout) + 1;
+    const own = query.get("materials") !== "0" && [WINTER_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT].indexOf(layout) + 1;
     if (!gold && !own && query.get("strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
     const kit = await (gold ? import("./waterfront/kit") : !own ? import("./strokes/kit")
-      : own < 2 ? import("./winter/kit") : own < 3 ? import("./port/kit") : own < 4 ? import("./lakeside/kit") : import("./plaza/kit"));
+      : own < 2 ? import("./winter/kit") : own < 3 ? import("./port/kit") : own < 4 ? import("./lakeside/kit") : own < 5 ? import("./plaza/kit") : import("./still/kit"));
     const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane);
     const cfg = worldConfig(o.config), glyphs = await kit.pixelGlyphs(cfg, gold ? undefined : (g) => plain.drawnGlyph(g)?.snapshot);
     if (glyphs) {
