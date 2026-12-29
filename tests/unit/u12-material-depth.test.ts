@@ -2,11 +2,11 @@
 // Pixel thresholds sit between measured "with effect" and "without effect"
 // values (the controls switch the effect off through ART_DIRECTION), so the
 // tests fail if an effect is removed.
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { setPainting } from "../../src/engine/renderer/painting/support";
+import * as painter from "../../src/engine/renderer/painting/support";
 import { createDefaultShowConfig, type ThemeId } from "../../src/engine/config/showConfig";
 import { THEME_IDS } from "../../src/engine/themes/themes";
 import { FACADE_DIRECTION } from "../../src/engine/themes/facadeDirection";
@@ -166,10 +166,10 @@ describe("U12 aerial perspective", () => {
 });
 
 describe("U12 near shore", () => {
-  // The quay is part of the layered look, which the painted themes keep behind ?painting=0.
+  // The quay is part of the layered city, which the painted themes need only without their painter.
   it("keeps tall parts beside the message, below the horizon, base on the quay", async () => {
-    setPainting(false);
-    onTestFinished(() => setPainting(null));
+    vi.spyOn(painter, "loadPaintingKit").mockResolvedValue(null);
+    onTestFinished(() => { vi.restoreAllMocks(); });
     for (const [w, h] of [[W, H], [540, 960]] as const) {
       for (const theme of THEME_IDS) {
         const { engine } = await render(theme, 0, w, h);

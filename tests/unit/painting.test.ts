@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CityLightEngineImpl } from "../../src/engine/engine";
 import { CanvasGlyphSource } from "../../src/engine/glyph/glyph";
-import { PAINTING_BY_DEFAULT, setPainting, wantsPainting } from "../../src/engine/renderer/painting/support";
+import * as support from "../../src/engine/renderer/painting/support";
 import { letterGrids } from "../../src/engine/renderer/painting/letters";
 import { paintPicture } from "../../src/engine/renderer/painting/picture";
 import { practise, touchesOf, writingOf } from "../../src/engine/renderer/painting/script";
@@ -17,10 +17,12 @@ import type { City } from "../../src/engine/city/city";
 import { mulberry32 } from "../../src/engine/city/city";
 import { createLetter } from "../../src/letter/document";
 import { directLetter } from "../../src/letter/director";
-import type { ShowConfig } from "../../src/engine/config/showConfig";
+import { createDefaultShowConfig, validateShowConfig, type ShowConfig } from "../../src/engine/config/showConfig";
+import { THEMES as ALL_THEMES } from "../../src/engine/themes/themes";
+import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/codec";
 
 beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
-afterEach(() => setPainting(null));
+afterEach(() => { vi.restoreAllMocks(); });
 
 const THEMES = ["painted-night", "starry-night"] as const;
 const SIZES = [[320, 180], [180, 320], [240, 240], [256, 320]] as const;
@@ -52,18 +54,13 @@ async function plan(cfg: ShowConfig, size: readonly [number, number]) {
 }
 
 describe("the painted themes as paintings", () => {
-  it("are on unless the address says no, and only for the two painted themes", () => {
-    expect(PAINTING_BY_DEFAULT).toBe(true);
-    const others = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"];
-    try {
-      for (const [search, on] of [["", true], ["?painting=1", true], ["?renderer=2d", true], ["?painting=0", false]] as const) {
-        vi.stubGlobal("location", { search });
-        for (const t of THEMES) expect(wantsPainting(t), search).toBe(on);
-        for (const t of others) expect(wantsPainting(t), search).toBe(false);
-      }
-    } finally { vi.unstubAllGlobals(); }
-    setPainting(false);
-    for (const t of THEMES) expect(wantsPainting(t)).toBe(false);
+  it("are complete themes that survive a share link, and the only ones to load the painter", async () => {
+    for (const { id } of ALL_THEMES) expect(!!await support.loadPaintingKit(id), id).toBe((THEMES as readonly string[]).includes(id));
+    for (const theme of THEMES) {
+      const cfg = { ...createDefaultShowConfig(), theme };
+      expect(validateShowConfig(cfg).ok).toBe(true);
+      expect((await decodeShowConfig(await encodeShowConfig(cfg))).theme).toBe(theme);
+    }
   });
 
   it("keep the painter out of the main bundle", () => {
@@ -74,21 +71,22 @@ describe("the painted themes as paintings", () => {
 
   for (const theme of THEMES) it(`paints ${theme} the same way twice, and leaves the show's clock alone`, async () => {
     const size = [320, 180] as const, cfg = show(theme, "想你", size);
-    setPainting(false);
-    const old = await stage(cfg, size);
-    setPainting(true);
+    // Without the painter the letter is lit on a plain city.
+    vi.spyOn(support, "loadPaintingKit").mockResolvedValueOnce(null);
+    const plain = await stage(cfg, size);
+    expect(rendererOf(plain.engine).painting).toBeNull();
     const a = await stage(cfg, size), b = await stage(cfg, size);
-    expect(a.engine.durationMs).toBe(old.engine.durationMs);
-    expect(a.engine.schedule).toEqual(old.engine.schedule);
+    expect(a.engine.durationMs).toBe(plain.engine.durationMs);
+    expect(a.engine.schedule).toEqual(plain.engine.schedule);
     const first = a.at(5000);
     a.at(1200);
     a.at(8200);
     expect(same(a.at(5000), first)).toBe(true);
     expect(same(b.at(5000), first)).toBe(true);
-    expect(same(old.at(5000), first)).toBe(false);
+    expect(same(plain.at(5000), first)).toBe(false);
     // The scenery is alive.
     expect(same(a.at(300), a.at(900))).toBe(false);
-    for (const { engine } of [old, a, b]) engine.destroy();
+    for (const { engine } of [plain, a, b]) engine.destroy();
   });
 
   it("are the same at the same moment, from the first frame on", async () => {
@@ -169,7 +167,6 @@ describe("the painted themes as paintings", () => {
   }, 20_000);
 
   it("are the same picture at every size", async () => {
-    setPainting(true);
     const size = [320, 180] as const;
     for (const theme of THEMES) {
       const { engine, town } = await plan(show(theme, "想你", size), size);
@@ -188,7 +185,6 @@ describe("the painted themes as paintings", () => {
 
 describe("the writing on the painted houses", () => {
   it("stands upright inside its walls, clear of roofs and street doors", async () => {
-    setPainting(true);
     for (const size of SIZES) for (const text of ["家", "晚安", "我想你了", "生日快乐，愿你平安喜乐"]) {
       const { engine, town, grids, units, box } = await plan(show("painted-night", text, size), size);
       expect(box).not.toBeNull();
@@ -209,7 +205,6 @@ describe("the writing on the painted houses", () => {
   });
 
   it("finds every letter of a line and claims all its cells", async () => {
-    setPainting(true);
     const size = [320, 180] as const;
     for (const [text, playback] of [["我想你了", {}], ["愿你平安喜乐", {}], ["一路平安", { mode: "scroll", scrollDirection: "btt" }], ["I miss you", {}]] as const) {
       const { engine, units, grids } = await plan(show("starry-night", text, size, playback), size), glyph = (g: string) => engine.drawnGlyph(g)?.snapshot;
@@ -227,7 +222,6 @@ describe("the writing on the painted houses", () => {
   });
 
   it("works out its first words before the show begins, not in the frame that lights them", async () => {
-    setPainting(true);
     const size = [320, 180] as const, { engine, units, grids } = await plan(show("painted-night", "星河入梦", size), size), glyph = (g: string) => engine.drawnGlyph(g)?.snapshot;
     const drawn = vi.spyOn(CanvasGlyphSource.prototype, "rasterize");
     expect(writingOf(units[0]!, grids, glyph).letters.length).toBeGreaterThan(0);
@@ -266,7 +260,6 @@ describe("the writing on the painted houses", () => {
 
 describe("the starry sky", () => {
   it("keeps its stars away from a word written by fireworks", async () => {
-    setPainting(true);
     const size = [320, 180] as const, { engine, town } = await plan(show("starry-night", "Congratulations", size, { mode: "per-word", latinUnits: "word" }), size);
     const words = town.words!;
     expect(words.right - words.left).toBeGreaterThan(town.W * 0.2);

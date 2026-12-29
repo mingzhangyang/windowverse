@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, onTestFinished } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { setPainting } from "../../src/engine/renderer/painting/support";
+import * as painter from "../../src/engine/renderer/painting/support";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import type { ShowConfig } from "../../src/engine/config/showConfig";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
@@ -148,10 +148,10 @@ describe("M3 themes (§9)", () => {
     expect(getTheme("winter-letter").sky.variant).toBe("dusk");
   });
 
-  // A painting needs none of the city's layers: only the look behind ?painting=0 builds them.
-  it.each([[true, 6], [false, 8]] as const)("theme switching keeps caches bounded and frames reproducible (paintings: %s)", async (paintings, layered) => {
-    setPainting(paintings);
-    onTestFinished(() => setPainting(null));
+  // A painting needs none of the city's layers: they are built only if the painter cannot load.
+  it.each([[true, 6], [false, 8]] as const)("theme switching keeps caches bounded and frames reproducible (painter: %s)", async (loads, layered) => {
+    if (!loads) vi.spyOn(painter, "loadPaintingKit").mockResolvedValue(null);
+    onTestFinished(() => { vi.restoreAllMocks(); });
     const canvas = createCanvas(W, H);
     const engine = new CityLightEngineImpl(canvas as never);
     const base = createDefaultShowConfig();
@@ -325,10 +325,10 @@ describe("M3 camera (§8.6)", () => {
     expect(calm.clamped).toBe(false);
   });
 
-  // The painted themes keep these layers as the look behind ?painting=0; painting.test.ts asks the same of the paintings.
+  // Without their painter the painted themes are drawn by these layers too; painting.test.ts asks the same of the paintings.
   it("for every theme and camera mode the hold text stays inside the frame", async () => {
-    setPainting(false);
-    onTestFinished(() => setPainting(null));
+    vi.spyOn(painter, "loadPaintingKit").mockResolvedValue(null);
+    onTestFinished(() => { vi.restoreAllMocks(); });
     for (const theme of THEMES) {
       const canvas = createCanvas(W, H);
       const engine = new CityLightEngineImpl(canvas as never);

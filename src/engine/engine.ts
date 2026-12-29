@@ -71,7 +71,7 @@ import { letterCameraAt, openingZoom, cameraAt, isCameraMode, IDENTITY_CAMERA, t
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
-import { loadPaintingKit, wantsPainting } from "./renderer/painting/support";
+import { loadPaintingKit } from "./renderer/painting/support";
 import { disableWorld, loadWorldStage, wantsWorld, worldEligible } from "./renderer/world/support";
 import type { WorldStage } from "./renderer/world/stage";
 
@@ -354,7 +354,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? "")),
       worldFits ? loadWorldStage().then((m) => { void m?.prepareGpu(); return m; }) : null,
       this.renderer && !worldFits ? production() : null,
-      this.renderer && wantsPainting(cfg.theme) ? loadPaintingKit() : null,
+      this.renderer ? loadPaintingKit(cfg.theme) : null,
     ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;

@@ -253,10 +253,10 @@ export const THEMES: Theme[] = [
     foreground: { fill: "rgba(0,0,0,0.97)", shore: "#020202" },
   },
   {
-    // Painted Night: an oil-painting evening. Teal-blue sky and stucco
-    // walls, amber windows, bare trees with the last gold leaves, wet
-    // cobblestones that hold the lamps' reflections, and a visible brush
-    // texture over the whole frame (see renderer/paintedNight.ts).
+    // Painted Night: an oil painting of an old town after rain, laid stroke
+    // by stroke (see renderer/painting/oil.ts, which has its own colours).
+    // The sky, materials and post values below are the plain city's, drawn
+    // only when the painter cannot load.
     id: "painted-night",
     nameZh: "夜色油画",
     nameEn: "Painted Night",
@@ -285,11 +285,9 @@ export const THEMES: Theme[] = [
     foreground: { fill: "rgba(10,16,20,0.94)", shore: "#123642" },
   },
   {
-    // Starry Night: an homage to Van Gogh's swirling night skies. Cobalt
-    // sky in short parallel strokes that coil into two great spirals,
-    // haloed stars that breathe, a crescent moon, rolling hills, a village
-    // with a spire, a cypress like a dark flame, and a river that carries
-    // long gold reflections (see renderer/starryNight.ts).
+    // Starry Night: an homage to Van Gogh's swirling night skies, laid
+    // stroke by stroke (see renderer/painting/starry.ts). As above, the
+    // values below draw the plain city when the painter cannot load.
     id: "starry-night",
     nameZh: "星月夜",
     nameEn: "Starry Night",

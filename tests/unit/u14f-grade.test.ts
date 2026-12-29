@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { setPainting } from "../../src/engine/renderer/painting/support";
+import * as painter from "../../src/engine/renderer/painting/support";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { CanvasRenderer, PARALLAX } from "../../src/engine/renderer/renderer";
@@ -45,9 +45,9 @@ describe("U14f source palette grade",()=>{
       expect(luma(m.bottom)).toBeLessThanOrEqual(32);
     }
   });
-  // The painted themes keep these layers as the look behind ?painting=0; painting.test.ts asks the same of the paintings.
+  // Without their painter the painted themes are drawn by these layers too; painting.test.ts asks the same of the paintings.
   it.each(THEME_IDS)("keeps authored red/green emission and offscreen export identical to the stage (%s)",async theme=>{
-    setPainting(false);onTestFinished(()=>setPainting(null));
+    vi.spyOn(painter,"loadPaintingKit").mockResolvedValue(null);onTestFinished(()=>{vi.restoreAllMocks();});
     const W=270,H=480,c=createCanvas(W,H),e=new CityLightEngineImpl(c as never);
     const base=createDefaultShowConfig(),cfg={...base,theme,aspectRatio:"9:16",scenes:[{text:"我"}],
       city:{...base.city,layout:"single-tower"},weather:{kind:"clear",intensity:0},camera:{mode:"fixed"},

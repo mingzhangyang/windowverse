@@ -70,18 +70,6 @@ describe("rooftop crowns", () => {
     expect(seen).toBeGreaterThan(0);
   });
 
-  it("draws no modern masts in the oil-painting themes", () => {
-    for (const theme of ["painted-night", "starry-night"] as const) for (const seed of [7, 42, 99, 20261129]) {
-      const { city, geom, calls } = paint(seed, theme);
-      for (const b of city.buildings) {
-        if (b.antennaHeight <= 0) continue;
-        const r = geom.buildingRects.get(b.id)!;
-        const tip = r.top - b.antennaHeight * geom.scaleY;
-        expect(calls.some((c) => Math.abs(c.y - tip) < 1e-6 && Math.abs(c.x + c.w / 2 - (r.x + r.w / 2)) < 1e-6)).toBe(false);
-      }
-    }
-  });
-
   it("keeps legacy setback crowns above the facade top", () => {
     let seen = 0;
     for (const theme of ["moonlit-city", "winter-letter", "harbor-lights"] as const)

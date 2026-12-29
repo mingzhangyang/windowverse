@@ -1,7 +1,5 @@
-// PR #53 review: the painterly pass of Painted Night and Starry Night samples
-// the structure layer with getImageData, which ignores the canvas transform.
-// On a supersampled (k×) layer it must sample at k× coordinates, so the k×
-// layer, scaled back to stage size, matches the 1× layer.
+// The structure layer is built at k× and scaled down by the camera. Whatever
+// painted it, the k× layer, scaled back to stage size, matches the 1× layer.
 import { describe, expect, it } from "vitest";
 import { createCanvas, type Canvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
@@ -13,8 +11,8 @@ import { getTheme } from "../../src/engine/themes/themes";
 const W = 640, H = 360;
 
 /** Mean absolute RGB difference of 8×8-cell averages over the opaque
- *  facade band, 0..255: stroke placement noise averages out, a colour
- *  sampled from the wrong place does not. */
+ *  facade band, 0..255: rounded edges average out, a colour or a wall in
+ *  the wrong place does not. */
 function facadeDiff(a: Canvas, b: Canvas, top: number, bottom: number): number {
   const da = a.getContext("2d").getImageData(0, 0, W, H).data;
   const db = b.getContext("2d").getImageData(0, 0, W, H).data;
@@ -35,7 +33,7 @@ function facadeDiff(a: Canvas, b: Canvas, top: number, bottom: number): number {
   return n ? s / n : 0;
 }
 
-describe("painterly brushwork on a supersampled structure layer", () => {
+describe("supersampled structure layer", () => {
   for (const id of ["painted-night", "starry-night", "midnight-gold"] as const) {
     it(`${id}: the 2× layer matches the 1× layer once scaled back`, () => {
       setCanvasFactory((w, h) => createCanvas(w, h));
@@ -52,10 +50,7 @@ describe("painterly brushwork on a supersampled structure layer", () => {
       dc.drawImage(two, 0, 0, W, H);
       const top = Math.floor(geom.horizon - 0.55 * H), bottom = Math.floor(geom.horizon) - 2;
       const diff = facadeDiff(one, down, Math.max(0, top), bottom);
-      // Strokes land on random but equivalent spots; colours must agree.
-      // Fixed: 0.7 / 1.2 (Midnight Gold, no brushwork: 0.2). Sampling the
-      // 2× bitmap at 1× coordinates measured 2.6 / 3.4.
-      expect(diff).toBeLessThan(1.8);
+      expect(diff).toBeLessThan(0.5);
     });
   }
 });

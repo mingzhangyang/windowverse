@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { setPainting } from "../../src/engine/renderer/painting/support";
+import * as painter from "../../src/engine/renderer/painting/support";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { cameraAt, CAMERA_MODES, IDENTITY_CAMERA, type Bounds } from "../../src/engine/renderer/camera";
@@ -61,9 +61,9 @@ describe("U14e depth and camera",()=>{
     expect(cameraAt("push-in",1).zoom).toBeCloseTo(1.07);
     expect(cameraAt("slow-zoom-out",1)).toEqual(IDENTITY_CAMERA);
   });
-  // The painted themes keep these layers as the look behind ?painting=0; painting.test.ts asks the same of the paintings.
+  // Without their painter the painted themes are drawn by these layers too; painting.test.ts asks the same of the paintings.
   it.each(THEME_IDS)("locks every camera and environmental pass in both reduced-motion modes, including export (%s)",async theme=>{
-    setPainting(false);onTestFinished(()=>setPainting(null));
+    vi.spyOn(painter,"loadPaintingKit").mockResolvedValue(null);onTestFinished(()=>{vi.restoreAllMocks();});
     const W=270,H=480,c=createCanvas(W,H),e=new CityLightEngineImpl(c as never);
     const base=createDefaultShowConfig();
     const cfg={...base,theme,aspectRatio:"9:16",scenes:[{text:"HI"}],
