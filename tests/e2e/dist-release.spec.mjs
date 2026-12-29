@@ -130,6 +130,13 @@ test("production build: headers, CSP-clean boot, offline relaunch of editor and 
       await cover.scrollIntoViewIfNeeded();
       await expect.poll(() => cover.evaluate(el => el.complete && el.naturalWidth === 384 && el.naturalHeight === 216)).toBe(true);
     }
+    // The painted themes' worker starts under the CSP, from the precache.
+    const [painter] = await Promise.all([
+      offline.waitForEvent("worker"),
+      offline.locator('#themeGrid .theme-card[data-theme="starry-night"]').click(),
+    ]);
+    expect(painter.url()).toContain("/assets/worker-");
+    await expect.poll(() => painter.evaluate(() => true).catch(() => false)).toBe(true);
     // The default authoring UI and the director must also boot from the precache.
     await offline.goto(origin + "/");
     await offline.locator("#resumeLetter").click();

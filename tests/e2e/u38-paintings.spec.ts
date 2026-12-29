@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { editorReady, openEditorPane } from "./helpers";
 
-// 夜色油画 and 星月夜 as paintings (docs/PAINTINGS.md): `?painting=1` shows
-// them. Without it neither look nor download changes.
+// 夜色油画 and 星月夜 as paintings (docs/PAINTINGS.md). `?painting=0` shows
+// the look they had, and then downloads nothing of the painter.
 
 function watch(page: Page) {
   const seen: string[] = [], errors: string[] = [];
@@ -37,17 +37,15 @@ async function play(page: Page, theme: string, text = "想你", size: [number, n
   }, { theme, text, size });
 }
 
-for (const theme of ["painted-night", "starry-night"]) test(`${theme} is painted only when asked, on the same timeline`, async ({ page }) => {
+for (const theme of ["painted-night", "starry-night"]) test(`${theme} is a painting, on the timeline it had`, async ({ page }) => {
   test.setTimeout(90_000);
   const { seen, errors } = watch(page);
-  await page.goto("/?blueprints=0");
+  await page.goto("/?blueprints=0&painting=0");
   const plain = await play(page, theme);
   expect(plain.painted).toBe(false);
+  expect(plain.stable).toBe(true);
   expect(seen).toEqual([]);
-  await page.goto("/?blueprints=0&painting=0");
-  expect((await play(page, theme)).picture).toBe(plain.picture);
-  expect(seen).toEqual([]);
-  await page.goto("/?blueprints=0&painting=1");
+  await page.goto("/?blueprints=0");
   const painting = await play(page, theme);
   expect(painting.painted).toBe(true);
   expect(painting.stable).toBe(true);
@@ -60,22 +58,22 @@ for (const theme of ["painted-night", "starry-night"]) test(`${theme} is painted
 
 test("the other themes never load the painter", async ({ page }) => {
   const { seen } = watch(page);
-  await page.goto("/?blueprints=0&painting=1&renderer=canvas2d");
+  await page.goto("/?blueprints=0&renderer=canvas2d");
   expect((await play(page, "midnight-gold")).painted).toBe(false);
   expect(seen).toEqual([]);
 });
 
 test("without the worker the page paints; without the painter the old look stays", async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto("/?blueprints=0&painting=1");
+  await page.goto("/?blueprints=0");
   const painting = await play(page, "painted-night");
   await page.route(/renderer\/painting\/worker/, (r) => r.abort());
-  await page.goto("/?blueprints=0&painting=1");
+  await page.goto("/?blueprints=0");
   const here = await play(page, "painted-night");
   expect(here.painted).toBe(true);
   expect(here.picture).toBe(painting.picture);
   await page.route(/renderer\/painting\/kit/, (r) => r.abort());
-  await page.goto("/?blueprints=0&painting=1");
+  await page.goto("/?blueprints=0");
   expect((await play(page, "painted-night")).painted).toBe(false);
 });
 
@@ -83,7 +81,7 @@ test("the editor shows, resizes and edits a painting", async ({ page }) => {
   test.setTimeout(90_000);
   const { errors } = watch(page);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?classic&painting=1");
+  await page.goto("/?classic");
   await editorReady(page);
   // The page keeps its engine to itself: ask the class which one is drawing.
   await page.evaluate(async () => {

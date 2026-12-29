@@ -117,10 +117,12 @@ Each theme also names a UI accent (`CHROME_ACCENTS` in `src/app/chromeTheme.ts`)
 
 Stone and metal walls in every theme except Noir are graded toward the sky's hue and a night value (`stone.cool`, `stone.darken`) with a warm street bounce at the foot (`stone.bounce`).
 
-> **Preview.** `?painting=1` repaints Painted Night and Starry Night stroke
-> by stroke as flat pictures, without relief, bloom or parallax; see
-> [重画成一幅画](PAINTINGS.md). It is off by default. The sections below
-> describe the default look.
+> **Since 2026-12-29** Painted Night and Starry Night are drawn stroke by
+> stroke as flat pictures, without relief, bloom or parallax; see
+> [重画成一幅画](PAINTINGS.md). The two sections below and
+> [Painterly repaint](#painterly-repaint-painted-night-starry-night) describe
+> the earlier look: `?painting=0` shows it, and so does a page that cannot
+> load the painter. Light colour, weather, camera moves and sound are unchanged.
 
 ## Painted Night (夜色油画)
 

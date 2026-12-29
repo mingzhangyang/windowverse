@@ -45,12 +45,16 @@ async function plan(cfg: ShowConfig, size: readonly [number, number]) {
 }
 
 describe("the painted themes as paintings", () => {
-  it("are off until asked for, and only for the two painted themes", () => {
-    expect(PAINTING_BY_DEFAULT).toBe(false);
-    for (const t of THEMES) expect(wantsPainting(t)).toBe(false);
-    setPainting(true);
-    for (const t of THEMES) expect(wantsPainting(t)).toBe(true);
-    for (const t of ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"]) expect(wantsPainting(t)).toBe(false);
+  it("are on unless the address says no, and only for the two painted themes", () => {
+    expect(PAINTING_BY_DEFAULT).toBe(true);
+    const others = ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"];
+    try {
+      for (const [search, on] of [["", true], ["?painting=1", true], ["?renderer=2d", true], ["?painting=0", false]] as const) {
+        vi.stubGlobal("location", { search });
+        for (const t of THEMES) expect(wantsPainting(t), search).toBe(on);
+        for (const t of others) expect(wantsPainting(t), search).toBe(false);
+      }
+    } finally { vi.unstubAllGlobals(); }
     setPainting(false);
     for (const t of THEMES) expect(wantsPainting(t)).toBe(false);
   });
