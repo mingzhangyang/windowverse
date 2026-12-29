@@ -45,7 +45,7 @@
 /?materials=1&renderer=world#p=n.q4GAyA4EAwEM5oiR5oOz5L2g5LqGAaAfAANTFwMHAwKIJ6AfoB8
 ```
 
-- `materials=1` 默认关闭，仅对当前页面生效，不写入分享链接。[雪岸夜车](WINTER.md)、[归航灯塔](HARBOR.md)和[霓虹天轨](NEON.md)用同一个开关。若同时打开 `strokes=1`，这四座城优先用各自的材质。
+- `materials=1` 默认关闭，仅对当前页面生效，不写入分享链接。[雪岸夜车](WINTER.md)、[归航灯塔](HARBOR.md)、[霓虹天轨](NEON.md)和[静夜留白](NOIR.md)用同一个开关。若同时打开 `strokes=1`，这五座城优先用各自的材质。
 - `renderer=world` 仅用于固定画质对照，正常使用时可去掉。保留现有的时间轴检查、字体超时、烟花文字和渲染器回退。
 - 横屏看得到两岸村落、雪山和整个露台。方形、海报和竖屏沿用蓝图的横向取景，以主楼和月亮为主，两根灯柱向长椅收拢，第 17 秒都在画面内。
 

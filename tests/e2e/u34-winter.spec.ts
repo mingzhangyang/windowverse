@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// 雪岸夜车, 归航灯塔, 月落长阶 and 霓虹天轨 are opt-in: `?materials=1` loads one more chunk
-// and the small font slices of the one-window strokes. Every other page and
-// every other city keeps its picture and never asks for it.
+// 雪岸夜车, 归航灯塔, 月落长阶, 霓虹天轨 and 静夜留白 are opt-in: `?materials=1` loads one
+// more chunk and the small font slices of the one-window strokes. Every other
+// page keeps its picture and never asks for it.
 
 async function play(page: Page, city: string, text: string[] = ["我想你了"], still = false) {
   return page.evaluate(async ({ city, text, still }) => {
@@ -48,15 +48,16 @@ const webgl2 = (page: Page) => page.evaluate(() => !!document.createElement("can
 
 function watch(page: Page): string[] {
   const seen: string[] = [];
-  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter|port|lakeside|plaza)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
+  page.on("request", (r) => { if (/world\/(strokes|waterfront|winter|port|lakeside|plaza|still)\/|fusion-pixel/.test(r.url())) seen.push(r.url()); });
   return seen;
 }
 
 for (const [city, module, other] of [
-  ["winter-letter-v1", "/winter/", /\/(port|lakeside|plaza)\//],
-  ["harbor-lights-v1", "/port/", /\/(winter|lakeside|plaza)\//],
-  ["moonlit-city-v1", "/lakeside/", /\/(winter|port|plaza)\//],
-  ["neon-future-v1", "/plaza/", /\/(winter|port|lakeside)\//],
+  ["winter-letter-v1", "/winter/", /\/(port|lakeside|plaza|still)\//],
+  ["harbor-lights-v1", "/port/", /\/(winter|lakeside|plaza|still)\//],
+  ["moonlit-city-v1", "/lakeside/", /\/(winter|port|plaza|still)\//],
+  ["neon-future-v1", "/plaza/", /\/(winter|port|lakeside|still)\//],
+  ["minimal-noir-v1", "/still/", /\/(winter|port|lakeside|plaza)\//],
 ] as const) test.describe(city, () => {
   test("the switch brings the city's own materials and keeps the timeline", async ({ page }) => {
     test.setTimeout(120_000);
@@ -98,18 +99,19 @@ for (const [city, module, other] of [
   });
 });
 
-test("reduced motion stills all the scenery of 霓虹天轨, rain included", async ({ page }) => {
+for (const [name, city] of [["霓虹天轨", "neon-future-v1"], ["静夜留白", "minimal-noir-v1"]] as const) test(`reduced motion stills all the scenery of ${name}, rain included`, async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/?blueprints=0&materials=1&renderer=world");
   test.skip(!await webgl2(page));
-  const moving = await play(page, "neon-future-v1"), still = await play(page, "neon-future-v1", ["我想你了"], true);
+  const moving = await play(page, city), still = await play(page, city, ["我想你了"], true);
   expect([moving.backend, still.backend, still.why]).toEqual(["world", "world", null]);
   expect(moving.moves).toBe(true);
   expect(still.moves).toBe(false);
 });
 
-for (const city of ["midnight-gold-v1", "minimal-noir-v1"]) test(`${city}: the switch changes nothing yet`, async ({ page }) => {
+test("鎏金水岸 is the default already: the switch changes nothing", async ({ page }) => {
   test.setTimeout(120_000);
+  const city = "midnight-gold-v1";
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   const own = await play(page, city);
@@ -117,6 +119,6 @@ for (const city of ["midnight-gold-v1", "minimal-noir-v1"]) test(`${city}: the s
   const seen = watch(page);
   await page.goto("/?blueprints=0&materials=1&renderer=world");
   expect((await play(page, city)).picture).toBe(own.picture);
-  // 鎏金水岸 always brings its own files, and only those.
-  expect(seen.filter((url) => city !== "midnight-gold-v1" || /\/(winter|port|lakeside|plaza)\//.test(url))).toEqual([]);
+  // It always brings its own files, and only those.
+  expect(seen.filter((url) => /\/(winter|port|lakeside|plaza|still)\//.test(url))).toEqual([]);
 });

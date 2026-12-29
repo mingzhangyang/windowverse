@@ -46,7 +46,7 @@
 /?materials=1&renderer=world#p=n.q7GAyA4EAwEM5oiR5oOz5L2g5LqGAaAfAANTFwIGA9gEAwKIJ6AfoB8
 ```
 
-- `materials=1` 默认关闭，仅对当前页面生效，不写入分享链接。[雪岸夜车](WINTER.md)、[归航灯塔](HARBOR.md)和[月落长阶](LAKESIDE.md)用同一个开关。若同时打开 `strokes=1`，这四座城优先用各自的材质。
+- `materials=1` 默认关闭，仅对当前页面生效，不写入分享链接。[雪岸夜车](WINTER.md)、[归航灯塔](HARBOR.md)、[月落长阶](LAKESIDE.md)和[静夜留白](NOIR.md)用同一个开关。若同时打开 `strokes=1`，这五座城优先用各自的材质。
 - `renderer=world` 仅用于固定画质对照，正常使用时可去掉。保留现有的时间轴检查、字体超时、烟花文字和渲染器回退。
 - 横屏看得到两侧的错层高楼。方形、海报和竖屏沿用蓝图的横向取景，以文字楼为主，两排石灯笼和花树向中间收拢，仍在文字倒影的外侧。
 
