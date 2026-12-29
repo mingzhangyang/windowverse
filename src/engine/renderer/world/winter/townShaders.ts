@@ -44,10 +44,10 @@ vec3 window2(vec3 c,vec2 g,vec2 size,float level,vec3 ink,float a,float b,vec3 l
   c=mix(c,vec3(.5,.55,.64)*light*.9,band(g.x,-h.x-1.8,h.x+1.8,w.x)*band(g.y,-h.y-1.2,-h.y+.5+.5*a,w.y));
   if(open>0.){
     vec3 glass=darkGlass(e,a,b);
-    if(level>0.) glass+=home(e,vec2(0.),a,b,mix(burn(ink),vec3(1.,.5,.15),.72))*level;
+    if(level>0.) glass=glass*max(.1,1.-1.4*level)+home(e,vec2(0.),a,b,mix(burn(ink),vec3(1.,.5,.15),.72))*level;
     float bars=max(band(g.x,-.42,.42,w.x),band(e.y,-.2-.36/size.y,-.2+.36/size.y,w.y/size.y));
     bars=max(bars,1.-band(g.x,-h.x+.6,h.x-.6,w.x)*band(g.y,-h.y+.6,h.y-.6,w.y));
-    glass=mix(level>0.?glass:glass*1.5,(level>0.?vec3(.055,.052,.055):vec3(.15,.155,.17))*light,bars*.86);
+    glass=mix(glass,(level>0.?vec3(.055,.052,.055):vec3(.15,.155,.17))*light,bars*.86);
     c=mix(c,glass*(1.-.4*fade(-.5,-.38,e.y)),open);
   }
   return c;
@@ -164,7 +164,7 @@ vec3 clock(){
     float k=floor(pos.y/38.), y=pos.y-(k+.55)*38.;
     float open=band(st.x,-2.2,2.2,w.x)*band(y,-7.,7.,w.y);
     c=mix(c,stone(st)*light*1.3,band(st.x,-3.6,3.6,w.x)*band(y,-8.4,8.6,w.y));
-    c=mix(c,k==2.?vec3(1.,.5,.16)*.42:vec3(.008,.011,.02),open);
+    c=mix(c,k==2.?vec3(1.,.5,.16)*.42:darkGlass(vec2(st.x/4.4,-y/14.),.3,.2),open);
     c*=.7+.3*smoothstep(0.,26.,shape.y-pos.y)+.1;
   }
   return c;

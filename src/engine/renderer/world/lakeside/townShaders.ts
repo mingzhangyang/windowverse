@@ -26,7 +26,7 @@ float opening(vec2 q,vec2 h,float round){
 }
 vec3 pane0(vec2 e,float seed,float on){
   float a=hash(vec2(seed,3.1)), b=hash(vec2(seed,8.7));
-  vec3 dark=vec3(.004,.009,.021)*(1.2+.9*e.y+a);
+  vec3 dark=vec3(.003,.0065,.015)*(1.2+.9*e.y+a)+mirror(vec2(e.x,-e.y),fract(a+.37*step(0.,e.x)))*.8;
   if(on<=0.) return dark;
   // Heavy curtains leave the middle of the room; its lamp stands off to one side.
   vec3 c=home(vec2(e.x,-e.y),vec2(0.),a,b,amber)*(.95+.45*b);

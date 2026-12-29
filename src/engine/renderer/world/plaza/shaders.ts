@@ -1,6 +1,6 @@
 // 霓虹天轨 across the square: the program of the four message towers, and what
 // it shares with the blocks, the street and the people (./cityShaders.ts).
-import { bounce, fade, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, rooms } from "../homeShaders";
 import { harborVertex } from "../harborShaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
@@ -37,7 +37,7 @@ in vec3 pos, local;
 uniform vec3 eye, sweep;
 uniform vec4 lens;
 uniform sampler2D lamps;
-// How much of the avenue's light a wall turned to m gets here.
+${glass}// How much of the avenue's light a wall turned to m gets here.
 float keyed(vec3 m){
   vec3 to=stalls()-pos;
   return max(0.,dot(m,normalize(to)))/(1.+dot(to,to)*.0000105);
@@ -56,19 +56,24 @@ float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))
 vec3 bronze(vec2 p,float seed){
   return mix(vec3(.49,.27,.285),vec3(.37,.27,.32),seed)*(.62+.42*noise(vec2(p.x*.55,p.y*.013))+.22*noise(vec2(p.x*2.3,p.y*.05)));
 }
+// What the windows see over the square: low cloud, blue where it is thin and
+// violet where the city lights it, dark blocks with their shops, wet stone.
+vec3 across(vec3 d){
+  vec2 at=d.xy/max(.3,abs(d.z));
+  vec3 violet=vec3(.07,.12,.4)+rose*.12*(.35+.65*smoothstep(-.35,.3,at.x));
+  return prospect(at,vec3(.014,.03,.115),violet,vec3(.02,.024,.085),.05,mix(shop,rose,step(.62,noise(vec2(at.x*23.,8.))))*1.6);
+}
 // A window with nobody at home: blue glass, not a hole. Every leaf hangs a
 // little out of true and shows another piece of the sky; sheers behind some.
 // e: −½…½ across the pane, y down. turn: how much of the avenue it reflects.
 vec3 glazing(vec2 e,float a,float b,float turn){
-  float hand=a>.5?1.:-1., leaf=step(0.,e.x+.06*hand), k=fract(a*7.3+leaf*.41+b*3.1), along=pos.x+pos.z;
-  float cloud=noise(vec2(along*.021+a*1.1+leaf*.3,pos.y*.017+b*.8)), bright=smoothstep(.1,1.,cloud*.72+.34*(.5-e.y)+.26*(k-.5));
-  vec3 c=mix(vec3(.0036,.0085,.032),vec3(.021,.041,.128),bright*bright);
-  c+=vec3(.035,.05,.11)*sq(sq(noise(vec2(along*1.2+a*9.,pos.y*.035))));
+  float hand=a>.5?1.:-1., leaf=step(0.,e.x+.06*hand), k=fract(a*7.3+leaf*.41+b*3.1);
+  vec3 view=normalize(pos-eye), c=vec3(.003,.0065,.024), image=across(mirrored(view,n,e,k))*sheen(view,n);
   float cloth=step(.4,b)*smoothstep(.02,.09,hand*e.x+.3*fract(a*11.)-.04);
   c=mix(c,vec3(.021,.027,.06)*(.86+.24*sin(e.x*44.+a*20.))*(1.15-.6*(e.y+.5)),.66*cloth);
   // Far inside, a lamp somebody forgot.
   if(kind!=1) c+=vec3(.075,.03,.007)*step(.9,fract(a*17.1+b*9.7))*exp(-dot(e-vec2(.2*hand,.12),e-vec2(.2*hand,.12))*26.);
-  return c+rose*turn*(.35+.9*bright)*mix(1.,.55,cloth);
+  return c+image*(1.-.35*cloth)+rose*turn*(.35+.9*k)*mix(1.,.55,cloth);
 }
 // The railing before a tall window: a sheet of glass and its handrail.
 vec4 railing(float y,float top,float w){
@@ -254,7 +259,7 @@ void main(){
   vec2 inside=vec2(h.x-q.x,q.y+h.y);
   // The reveal keeps its shadow on the glass; dark frames, two tall leaves.
   float shade=1.-.55*max(fade(.1,.6,inside.x),fade(.2,1.1,inside.y));
-  vec3 glass=glazing(e,a,b,0.)*1.6*shade;
+  vec3 glass=glazing(e,a,b,0.)*1.3*mix(1.,shade,.5);
   float bars=max(band(sd,-.3,0.,aa),band(q.x+.06*pane.x*(a>.5?1.:-1.),-.13,.13,w.x));
   glass=mix(glass,rock*light*.42+graze*rock*.8*step(q.x,-h.x+.32),bars*.85);
   vec4 guard=railing(e.y,.27,w.y/pane.y);

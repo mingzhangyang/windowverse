@@ -6,7 +6,7 @@
 // and quay wall, 8 tree, 10 shopfront, 11 river, 42 plaster house, 43 stone,
 // 44 apartment bays, 45 slate and metal, 46 floodlit crown, 47 glass rail,
 // 48 stone beside addressed windows, 53–56 ferry, 57 railing.
-import { bounce, fade, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, rooms } from "../homeShaders";
 import { common, DEPTH_A, DEPTH_B, finish as cityFinish } from "../shaders";
 import { roomScale } from "../lights";
 
@@ -144,17 +144,30 @@ vec3 limestone(vec2 st){
   float tone=.88+.2*hash(floor(slab+.5))+.12*(noise(st*vec2(1.1,2.7))-.5);
   return stoneTone*tone*(1.-.34*joints(st.y,6.9,.1));
 }
-// Dark glazing: the evening sky on it, a pale curtain here and there.
-vec3 glazing(vec2 e,float a,float b,float height){
-  vec3 c=wallTone*(.55+.55*height+.45*fade(-.5,-.1,e.y));
-  c+=cool*.012*smoothstep(.55,1.,a)*(1.-.5*e.y);
+// What the windows see from there: a hint of the last rose in the east and
+// blue above it, a hazy shore, the river. The returns between the towers look
+// past the camera and catch the west.
+vec3 across(vec3 d){
+  vec2 at=d.xy/max(.3,abs(d.z));
+  vec3 blue=dusk(d);
+  if(d.z<0.) return blue*(.5+1.05*banks(at));
+  vec3 rose=vec3(.034,.014,.02)*exp(-sq((at.y-.1)/.07));
+  return prospect(at,blue*.5,blue*1.55+rose,hazeTone*.5,.026,vec3(1.5,.66,.2));
+}
+// Unlit windows: a dim room, a pale curtain here and there, and over it all
+// the evening on the glass.
+vec3 glazing(vec2 e,float a,float b){
+  vec3 view=normalize(pos-eye);
+  bool three=b>.6;
+  float bar=a>.5?.19:-.19, leaf=three?floor((e.x+.5)*3.):step(bar,e.x);
+  vec3 c=wallTone*(.35+.4*fade(-.5,.1,e.y));
   float cloth=step(.56,b)*smoothstep(.1+.3*a,.16+.3*a,abs(e.x+.5*(a-.5)));
   c=mix(c,stoneTone*(.4+.1*sin(e.x*55.+a*20.)),.6*cloth);
-  float sash=b>.6?joints((e.x+.5)*3.,1.,.1):fade(.03,.06,abs(e.x-(a>.5?.19:-.19)));
-  c=mix(c,wallTone*.42,.8*sash);
   // Glass balustrade and its handrail on about half the balconies.
-  float rail=step(.48,fract(a*7.3+b*3.1));
-  c+=cool*.009*rail*smoothstep(.13,.16,e.y);
+  float rail=step(.48,fract(a*7.3+b*3.1)), low=rail*smoothstep(.13,.16,e.y);
+  c+=across(mirrored(view,n,e,fract(a*3.7+b*5.3+leaf*.37)))*sheen(view,n)*(1.-.35*cloth)*(1.+.3*low);
+  float sash=three?joints((e.x+.5)*3.,1.,.1):fade(.03,.06,abs(e.x-bar));
+  c=mix(c,wallTone*.42,.8*sash*(1.-.6*low));
   return c+stoneTone*.36*rail*(1.-smoothstep(.012,.04,abs(e.y-.14)));
 }
 `;
@@ -168,7 +181,7 @@ uniform vec3 eye;
 uniform sampler2D lamps;
 uniform float bustle, focus; // focus: address of the opening shot's window
 uniform vec4 lens;
-${joints}${rooms}${surfaces}
+${joints}${rooms}${glass}${surfaces}
 // Flat fronts of piers turn from the last light in the west to shade.
 float relief(float width){
   float x=local.x/width;
@@ -238,7 +251,7 @@ vec3 flats(vec2 st,vec2 bay,vec2 open,float seed,vec3 wall,float share,vec2 ray)
   vec2 e=f/open;
   e.y=-e.y;
   float px=open.x*bay.x/max(.0001,fwidth(st.x));
-  vec3 glass=glazing(e,a,b,.4);
+  vec3 glass=glazing(e,a,b);
   if(home>1.-(seed>=8.?.05:share)) glass=room(e,ray,a,b,warmRoom,smoothstep(3.,10.,px))*(.26+.6*a);
   // Sill catches light, the lintel shades the top of the opening.
   wall*=1.+.4*(1.-smoothstep(.0,.8,d.y))*step(0.,d.y)*step(0.,-f.y)-.3*step(0.,f.y)*(1.-smoothstep(0.,1.1,d.y))*step(0.,d.y);
@@ -304,7 +317,6 @@ void main(){
     float aa=max(.02,.55*max(fwidth(p.x),fwidth(p.y)));
     float inside=valid?1.-smoothstep(-aa,aa,sd):0.;
     float a=hash(id+pane.w*.37), b=hash(id.yx+pane.w*.71+9.);
-    float height=clamp((up-120.)/330.,0.,1.);
     if(inside<.999){
       // Floor slabs: a lit nosing over a shaded edge, deeper every third
       // floor. Mullion strips stay darker than the piers.
@@ -328,7 +340,7 @@ void main(){
       vec3 ink=data.rgb*data.rgb;
       vec2 e=q/size;
       float px=size.x/max(.0001,fwidth(p.x)), detail=smoothstep(3.5,11.,px);
-      vec3 glass=glazing(e,a,b,height);
+      vec3 glass=glazing(e,a,b);
       // Painted frame just inside the opening.
       float frame=smoothstep(-.5-aa,-.5+aa,sd);
       glass=mix(glass,stoneTone*.4,.75*frame);

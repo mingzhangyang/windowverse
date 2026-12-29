@@ -6,7 +6,7 @@
 // 65 clock tower, 66 limb, 67 quay wall, 68 copper crown, 69 coach, 70 the
 // near bank (./townShaders.ts).
 import { harborMaterials, harborVertex } from "../harborShaders";
-import { bounce, fade, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, rooms } from "../homeShaders";
 import { roomScale } from "../lights";
 import { neonMaterials } from "../neonShaders";
 import { noirMaterials } from "../noirShaders";
@@ -23,7 +23,7 @@ function edit(source: string, from: string, to: string): string {
 const masonry = `
 uniform float focus; // address of the opening shot's window
 uniform vec2 script; // the floors that carry writing: lowest and highest y
-${fade}${joints}${rooms}${bounce}
+${fade}${joints}${rooms}${glass}${bounce}
 // Share of a pixel (half width w) that lies between a and b.
 float band(float x,float a,float b,float w){
   return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);
@@ -78,11 +78,18 @@ float frost(vec2 e,vec2 st,float a){
   float reach=d.x*1.1+d.y*1.5+.16*noise(st*9.)+.1*noise(st*23.);
   return fade(.2,.54,reach)*(.3+.7*noise(st*vec2(17.,27.)+3.*noise(st*6.)));
 }
-// A dark window: night sky on the glass, a pale curtain behind it.
+// What the windows see over the river: snow cloud that holds the light of the
+// town, white hills with a few lamps, the ice-dark water.
+vec3 across(vec3 d){
+  return prospect(d.xy/max(.3,abs(d.z)),vec3(.028,.043,.092),vec3(.125,.158,.255),vec3(.082,.1,.15),.06,vec3(1.7,.8,.27));
+}
+// A dark window: a room with a pale curtain, the night on the panes.
 vec3 darkGlass(vec2 e,float a,float b){
-  vec3 c=vec3(.0105,.0158,.0285)*(1.3-.8*e.y)*(.7+.6*a)+skyUpper*.1*smoothstep(.45,1.,a);
+  vec3 view=normalize(pos-eye), c=vec3(.005,.0065,.011)*(1.3-.8*e.y)*(.7+.6*a);
   float hem=.16+.26*fract(b*5.3), cloth=smoothstep(hem,hem+.04,(a>.5?e.x:-e.x)+.12)*step(.3,b);
-  return mix(c,vec3(.034,.036,.043)*(1.+.35*sin(e.x*64.+a*20.)),cloth);
+  c=mix(c,vec3(.034,.036,.043)*(1.+.35*sin(e.x*64.+a*20.)),cloth);
+  float k=fract(a*3.7+b*5.3+.37*step(0.,e.x)+.23*floor((e.y+.5)*3.));
+  return c+across(mirrored(view,n,e,k))*sheen(view,n)*(1.-.4*cloth);
 }
 float slab(vec2 p,vec2 half2,float r){
   vec2 d=abs(p)-half2+r;
@@ -224,7 +231,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
     vec3 ink=data.rgb*data.rgb;
     float bars=muntins(e,size,.12,w), rime=detail>0.?frost(e,pos.xy,a)*detail:0.;
     vec3 glass=darkGlass(e,a,b);
-    glass*=1.-.5*fade(-.5,-.36,e.y);
+    glass*=1.-.25*fade(-.5,-.36,e.y);
     glass=mix(glass,vec3(.13,.15,.2),.7*rime);
     glass=mix(glass,vec3(.0075,.0072,.0078),bars);
     if(text>0.){
@@ -330,7 +337,7 @@ const facades = `if(kind==1){
       c=brick(vec2(pos.z+pos.x,pos.y),fwidth(vec2(pos.z+pos.x,pos.y)))*lightOn(n);
       vec2 bay=vec2(p.x/9.,p.y/14.), g=(fract(bay)-.5)*vec2(9.,14.), size=vec2(4.8,9.4), w=max(vec2(.01),.5*fwidth(p));
       float k=hash(floor(bay)+shape.x);
-      vec3 glass=k>.88?home(g/size,vec2(0.),k,fract(k*37.),warmRoom)*.16:vec3(.008,.011,.02);
+      vec3 glass=k>.88?home(g/size,vec2(0.),k,fract(k*37.),warmRoom)*.16:darkGlass(g/size,fract(k*7.),fract(k*37.));
       glass=mix(glass,vec3(.006),muntins(g/size,size,.12,w));
       c=mix(c,glass,abs(n.x)*band(g.x,-2.4,2.4,w.x)*band(g.y,-4.7,4.7,w.y));
     }
