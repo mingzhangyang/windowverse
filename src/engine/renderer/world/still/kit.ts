@@ -1,5 +1,5 @@
-// 静夜留白 in a dark lake (`?materials=1`): its own chunk, loaded by the world
-// stage only when the page asks for it. See docs/NOIR.md.
+// 静夜留白 in a dark lake: its own chunk, loaded by the world stage with the
+// city (`?materials=0` keeps it out). See docs/NOIR.md.
 import type { City } from "../../../city/city";
 import { cityFraming, DISTANCE, EYE_Y } from "../camera";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";

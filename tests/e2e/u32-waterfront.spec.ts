@@ -83,14 +83,16 @@ test("without its font the preview keeps the letter's own glyphs", async ({ page
 test("other cities never load the waterfront", async ({ page }) => {
   test.setTimeout(120_000);
   const seen = watch(page);
+  // The small font is every blueprint city's; the houses are this one's.
+  const houses = () => seen.filter((u) => u.includes("waterfront/"));
   // The home page would load it too: it is a new letter.
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   const winter = await play(page, { city: "winter-letter-v1" });
   expect(winter.backend).toBe("world");
-  expect(seen).toEqual([]);
+  expect(houses()).toEqual([]);
   // Nor does a waterfront letter leave anything behind on the page.
   expect((await play(page)).backend).toBe("world");
-  expect(seen).not.toEqual([]);
+  expect(houses()).not.toEqual([]);
   expect((await play(page, { city: "winter-letter-v1" })).picture).toBe(winter.picture);
 });

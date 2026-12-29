@@ -110,14 +110,15 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         && page.startMs === source.startMs && page.endMs === source.endMs;
     }) && Math.abs(engine.durationMs - o.durationMs) <= 1 && engine.looping === o.looping;
   }
-  /** The writing one window wide: 鎏金水岸 as the residential waterfront,
-   *  `?materials=1` for the five others in their own materials (docs/VISUAL-ROADMAP.md
-   *  lists them), and `?strokes=1` for those five as they are.
+  /** The writing one window wide: 鎏金水岸 as the residential waterfront, and
+   *  since 2026-12-29 the five others in their own materials (docs/VISUAL-ROADMAP.md
+   *  lists them). `?materials=0` shows those five as they were before, and with
+   *  `&strokes=1` their old look with the new strokes.
    *  Null keeps the show as loaded, as do letters with words in the sky:
    *  those need the original roofs, on every page of the show. */
   async function dressed(plain: CityLightEngineImpl): Promise<{ engine: CityLightEngineImpl; world: World } | null> {
     const { layout } = o.config.city, gold = layout === GOLD_LAYOUT, query = new URLSearchParams(globalThis.location?.search);
-    const own = query.get("materials") === "1" && [WINTER_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT].indexOf(layout) + 1;
+    const own = query.get("materials") !== "0" && [WINTER_LAYOUT, HARBOR_LAYOUT, MOON_LAYOUT, NEON_LAYOUT, NOIR_LAYOUT].indexOf(layout) + 1;
     if (!gold && !own && query.get("strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
     const kit = await (gold ? import("./waterfront/kit") : !own ? import("./strokes/kit")
       : own < 2 ? import("./winter/kit") : own < 3 ? import("./port/kit") : own < 4 ? import("./lakeside/kit") : own < 5 ? import("./plaza/kit") : import("./still/kit"));

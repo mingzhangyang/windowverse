@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// 雪岸夜车, 归航灯塔, 月落长阶, 霓虹天轨 and 静夜留白 are opt-in: `?materials=1` loads one
-// more chunk and the small font slices of the one-window strokes. Every other
-// page keeps its picture and never asks for it.
+// 雪岸夜车, 归航灯塔, 月落长阶, 霓虹天轨 and 静夜留白 come in their own materials: each
+// loads one more chunk and the small font slices of the one-window strokes.
+// `?materials=0` keeps the picture they had before and never asks for either.
 
 async function play(page: Page, city: string, text: string[] = ["我想你了"], still = false) {
   return page.evaluate(async ({ city, text, still }) => {
@@ -59,22 +59,26 @@ for (const [city, module, other] of [
   ["neon-future-v1", "/plaza/", /\/(winter|port|lakeside|still)\//],
   ["minimal-noir-v1", "/still/", /\/(winter|port|lakeside|plaza)\//],
 ] as const) test.describe(city, () => {
-  test("the switch brings the city's own materials and keeps the timeline", async ({ page }) => {
+  test("the city comes in its own materials and keeps the timeline", async ({ page }) => {
     test.setTimeout(120_000);
     const seen = watch(page);
-    await page.goto("/?blueprints=0&renderer=world");
+    await page.goto("/?blueprints=0&materials=0&renderer=world");
     test.skip(!await webgl2(page));
     const letters = [["我想你了"], ["北京今天下雪了。", "突然想起那年冬天。"]];
     const plain = [];
     for (const text of letters) plain.push(await play(page, city, text));
     expect(seen).toEqual([]);
-    await page.goto("/?blueprints=0&strokes=1&renderer=world");
+    await page.goto("/?blueprints=0&materials=0&strokes=1&renderer=world");
     const strokes = await play(page, city);
     expect(seen.filter((u) => u.includes(module))).toEqual([]);
-    // The city's own materials win where both are asked for.
-    await page.goto("/?blueprints=0&materials=1&strokes=1&renderer=world");
+    // `?strokes=1` alone changes nothing: the city's own materials have them.
+    await page.goto("/?blueprints=0&strokes=1&renderer=world");
+    const both = await play(page, city);
+    await page.goto("/?blueprints=0&renderer=world");
+    const pictures: string[] = [];
     for (const [i, text] of letters.entries()) {
       const own = await play(page, city, text);
+      pictures.push(own.picture);
       expect(own.why).toBeNull();
       expect(own.backend).toBe("world");
       expect(own.stable).toBe(true);
@@ -82,17 +86,18 @@ for (const [city, module, other] of [
       expect(own.picture).not.toBe(strokes.picture);
       expect([own.durationMs, own.pages]).toEqual([plain[i]!.durationMs, plain[i]!.pages]);
     }
+    expect(both.picture).toBe(pictures[0]);
     expect(seen.some((u) => u.includes(module))).toBe(true);
     expect(seen.some((u) => other.test(u))).toBe(false);
   });
 
-  test("without its font the city keeps today's picture", async ({ page }) => {
+  test("without its font the city keeps its earlier picture", async ({ page }) => {
     test.setTimeout(120_000);
     await page.route(/fusion-pixel/, (route) => route.abort());
-    await page.goto("/?blueprints=0&renderer=world");
+    await page.goto("/?blueprints=0&materials=0&renderer=world");
     test.skip(!await webgl2(page));
     const plain = await play(page, city);
-    await page.goto("/?blueprints=0&materials=1&renderer=world");
+    await page.goto("/?blueprints=0&renderer=world");
     const own = await play(page, city);
     expect(own.why).toBeNull();
     expect(own.picture).toBe(plain.picture);
@@ -101,7 +106,7 @@ for (const [city, module, other] of [
 
 for (const [name, city] of [["霓虹天轨", "neon-future-v1"], ["静夜留白", "minimal-noir-v1"]] as const) test(`reduced motion stills all the scenery of ${name}, rain included`, async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/?blueprints=0&materials=1&renderer=world");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   const moving = await play(page, city), still = await play(page, city, ["我想你了"], true);
   expect([moving.backend, still.backend, still.why]).toEqual(["world", "world", null]);
@@ -109,7 +114,7 @@ for (const [name, city] of [["霓虹天轨", "neon-future-v1"], ["静夜留白",
   expect(still.moves).toBe(false);
 });
 
-test("鎏金水岸 is the default already: the switch changes nothing", async ({ page }) => {
+test("鎏金水岸 has no earlier picture: the switch changes nothing", async ({ page }) => {
   test.setTimeout(120_000);
   const city = "midnight-gold-v1";
   await page.goto("/?blueprints=0&renderer=world");
@@ -117,7 +122,7 @@ test("鎏金水岸 is the default already: the switch changes nothing", async ({
   const own = await play(page, city);
   expect(own.why).toBeNull();
   const seen = watch(page);
-  await page.goto("/?blueprints=0&materials=1&renderer=world");
+  await page.goto("/?blueprints=0&materials=0&renderer=world");
   expect((await play(page, city)).picture).toBe(own.picture);
   // It always brings its own files, and only those.
   expect(seen.filter((url) => /\/(winter|port|lakeside|plaza|still)\//.test(url))).toEqual([]);

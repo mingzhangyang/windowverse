@@ -1,5 +1,5 @@
-// 霓虹天轨 across a square in the rain (`?materials=1`): its own chunk, loaded
-// by the world stage only when the page asks for it. See docs/NEON.md.
+// 霓虹天轨 across a square in the rain: its own chunk, loaded by the world stage
+// with the city (`?materials=0` keeps it out). See docs/NEON.md.
 import type { City } from "../../../city/city";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";

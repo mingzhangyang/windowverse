@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("the harbour beam sweeps through fog without washing out the letter", async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto("/?blueprints=0&renderer=world&materials=1");
+  await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const result = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path);
