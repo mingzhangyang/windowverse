@@ -7,10 +7,6 @@ import type { SceneGeom } from "./sceneGeometry";
 import { grainTilePixels, grainTileSize, type MaterialKind } from "./materials";
 import { hash01, hexToRgb } from "./renderMath";
 import { paintWinterRoof, paintWinterCornice } from "./winterArchitecturePainter";
-import { paintPaintedFacades, PAINTED_THEME } from "./paintedNight";
-import { paintSpire, STARRY_THEME } from "./starryNight";
-import { repaintAsBrushwork } from "./painterly";
-import { brushStroke } from "./brush";
 import { paintHarborRoof, paintHarborCornice } from "./harborArchitecturePainter";
 import { paintMoonlitRoof, paintMoonlitPiers } from "./moonlitArchitecturePainter";
 import { paintNeonRoof, paintNeonFacade, neonCrownHeightAt } from "./neonArchitecturePainter";
@@ -38,31 +34,6 @@ export function gradeStone(light: ArchitectureLight, theme: Theme, stone: StoneP
 function mixHex(hex: string, rgb: string, t: number): string {
   const a = hexToRgb(hex), c = rgb.split(",").map(Number);
   return "#" + a.map((v, i) => Math.round(v + (c[i]! - v) * t).toString(16).padStart(2, "0")).join("");
-}
-
-/** A mansard roof: steep slate slope, a narrow flat top and a few dormers,
- *  some lit warm. Contained in [x, x + w] and [top - rise, top]. */
-function paintMansard(s: any, x: number, top: number, w: number, rise: number, slate: string, idx: number): void {
-  if (w <= 0 || rise <= 0) return;
-  const inset = Math.min(w * 0.12, rise * 0.45);
-  s.fillStyle = slate;
-  s.beginPath();
-  s.moveTo(x, top);
-  s.lineTo(x + inset, top - rise);
-  s.lineTo(x + w - inset, top - rise);
-  s.lineTo(x + w, top);
-  s.closePath();
-  s.fill();
-  s.fillStyle = "rgba(0,0,0,0.28)";
-  s.fillRect(x, top - Math.max(1, rise * 0.06), w, Math.max(1, rise * 0.06));
-  const n = Math.max(1, Math.floor((w - inset * 2) / (rise * 0.9)));
-  const dw = rise * 0.32, dh = rise * 0.42;
-  for (let i = 0; i < n; i++) {
-    const cx = x + inset + (w - inset * 2) * (i + 0.5) / n;
-    const lit = hash01(idx * 31 + i * 7 + 1) < 0.45;
-    s.fillStyle = lit ? "rgba(255,196,96,0.85)" : "rgba(8,14,22,0.7)";
-    s.fillRect(cx - dw / 2, top - rise * 0.72, dw, dh);
-  }
 }
 
 /** Paint a crown's receding side: its silhouette in the side-face tone,
@@ -180,8 +151,6 @@ export class ArchitecturePainter {
     const { scaleY, horizon } = geom;
     const art = ART_DIRECTION[theme.id];
     const winter = theme.id === "winter-letter";
-    const painted = theme.id === PAINTED_THEME;
-    const starry = theme.id === STARRY_THEME;
     const harbor = theme.id === "harbor-lights";
     const moonlit = theme.id === "moonlit-city";
     const neon = theme.id === "neon-future";
@@ -322,13 +291,11 @@ export class ArchitecturePainter {
       // face; masts are drawn afterwards, from the crown's roofline.
       const rimStyle = `rgba(${art.edgeRgb},${art.edgeAlpha * light.roofRim})`;
       const stepped = b.roof === "stepped" || b.type === "stepped";
-      const painterly = painted || starry;
       let paintCrown: ((c: any) => void) | null = null;
       let crownLeft = bx, crownRight = bx + bw, crownRise = 0;
       let mastBase = top;
-      // The oil paintings are old towns: no modern masts or beacons.
-      const mast = !painterly && b.antennaHeight > 0 && (b.roof === "spire" || b.roof === "antenna");
-      if ((winter || painterly) && b.winterRoof) {
+      const mast = b.antennaHeight > 0 && (b.roof === "spire" || b.roof === "antenna");
+      if (b.winterRoof) {
         const roof = b.winterRoof;
         crownRise = roof.rise * scaleY;
         paintCrown = (c: any) => paintWinterRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot, winter);
@@ -349,11 +316,6 @@ export class ArchitecturePainter {
         const roof = b.decoRoof;
         crownRise = roof.rise * scaleY;
         paintCrown = (c: any) => paintDecoRoof(c, bx, top, bw, scaleY, roof, light.roof, crownFoot);
-      } else if (stepped && painterly) {
-        // Painterly themes: an old-town mansard with lit dormers instead
-        // of the modern setbacks (same height budget as the setbacks).
-        crownRise = steppedCrownRise(b) * 0.9 * scaleY;
-        paintCrown = (c: any) => paintMansard(c, bx, top, bw, crownRise, starry ? "#1e2c60" : "#18343f", bIndex);
       } else if (stepped && neon && b.isDisplay) {
         // Two low stepped tiers replace the old rooftop volume.
         crownRise = steppedCrownRise(b) * 0.7 * scaleY;
@@ -455,12 +417,8 @@ export class ArchitecturePainter {
         // darker than the wall around it; floors still vary and a few panes
         // catch the sky. Large panes get a lintel shadow above and a faint
         // lit sill below, which is what makes the wall read as thick.
-        // Painterly themes: shallow, coloured recesses (curtains, shutters)
-        // so the wall keeps its colour instead of turning into a dark grid.
-        s.globalAlpha = painted ? Math.min(1, 0.24 + floor * 0.16 + jitter * jitter * 0.1)
-          : starry ? Math.min(1, 0.3 + floor * 0.18 + jitter * jitter * 0.12)
-          : Math.min(1, 0.34 + floor * 0.22 + jitter * jitter * 0.14);
-        s.fillStyle = painted ? "#062430" : starry ? "#060c2a" : "#03060c";
+        s.globalAlpha = Math.min(1, 0.34 + floor * 0.22 + jitter * jitter * 0.14);
+        s.fillStyle = "#03060c";
         s.fillRect(g.x, g.y, g.w, g.h);
         if (catchLight) {
           s.globalAlpha = Math.min(1, 0.25 + floor * 0.2 + catchLight);
@@ -533,7 +491,7 @@ export class ArchitecturePainter {
       // skylines: LED lines up a corner and a lit band under the crown.
       // Static (structure cache), hazed and reflected with the tower; never
       // on the message towers, whose light belongs to the letter.
-      if (!b.isDisplay && !painted && !starry && H >= 240) paintNightAccents(s, art.nightLife, bIndex, city.seed, rect, sideW, light.right, H);
+      if (!b.isDisplay && H >= 240) paintNightAccents(s, art.nightLife, bIndex, city.seed, rect, sideW, light.right, H);
       // U12 aerial perspective: mid-ground towers sit back in the air —
       // lighter, flatter, nearer the sky — the farther back they stand.
       // source-atop keeps the haze on the tower (roof included), never on
@@ -571,31 +529,6 @@ export class ArchitecturePainter {
       s.fillStyle = "rgba(0,0,0,0.35)";
       s.fillRect(bx - hairline, horizon - hairline, bw + sideW + hairline * 2, hairline * 2);
       bIndex++;
-    }
-    // Painted Night: brushwork on the bodies, under every lit window.
-    if (painted) {
-      // (the wall brushwork itself comes from the repaint below)
-      paintPaintedFacades(s, city.seed, city.buildings, geom.buildingRects, geom.winGeom, H, horizon);
-    }
-    // Starry Night: the village spire (the walls' strokes come from the repaint).
-    if (starry) paintSpire(s, city.buildings, geom.buildingRects, W, H);
-    // Both painterly themes: repaint the whole city as brushwork, from its
-    // own colours, so it belongs to the painting (lit windows come later).
-    if (painted || starry) {
-      repaintAsBrushwork(s, W, H, city.seed, starry ? "starry" : "painted", { bottom: horizon + hairline, density: starry ? 0.6 : 0.5, pixelScale: k });
-      // then lay each window back in as one deliberate stroke of shadow, so
-      // the grid reads as painted panes rather than a smudged pattern
-      const [wr, wg, wb] = starry ? [8, 14, 44] : [8, 36, 46];
-      for (const b of city.buildings) {
-        for (const win of b.windows) {
-          const g = geom.winGeom.get(`${b.id}:${win.row}:${win.col}`);
-          if (!g || g.w < 1.5 || g.h < 1.5) continue;
-          const tall = g.h >= g.w;
-          const thick = (tall ? g.w : g.h) * 0.82;
-          const len = Math.max(0.1, (tall ? g.h : g.w) - thick * 0.9);
-          brushStroke(s, g.x + g.w / 2, g.y + g.h / 2, len, thick, tall ? Math.PI / 2 : 0, wr, wg, wb, starry ? 0.55 : 0.6);
-        }
-      }
     }
     return sc;
   }

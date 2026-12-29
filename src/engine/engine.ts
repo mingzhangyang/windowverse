@@ -71,6 +71,8 @@ import { letterCameraAt, openingZoom, cameraAt, isCameraMode, IDENTITY_CAMERA, t
 import { sceneProjection } from "./renderer/composition";
 import { resolveWeather, type WeatherKind } from "./renderer/weather";
 import { prepareGl, type RendererBackend } from "./renderer/gl/glSupport";
+import { loadPaintingKit } from "./renderer/painting/support";
+import type { Painting } from "./renderer/painting/kit";
 import { disableWorld, loadWorldStage, wantsWorld, worldEligible } from "./renderer/world/support";
 import type { WorldStage } from "./renderer/world/stage";
 
@@ -78,6 +80,8 @@ import type { WorldStage } from "./renderer/world/stage";
 export const GL_PREPARE_WAIT_MS = 2500;
 /** U26f: the same for the world city: its chunk, shaders and show. */
 export const WORLD_PREPARE_WAIT_MS = 5000;
+/** How long a painted show waits for its first picture. */
+const PAINTING_WAIT_MS = 8000;
 const HANDOVER_MS = 600;
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | false> {
   return new Promise((resolve) => {
@@ -347,10 +351,11 @@ export class CityLightEngineImpl implements CityLightEngine {
     const production = () => withTimeout(prepareGl(cfg.theme).catch(() => false), GL_PREPARE_WAIT_MS);
     const worldFits = !!this.renderer && wantsWorld()
       && worldEligible(cfg, { presentation: this.presentation, fullClock: this.presentation && presentationFor(cfg) === "2" });
-    const [fontStatus, stages] = await Promise.all([
+    const [fontStatus, stages, , kit] = await Promise.all([
       detectFont(DEFAULT_FONT_ID, 1500, cfg.scenes.map((s) => s.text).join("") + (cfg.playback.segmentSeparator ?? "")),
       worldFits ? loadWorldStage().then((m) => { void m?.prepareGpu(); return m; }) : null,
       this.renderer && !worldFits ? production() : null,
+      this.renderer ? loadPaintingKit(cfg.theme) : null,
     ]);
     if (revision !== this.loadRevision) return;
     this.config = cfg;
@@ -547,6 +552,12 @@ export class CityLightEngineImpl implements CityLightEngine {
       if (up) return;
     } else if (worldFits) await production();
     if (revision !== this.loadRevision) return;
+    if (kit) {
+      this.settling = true;
+      await withTimeout(this.renderer!.paint(kit, { city: this.city!, units, theme: cfg.theme, glyph: snapshotFor }, () => this.renderAt(this.elapsedMs)), PAINTING_WAIT_MS);
+      if (revision !== this.loadRevision) return;
+      this.settling = false;
+    }
     if (this.renderer && this.city) this.renderer.setScene(this.city, cfg.theme);
   }
 
@@ -556,15 +567,23 @@ export class CityLightEngineImpl implements CityLightEngine {
    *  True when the next frame is drawn in world space. */
   async prepareWorld(timeoutMs = 30000): Promise<boolean> {
     const revision = this.loadRevision;
-    const stage = this.world;
+    const stage = this.world, painting = this.renderer?.painting;
+    if (painting) await withTimeout(painting.full(), timeoutMs);
     if (!stage || revision !== this.loadRevision) return false;
     return (await withTimeout(stage.ready(this.reducedMotion), timeoutMs)) === true;
   }
   private dropWorld(): void {
     this.world?.destroy();
     this.world = null;
+    if (this.renderer?.painting) { this.renderer.painting.destroy(); this.renderer.painting = null; }
     this.worldDrew = false;
     this.settling = false;
+  }
+
+  /** The show as a painting, once there is one to look at (painted themes). */
+  get painting(): Painting | null {
+    const painting = this.renderer?.painting;
+    return painting?.shown ? painting : null;
   }
 
   /** U9: the vertical band of the stage that ever carries text during this
@@ -593,6 +612,9 @@ export class CityLightEngineImpl implements CityLightEngine {
     for (const b of city.buildings) for (const w of b.windows) cells.set(`${b.id}:${w.row}:${w.col}`, [b, w]);
     let top = Infinity;
     let bottom = -Infinity;
+    // A painting writes on its houses in its own proportion.
+    const painted = unclamped ? null : this.painting?.writing;
+    if (painted) ({ top, bottom, left, right } = painted);
     const addWindow = (b: City["buildings"][number], win: City["buildings"][number]["windows"][number]): void => {
       const y0 = horizon - (b.height - win.y) * sy;
       top = Math.min(top, y0);
@@ -609,6 +631,7 @@ export class CityLightEngineImpl implements CityLightEngine {
     };
     for (const unit of this.units) {
       if (unit.kind === "firework" && unit.firework) addFirework(unit.firework);
+      else if (painted) continue;
       else if (unit.kind === "scroll") {
         for (const b of city.buildings) if (b.isDisplay) for (const w of b.windows) addWindow(b, w);
       } else {
@@ -834,11 +857,12 @@ export class CityLightEngineImpl implements CityLightEngine {
     }
     this.worldDrew = !!(this.renderer && world && this.renderer.present((ctx, w, h) => world.draw(timeMs, this.reducedMotion, ctx, w, h)));
     // The world city has frames of its own; this city's are not needed then.
-    const frame = this.lastFrame = this.worldDrew ? world!.frame! : this.frameAt(timeMs).frame;
+    const now = this.worldDrew ? null : this.frameAt(timeMs);
+    const frame = this.lastFrame = now?.frame ?? world!.frame!;
     if (this.renderer && !this.worldDrew) {
       const theme = this.theme;
       this.renderer.renderFrame(this.city, frame, {
-        timeMs,
+        timeMs, at: now?.phase,
         quality: this.quality.level,
         camera: this.cameraAtTime(timeMs),
         cameraEnvelope: this.cameraEnvelope,

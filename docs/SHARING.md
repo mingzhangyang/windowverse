@@ -168,6 +168,14 @@ fullscreen everywhere, the recipient letter fills the screen
   deepening toward the screen edges, with seeded stars in the extended sky.
   Landscape side margins continue the side edges and fall into shadow.
   No pixel read-back; a few tiny down-samples and stretched blits per frame.
+- **A painting is painted further.** Stretched colour beside brushwork shows
+  as a ruled line, so in 夜色油画 and 星月夜 the picture itself goes on over
+  the whole screen (`Painting.reaches` / `surround`,
+  [PAINTINGS.md](PAINTINGS.md#画框以外)). `#playBleed` then has the stage's
+  pixel density, at most 4.3 million pixels. The stretched edges stand in
+  until that part is painted, and stay if the worker cannot run.
+  `data-edges` on the canvas says which of the two is shown. The editor's
+  phone preview does the same.
 - **Chrome over sky and water, never over text.** The header overlays the
   top with a soft scrim; the controls float in a translucent, blurred bar
   above the safe area. `engine.textExtent()` gives the vertical band that

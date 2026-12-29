@@ -1470,7 +1470,7 @@ function wireStageResize(): void {
   });
   if (composer) ro.observe($("letterDesk"));
   ro.observe(stageWrap);
-  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap, () => player.engine.lastFrame !== null && player.engine.city !== null);
+  if (!stageAmbient) stageAmbient = mountStageAmbient(canvas, stageWrap, () => player.engine.lastFrame !== null && player.engine.city !== null, () => player.engine.painting);
 }
 
 // ---------------------------------------------------------------------------

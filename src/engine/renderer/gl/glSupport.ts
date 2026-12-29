@@ -11,7 +11,7 @@
 //   `?renderer=2d`);
 // - the host has no WebGL2 (Node tests, headless scripts that inject a
 //   canvas factory, old browsers);
-// - the theme is one of the two oil paintings, whose painters are 2D;
+// - the theme is one of the two paintings (../painting), which are 2D;
 // - the GPU path failed for this page: no float render targets, only a
 //   software rasterizer, a shader that would not compile, a lost context,
 //   or frames that stayed too slow at the lowest quality.
@@ -28,7 +28,7 @@ import type * as Backend from "./glBackend";
 export type RendererPreference = "auto" | "webgl" | "canvas2d" | "world" | "world-auto";
 export type RendererBackend = "webgl2" | "canvas2d";
 
-/** Stylised themes keep their Canvas 2D painters (brush skies, cobbles). */
+/** The two themes that are paintings: laid by a brush in 2D (../painting). */
 export const CANVAS_ONLY_THEMES: ReadonlySet<string> = new Set(["painted-night", "starry-night"]);
 
 /** Read `?renderer=2d|webgl|world|world-auto|auto` (also `canvas2d`, `gl`, `webgl2`). */

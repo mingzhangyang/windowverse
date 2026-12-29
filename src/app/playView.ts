@@ -209,7 +209,7 @@ export async function bootPlayView(encoded: string | null, letter = false): Prom
   stageWrap.classList.toggle("low-motion", !!cfg.playback.lowMotion);
   const bleedCanvas = $("playBleed") as HTMLCanvasElement;
   const theme = getTheme(cfg.theme);
-  const bleed = new StageBleed(bleedCanvas, { seed: cfg.seed, starCount: theme.stars.count, starAlpha: theme.stars.maxAlpha });
+  const bleed = new StageBleed(bleedCanvas, { seed: cfg.seed, starCount: theme.stars.count, starAlpha: theme.stars.maxAlpha }, () => player.engine.painting);
   const bleedMq = window.matchMedia(FULL_BLEED_QUERY);
   let bleeding = false;
   // The world city frames the text through its own lens: settle the stage

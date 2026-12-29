@@ -1,6 +1,7 @@
 // U15: both backdrop treatments sample the existing artwork; neither changes
 // its pixels, framing, ShowConfig, player quality, or the export canvas.
 import { StageBleed, type StageRect } from "./fullBleed";
+import type { Painting } from "../engine/renderer/painting/kit";
 
 const SAMPLE_W = 32;
 const REFRESH_MS = 160;
@@ -11,7 +12,7 @@ export interface StageAmbient {
   destroy(): void;
 }
 
-export function mountStageAmbient(stage: HTMLCanvasElement, wrap: HTMLElement, hasFrame: () => boolean): StageAmbient {
+export function mountStageAmbient(stage: HTMLCanvasElement, wrap: HTMLElement, hasFrame: () => boolean, painting: () => Painting | null = () => null): StageAmbient {
   const glow = document.createElement("canvas");
   glow.id = "stageAmbient";
   glow.setAttribute("aria-hidden", "true");
@@ -58,7 +59,7 @@ export function mountStageAmbient(stage: HTMLCanvasElement, wrap: HTMLElement, h
         // Guard both before suppressing the original glow.
         const destination = environment.getContext("2d");
         if (!destination || destination.isContextLost?.()) throw new Error("Backdrop context unavailable");
-        bleed ??= new StageBleed(environment, { seed: 0, starCount: 0, starAlpha: 0 });
+        bleed ??= new StageBleed(environment, { seed: 0, starCount: 0, starAlpha: 0 }, painting);
         bleed.layout(viewW, viewH, rect);
         bleed.paint(stage);
         if (destination.isContextLost?.()) throw new Error("Backdrop context lost");

@@ -76,8 +76,7 @@ describe("U27 Canvas 2D layer reuse", () => {
     const first = draw();
     expect(inside(r).backdrop?.canvas ?? null).toBeNull(); // a single saved image builds none
     const second = draw(), third = draw();
-    // Starry Night's stars breathe under the glow, so it never keeps one.
-    expect(!!inside(r).backdrop?.canvas).toBe(theme !== "starry-night");
+    expect(inside(r).backdrop?.canvas).toBeTruthy();
     expect(worst(first, second)).toBe(0);
     expect(worst(first, third)).toBe(0);
     // A rising camera moves the glow; the kept sky must follow, both ways.

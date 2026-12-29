@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, onTestFinished } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { CityLightEngineImpl } from "../../src/engine/engine";
+import * as painter from "../../src/engine/renderer/painting/support";
 import { createDefaultShowConfig } from "../../src/engine/config/showConfig";
 import type { ShowConfig } from "../../src/engine/config/showConfig";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
@@ -147,7 +148,10 @@ describe("M3 themes (§9)", () => {
     expect(getTheme("winter-letter").sky.variant).toBe("dusk");
   });
 
-  it("theme switching keeps caches bounded and frames reproducible", async () => {
+  // A painting needs none of the city's layers: they are built only if the painter cannot load.
+  it.each([[true, 6], [false, 8]] as const)("theme switching keeps caches bounded and frames reproducible (painter: %s)", async (loads, layered) => {
+    if (!loads) vi.spyOn(painter, "loadPaintingKit").mockResolvedValue(null);
+    onTestFinished(() => { vi.restoreAllMocks(); });
     const canvas = createCanvas(W, H);
     const engine = new CityLightEngineImpl(canvas as never);
     const base = createDefaultShowConfig();
@@ -163,13 +167,13 @@ describe("M3 themes (§9)", () => {
     }
     const stats = engine.rendererStats!;
     // one static + one structure build per load, nothing accumulates
-    expect(stats.staticBuilds).toBe(16);
-    expect(stats.structureBuilds).toBe(16);
+    expect(stats.staticBuilds).toBe(2 * layered);
+    expect(stats.structureBuilds).toBe(2 * layered);
     // glow sprite cache is internally bounded (clears past 24 entries)
     const sprites = (rendererOf(engine) as unknown as { glowSprites: Map<string, unknown> }).glowSprites;
     expect(sprites.size).toBeLessThanOrEqual(25);
     engine.destroy();
-  });
+  }, 20_000);
 });
 
 describe("M3 bloom & luminance (§8.1)", () => {
@@ -321,7 +325,10 @@ describe("M3 camera (§8.6)", () => {
     expect(calm.clamped).toBe(false);
   });
 
+  // Without their painter the painted themes are drawn by these layers too; painting.test.ts asks the same of the paintings.
   it("for every theme and camera mode the hold text stays inside the frame", async () => {
+    vi.spyOn(painter, "loadPaintingKit").mockResolvedValue(null);
+    onTestFinished(() => { vi.restoreAllMocks(); });
     for (const theme of THEMES) {
       const canvas = createCanvas(W, H);
       const engine = new CityLightEngineImpl(canvas as never);
