@@ -10,12 +10,14 @@ import type { Grid } from "./letters";
 
 /** One stroke, in cells of the letter's own grid. */
 export interface Touch {
-  x: number; y: number; len: number; width: number; angle: number;
+  /** where the brush goes: x, y, x, y … */
+  path: number[];
+  width: number;
   /** the cells whose light it shows: row, column, … and what they add up to when fully lit */
   cells: number[];
   full: number;
 }
-export interface Letter { touches: Touch[]; /** its first row and column on the wall, or on the strip */ row: number; col: number; /** index of the wall, −1 on a strip */ wall: number; cols: number; rows: number }
+export interface Letter { g: string; /** 0, or 1 for every other one of the same letter */ twin: number; touches: Touch[]; /** its first row and column on the wall, or on the strip */ row: number; col: number; /** index of the wall, −1 on a strip */ wall: number; cols: number; rows: number }
 export interface Writing {
   letters: Letter[];
   /** per wall: cells that belong to a letter found here */
@@ -49,34 +51,66 @@ export function touchesOf(g: string, m: BrightnessMatrix): Touch[] | null {
   const pad = 16, wide = n + pad * 2, solid = new Uint8Array(wide * wide);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) solid[(y + pad) * wide + x + pad] = Number(fine[y]![x]! >= 0.5);
   const ink = (x: number, y: number) => solid[((y + pad + 0.5) | 0) * wide + ((x + pad + 0.5) | 0)]!;
-  const reach = 11, broad = new Float32Array(n * n);
+  // No brush is broader than this: a solid heart is filled stroke by stroke.
+  const reach = 5, broad = new Float32Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (ink(x, y)) {
     let d = reach;
     for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) { const q = i * i + j * j; if (q < d * d && !ink(x + i, y + j)) d = Math.sqrt(q); }
     broad[y * n + x] = d;
   }
-  /** The straight stroke through (x, y) that runs furthest inside the ink. */
-  const limb = (x: number, y: number, half: number, most = n * 0.5) => {
-    let best = -1, angle = 0, back = 0, ahead = 0;
+  const depth = (x: number, y: number) => broad[((y + 0.5) | 0) * n + ((x + 0.5) | 0)] ?? 0;
+  /** The way the limb runs at (x, y): the straight line that stays longest inside it. */
+  const course = (x: number, y: number, half: number) => {
+    let best = -1, angle = 0;
     for (let i = 0; i < 24; i++) {
       const a = i / 24 * Math.PI, ux = Math.cos(a), uy = Math.sin(a), o = half * 0.68;
-      // As long as the limb is as broad as here, not just somewhere inside it.
       const run = (s: number) => {
         let d = 0;
-        inside: while (d < most) {
+        inside: while (d < half * 7) {
           const px = x + ux * s * (d + 1), py = y + uy * s * (d + 1);
           for (let q = -o; q <= o; q += o / Math.ceil(o)) if (!ink(px - uy * q, py + ux * q)) break inside;
           d++;
         }
         return d;
       };
-      const b = run(-1), f = run(1);
-      if (b + f > best) { best = b + f; angle = a; back = b; ahead = f; }
+      const d = run(-1) + run(1);
+      if (d > best) { best = d; angle = a; }
     }
-    if (back + ahead > most) { ahead = Math.min(ahead, Math.max(most / 2, most - back)); back = most - ahead; }
-    return { x: x + Math.cos(angle) * (ahead - back) / 2, y: y + Math.sin(angle) * (ahead - back) / 2, half, angle, len: ahead + back };
+    return angle;
   };
-  const limbs: ReturnType<typeof limb>[] = [], rest: [number, number, number][] = [];
+  // 横折 is a corner; an s is all bends.
+  const corner = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]/.test(g) ? 0.8 : 1.6;
+  interface Limb { path: number[]; half: number; len: number }
+  /** Follow the limb both ways from (x, y), as a hand would: along its
+   *  middle, round its bends, straight on where it crosses another. */
+  const limb = (x: number, y: number, half: number, most = n * 0.62): Limb => {
+    const angle = course(x, y, half), step = Math.max(1.4, half * 0.6), walk = (from: number) => {
+      const out: number[] = [], turns: number[] = [];
+      let cx = x, cy = y, a = from;
+      for (let d = step; d < most / 2; d += step) {
+        let best = -Infinity, to = a;
+        for (let t = -4; t <= 4; t++) {
+          const v = a + t * 0.13, room = Math.min(half * 1.1, depth(cx + Math.cos(v) * step, cy + Math.sin(v) * step)) + 0.6 * Math.min(half * 1.1, depth(cx + Math.cos(v) * step * 2.4, cy + Math.sin(v) * step * 2.4)), worth = room - Math.abs(t) * half * 0.045;
+          if (worth > best) { best = worth; to = v; }
+        }
+        cx += Math.cos(to) * step; cy += Math.sin(to) * step;
+        if (depth(cx, cy) < half * 0.66) break;
+        // Round a bend, but not round a corner: there the next stroke begins.
+        turns.push(to - a);
+        if (Math.abs(turns.slice(-4).reduce((v, w) => v + w, 0)) > corner) { out.length = Math.max(0, out.length - 4); break; }
+        if (Math.abs(turns.reduce((v, w) => v + w, 0)) > 2.2) break;
+        a = to;
+        out.push(cx, cy);
+      }
+      return out;
+    };
+    const ahead = walk(angle), back = walk(angle + Math.PI), path: number[] = [];
+    for (let i = back.length - 2; i >= 0; i -= 2) path.push(back[i]!, back[i + 1]!);
+    path.push(x, y, ...ahead);
+    for (let k = 0; k < 2; k++) for (let i = 2; i < path.length - 2; i++) path[i] = (path[i - 2]! + 2 * path[i]! + path[i + 2]!) / 4;
+    return { path, half, len: (path.length / 2 - 1) * step };
+  };
+  const limbs: Limb[] = [], rest: [number, number, number][] = [];
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const half = broad[y * n + x]!;
     if (half < 1.1) continue;
@@ -86,30 +120,38 @@ export function touchesOf(g: string, m: BrightnessMatrix): Touch[] | null {
     // Only from the middle of a limb, never from its edge.
     if ((x + y) % 2 === 0 && half > top * 0.86) limbs.push(limb(x, y, half));
   }
-  const done = new Uint8Array(n * n), touches: Touch[] = [];
-  const lay = ({ x: cx, y: cy, half, angle, len }: ReturnType<typeof limb>, share: number) => {
+  const done = new Uint8Array(n * n), seen = new Int32Array(n * n), touches: Touch[] = [];
+  let round = 0;
+  const lay = ({ path, half }: Limb, share: number) => {
     // A little leaner than the type it follows, so close limbs stay apart.
-    const ux = Math.cos(angle), uy = Math.sin(angle), under: number[] = [], paint: number[] = [], long = len + half * 1.9, broadth = Math.max(1.8, half * 2 - 1.6);
+    const breadth = Math.max(1.8, half * 2 - 1.3), under: number[] = [], r = half + 0.8, m0 = path.length;
     let fresh = 0;
-    for (let y = Math.max(0, Math.floor(cy - len / 2 - half - 1)); y <= Math.min(n - 1, cy + len / 2 + half + 1); y++) for (let x = Math.max(0, Math.floor(cx - len / 2 - half - 1)); x <= Math.min(n - 1, cx + len / 2 + half + 1); x++) {
-      const along = Math.max(-len / 2, Math.min(len / 2, (x - cx) * ux + (y - cy) * uy));
-      if (!ink(x, y) || Math.hypot(x - cx - ux * along, y - cy - uy * along) > half + 0.8) continue;
-      under.push(y * n + x);
-      if (Math.abs((x - cx) * ux + (y - cy) * uy) < long * 0.47 && Math.abs((y - cy) * ux - (x - cx) * uy) < broadth / 2 + 0.5) paint.push(y * n + x);
-      if (!done[y * n + x]) fresh++;
+    round++;
+    for (let i = 0; i < m0; i += 2) for (let y = Math.max(0, Math.ceil(path[i + 1]! - r)); y <= Math.min(n - 1, path[i + 1]! + r); y++) for (let x = Math.max(0, Math.ceil(path[i]! - r)); x <= Math.min(n - 1, path[i]! + r); x++) {
+      const p = y * n + x;
+      if (seen[p] === round || !ink(x, y) || Math.hypot(x - path[i]!, y - path[i + 1]!) > r) continue;
+      seen[p] = round;
+      under.push(p);
+      if (!done[p]) fresh++;
     }
     if (fresh < under.length * share || fresh < 8) return false;
     const cells = new Set<number>(), list: number[] = [];
-    for (const p of paint) done[p] = 1;
-    for (const p of under) cells.add(Math.floor(p / n / k) * size + Math.floor(p % n / k));
+    for (const p of under) {
+      cells.add(Math.floor(p / n / k) * size + Math.floor(p % n / k));
+      for (let i = 0; i < m0; i += 2) if (Math.hypot(p % n - path[i]!, Math.floor(p / n) - path[i + 1]!) < breadth / 2 + 0.6) { done[p] = 1; break; }
+    }
     let full = 0;
     for (const c of cells) { const v = m[Math.floor(c / size)]![c % size]!; if (v > 0.05) { list.push(Math.floor(c / size), c % size); full += v; } }
-    if (full > 0) touches.push({ x: (cx + 0.5) / k - 0.5, y: (cy + 0.5) / k - 0.5, len: long / k, width: broadth / k, angle, cells: list, full });
+    if (full <= 0) return false;
+    // The brush is set down and lifted a little beyond the middle line's ends.
+    const more = (i: number, j: number) => { const dx = path[i]! - path[j]!, dy = path[i + 1]! - path[j + 1]!, d = Math.hypot(dx, dy) || 1; return [path[i]! + dx / d * half * 0.55, path[i + 1]! + dy / d * half * 0.55]; };
+    const line = m0 > 2 ? [...more(0, 2), ...path.slice(2, -2), ...more(m0 - 2, m0 - 4)] : [path[0]! - half * 0.8, path[1]!, path[0]! + half * 0.8, path[1]!];
+    touches.push({ path: line.map((v) => (v + 0.5) / k - 0.5), width: breadth / k, cells: list, full });
     return true;
   };
-  // The long strokes first, as a hand would write them; then what they left out.
+  // The long strokes first; then what they left out.
   for (const l of limbs.sort((a, b) => b.len + b.half * 4 - a.len - a.half * 4)) lay(l, 0.42);
-  for (const [x, y, half] of rest.sort((a, b) => b[2] - a[2])) if (!done[y * n + x] && !lay(limb(x, y, half), 0.25)) lay(limb(x, y, half, half * 2.4), 0.12);
+  for (const [x, y, half] of rest.sort((a, b) => b[2] - a[2])) if (!done[y * n + x] && !lay(limb(x, y, half), 0.25)) lay(limb(x, y, half, half * 3), 0.12);
   return touches.length ? touches : null;
 }
 
@@ -145,7 +187,7 @@ export function writingOf(unit: PlaybackUnit, grids: readonly Grid[], glyph: (g:
       strokes ??= touches(g, s);
       if (!strokes) break;
       for (const [r, c] of cells) { page.v[y + r - r0]![x + c - c0] = 0; if (page.wall >= 0) claimed[page.wall]![(y + r - r0) * page.cols + x + c - c0] = 1; }
-      letters.push({ touches: strokes, row: y - r0, col: x - c0, wall: page.wall, cols: s.width, rows: s.height });
+      letters.push({ g, twin: letters.filter((l) => l.g === g).length % 2, touches: strokes, row: y - r0, col: x - c0, wall: page.wall, cols: s.width, rows: s.height });
     }
   }
   return { letters, claimed, whole: !!unit.strip && pages[0]!.v.every((r) => r.every((v) => !v)) };

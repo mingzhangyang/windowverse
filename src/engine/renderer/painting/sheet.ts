@@ -48,6 +48,37 @@ export class Sheet {
   }
 }
 
+/** Strokes that each have a shape of their own, side by side on one canvas. */
+export class Album {
+  private readonly canvas: CanvasLike;
+  private readonly at: { sx: number; sy: number; tw: number; th: number; x: number; y: number }[] = [];
+  /** `boxes`: left, top, right and bottom of each stroke, in picture units. */
+  constructor(private readonly scale: number, seed: string, boxes: readonly (readonly [number, number, number, number])[], paint: (b: Board, i: number, rand: Rand) => void) {
+    const rand = mulberry32(seed);
+    let x = 0, y = 0, row = 0, wide = 1;
+    for (const [l, t, r, b] of boxes) {
+      const tw = Math.max(2, Math.ceil((r - l) * scale)), th = Math.max(2, Math.ceil((b - t) * scale));
+      if (x && x + tw > 1024) { x = 0; y += row; row = 0; }
+      this.at.push({ sx: x, sy: y, tw, th, x: l, y: t });
+      x += tw; row = Math.max(row, th); wide = Math.max(wide, x);
+    }
+    const c = createCanvas(wide, Math.max(1, y + row)), ctx = c.getContext("2d") as Ctx;
+    this.at.forEach((q, i) => {
+      const b = new Board(q.tw / scale, q.th / scale, q.x, q.y, rand, scale);
+      paint(b, i, rand);
+      const image = ctx.createImageData(q.tw, q.th);
+      image.data.set(b.data);
+      ctx.putImageData(image, q.sx, q.sy);
+    });
+    this.canvas = c;
+  }
+  /** Lay stroke `i` where it belongs in a drawing that begins at (x, y). */
+  lay(ctx: Ctx, i: number, x: number, y: number, kx: number, ky: number): void {
+    const q = this.at[i]!;
+    ctx.drawImage(this.canvas as HTMLCanvasElement, q.sx, q.sy, q.tw, q.th, x + q.x * kx, y + q.y * ky, q.tw / this.scale * kx, q.th / this.scale * ky);
+  }
+}
+
 /** Horizontal strokes, `kinds` of each colour. */
 export function strokes(colors: readonly Rgb[], kinds: number, len: number, width: number, scale: number, seed: string, style: StrokeStyle = {}): Sheet {
   return new Sheet(colors.length * kinds, len * 1.2, width * 1.7, scale, seed, (b, i, x, y, rand) => {

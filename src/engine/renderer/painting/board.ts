@@ -53,6 +53,8 @@ export interface StrokeStyle {
   fray?: number;
   /** width at the start and the end, as a share of the full width */
   taper?: readonly [number, number];
+  /** how round the ends are, in brush widths: 0.5 a half circle */
+  round?: number;
 }
 
 /** Cells of `marks`, in picture units. */
@@ -120,7 +122,7 @@ export class Board {
     if (this.mask.length < bw * bh) { this.mask = new Uint8Array(bw * bh * 2); this.tone = new Uint8Array(bw * bh * 2); }
     const { mask, tone } = this;
     // A short touch has a soft round end, a long sweep a ragged one.
-    const fray = Math.min((style.fray ?? 0.8) * width, total * 0.2), tufts = Math.min(3 + wide * 0.3, 40), round = Math.min(width * 0.3, total * 0.22);
+    const fray = Math.min((style.fray ?? 0.8) * width, total * 0.2), tufts = Math.min(3 + wide * 0.3, 40), round = Math.min(width * (style.round ?? 0.3), total * (style.round ? 0.45 : 0.22));
     // A narrow stroke shows a few bristles, a wide one all of them.
     const hairs = Math.min(ACROSS - 1, Math.max(3, wide * 1.6)), pace = 7 / Math.max(2, width);
     let gone = 0;

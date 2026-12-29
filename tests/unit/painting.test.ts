@@ -156,7 +156,11 @@ describe("the writing on the painted houses", () => {
       let ink = 0, missed = 0, spilled = 0;
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         const u = (x + 0.5) / 3 - 0.5, v = (y + 0.5) / 3 - 0.5;
-        const under = touches.some((t) => { const c = Math.cos(t.angle), s = Math.sin(t.angle), dx = u - t.x, dy = v - t.y; return Math.abs(dx * c + dy * s) < t.len / 2 && Math.abs(dy * c - dx * s) < t.width / 2; });
+        const under = touches.some(({ path: p, width }) => p.some((_, i) => {
+          if (i % 2 || i + 3 >= p.length) return false;
+          const dx = p[i + 2]! - p[i]!, dy = p[i + 3]! - p[i + 1]!, k = Math.min(1, Math.max(0, ((u - p[i]!) * dx + (v - p[i + 1]!) * dy) / (dx * dx + dy * dy || 1)));
+          return Math.hypot(u - p[i]! - k * dx, v - p[i + 1]! - k * dy) < width / 2;
+        }));
         if (fine[y]![x]! > 0.5) { ink++; if (!under) missed++; } else if (under) spilled++;
       }
       expect(missed / ink, g).toBeLessThan(0.3);

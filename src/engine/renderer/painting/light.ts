@@ -15,8 +15,8 @@ import { DISPLAY_WEATHER_ALPHA, WEATHER_STYLES, particleOverDisplay, weatherPart
 import { dab, hex, mix, vary, type Rgb } from "./board";
 import type { Grid } from "./letters";
 import type { Painted } from "./scene";
-import { writingOf, type Letter, type Touch, type Writing } from "./script";
-import { Sheet, strokes } from "./sheet";
+import { writingOf, type Letter, type Writing } from "./script";
+import { Album, Sheet, strokes } from "./sheet";
 import type { Lens, Pane, Town } from "./town";
 
 type Ctx = CanvasRenderingContext2D;
@@ -51,7 +51,7 @@ export class Light {
   private readonly cells = new Map<string, Cell>();
   private readonly walls: Wall[] = [];
   private readonly inks = new Map<string, Sheet>();
-  private readonly brushes = new Map<string, [Sheet, Sheet]>();
+  private readonly drawn = new Map<string, { album: Album; px: number; py: number }>();
   private readonly writings = new Map<number, Writing>();
   private readonly gx: number;
   private readonly gy: number;
@@ -281,10 +281,12 @@ export class Light {
       const k = gain(l);
       if (k <= 0) continue;
       const { on, stride, px, py, grid } = this.walls[l.wall]!, x0 = grid.x0 + l.col * px, y0 = grid.y0 + l.row * py;
+      const { album, px: w, py: h } = this.album(l, px, py, color);
       l.touches.forEach((t, i) => {
         let v = 0;
         for (let k = 0; k < t.cells.length; k += 2) v += on[(l.row + t.cells[k]! + 2) * stride + l.col + t.cells[k + 1]! + 2]!;
-        this.touch(ctx, t, i + l.col * 7, x0, y0, px, py, color, Math.min(1, v / t.full * 1.3) * k);
+        v = Math.min(1, v / t.full * 1.3) * k;
+        if (v > 0.03) { ctx.globalAlpha = v; album.lay(ctx, i, x0, y0, px / w, py / h); }
       });
     }
   }
@@ -301,42 +303,46 @@ export class Light {
       ctx.beginPath();
       ctx.rect(edge.left, top, edge.right - edge.left, this.lens.horizon - top);
       ctx.clip();
-      for (const l of w.letters) if (seen(l)) l.touches.forEach((t, i) => {
-        // The tip of a stroke that belongs to the house next door is no stroke.
-        const x = col + l.col + t.x, e = (Math.abs(Math.cos(t.angle)) * t.len + Math.abs(Math.sin(t.angle)) * t.width) / 2;
-        if (Math.min(x + e, grid.cols - 0.5) - Math.max(x - e, -0.5) > Math.min(0.9, e)) this.touch(ctx, t, i + l.col * 7, grid.x0 + (col + l.col) * px, grid.y0 + (row + l.row) * py, px, py, color, alpha);
-      });
+      ctx.globalAlpha = alpha;
+      for (const l of w.letters) if (seen(l)) {
+        const { album, px: w0, py: h0 } = this.album(l, px, py, color);
+        l.touches.forEach((t, i) => {
+          // The tip of a stroke that belongs to the house next door is no stroke.
+          let from = Infinity, to = -Infinity;
+          for (let k = 0; k < t.path.length; k += 2) { from = Math.min(from, t.path[k]!); to = Math.max(to, t.path[k]!); }
+          from += col + l.col - t.width / 2; to += col + l.col + t.width / 2;
+          if (Math.min(to, grid.cols - 0.5) - Math.max(from, -0.5) > Math.min(0.9, (to - from) / 2)) album.lay(ctx, i, grid.x0 + (col + l.col) * px, grid.y0 + (row + l.row) * py, px / w0, py / h0);
+        });
+      }
       ctx.restore();
     };
     if (across) buildings.forEach((b, i) => draw(b.id, offset - offsets[i]!, rows.get(b.id) ?? 0, (l) => offset + l.col + l.cols > offsets[i]! - 1 && offset + l.col < offsets[i]! + b.windowCols + 1));
     else if (wide) draw(wide.id, Math.floor((wide.windowCols - strip.cols) / 2), offset, (l) => offset + l.row + l.rows > -1 && offset + l.row < wide.windowRows + 1);
   }
 
-  /** Lay one stroke of a letter whose grid begins at (x0, y0). */
-  private touch(ctx: Ctx, t: Touch, i: number, x0: number, y0: number, px: number, py: number, color: string, alpha: number): void {
-    if (alpha < 0.03) return;
-    const c = Math.cos(t.angle), s = Math.sin(t.angle), len = t.len * Math.hypot(c * px, s * py), width = t.width * Math.hypot(s * px, c * py), angle = Math.atan2(s * py, c * px);
-    const [long, short] = this.brush(color, px), n = Math.imul(i + 11, 0x9e3779b1) >>> 12, tone = n % 100 < 62 ? 0 : n % 100 < 90 ? 1 : 2, kind = tone * 4 + (n >> 7) % 4;
-    const x = x0 + t.x * px, y = y0 + t.y * py, flip = n & 1024 ? Math.PI : 0;
-    ctx.globalAlpha = alpha;
-    if (len > width * 1.9) long.turn(ctx, kind, x, y, angle + flip, len * 1.06 / (6 * px), width * 1.02 / (1.8 * px));
-    else short.turn(ctx, kind, x, y, angle + flip, len * 1.06 / (2.4 * px), width * 1.02 / (1.8 * px));
-  }
-
-  /** The two brushes the letters are written with: 6 and 2.4 cells long, 1.8 broad. */
-  private brush(color: string, px: number): [Sheet, Sheet] {
-    let b = this.brushes.get(color);
-    if (b) return b;
-    const ink = css(color), tones = [ink, mix(ink, CREAM, 0.42), mix(ink, this.deepen(ink), 0.7)];
-    // Two colours on the brush, never quite mixed.
-    const pen = (cells: number, dry: number) => new Sheet(12, cells * 1.2 * px, 3 * px, this.scale, `pen${cells}${color}`, (d, i, x, y, rand) => {
-      const c = tones[Math.floor(i / 4)]!, other = i < 4 ? tones[1 + i % 2]! : tones[0]!;
-      dab(d, x, y, cells * px * (0.92 + rand() * 0.08), 1.8 * px * (0.92 + rand() * 0.14), (rand() - 0.5) * 0.02, (rand() - 0.5) * 0.06, vary(c, rand, 8), { with: vary(mix(c, other, 0.75), rand, 8), dry, fray: 0.28, taper: [0.96, 0.88] });
+  /** A letter's strokes, painted. The same letter twice in a line is painted twice. */
+  private album(l: Letter, px: number, py: number, color: string): { album: Album; px: number; py: number } {
+    const key = `${l.g}|${l.cols}|${l.twin}|${color}`;
+    let d = this.drawn.get(key);
+    if (d) return d;
+    const ink = css(color), light = mix(ink, CREAM, 0.34), deep = mix(ink, this.deepen(ink), 0.55), edge = 3;
+    const lines = l.touches.map((t) => t.path.map((v, i) => v * (i % 2 ? py : px)));
+    // Broad as the limb is broad: cells are higher than wide.
+    const broad = l.touches.map((t) => { const p = t.path, e = p.length, dx = (p[e - 2]! - p[0]!) * px, dy = (p[e - 1]! - p[1]!) * py, d2 = Math.hypot(dx, dy) || 1; return t.width * Math.hypot(dy / d2 * px, dx / d2 * py); });
+    const boxes = lines.map((p, i) => {
+      const r = broad[i]! * 0.62 + edge, xs = p.filter((_, k) => k % 2 === 0), ys = p.filter((_, k) => k % 2);
+      return [Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r] as const;
     });
-    b = [pen(6, 0.08), pen(2.4, 0.02)];
-    if (this.brushes.size > 6) this.brushes.clear();
-    this.brushes.set(color, b);
-    return b;
+    d = {
+      px, py, album: new Album(this.scale, `pen|${key}`, boxes, (b, i, rand) => {
+        const p = lines[i]!, w = broad[i]!, box = boxes[i]!, tone = Math.max(box[2] - box[0], box[3] - box[1]) < w * 3 ? 0 : rand();
+        // Set down round and lifted thinner, two colours never quite mixed.
+        b.stroke(p, w * (1.02 + rand() * 0.08), vary(tone < 0.6 ? ink : tone < 0.85 ? mix(ink, light, 0.6) : mix(ink, deep, 0.4), rand, 6), { with: vary(rand() < 0.6 ? light : deep, rand, 8), dry: 0.05, fray: 0.14, round: 0.42, taper: [0.9, 0.76] });
+      }),
+    };
+    if (this.drawn.size >= 64) this.drawn.delete(this.drawn.keys().next().value!);
+    this.drawn.set(key, d);
+    return d;
   }
 
   /** Let the light reach a little further, softly. */
