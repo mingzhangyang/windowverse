@@ -60,6 +60,8 @@ export interface World {
   standIns?: ReadonlyMap<string, string>;
   /** Address of the window the opening shot starts from. */
   focus?: number;
+  /** Rooms near it with something to be found in them (./keepsakes/pick). */
+  keepsakes?: Float32Array;
   winter: boolean;
   /** 静夜留白: quiet materials, no far districts or promenade furniture. */
   noir: boolean;

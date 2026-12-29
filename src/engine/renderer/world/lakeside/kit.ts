@@ -1,6 +1,7 @@
 // 月落长阶 as a stone town by a mountain lake: its own chunk, loaded by the
 // world stage with the city (`?materials=0` keeps it out). See docs/LAKESIDE.md.
 import type { City } from "../../../city/city";
+import { hang, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
@@ -33,6 +34,7 @@ export const lakeside: Skin = {
   },
   base: (aspect) => aspect > 1.4 ? .7 : aspect > .9 ? .72 : .69,
   uniforms(gl, loc, world) {
+    light(gl, loc, world);
     const { cx, focus, flues, homes, hush } = world as LakesideWorld;
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform1f(loc("hush"), hush);
@@ -45,6 +47,7 @@ export const lakeside: Skin = {
 /** Half of what a frame shape shows of the balustrade, in units. */
 const reach = (aspect: number) => aspect > 1.4 ? TERRACE : aspect > .9 ? 135 : 129;
 
-export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
-  return { ...buildLakeside(city, units, pane), skin: lakeside };
+export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
+  const world = buildLakeside(city, units, pane);
+  return { ...world, skin: lakeside, keepsakes: hang(world, pane, rooms, city.seed, "shan") };
 }

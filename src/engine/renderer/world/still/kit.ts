@@ -1,6 +1,7 @@
 // 静夜留白 in a dark lake: its own chunk, loaded by the world stage with the
 // city (`?materials=0` keeps it out). See docs/NOIR.md.
 import type { City } from "../../../city/city";
+import { hang, light, type Rooms } from "../keepsakes/kit";
 import { cityFraming, DISTANCE, EYE_Y } from "../camera";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
@@ -39,6 +40,7 @@ export const still: Skin = {
   },
   base: (aspect) => aspect > 1.4 ? .705 : aspect > .9 ? .715 : aspect > .7 ? .705 : .69,
   uniforms(gl, loc, world, ms) {
+    light(gl, loc, world);
     const w = gl.drawingBufferWidth, aspect = w / gl.drawingBufferHeight, narrow = +!wide(aspect);
     gl.uniform1f(loc("focus"), world.focus ?? -1);
     if (narrow) gl.uniform4f(loc("lamp"), .155, .08, .25, .16); else gl.uniform4f(loc("lamp"), .37, .075, .27, .125);
@@ -47,6 +49,7 @@ export const still: Skin = {
   },
 };
 
-export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
-  return { ...buildStill(city, units, pane), skin: still };
+export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
+  const world = buildStill(city, units, pane);
+  return { ...world, skin: still, keepsakes: hang(world, pane, rooms, city.seed, "yi") };
 }

@@ -8,6 +8,7 @@
 // 48 stone beside addressed windows, 53–56 ferry, 57 railing.
 import { bounce, fade, glass, joints, rooms } from "../homeShaders";
 import { common, DEPTH_A, DEPTH_B, finish as cityFinish } from "../shaders";
+import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 
 /** River level, and half the width of a bay pier, in world units. */
@@ -181,7 +182,7 @@ uniform vec3 eye;
 uniform sampler2D lamps;
 uniform float bustle, focus; // focus: address of the opening shot's window
 uniform vec4 lens;
-${joints}${rooms}${glass}${surfaces}
+${joints}${rooms}${glass}${surfaces}${keepsakes}
 // Flat fronts of piers turn from the last light in the west to shade.
 float relief(float width){
   float x=local.x/width;
@@ -391,9 +392,11 @@ void main(){
           float hem=.33-.06*cos(in3.y*1.7)-(1.-own)*.17*fract(b*9.1);
           float cloth=smoothstep(hem-soft,hem+soft,abs(e.x));
           inner3=mix(inner3,mix(tone*tone,tone,.5)*(.42+.5*lamp)*(.7+.3*sin(abs(e.x)*88.+2.*sin(e.y*5.))),cloth*.93);
+          float what=found(index);
+          if(what>=0.) inner3=keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*size.y/size.x),tall,what,tone,1./px);
           vec2 bar=vec2(abs(e.x),abs(e.y+.24)*size.y/size.x);
           float sash=max(smoothstep(.462-soft,.462+soft,bar.x),smoothstep(tall-.05-soft,tall-.05+soft,abs(e.y)*size.y/size.x));
-          sash=max(sash,1.-smoothstep(.016,.016+soft,min(bar.x,bar.y)));
+          if(what<0.) sash=max(sash,1.-smoothstep(.016,.016+soft,min(bar.x,bar.y)));
           lit=mix(lit,mix(inner3,stoneTone*.5,sash),close);
           level=mix(level,power/${roomScale.toFixed(1)},close);
         }

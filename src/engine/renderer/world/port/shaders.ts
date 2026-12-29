@@ -2,6 +2,7 @@ import { edit } from "./edit";
 // Two programs keep the cut-outs of the fenders away from the deep window grids.
 import { harborVertex } from "../harborShaders";
 import { bounce, fade, glass, joints, rooms } from "../homeShaders";
+import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
 import { BAY, BRICK, BUOY, CABIN, CASTING, CRATE, GLASS, HULL, IRON, LAMP, NET, PAVING, QUAY, ROCK, ROPE, STAY, TYRE, VENT } from "./parts";
@@ -78,7 +79,7 @@ export const solidFS = head + `
 uniform sampler2D lamps;
 uniform vec4 lens;
 uniform float focus,bustle;
-` + rooms + glass + bounce + office + `
+` + rooms + glass + bounce + office + keepsakes + `
 // What the windows see over the bay: torn cloud, blue-green where the moon
 // gets through, a dark coast with its lamps, the sea.
 vec3 across(vec3 d){
@@ -110,6 +111,9 @@ void main(){
   vec4 data=texelFetch(lamps,ivec2(i&255,i>>8),0);
   float power=round(255.*data.a);
   vec3 ink=data.rgb*data.rgb;
+  // One wide pane where there is something to be read.
+  float what=close>0.?found(i):-1.;
+  if(what>=0.) bars=mix(bars,smoothstep(-.35,-.2,sd),close);
   // Recessed industrial glazing in four lights, each a hair out of true.
   // A broad steel section runs between floors.
   vec3 view=normalize(pos-eye), glass=vec3(.004,.008,.012)*(.48+.75*a)*(1.-.68*bars);
@@ -155,6 +159,8 @@ void main(){
         float blind=b<.32?step(e.y,b-.28):smoothstep(.25,.38,abs(e.x+.2*(a-.5))+.042*cos(e.y*7.));
         scene=mix(scene,vec3(.22,.1,.042)*(.7+.45*cos(e.x*82.)),blind);
       }
+      float tall=.5*pane.y/pane.x;
+      if(what>=0.) scene=keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,vec3(1.,.55,.21),1./px)*1.6;
       light=mix(light,scene,close);
     }
     lit=min(1.,1.6*level*stay);

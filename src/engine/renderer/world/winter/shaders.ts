@@ -7,6 +7,7 @@
 // near bank (./townShaders.ts).
 import { harborMaterials, harborVertex } from "../harborShaders";
 import { bounce, fade, glass, joints, rooms } from "../homeShaders";
+import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { neonMaterials } from "../neonShaders";
 import { noirMaterials } from "../noirShaders";
@@ -23,7 +24,7 @@ function edit(source: string, from: string, to: string): string {
 const masonry = `
 uniform float focus; // address of the opening shot's window
 uniform vec2 script; // the floors that carry writing: lowest and highest y
-${fade}${joints}${rooms}${glass}${bounce}
+${fade}${joints}${rooms}${glass}${bounce}${keepsakes}
 // Share of a pixel (half width w) that lies between a and b.
 float band(float x,float a,float b,float w){
   return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);
@@ -65,11 +66,11 @@ vec3 snowOn(vec2 st,vec3 n){
   float drift=.86+.2*noise(st*.13)+.1*noise(st*.9);
   return vec3(.5,.55,.64)*drift*lightOn(n);
 }
-// Six panes in an iron frame, bars 2t wide. e: −½…½ over the glass.
-float muntins(vec2 e,vec2 size,float t,vec2 w){
+// Six panes in an iron frame, bars 2t wide; plain: one pane. e: −½…½ over the glass.
+float muntins(vec2 e,vec2 size,float t,vec2 w,float plain){
   vec2 q=e*size;
   vec2 rim=.5*size-2.4*t;
-  return max(max(band(q.x,-t,t,w.x),band(abs(q.y),size.y/6.-t,size.y/6.+t,w.y)),
+  return max((1.-plain)*max(band(q.x,-t,t,w.x),band(abs(q.y),size.y/6.-t,size.y/6.+t,w.y)),
     1.-band(q.x,-rim.x,rim.x,w.x)*band(q.y,-rim.y,rim.y,w.y));
 }
 // Frost creeping in from two corners, resolved only near by.
@@ -229,7 +230,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
 
   if(reveal>.001){
     vec3 ink=data.rgb*data.rgb;
-    float bars=muntins(e,size,.12,w), rime=detail>0.?frost(e,pos.xy,a)*detail:0.;
+    float what=close>0.?found(index):-1., bars=muntins(e,size,.12,w,what<0.?0.:close), rime=detail>0.?frost(e,pos.xy,a)*detail:0.;
     vec3 glass=darkGlass(e,a,b);
     glass*=1.-.25*fade(-.5,-.36,e.y);
     glass=mix(glass,vec3(.13,.15,.2),.7*rime);
@@ -257,7 +258,9 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
       vec3 tone=mix(ink,vec3(1.,.55,.21),.72);
       vec3 lit=home(e,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.7))*far;
       if(close>0.){
-        lit=mix(lit,parlour(e,ray,size,px,a,b,1.-step(.5,abs(float(index)-focus)),tone)*level,close);
+        float tall=.5*size.y/size.x;
+        lit=mix(lit,(what<0.?parlour(e,ray,size,px,a,b,1.-step(.5,abs(float(index)-focus)),tone)
+          :keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,tone,1./px))*level,close);
       }
       lit=mix(lit,(tone+.35)*level*.8,.5*rime);
       lit*=1.-.93*bars*max(detail,.35);
@@ -320,7 +323,7 @@ vec3 ashlar(vec2 p,vec2 span){
     c=mix(c,snowOn(pos.xy,vec3(0.,1.,0.))*.6,band(g.x,-7.4,7.4,w.x)*band(g.y,10.8,11.9,w.y));
     vec3 glass=darkGlass(e,a,b);
     if(a>.62) glass=home(e,vec2(0.),a,b,warmRoom)*.34;
-    glass=mix(glass,vec3(.012),muntins(e,size,.3,w));
+    glass=mix(glass,vec3(.012),muntins(e,size,.3,w,0.));
     c=mix(c,glass,open);
   }
   // Shade under the belt, splashed and salted at the foot.
@@ -338,7 +341,7 @@ const facades = `if(kind==1){
       vec2 bay=vec2(p.x/9.,p.y/14.), g=(fract(bay)-.5)*vec2(9.,14.), size=vec2(4.8,9.4), w=max(vec2(.01),.5*fwidth(p));
       float k=hash(floor(bay)+shape.x);
       vec3 glass=k>.88?home(g/size,vec2(0.),k,fract(k*37.),warmRoom)*.16:darkGlass(g/size,fract(k*7.),fract(k*37.));
-      glass=mix(glass,vec3(.006),muntins(g/size,size,.12,w));
+      glass=mix(glass,vec3(.006),muntins(g/size,size,.12,w,0.));
       c=mix(c,glass,abs(n.x)*band(g.x,-2.4,2.4,w.x)*band(g.y,-4.7,4.7,w.y));
     }
     c*=1.-.5*fade(0.,3.,p.y);
@@ -376,7 +379,7 @@ const materials = `if(kind==60){
       float a=hash(vec2(shape.x,floor(pos.x)));
       vec2 e=g/size;
       vec3 glass=shape.w>.5?home(e,vec2(0.),a,fract(a*7.),warmRoom*vec3(1.,.86,.66))*.95:darkGlass(e,a,.2);
-      glass=mix(glass,vec3(.012,.011,.012),.9*muntins(e,size,.24,w));
+      glass=mix(glass,vec3(.012,.011,.012),.9*muntins(e,size,.24,w,0.));
       c*=1.+.4*fade(.3,.9,abs(sd-.9));
       c=mix(c,glass,1.-smoothstep(-w.x,w.x,sd));
     }

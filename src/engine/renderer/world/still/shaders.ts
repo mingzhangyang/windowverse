@@ -2,6 +2,7 @@
 // shares with the other volumes, the tree and the boat (./landShaders.ts) and
 // with the sky and the water (./skyShaders.ts).
 import { bounce, fade, glass, joints } from "../homeShaders";
+import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, DEPTH_A, DEPTH_B } from "../shaders";
 import { waterY } from "../world";
@@ -174,7 +175,7 @@ vec3 lamplight(vec2 e,float a,float b,vec3 hot,vec3 low,float soft){
 
 export const solidFS = head + `
 uniform float focus, bustle;
-` + glass + bounce + people + nook + rooms + `
+` + glass + bounce + people + nook + rooms + keepsakes + `
 // What the windows see over the lake: the back of the fog, in banks, paler
 // towards the side the light comes from; no shore, and not a lamp.
 vec3 across(vec3 d){
@@ -226,8 +227,10 @@ void main(){
   // Nobody at home: a black room behind glass with the fog of this side in it.
   float post=(a>.5?.17:-.17)*pane.x;
   vec3 view=normalize(pos-at), glass=across(mirrored(view,n,e,fract(a*3.7+b*5.3+.37*step(post,g.x))))*sheen(view,n);
-  // Its frame of dark steel, one post out of the middle.
-  float bars=max(band(inner,-.26,0.,aa),band(g.x-post,-.12,.12,w.x));
+  // Its frame of dark steel, one post out of the middle; none where there is
+  // something to be read.
+  float what=close>0.?found(i):-1.;
+  float bars=max(band(inner,-.26,0.,aa),(what<0.?1.:1.-close)*band(g.x-post,-.12,.12,w.x));
   glass=silver(.0016)+glass*(1.-.3*max(fade(.1,1.3,h.x-q.x),fade(.1,1.7,q.y+h.y)));
 
   float lit=0.;
@@ -259,6 +262,9 @@ void main(){
     lit=min(1.,level*stay*1.4);
     vec3 tone=ink*mix(vec3(.93,1.,1.1),vec3(1.08,1.,.88),b)*(.5+.7*b);
     room=lamplight(e,a,b,tone*1.8,tone*.32,.75/max(2.,px));
+    float tall=.5*pane.y/pane.x;
+    // Whatever its colours were, this city keeps the light and the shade.
+    if(what>=0.) room=mix(room,vec3(dot(keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,vec3(1.),.5/px),vec3(.5,.35,.25)))*tone*1.4,close);
     spill=tone*.55;
     if(own>.5){
       // The reader's lamp is the only one that burns gold.

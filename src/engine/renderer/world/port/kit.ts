@@ -1,4 +1,5 @@
 import type { City } from "../../../city/city";
+import { hang, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
@@ -24,11 +25,13 @@ export const port: Skin = {
     return { ...look, moonHalo: look.moonHalo * .53, moonPhase: 0, stars: look.stars * 2 };
   },
   uniforms(gl, loc, world) {
+    light(gl, loc, world);
     gl.uniform2f(loc("skiff"), ...boatAt(world.cx));
     gl.uniform1f(loc("focus"), world.focus ?? -1);
   },
 };
 
-export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
-  return { ...buildPort(city, units, pane), skin: port };
+export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
+  const world = buildPort(city, units, pane);
+  return { ...world, skin: port, keepsakes: hang(world, pane, rooms, city.seed, "year") };
 }

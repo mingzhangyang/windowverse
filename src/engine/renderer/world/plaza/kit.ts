@@ -1,6 +1,7 @@
 // 霓虹天轨 across a square in the rain: its own chunk, loaded by the world stage
 // with the city (`?materials=0` keeps it out). See docs/NEON.md.
 import type { City } from "../../../city/city";
+import { hang, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
@@ -29,6 +30,7 @@ export const plaza: Skin = {
   },
   base: (aspect) => aspect > 1.4 ? .69 : aspect > .9 ? .71 : .7,
   uniforms(gl, loc, world) {
+    light(gl, loc, world);
     const { cx, focus, hush } = world as PlazaWorld;
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform1f(loc("hush"), hush);
@@ -38,6 +40,7 @@ export const plaza: Skin = {
   },
 };
 
-export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
-  return { ...buildPlaza(city, units, pane), skin: plaza };
+export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
+  const world = buildPlaza(city, units, pane);
+  return { ...world, skin: plaza, keepsakes: hang(world, pane, rooms, city.seed, "katie") };
 }
