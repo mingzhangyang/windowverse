@@ -38,6 +38,8 @@ import { hash01, hexToRgb } from "./renderMath";
 export { atmosphericHaze } from "./sceneGeometry";
 export { airRgb } from "./architecturePainter";
 import { planForeground, type ForegroundPlan } from "./foreground";
+import type * as PaintingKit from "./painting/kit";
+import type { ScheduleAt } from "../animation/schedule";
 import { planNightLife, nightLifeKey, drawStreetLife, drawStreetStreaks, paintLampStrip, type NightLifePlan, type LampStrip } from "./nightLife";
 import { repaintBand } from "./painterly";
 import { STARRY_THEME, planStarrySky, paintStarrySky, paintStarryHills, paintStarryWater, drawStarPulse, planCypress, paintCypress, type StarrySky } from "./starryNight";
@@ -523,6 +525,8 @@ export interface RenderFrameOpts {
   theme?: string;
   /** effective weather for this frame; null = force clear */
   weather?: { kind: WeatherKind; intensity: number } | null;
+  /** where the timeline is: a painting writes the letter itself */
+  at?: ScheduleAt | undefined;
   /** post bloom multiplier (theme.post.bloom × lighting.glow by the engine) */
   bloom?: number;
 }
@@ -568,6 +572,8 @@ export class CanvasRenderer {
   private glScene: GlScene | null = null;
   /** GPU frames that stayed slow at the lowest quality */
   private readonly glSlow = new GlSlowFrameGuard();
+  /** The show as a painting, when the page asks for it (./painting). */
+  painting: PaintingKit.Painting | null = null;
 
   constructor(private canvas: CanvasLike) {}
 
@@ -663,6 +669,13 @@ export class CanvasRenderer {
     this.glScene = null;
   }
 
+  /** Have this show painted. False if it cannot be: the layers draw it. */
+  paint(kit: typeof PaintingKit, show: PaintingKit.Subject, repaint: () => void): Promise<boolean> {
+    const { width, height } = this.canvas;
+    this.painting = kit.createPainting(show, getTheme(show.theme).water.band, width, height, repaint);
+    return this.painting.ready;
+  }
+
   get theme(): Theme {
     return this.cityRef?.blueprint?.theme ?? getTheme(this.themeId);
   }
@@ -670,6 +683,7 @@ export class CanvasRenderer {
   resize(w: number, h: number): void {
     this.canvas.width = w;
     this.canvas.height = h;
+    this.painting?.resize(w, h);
     this.staticCache = null;
     this.structureCache = null;
     this.structureReflect = null;
@@ -695,7 +709,7 @@ export class CanvasRenderer {
     const cacheTheme = city.blueprint?.key ?? theme;
     // U19c: the GPU draws this theme itself; the 2D layers are only built
     // if it ever hands the show back to Canvas 2D.
-    const gpu = this.gpuScene(theme) !== null;
+    const gpu = this.gpuScene(theme) !== null || !!this.painting?.shown;
     const sKey = staticCacheKey(cityGeometrySeed(city), W, H, cacheTheme);
     if (!gpu && this.staticKey !== sKey) {
       this.staticCache = this.buildStaticLayer(city, W, H, th);
@@ -1032,6 +1046,10 @@ export class CanvasRenderer {
       return;
     }
     this.backend = "canvas2d";
+    if (this.painting?.draw(ctx, W, H, horizon, layerTransform(effective, PARALLAX.display, W, H), { frame, timeMs, quality, field, at: opts.at })) {
+      this.stats.framesDrawn++;
+      return;
+    }
     // A GPU frame that failed hands the show to Canvas 2D: build its layers
     // (by key: a cache left from an earlier theme may still be set).
     if (gpu) this.setScene(city, theme.id);
@@ -2366,6 +2384,8 @@ export class CanvasRenderer {
   }
 
   destroy(): void {
+    this.painting?.destroy();
+    this.painting = null;
     this.architecture.destroy();
     this.staticCache = null;
     this.structureCache = null;

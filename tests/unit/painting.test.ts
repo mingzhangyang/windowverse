@@ -1,0 +1,181 @@
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { createCanvas } from "@napi-rs/canvas";
+import { readFileSync } from "node:fs";
+import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
+import { CityLightEngineImpl } from "../../src/engine/engine";
+import { CanvasGlyphSource } from "../../src/engine/glyph/glyph";
+import { PAINTING_BY_DEFAULT, setPainting, wantsPainting } from "../../src/engine/renderer/painting/support";
+import { letterGrids } from "../../src/engine/renderer/painting/letters";
+import { paintPicture } from "../../src/engine/renderer/painting/picture";
+import { touchesOf, writingOf } from "../../src/engine/renderer/painting/script";
+import { planSky } from "../../src/engine/renderer/painting/starry";
+import { lensFor, planTown } from "../../src/engine/renderer/painting/town";
+import { mulberry32 } from "../../src/engine/city/city";
+import { createLetter } from "../../src/letter/document";
+import { directLetter } from "../../src/letter/director";
+import type { ShowConfig } from "../../src/engine/config/showConfig";
+
+beforeAll(() => setCanvasFactory((w, h) => createCanvas(w, h) as never));
+afterEach(() => setPainting(null));
+
+const THEMES = ["painted-night", "starry-night"] as const;
+const SIZES = [[320, 180], [180, 320], [240, 240], [256, 320]] as const;
+
+function show(theme: typeof THEMES[number], text: string, [w, h]: readonly [number, number], playback: Partial<ShowConfig["playback"]> = {}, seed = 20261129): ShowConfig {
+  const letter = createLetter([text], seed);
+  letter.theme = theme;
+  letter.cityId = "skyline";
+  letter.aspectRatio = w > h ? "16:9" : w === h ? "1:1" : h / w > 1.5 ? "9:16" : "4:5";
+  const cfg = directLetter(letter).config;
+  return { ...cfg, playback: { ...cfg.playback, ...playback } };
+}
+async function stage(cfg: ShowConfig, [w, h]: readonly [number, number]) {
+  const canvas = createCanvas(w, h), engine = new CityLightEngineImpl(canvas as never, true);
+  await engine.load(cfg);
+  await engine.prepareWorld();
+  const at = (ms: number) => { engine.renderAt(ms); return canvas.getContext("2d").getImageData(0, 0, w, h).data.slice(); };
+  return { engine, at };
+}
+const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.length === b.length && a.every((v, i) => v === b[i]);
+/** The parts the painter plans with, for one show. */
+async function plan(cfg: ShowConfig, size: readonly [number, number]) {
+  const { engine } = await stage(cfg, size), aspect = size[0] / size[1];
+  const city = engine.city!, units = engine.units, lens = lensFor(city, aspect, engine.theme.water.band), town = planTown(city, lens, aspect, units);
+  return { engine, city, units, lens, town, ...letterGrids(city, lens, town, units) };
+}
+
+describe("the painted themes as paintings", () => {
+  it("are off until asked for, and only for the two painted themes", () => {
+    expect(PAINTING_BY_DEFAULT).toBe(false);
+    for (const t of THEMES) expect(wantsPainting(t)).toBe(false);
+    setPainting(true);
+    for (const t of THEMES) expect(wantsPainting(t)).toBe(true);
+    for (const t of ["midnight-gold", "neon-future", "moonlit-city", "winter-letter", "harbor-lights", "minimal-noir"]) expect(wantsPainting(t)).toBe(false);
+    setPainting(false);
+    for (const t of THEMES) expect(wantsPainting(t)).toBe(false);
+  });
+
+  it("keep the painter out of the main bundle", () => {
+    const main = readFileSync("src/engine/engine.ts", "utf8") + readFileSync("src/engine/renderer/renderer.ts", "utf8");
+    expect(main.match(/^import (?!type).*painting\/.*$/gm)).toEqual([expect.stringContaining("./renderer/painting/support")]);
+    expect(readFileSync("src/engine/renderer/painting/support.ts", "utf8").match(/^import (?!type).*"\.\/.*$/gm)).toBeNull();
+  });
+
+  for (const theme of THEMES) it(`paints ${theme} the same way twice, and leaves the show's clock alone`, async () => {
+    const size = [320, 180] as const, cfg = show(theme, "想你", size);
+    const old = await stage(cfg, size);
+    setPainting(true);
+    const a = await stage(cfg, size), b = await stage(cfg, size);
+    expect(a.engine.durationMs).toBe(old.engine.durationMs);
+    expect(a.engine.schedule).toEqual(old.engine.schedule);
+    const first = a.at(5000);
+    a.at(1200);
+    a.at(8200);
+    expect(same(a.at(5000), first)).toBe(true);
+    expect(same(b.at(5000), first)).toBe(true);
+    expect(same(old.at(5000), first)).toBe(false);
+    // The scenery is alive.
+    expect(same(a.at(300), a.at(900))).toBe(false);
+    for (const { engine } of [old, a, b]) engine.destroy();
+  });
+
+  it("keep a still sky with reduced motion", async () => {
+    setPainting(true);
+    const size = [320, 180] as const;
+    for (const lowMotion of [false, true]) {
+      const { engine, at } = await stage(show("starry-night", "想你", size, { lowMotion }), size), sky = (ms: number) => at(ms).slice(0, 320 * 30 * 4);
+      expect(sky(5000).join() === sky(5900).join()).toBe(lowMotion);
+      engine.destroy();
+    }
+  });
+
+  it("are the same picture at every size", async () => {
+    setPainting(true);
+    const size = [320, 180] as const;
+    for (const theme of THEMES) {
+      const { engine, town } = await plan(show(theme, "想你", size), size);
+      // Mean colour of a coarse grid: strokes keep their places when the stage grows.
+      const coarse = (scale: number) => {
+        const p = paintPicture(theme, town, scale), nx = 24, ny = 14, sum = new Float64Array(nx * ny * 3), n = new Float64Array(nx * ny);
+        for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const c = Math.floor(y / p.h * ny) * nx + Math.floor(x / p.w * nx); n[c]!++; for (let k = 0; k < 3; k++) sum[c * 3 + k]! += p.data[(y * p.w + x) * 4 + k]!; }
+        return Array.from(sum, (v, i) => v / n[Math.floor(i / 3)]!);
+      };
+      const small = coarse(0.35), large = coarse(0.7);
+      expect(small.reduce((s, v, i) => s + Math.abs(v - large[i]!), 0) / small.length).toBeLessThan(3.5);
+      engine.destroy();
+    }
+  });
+});
+
+describe("the writing on the painted houses", () => {
+  it("stands upright inside its walls, clear of roofs and street doors", async () => {
+    setPainting(true);
+    for (const size of SIZES) for (const text of ["家", "晚安", "我想你了", "生日快乐，愿你平安喜乐"]) {
+      const { engine, town, grids, units, box } = await plan(show("painted-night", text, size), size);
+      expect(box).not.toBeNull();
+      for (const g of grids) {
+        expect(g.py / g.px).toBeLessThan(1.35);
+        expect(g.py / g.px).toBeGreaterThan(0.6);
+      }
+      const walls = new Map(town.houses.map((h) => [h.id, h])), at = new Map(grids.map((g) => [g.id, g]));
+      for (const unit of units) for (const p of unit.map.placements) {
+        const g = at.get(p.buildingId)!, h = walls.get(p.buildingId)!, x = g.x0 + p.col * g.px, y = g.y0 + p.row * g.py;
+        expect(x - g.px / 2).toBeGreaterThan(h.x);
+        expect(x + g.px / 2).toBeLessThan(h.x + h.w);
+        expect(y - g.py / 2).toBeGreaterThan(h.top);
+        expect(y + g.py / 2).toBeLessThan(town.horizon - 40 * town.u);
+      }
+      engine.destroy();
+    }
+  });
+
+  it("finds every letter of a line and claims all its cells", async () => {
+    setPainting(true);
+    const size = [320, 180] as const;
+    for (const [text, playback] of [["我想你了", {}], ["愿你平安喜乐", {}], ["一路平安", { mode: "scroll", scrollDirection: "btt" }], ["I miss you", {}]] as const) {
+      const { engine, units, grids } = await plan(show("starry-night", text, size, playback), size), glyph = (g: string) => engine.drawnGlyph(g)?.snapshot;
+      let letters = 0;
+      for (const unit of units) {
+        const w = writingOf(unit, grids, glyph);
+        letters += w.letters.length;
+        if (unit.strip) { expect(w.whole).toBe(true); continue; }
+        const at = new Map(grids.map((g, i) => [g.id, i]));
+        for (const p of unit.map.placements) { const i = at.get(p.buildingId)!; expect(w.claimed[i]![p.row * grids[i]!.cols + p.col]).toBe(1); }
+      }
+      expect(letters).toBe([...text].filter((c) => c.trim()).length);
+      engine.destroy();
+    }
+  });
+
+  it("takes a letter apart into strokes that cover it and keep its gaps open", () => {
+    const source = new CanvasGlyphSource(), N = 72;
+    for (const g of ["一", "想", "爱", "家", "A", "s"]) {
+      const touches = touchesOf(g, source.rasterize(g, 24))!, fine = source.rasterize(g, N);
+      expect(touches.length).toBeGreaterThan(0);
+      expect(touches.length).toBeLessThan(45);
+      let ink = 0, missed = 0, spilled = 0;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const u = (x + 0.5) / 3 - 0.5, v = (y + 0.5) / 3 - 0.5;
+        const under = touches.some((t) => { const c = Math.cos(t.angle), s = Math.sin(t.angle), dx = u - t.x, dy = v - t.y; return Math.abs(dx * c + dy * s) < t.len / 2 && Math.abs(dy * c - dx * s) < t.width / 2; });
+        if (fine[y]![x]! > 0.5) { ink++; if (!under) missed++; } else if (under) spilled++;
+      }
+      expect(missed / ink, g).toBeLessThan(0.3);
+      expect(spilled / ink, g).toBeLessThan(0.3);
+    }
+    // A share link may carry another font's letter: then it is painted cell by cell.
+    expect(touchesOf("想", source.rasterize("一", 24))).toBeNull();
+  });
+});
+
+describe("the starry sky", () => {
+  it("keeps its stars away from a word written by fireworks", async () => {
+    setPainting(true);
+    const size = [320, 180] as const, { engine, town } = await plan(show("starry-night", "Congratulations", size, { mode: "per-word", latinUnits: "word" }), size);
+    const words = town.words!;
+    expect(words.right - words.left).toBeGreaterThan(town.W * 0.2);
+    const sky = planSky(town, mulberry32("sky"));
+    expect(sky.stars.length).toBeGreaterThan(3);
+    for (const s of sky.stars) expect(s.x < words.left || s.x > words.right || s.y < words.top || s.y > words.bottom).toBe(true);
+    engine.destroy();
+  });
+});
