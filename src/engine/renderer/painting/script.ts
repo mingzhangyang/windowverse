@@ -41,7 +41,7 @@ function agrees(fine: BrightnessMatrix, m: BrightnessMatrix, k: number): boolean
   return any > 0 && both / any > 0.7;
 }
 
-/** Take a letter apart: again and again the broadest limb not yet painted. */
+/** Take a letter apart: again and again the longest limb not yet painted. */
 export function touchesOf(g: string, m: BrightnessMatrix): Touch[] | null {
   const size = m.length, k = Math.max(2, Math.round(FINE / Math.max(1, size))), n = size * k;
   if (!size || m[0]!.length !== size) return null;
@@ -156,14 +156,27 @@ export function touchesOf(g: string, m: BrightnessMatrix): Touch[] | null {
 }
 
 const taken = new Map<string, Touch[] | null>();
+/** The strokes of a letter, worked out once. */
 function touches(g: string, s: GlyphSnapshot): Touch[] | null {
   const key = `${g}|${s.width}|${s.data.join()}`;
   let t = taken.get(key);
   if (t === undefined) {
-    if (taken.size > 400) taken.clear();
+    if (taken.size > 2000) taken.clear();
     taken.set(key, t = touchesOf(g, snapshotToMatrix(s)));
   }
   return t;
+}
+
+/** Work out the strokes of these units ahead of the frame that needs them, a
+ *  letter at a time so that nothing else waits long. */
+export async function practise(units: readonly PlaybackUnit[], glyph: (g: string) => GlyphSnapshot | undefined, go: () => boolean): Promise<void> {
+  for (const g of new Set(units.flatMap((u) => segmentGraphemes(u.text)))) {
+    const s = glyph(g);
+    if (!s || !s.data.some((v) => v > 0.05)) continue;
+    await new Promise((r) => setTimeout(r, 0));
+    if (!go()) return;
+    touches(g, s);
+  }
 }
 
 /** Find each letter of a unit among its cells: the same values in the same

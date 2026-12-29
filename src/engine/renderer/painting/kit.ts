@@ -12,6 +12,7 @@ import type { PlaybackUnit } from "../../engine";
 import type { GlyphSnapshot } from "../../glyph/glyph";
 import { letterGrids, type Box } from "./letters";
 import { toCanvas } from "./sheet";
+import { practise } from "./script";
 import { lensFor, pictureSize, planTown, type Lens, type Town } from "./town";
 
 /** The first, smaller picture lets the show begin; the full one follows. */
@@ -104,7 +105,11 @@ export function createPainting({ city, units, theme, glyph }: Subject, waterBand
   // A show that is taken down keeps nobody waiting for its picture.
   let leave = () => {};
   const left = new Promise<boolean>((r) => { leave = () => r(false); });
-  const ready = Promise.race([bake(first).catch(() => false), left]);
+  // While the worker paints, this thread works out how the letters are written:
+  // the first words before the show begins, the others behind it.
+  const pens = practise(units.slice(0, 1), glyph, () => !gone).catch(() => {});
+  void pens.then(() => practise(units.slice(1), glyph, () => !gone)).catch(() => {});
+  const ready = Promise.race([Promise.all([bake(first), pens]).then(([ok]) => ok, () => false), left]);
   painting = ready;
   void ready.then((ok) => { if (ok && first < target) void work(); });
 

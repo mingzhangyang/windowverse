@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { readFileSync } from "node:fs";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
@@ -7,7 +7,7 @@ import { CanvasGlyphSource } from "../../src/engine/glyph/glyph";
 import { PAINTING_BY_DEFAULT, setPainting, wantsPainting } from "../../src/engine/renderer/painting/support";
 import { letterGrids } from "../../src/engine/renderer/painting/letters";
 import { paintPicture } from "../../src/engine/renderer/painting/picture";
-import { touchesOf, writingOf } from "../../src/engine/renderer/painting/script";
+import { practise, touchesOf, writingOf } from "../../src/engine/renderer/painting/script";
 import { planSky } from "../../src/engine/renderer/painting/starry";
 import { lensFor, planTown } from "../../src/engine/renderer/painting/town";
 import { mulberry32 } from "../../src/engine/city/city";
@@ -145,6 +145,20 @@ describe("the writing on the painted houses", () => {
       expect(letters).toBe([...text].filter((c) => c.trim()).length);
       engine.destroy();
     }
+  });
+
+  it("works out its first words before the show begins, not in the frame that lights them", async () => {
+    setPainting(true);
+    const size = [320, 180] as const, { engine, units, grids } = await plan(show("painted-night", "星河入梦", size), size), glyph = (g: string) => engine.drawnGlyph(g)?.snapshot;
+    const drawn = vi.spyOn(CanvasGlyphSource.prototype, "rasterize");
+    expect(writingOf(units[0]!, grids, glyph).letters.length).toBeGreaterThan(0);
+    expect(drawn).not.toHaveBeenCalled();
+    // A show that was taken down practises no further.
+    let asked = 0;
+    await practise([{ ...units[0]!, text: "星河入梦" }], (g) => { asked++; return glyph(g); }, () => false);
+    expect(asked).toBe(1);
+    drawn.mockRestore();
+    engine.destroy();
   });
 
   it("takes a letter apart into strokes that cover it and keep its gaps open", () => {
