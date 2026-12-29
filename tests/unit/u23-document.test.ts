@@ -30,6 +30,10 @@ describe("U23a author document", () => {
     expect(() => readLetter({ ...cfg, skyLetter: { ...cfg.skyLetter, directorVersion: "4" } } as unknown as typeof cfg)).toThrow(UnsupportedLetterVersion);
     expect(() => readLetter({ ...cfg, scenes: [cfg.scenes[0]!, cfg.scenes[0]!] })).toThrow();
     expect(() => letterConfig({ ...createLetter(["春"], 1), overrides: { holdMs: 0 } })).toThrow();
+    for (const keepsake of ["x".repeat(25), "two\nlines", 711]) {
+      expect(() => letterConfig({ ...createLetter(["春"], 1), keepsake: keepsake as string }), String(keepsake)).toThrow();
+    }
+    expect(letterConfig({ ...createLetter(["春"], 1), keepsake: "x".repeat(24) }).keepsake).toHaveLength(24);
   });
 
   it("reads the original routes without inventing a mood", async () => {

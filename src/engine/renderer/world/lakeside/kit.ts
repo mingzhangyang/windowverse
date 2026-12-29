@@ -1,7 +1,7 @@
 // 月落长阶 as a stone town by a mountain lake: its own chunk, loaded by the
 // world stage with the city (`?materials=0` keeps it out). See docs/LAKESIDE.md.
 import type { City } from "../../../city/city";
-import { hang, light, type Rooms } from "../keepsakes/kit";
+import { furnisher, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
@@ -12,7 +12,9 @@ import { finish, sky } from "./skyShaders";
 import { TERRACE } from "./terrace";
 import { shoreFS } from "./townShaders";
 
-export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+export { PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+const { pixelGlyphs, furnish } = furnisher("shan", "paper");
+export { pixelGlyphs };
 
 /** Tangents to the moon from the camera's axis: over the lowest roof. */
 const MOON = { x: .196, y: .2125 };
@@ -33,8 +35,8 @@ export const lakeside: Skin = {
     return { ...look, moonHalo: .26, moonPhase: 1.02, stars: 1.25 };
   },
   base: (aspect) => aspect > 1.4 ? .7 : aspect > .9 ? .72 : .69,
-  uniforms(gl, loc, world) {
-    light(gl, loc, world);
+  uniforms(gl, loc, world, ms) {
+    light(gl, loc, world, ms);
     const { cx, focus, flues, homes, hush } = world as LakesideWorld;
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform1f(loc("hush"), hush);
@@ -49,5 +51,5 @@ const reach = (aspect: number) => aspect > 1.4 ? TERRACE : aspect > .9 ? 135 : 1
 
 export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
   const world = buildLakeside(city, units, pane);
-  return { ...world, skin: lakeside, keepsakes: hang(world, pane, rooms, city.seed, "shan") };
+  return furnish({ ...world, skin: lakeside }, pane, rooms, city.seed);
 }

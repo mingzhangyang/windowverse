@@ -24,9 +24,17 @@ export function replyLetter(source: ShowConfig): Letter {
   return draft.letter;
 }
 
+const withoutKeepsake = <T extends { keepsake?: string }>(from: T): T => {
+  const { keepsake: _, ...rest } = from;
+  return rest as T;
+};
+
 /** Leave `source` for a reply to it or a copy of it. `letter` is what its
  *  author wrote, unless it is a show from the classic editor. */
 export function openLetterDraft(kind: LetterDraft["kind"], source: ShowConfig, letter: Letter | null): void {
+  // What the author hid in a window is for whoever finds it in that letter.
+  source = withoutKeepsake(source);
+  letter = letter && withoutKeepsake(letter);
   // Back → reply again resumes the same draft. Another letter (or copy)
   // gets a separate slot, even if the two letters have identical text.
   const sourceState = history.state ?? {};

@@ -1,7 +1,7 @@
 // 霓虹天轨 across a square in the rain: its own chunk, loaded by the world stage
 // with the city (`?materials=0` keeps it out). See docs/NEON.md.
 import type { City } from "../../../city/city";
-import { hang, light, type Rooms } from "../keepsakes/kit";
+import { furnisher, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
@@ -12,7 +12,9 @@ import { solidFS, solidVS } from "./shaders";
 import { finish, sky } from "./skyShaders";
 import { DRAWN } from "./square";
 
-export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+export { PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+const { pixelGlyphs, furnish } = furnisher("katie", "neon");
+export { pixelGlyphs };
 
 export const plaza: Skin = {
   shaders: { sky, finish, solidVS, solidFS, shoreFS: cityFS },
@@ -29,8 +31,8 @@ export const plaza: Skin = {
     return { ...look, moonHalo: 0, stars: .4 };
   },
   base: (aspect) => aspect > 1.4 ? .69 : aspect > .9 ? .71 : .7,
-  uniforms(gl, loc, world) {
-    light(gl, loc, world);
+  uniforms(gl, loc, world, ms) {
+    light(gl, loc, world, ms);
     const { cx, focus, hush } = world as PlazaWorld;
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform1f(loc("hush"), hush);
@@ -42,5 +44,5 @@ export const plaza: Skin = {
 
 export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
   const world = buildPlaza(city, units, pane);
-  return { ...world, skin: plaza, keepsakes: hang(world, pane, rooms, city.seed, "katie") };
+  return furnish({ ...world, skin: plaza }, pane, rooms, city.seed);
 }

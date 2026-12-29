@@ -376,7 +376,7 @@ void main(){
           float soft=1.5/px, tall=.5*size.y/size.x;
           // Every home is furnished its own way. The window the letter opens
           // on is the one where somebody is sure to be sitting.
-          float own=1.-step(.5,abs(float(index)-focus)), shift=(1.-own)*.3*(b-.62);
+          float own=1.-step(.5,abs(float(index)-focus)), what=found(index), shift=(1.-own)*.3*(b-.62);
           in3.x+=shift;
           vec2 bulb=in3-vec2(.17,.33);
           float lamp=1./(1.+dot(bulb,bulb)*11.);
@@ -387,12 +387,12 @@ void main(){
           inner3=mix(inner3,mix(tone,vec3(1.),.4)*3.1,shade);
           float person=min(length((in3-vec2(-.13,.28))*vec2(1.12,1.))-.085,
             max(length((in3-vec2(-.15,.7))*vec2(1.,.72))-.235,in3.y-.7));
-          inner3=mix(inner3,tone*(.05+.3*exp(-abs(person)*42.)*smoothstep(-.21,-.03,in3.x)),fade(-soft,soft,person)*max(own,step(.6,fract(a*13.7))));
+          inner3=mix(inner3,tone*(.05+.3*exp(-abs(person)*42.)*smoothstep(-.21,-.03,in3.x)),fade(-soft,soft,person)*max(own,step(.6,fract(a*13.7))*step(guest,0.)));
           inner3*=1.-.86*smoothstep(.56-soft,.56+soft,in3.y);
           float hem=.33-.06*cos(in3.y*1.7)-(1.-own)*.17*fract(b*9.1);
           float cloth=smoothstep(hem-soft,hem+soft,abs(e.x));
-          inner3=mix(inner3,mix(tone*tone,tone,.5)*(.42+.5*lamp)*(.7+.3*sin(abs(e.x)*88.+2.*sin(e.y*5.))),cloth*.93);
-          float what=found(index);
+          inner3=mix(inner3,mix(tone*tone,tone,.5)*(.42+.5*lamp)*(.7+.3*sin(abs(e.x)*88.+2.*sin(e.y*5.))),cloth*.93*aside(e.x));
+          inner3=settle(inner3,e,ray,tall,tall-.05,tone,1./px);
           if(what>=0.) inner3=keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*size.y/size.x),tall,what,tone,1./px);
           vec2 bar=vec2(abs(e.x),abs(e.y+.24)*size.y/size.x);
           float sash=max(smoothstep(.462-soft,.462+soft,bar.x),smoothstep(tall-.05-soft,tall-.05+soft,abs(e.y)*size.y/size.x));

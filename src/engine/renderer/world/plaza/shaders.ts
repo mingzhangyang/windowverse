@@ -185,7 +185,7 @@ vec3 suite(vec2 e,vec2 ray,float a,float b,float own,vec3 tone,float px){
     c=mix(c,vec3(1.75,1.5,1.1)*(1.-.3*step(.55,fract(q.y*62.))*step(abs(q.x),.022)*step(abs(q.y),.042)),fade(-soft,soft,box2(q,vec2(.03,.052))));
   }
   // Sheers at the far side; in some homes drawn almost shut.
-  float drawn=own>.5?.02:.2*fract(b*9.1)*step(.35,fract(a*13.)), cloth=smoothstep(.27-drawn*1.3,.3-drawn*1.3,u.x+.012*sin(u.y*9.));
+  float drawn=own>.5?.02:.2*fract(b*9.1)*step(.35,fract(a*13.)), cloth=smoothstep(.27-drawn*1.3,.3-drawn*1.3,u.x+.012*sin(u.y*9.))*aside(e.x);
   return mix(c,mix(tone*.5,tone*1.25,exp(-2.4*dot(d,d)))*(.72+.28*sin(u.x*170.+2.*sin(u.y*5.))),.86*cloth);
 }
 // Rain on the pane: beads that hold the room upside down, and here and there
@@ -208,7 +208,7 @@ vec3 beads(vec2 q,vec3 behind,float seed,float w){
 
 export const solidFS = head + `
 uniform float focus, bustle, hush, traffic; // hush: above this height people are at home all evening
-` + rooms + bounce + flat2 + suite + keepsakes + `
+` + rooms + bounce + flat2 + keepsakes + suite + `
 void main(){
   if(n.z<.5){
     if(n.y>.5){show(vec3(.1,.09,.12)*lightOn(n),1.);return;}
@@ -261,7 +261,7 @@ void main(){
   // The reveal keeps its shadow on the glass; dark frames, two tall leaves.
   float shade=1.-.55*max(fade(.1,.6,inside.x),fade(.2,1.1,inside.y));
   vec3 glass=glazing(e,a,b,0.)*1.3*mix(1.,shade,.5);
-  float what=close>0.?found(i):-1.; // one wide pane where there is something to be read
+  float what=close>0.?found(i):-1.; hand=a>.5?1.:-1.; // one wide pane where there is something to be read
   float bars=max(band(sd,-.3,0.,aa),(what<0.?1.:1.-close)*band(q.x+.06*pane.x*(a>.5?1.:-1.),-.13,.13,w.x));
   glass=mix(glass,rock*light*.42+graze*rock*.8*step(q.x,-h.x+.32),bars*.85);
   vec4 guard=railing(e.y,.27,w.y/pane.y);
@@ -303,6 +303,7 @@ void main(){
     room=mix(lodging(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.7,.5,.4)),home(e,ray,a,b,mix(burn(ink),vec3(1.,.44,.12),.8)),max(detail,close))*(.55+.7*b);
     if(close>0.) room=mix(room,suite(e,ray,a,b,own,mix(tone,vec3(1.,.5,.17),.6),2.*px*pane.y/pane.x)*(.75+.35*max(own,b)),close);
     float tall=.5*pane.y/pane.x;
+    if(guest>=0.) room=mix(room,settle(room,e,ray,tall,.54*tall,mix(tone,vec3(1.,.5,.17),.6),.5/px),close);
     if(what>=0.) room=mix(room,keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,mix(tone,vec3(1.,.5,.17),.6),.5/px),close);
     spill=tone*.5*(.55+.7*b);
   }

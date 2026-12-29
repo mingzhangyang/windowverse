@@ -45,7 +45,7 @@ vec3 office(vec2 q,vec2 ray,float chosen,float a){
   vec2 d=p-vec2(.21,height);
   float light=1./(.14+dot(d,d)*8.);
   vec3 c=gold*(.37+light)*(.93+.1*noise(p*83.));
-  if(p.y<-.12 && abs(p.x)<.23 && p.y>-.39){
+  if(p.y<-.12 && abs(p.x)<.23 && p.y>-.39 && aside(0.)>.5){
     vec2 s=vec2(p.x,p.y+.255);
     float coast=smoothstep(.49,.51,noise(s*13.)+.14*noise(s*42.));
     c*=.85+.45*coast;
@@ -79,7 +79,7 @@ export const solidFS = head + `
 uniform sampler2D lamps;
 uniform vec4 lens;
 uniform float focus,bustle;
-` + rooms + glass + bounce + office + keepsakes + `
+` + rooms + glass + bounce + keepsakes + office + `
 // What the windows see over the bay: torn cloud, blue-green where the moon
 // gets through, a dark coast with its lamps, the sea.
 vec3 across(vec3 d){
@@ -157,9 +157,11 @@ void main(){
         if(b<.6) scene=light*vec3(1.,.82+.27*a,.67+.56*a);
         // Half-drawn roller shades, or curtains sweeping across a side.
         float blind=b<.32?step(e.y,b-.28):smoothstep(.25,.38,abs(e.x+.2*(a-.5))+.042*cos(e.y*7.));
+        blind*=aside(e.x);
         scene=mix(scene,vec3(.22,.1,.042)*(.7+.45*cos(e.x*82.)),blind);
       }
       float tall=.5*pane.y/pane.x;
+      scene=settle(scene,e,ray,tall,tall-.05,vec3(1.,.55,.21),1./px);
       if(what>=0.) scene=keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,vec3(1.,.55,.21),1./px)*1.6;
       light=mix(light,scene,close);
     }

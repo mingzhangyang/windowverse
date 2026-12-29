@@ -149,7 +149,7 @@ vec3 parlour(vec2 e,vec2 ray,vec2 size,float px,float a,float b,float own,vec3 t
   float hem=.35-.05*cos(u.y*1.7)-(1.-own)*.1*fract(b*9.1);
   if(way>1.&&u.x<0.) hem=.6;
   float drape=smoothstep(hem-soft,hem+soft,abs(e.x));
-  return mix(c,mix(tone*tone,tone,.5)*(.36+.6*lamp)*(.7+.3*sin(abs(e.x)*88.+2.*sin(e.y*5.))),drape*.95);
+  return mix(c,mix(tone*tone,tone,.5)*(.36+.6*lamp)*(.7+.3*sin(abs(e.x)*88.+2.*sin(e.y*5.))),drape*.95*aside(e.x));
 }
 // A sandstone course with a moulded lip; ey: height below its middle.
 vec3 stoneCourse(vec3 c,float ey,float on,float w){
@@ -230,7 +230,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
 
   if(reveal>.001){
     vec3 ink=data.rgb*data.rgb;
-    float what=close>0.?found(index):-1., bars=muntins(e,size,.12,w,what<0.?0.:close), rime=detail>0.?frost(e,pos.xy,a)*detail:0.;
+    float what=close>0.?found(index):-1., bars=muntins(e,size,.12,w,what<0.?0.:close), rime=detail>0.?frost(e,pos.xy,a)*detail:0.; hand=fract(a*11.)>.5?-1.:1.;
     vec3 glass=darkGlass(e,a,b);
     glass*=1.-.25*fade(-.5,-.36,e.y);
     glass=mix(glass,vec3(.13,.15,.2),.7*rime);
@@ -259,7 +259,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
       vec3 lit=home(e,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.7))*far;
       if(close>0.){
         float tall=.5*size.y/size.x;
-        lit=mix(lit,(what<0.?parlour(e,ray,size,px,a,b,1.-step(.5,abs(float(index)-focus)),tone)
+        lit=mix(lit,(what<0.?settle(parlour(e,ray,size,px,a,b,1.-step(.5,abs(float(index)-focus)),tone),e,ray,tall,tall-.13,tone,1./px)
           :keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,tone,1./px))*level,close);
       }
       lit=mix(lit,(tone+.35)*level*.8,.5*rime);

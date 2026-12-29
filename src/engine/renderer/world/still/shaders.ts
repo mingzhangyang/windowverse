@@ -263,6 +263,11 @@ void main(){
     vec3 tone=ink*mix(vec3(.93,1.,1.1),vec3(1.08,1.,.88),b)*(.5+.7*b);
     room=lamplight(e,a,b,tone*1.8,tone*.32,.75/max(2.,px));
     float tall=.5*pane.y/pane.x;
+    if(guest>=0.){
+      hand=-sign(post);
+      vec3 grey=vec3(dot(tone,vec3(.333)));
+      room=mix(room,vec3(dot(settle(vec3(dot(room,vec3(.333))),e,ray,tall,tall-.05,grey,.5/px),vec3(.45,.32,.23))),close);
+    }
     // Whatever its colours were, this city keeps the light and the shade.
     if(what>=0.) room=mix(room,vec3(dot(keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,vec3(1.),.5/px),vec3(.5,.35,.25)))*tone*1.4,close);
     spill=tone*.55;

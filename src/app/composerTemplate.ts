@@ -40,6 +40,8 @@ export function composerTemplate(en: boolean, tr: (zh: string, english: string) 
           <div class="fields">
             ${field("toName",tr("收件人（选填）","To (optional)"),'input type="text" maxlength="32" dir="auto"')}
             ${field("fromName",tr("署名（选填）","From (optional)"),'input type="text" maxlength="32" dir="auto"')}
+            ${field("keepsake",tr("藏在窗里（选填）","Hidden in a window (optional)"),`input type="text" maxlength="24" dir="auto" aria-describedby="keepsakeNote" placeholder="${tr("名字、日期或暗号","A name, a date, a code word")}"`)}
+            <small id="keepsakeNote"></small>
           </div>
           <small id="rideNote" hidden></small>
           <details><summary>${tr("本段动画与全信节奏","Paragraph effects and letter timing")}</summary>

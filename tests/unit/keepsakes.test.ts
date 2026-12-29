@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CityLightEngineImpl } from "../../src/engine/engine";
-import { FINDS, KEEPSAKES } from "../../src/engine/renderer/world/keepsakes/pick";
+import { FINDS, hang, KEEPSAKES, QUIET } from "../../src/engine/renderer/world/keepsakes/pick";
 import { CUTS, SHEET, sheetBytes } from "../../src/engine/renderer/world/keepsakes/sheet";
+import { layout, MEDIA, WORDS, wordsOf } from "../../src/engine/renderer/world/keepsakes/words";
 import { scriptFrom } from "../../src/engine/renderer/world/track";
 import { worldConfig } from "../../src/engine/renderer/world/world";
 import * as lakeside from "../../src/engine/renderer/world/lakeside/kit";
@@ -44,7 +45,8 @@ describe("things to find in the rooms by the opening window", () => {
       try {
         const { list, pane, world } = finds(engine, kit);
         expect(list[0]?.what).toBe(own);
-        expect(list.length).toBeGreaterThanOrEqual(own === "yi" ? 3 : 2);
+        expect(list.map((f) => f.what)).toEqual(expect.arrayContaining(["cat", "wave"]));
+        expect(list.length).toBeGreaterThanOrEqual(own === "yi" ? 5 : 4);
         const [id, r0] = pane!.split(":");
         for (const { at, key, what } of list) {
           seen.add(what);
@@ -60,11 +62,16 @@ describe("things to find in the rooms by the opening window", () => {
             expect(light.brightness).toBeGreaterThan(.12);
           }
         }
-        // One thing to a room, and the pair side by side.
+        // One thing to a room, and no two rooms with writing in them side by side.
         expect(new Set(list.map((f) => f.at)).size).toBe(list.length);
         const yi = list.find((f) => f.what === "yi"), fan = list.find((f) => f.what === "fan");
         expect(!!yi).toBe(!!fan);
-        if (yi && fan) expect(fan.at).toBeGreaterThan(yi.at);
+        const place = (key: string) => key.split(":").slice(1).map(Number) as [number, number];
+        const apart = (a: string, b: string) => { const [p, q] = [place(a), place(b)]; return Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])); };
+        const loud = list.filter((f) => !QUIET.includes(f.what));
+        for (const a of loud) for (const b of loud) if (a !== b) expect(apart(a.key, b.key)).toBeGreaterThan(1);
+        // 亦 and 凡 are not next door to the reader, where another room would do.
+        if (yi && fan && theme !== "minimal-noir") for (const { key } of [yi, fan]) expect(apart(key, world.standIns?.get(pane!) ?? pane!)).toBeGreaterThan(1);
       } finally { engine.destroy(); }
     }
     // Another letter, other finds.
@@ -79,6 +86,46 @@ describe("things to find in the rooms by the opening window", () => {
     }
     expect(all[1]).toEqual(all[0]);
     expect(all[2]).toEqual(all[0]);
+  });
+
+  it("puts the writer's own words where the city's would be, and no other name", async () => {
+    for (const [theme, kit, own] of CITIES) {
+      const engine = await letterIn(theme, 711, "16:9", "2");
+      try {
+        const pane = scriptFrom(engine).pane!, world = kit.dress(engine.city!, engine.units, pane, engine);
+        for (const medium of MEDIA) {
+          const mine = [...hang(world, pane, engine, 711, own, medium)], kinds = mine.filter((_, i) => i % 2).filter((v) => v >= 0).map((v) => KEEPSAKES[v]);
+          expect(kinds).toEqual([medium, "cat", "wave"]);
+          if (own !== "yi") expect(mine[0]).toBe(world.keepsakes![0]);
+        }
+        // Words that could not be drawn (here: no DOM) leave the city its own.
+        expect(world.words).toBeNull();
+      } finally { engine.destroy(); }
+    }
+    expect(wordsOf("晚安", "neon")).toBeNull();
+    expect(wordsOf(undefined, "neon")).toBeNull();
+  });
+
+  it("sets those words as large as they fit, without tearing one apart", () => {
+    // A Han character is one wide, a Latin letter or a space half of that.
+    const measure = (line: string) => [...line].reduce((w, c) => w + (c.charCodeAt(0) < 0x300 ? .55 : 1), 0);
+    const lines = (text: string) => layout(text, measure).lines;
+    expect(lines("晚安")).toEqual(["晚安"]);
+    expect(lines("老地方见")).toEqual(["老地方见"]);
+    expect(lines("7.11")).toEqual(["7.11"]);
+    expect(lines("Happy birthday, Anna")).toEqual(["Happy", "birthday,", "Anna"]);
+    expect(lines("7.11 生日快乐")).toEqual(["7.11", "生日快乐"]);
+    expect(lines("我们在老地方等你，不见不散")).toHaveLength(3);
+    for (const text of ["安", "今年冬天，一起去看雪！", "Supercalifragilistic", "a b c d e f g h i j k l", "我们在老地方等你，不见不散，记得带伞哦好不好呀"]) {
+      const { lines, size } = layout(text, measure);
+      expect(lines.join("").replace(/ /g, "")).toBe(text.replace(/ /g, ""));
+      for (const line of lines) {
+        expect(line).not.toMatch(/^[，。！\s]/);
+        expect(size * measure(line)).toBeLessThanOrEqual(WORDS.width);
+      }
+      expect(size * lines.length).toBeLessThanOrEqual(WORDS.height);
+      expect(size).toBeGreaterThan(14);
+    }
   });
 
   it("hangs nothing without a window to start from or a show to look at", async () => {
@@ -96,11 +143,11 @@ describe("things to find in the rooms by the opening window", () => {
 
   it("carries every inscription inside its cut, clear of its neighbours", () => {
     const sheet = sheetBytes();
-    expect(sheet).toHaveLength(SHEET.width * SHEET.height);
+    expect(sheet).toHaveLength(4 * SHEET.width * SHEET.height);
     for (const [name, [x, y, w, h]] of Object.entries(CUTS)) {
       let ink = 0;
       for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
-        const inside = sheet[(y + r) * SHEET.width + x + c]! > 127;
+        const inside = sheet[4 * ((y + r) * SHEET.width + x + c) + 3]! > 127;
         ink += Number(inside);
         if (inside) expect(Math.min(r, c, h - 1 - r, w - 1 - c), name).toBeGreaterThanOrEqual(5);
       }

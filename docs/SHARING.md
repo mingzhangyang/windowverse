@@ -12,7 +12,7 @@ Links are kept short so they don't look suspicious. The encoder builds every can
 
 **v4 letter stream — `n.` (plain) / `m.` (deflate-raw)** — `binary.ts`, share-link v4
 - The v3 stream below, read against a second frozen base: the letter a new author starts from, in 鎏金水岸 (with the text 「我想你了♡」 that letter is `n.AAA`). The field order puts what authors change first (text, title, mood and recipient, sender, seed, theme, snapshots; then the city, frame and weather), so a typical letter's masks are one or two bytes each.
-- Appended fields, v4 only: `sender`, `replyWindow`, `finale` and the letter direction `skyLetter` (version, director and city versions, mood index, overrides; a recipient equal to the title is one flag bit).
+- Appended fields, v4 only: `sender`, `replyWindow`, `finale` and the letter direction `skyLetter` (version, director and city versions, mood index, overrides; a recipient equal to the title is one flag bit), then `keepsake`, the words [hidden in a window](KEEPSAKES.md). A letter without them has the same link as before; an app cached from before the field existed cannot open a link that has them.
 - Paragraphs (scene form 4) carry id and emphasis; the n-th paragraph's id `p<n>` costs nothing. A title that is the start of the text costs two bytes (the letter title is its first paragraph, capped at 80 code units).
 - Paragraph text, sender and recipient pick UTF-8 or UTF-16 per string, whichever is shorter: Chinese costs two bytes a character instead of three.
 - Before v4, every U23 letter fell back to the v2 JSON form (the classic field table had no letter fields), so a one-line letter was 319–351 characters.

@@ -2,10 +2,11 @@
 // sheet of distances to their outline, so that no font travels with a letter.
 // Fonts (SIL OFL 1.1) are read from a folder of their own:
 //   npm i --prefix /tmp/keepsakes @fontsource/{ma-shan-zheng,zcool-kuaile,pacifico,anton}
-//   node scripts/bake-keepsakes.mjs /tmp/keepsakes
+//   node --experimental-strip-types scripts/bake-keepsakes.mjs /tmp/keepsakes
 import { chromium } from "@playwright/test";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { distances } from "../src/engine/renderer/world/keepsakes/distance.ts";
 
 /** [name, width, height, lines of [text, family, size, baseline]], in texels. */
 const CUTS = [
@@ -15,6 +16,7 @@ const CUTS = [
   ["yi", 72, 72, [["亦", "Ma Shan Zheng", 66, 59]]],
   ["fan", 68, 68, [["凡", "Ma Shan Zheng", 66, 56]]],
   ["year", 112, 60, [["1984", "Anton", 50, 50]]],
+  ["princess", 136, 100, [["亲爱的", "ZCOOL KuaiLe", 40, 40], ["公主", "ZCOOL KuaiLe", 50, 90]]],
 ];
 const WIDTH = 204, SPREAD = 6, FINE = 8;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -51,24 +53,6 @@ try {
   }, { CUTS, FINE });
 } finally { await browser.close(); }
 
-/** Squared distance to the nearest set cell (Felzenszwalb and Huttenlocher). */
-function distances(on, w, h) {
-  const f = Float64Array.from(on, (v) => v ? 0 : 1e12), line = (n, at, step) => {
-    const g = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) g[i] = f[at + i * step];
-    let k = 0; z[0] = -Infinity; z[1] = Infinity;
-    for (let q = 1; q < n; q++) {
-      let s;
-      do { const p = v[k]; s = (g[q] + q * q - g[p] - p * p) / (2 * q - 2 * p); } while (s <= z[k] && --k > -1);
-      v[++k] = q; z[k] = s; z[k + 1] = Infinity;
-    }
-    for (let q = 0, j = 0; q < n; q++) { while (z[j + 1] < q) j++; f[at + q * step] = (q - v[j]) ** 2 + g[v[j]]; }
-  };
-  for (let x = 0; x < w; x++) line(h, x, w);
-  for (let y = 0; y < h; y++) line(w, y * w, 1);
-  return f;
-}
-
 // Shelves: the cuts in order, a new row when one is full.
 const rects = {}; let x = 0, y = 0, tall = 0;
 for (const [name, w, h] of CUTS) {
@@ -103,8 +87,11 @@ export const CUTS = ${JSON.stringify(rects).replace(/"(\w+)":/g, "$1: ").replace
 const texels = "${rows.join("")}";
 const ALPHABET = "${ALPHABET}";
 
+/** RGBA, the distance in alpha. */
 export function sheetBytes(): Uint8Array {
-  return Uint8Array.from(texels, (c) => Math.round(ALPHABET.indexOf(c) * 255 / 63));
+  const out = new Uint8Array(4 * texels.length);
+  for (let i = 0; i < texels.length; i++) out[4 * i + 3] = Math.round(ALPHABET.indexOf(texels[i]!) * 255 / 63);
+  return out;
 }
 `);
 console.log(`${WIDTH} × ${height}`);

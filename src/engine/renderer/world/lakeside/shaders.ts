@@ -96,7 +96,7 @@ vec3 suite(vec2 e,vec2 ray,float a,float b,float own,vec3 tone,float px){
   c*=1.-.72*smoothstep(.7-soft,.7+soft,u.y);
   // Long curtains, tied back; in some rooms almost closed.
   float hem=.36-(1.-own)*.2*fract(b*9.1)-.06*cos(u.y*2.1);
-  return mix(c,mix(tone*tone,tone,.5)*(.32+.7*lamp)*(.68+.32*sin(abs(e.x)*82.+2.*sin(e.y*5.))),.95*smoothstep(hem-soft,hem+soft,abs(e.x)));
+  return mix(c,mix(tone*tone,tone,.5)*(.32+.7*lamp)*(.68+.32*sin(abs(e.x)*82.+2.*sin(e.y*5.))),.95*smoothstep(hem-soft,hem+soft,abs(e.x))*aside(e.x));
 }
 `;
 
@@ -114,7 +114,7 @@ vec3 evening(vec2 e,float a,float b,vec3 hot,vec3 low){
 
 export const solidFS = head + `
 uniform float focus, bustle, hush; // hush: above this height people are at home all evening
-` + rooms + bounce + suite + evening + keepsakes + `
+` + rooms + bounce + keepsakes + suite + evening + `
 void main(){
   if(n.z<.5){show(stone(vec2(pos.z,pos.y))*lightOn(n)*.5,1.);return;}
   vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.55*fwidth(p));
@@ -165,7 +165,7 @@ void main(){
   glass+=mirror(e,fract(a*3.7+b*5.3+.37*step(0.,q.x)))*(.75+.25*shade);
   // Painted sashes: a frame, one post and one bar; without them where there
   // is something to be read.
-  float what=close>0.?found(i):-1.;
+  float what=close>0.?found(i):-1.; hand=a>.5?1.:-1.;
   float bars=max(band(sd,-.42,0.,aa),(what<0.?1.:1.-close)*max(band(q.x,-.2,.2,w.x),band(q.y+.2*pane.y,-.2,.2,w.y)));
   glass=mix(glass,vec3(.4,.41,.4)*light*(.35+.65*shade),bars*.72);
 
@@ -203,7 +203,7 @@ void main(){
     room=mix(evening(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.8,.52,.36)),home(e,ray,a,b,mix(burn(ink),amber,.8)),max(detail,close))*(.55+.7*b);
     if(close>0.){
       float tall=.5*pane.y/pane.x;
-      room=mix(room,(what<0.?suite(e,ray,a,b,own,tone,px):keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,tone,1./px))*level,close);
+      room=mix(room,(what<0.?settle(suite(e,ray,a,b,own,tone,px),e,ray,tall,tall-.05,tone,1./px):keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,tone,1./px))*level,close);
     }
     spill=tone*.55*(.55+.7*b);
   }

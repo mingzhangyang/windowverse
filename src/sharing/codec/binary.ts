@@ -275,6 +275,9 @@ const FIELDS: Field[] = [
   skyField,
   path("city", "textFit", ...en(["1"])),
   path("camera", "track", ...en(["1", "2"])),
+  // Words hidden in a window (appended, v4 only). A letter without them has
+  // the same link as before; an older client cannot open one that has them.
+  path("keepsake", undefined, (w, v) => w.t(v), (r) => r.t()),
 ];
 // Fields are decoded in profile order. Title and snapshot chars need the
 // scene text, and the letter's recipient the title: every order reads

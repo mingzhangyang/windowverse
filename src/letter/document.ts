@@ -31,7 +31,7 @@ interface Direction {
 }
 
 export interface Letter extends Direction, Pick<ShowConfig,
-  "sender" | "seed" | "theme" | "aspectRatio" | "lighting" | "typography" | "camera" |
+  "sender" | "keepsake" | "seed" | "theme" | "aspectRatio" | "lighting" | "typography" | "camera" |
   "weather" | "textColor" | "replyWindow" | "glyphSnapshots"> {
   cityId: string;
   textFit?: ShowConfig["city"]["textFit"];
@@ -101,7 +101,7 @@ function projectLetter(letter: Letter, validate: typeof validateShowConfig): Sho
     title += g;
   }
   const config = {
-    ...base, skyLetter, scenes, title, seed: letter.seed, sender: letter.sender, theme: letter.theme,
+    ...base, skyLetter, scenes, title, seed: letter.seed, sender: letter.sender, keepsake: letter.keepsake, theme: letter.theme,
     city: { layout: letter.cityId, buildingCount: letter.buildingCount, ...(letter.textFit !== undefined ? { textFit: letter.textFit } : {}) },
     aspectRatio: letter.aspectRatio, lighting: letter.lighting, typography: letter.typography,
     weather: letter.weather, camera: letter.camera, textColor: letter.textColor,
@@ -128,12 +128,12 @@ export function readLetter(config: ShowConfig): Letter | null {
   if (!("skyLetter" in config)) return null;
   const meta = config.skyLetter as Direction;
   if (!meta || typeof meta !== "object") throw new Error("invalid letter metadata");
-  const { sender, seed, theme, aspectRatio, lighting, typography, camera, weather,
+  const { sender, keepsake, seed, theme, aspectRatio, lighting, typography, camera, weather,
     textColor, glyphSnapshots, replyWindow, city, playback } = config;
   const { version, directorVersion, cityVersion, mood, recipient, overrides } = meta;
   const letter: Letter = {
     version, directorVersion, cityVersion, mood, recipient, overrides,
-    sender, seed, theme, aspectRatio, lighting, typography, camera, weather, textColor, glyphSnapshots, replyWindow,
+    sender, keepsake, seed, theme, aspectRatio, lighting, typography, camera, weather, textColor, glyphSnapshots, replyWindow,
     cityId: city.layout, buildingCount: city.buildingCount, ...(city.textFit ? { textFit: city.textFit } : {}), paragraphs: config.scenes as Paragraph[],
     loop: playback.loop, lowMotion: playback.lowMotion ?? false,
   };

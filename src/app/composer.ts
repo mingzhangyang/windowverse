@@ -1,5 +1,6 @@
 import { LIMITS, type ShowConfig } from "../engine/config/showConfig";
 import { isBlueprintLayout, isCityLayout, GOLD_LAYOUT } from "../engine/city/city";
+import { presentationFor } from "../engine/animation/presentation";
 import { THEMES } from "../engine/themes/themes";
 import { isLatinLetter, type ShowPerformance } from "../letter/director";
 import { MOODS, type Letter } from "../letter/document";
@@ -180,6 +181,14 @@ export function mountComposer({ source, letterDraft, classicDraft, preview, shar
         tr("有段落一屏放不下，全信改为从右侧驶过，用时由长度决定。缩短段落可整句点亮。",
           "A paragraph is wider than the city, so the letter rides past and its length sets the pace. Shorten it to light up whole.")) +
       tr("“重点”只影响声音。"," Emphasis changes only the sound.");
+    // Words in a window are only seen by a camera that starts out beside it.
+    const cfg = show?.config;
+    el("keepsakeNote").textContent = cfg && !(isBlueprintLayout(cfg.city.layout) && presentationFor(cfg) === "2")
+      ? tr("这座城市看不到。请选前六座之一，布局不用改。","Not visible in this city. Choose one of the first six and keep its own layout.")
+      : draft.letter.lowMotion ? tr("低动态模式没有拉远的开场，看不到这句话。","Not visible with reduced motion: the camera stays put.")
+      : cfg && cfg.camera.mode !== "auto"
+        ? tr("这个镜头不从窗前开始，看不到这句话。","Not visible with this camera: it does not start at a window.")
+        : tr("开场拉远时，会在第一扇窗附近的房间里看到。","Seen in a room near the first window as the camera pulls away.");
     for (const [i, caption] of root.querySelectorAll<HTMLElement>("#moodChoices small").entries())
       caption.textContent = (rides ? rideRhythms : rhythms)[i]!;
   }
@@ -265,7 +274,7 @@ export function mountComposer({ source, letterDraft, classicDraft, preview, shar
       input(phase+"Time").value = String(l.overrides?.[`${phase}Ms`] ?? "");
     }
     for (const [id, value] of Object.entries({
-      fromName:l.sender, toName:l.recipient, dwell:p.durationMs, frameChoice:l.aspectRatio,
+      fromName:l.sender, toName:l.recipient, keepsake:l.keepsake, dwell:p.durationMs, frameChoice:l.aspectRatio,
       layoutChoice:blueprints && draft.resumeBlueprint ? follow.value : l.cityId,
       citySeed:l.seed, buildings:l.buildingCount, matrix:l.typography.matrixSize,
       lens:l.camera.mode === "pull-out" ? "slow-zoom-out" : l.camera.mode, weatherChoice:l.weather.kind, intensity:l.weather.intensity,
@@ -397,6 +406,7 @@ export function mountComposer({ source, letterDraft, classicDraft, preview, shar
     emphasis: (_,p) => { p.emphasis = input("emphasis").checked; },
     reduced: l => { l.lowMotion = input("reduced").checked; },
     fromName: l => { l.sender = input("fromName").value || undefined; },
+    keepsake: l => { l.keepsake = input("keepsake").value.trim() || undefined; },
     toName: l => { l.recipient = input("toName").value || undefined; },
     frameChoice: l => { l.aspectRatio = select("frameChoice").value; },
     lens: l => { l.camera.mode = select("lens").value; },

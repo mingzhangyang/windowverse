@@ -8,7 +8,7 @@ import { decodeShowConfig, encodeShowConfig } from "../../src/sharing/codec/code
 it("starts with scenery only and alternates the window through the codec", async () => {
   const base = createDefaultShowConfig();
   const source = {
-    ...base, title: "秘密标题", sender: "秘密署名", seed: 734, theme: "winter-letter" as const, aspectRatio: "9:16",
+    ...base, title: "秘密标题", sender: "秘密署名", keepsake: "窗里的秘密", seed: 734, theme: "winter-letter" as const, aspectRatio: "9:16",
     scenes: [{ text: "秘密原文", durationMs: 3000 }, { text: "另一段秘密" }],
     playback: { ...base.playback, segmentSeparator: "秘密", speed: 2 },
     city: { layout: WINTER_LAYOUT, buildingCount: 9, private: "秘密" }, extra: "秘密",
