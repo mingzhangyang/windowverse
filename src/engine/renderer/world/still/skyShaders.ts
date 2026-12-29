@@ -47,6 +47,21 @@ void main(){
   pixel=vec4(.5*sqrt(max(c,vec3(0.)))+dither(),.75);
 }`;
 
+// What falls in front of a double must not be drawn out with it. Flakes and
+// streaks are at most 16 pixels wide, brighter than the wall on both sides, and
+// bluer than any concrete, which tells them from the piers between dark windows.
+const SETTLED = `
+vec4 settled(vec2 at){
+  vec4 s=texture(scene,at);
+  if(sweep.z>0.&&abs(s.a-.2)<.015){
+    vec2 side=vec2(9./float(textureSize(scene,0).x),0.);
+    float blue=smoothstep(.004,.011,s.b-s.r-.05*s.g);
+    s.rgb=mix(s.rgb,min(s.rgb,max(texture(scene,at-side).rgb,texture(scene,at+side).rgb)),blue);
+  }
+  return s;
+}
+`;
+
 const LAKE = `
   // Slow swell and a finer shiver. What stands near its own double shows it
   // clean; the higher it rises, the more the lake draws it out.
@@ -76,7 +91,7 @@ const LAKE = `
     float k=float(i)-3., weight=i==3?.22:abs(k)<1.5?.18:abs(k)<2.5?.13:.08;
     vec2 turn=2.*slope+vec2(0.,k*(.0004+.0062*sq(spread)));
     vec2 to=clamp(uv+.5*lens.xy*vec2(turn.x,-turn.y)*spread*vec2(1.,1.9),vec2(.002),vec2(.998));
-    vec4 there=texture(scene,to);
+    vec4 there=settled(to);
     if(mark<.25&&there.a>.25&&there.a<.68) there=vec4(0.);
     vec3 soft=decode(texture(small,to).rgb);
     float solid=smoothstep(.02,.17,there.a);
@@ -102,11 +117,18 @@ const LAKE = `
 
 export const finish = edit(edit(edit(section(edit(edit(composite,
   "uniform vec4 lens;\nuniform float seconds", `uniform vec4 lens;\nuniform vec2 boat;\n${fade}${veil}uniform float seconds`),
-  "vec3 surface(vec3 rx,vec3 ry){", "vec3 surface(vec3 rx,vec3 ry,float mark){"),
+  "vec3 surface(vec3 rx,vec3 ry){", `${SETTLED}vec3 surface(vec3 rx,vec3 ry,float mark){`),
   "vec2 dx=(rx-ray*rx.y/down).xz*t", "vec4 silhouette(vec4 mid){", `vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;${LAKE}`),
   // The lake is not only where nothing stands, but also where a double lies.
   "float river=1.-smoothstep(.0,.48,raw.a);", "float river=1.-smoothstep(.34,.56,raw.a);"),
   "c=max(vec3(0.),c+river*(surface(rx,ry)-waterDeep));", `vec4 far=shoreless(ray.xy/max(.05,-ray.z),sweep.z);
-    float mark=texture(scene,uv).a;
-    c=(mark<.1?max(vec3(0.),c-far.rgb*far.a):mix(c,vec3(0.),river))+river*surface(rx,ry,mark);`),
+    vec4 here=texture(scene,uv);
+    vec3 lake=surface(rx,ry,here.a);
+    // Snow and rain in front of the lake stay: over open water in the
+    // difference, over a double in what stands out from its plain wall.
+    if(here.a<.1) c=max(vec3(0.),c+river*(lake-far.rgb*far.a));
+    else {
+      vec3 fallen=here.a<.215?decode(here.rgb)-decode(settled(uv).rgb):vec3(0.);
+      c=mix(c,lake+fallen,river);
+    }`),
   ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.022+decode(texture(mediumGlow,uv).rgb)*.062+wide*.125");

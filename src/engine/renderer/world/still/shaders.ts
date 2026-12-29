@@ -73,6 +73,8 @@ vec3 concrete(vec2 p,vec2 pitch,float seed){
   g*=1.-.72*fade(.34-a.y,.34+a.y,hole)*min(1.,.34/a.y);
   return g*vec3(.43,.425,.415);
 }
+// Plain wall, with nothing on it that is narrow and brighter than the rest.
+bool plain=false;
 void show(vec3 c,float mark){
   vec3 at=from(), ray=(pos-at)/max(1.,at.z-pos.z);
   // Mist lies on the lake and drifts. It takes the light of the sky behind it.
@@ -85,8 +87,8 @@ void show(vec3 c,float mark){
   float fog=sweep.z*(1.-exp(-max(0.,length(pos-at)-260.)*.0012))*(.22+.78*exp(-max(pos.y,0.)*.006));
   c=mix(c,fogTone(),(kind==1?.18:.86)*fog);
   // What lies in the lake is marked for the pass that lays the water over it:
-  // .2 far off, .3 close to the eye.
-  if(under>.5) mark=kind==${BOAT}?.3:.2;
+  // .2 plain wall, before which it can tell falling snow; .235 the rest; .3 the boat.
+  if(under>.5) mark=kind==${BOAT}?.3:plain?.2:.235;
   pixel=vec4(.5*sqrt(max(c,vec3(0.)))+dither(),mark);
 }
 `;
@@ -237,16 +239,16 @@ void main(){
     float level=power/${roomScale.toFixed(1)}, own=1.-step(.5,abs(float(i)-focus));
     // Rooms go dark while the writing is up, first of all beside it.
     float stay=max(close,bustle*smoothstep(.4,1.,bustle+.35*b))*.85;
-    if(power>0.&&(stay<.8||close<1.)){
-      float by=0.;
+    float by=0.;
+    if(power>0.&&close<1.){
       for(int k=0;k<9;k++){
         vec2 to=id+vec2(k%3-1,k/3-1);
         if(any(lessThan(to,vec2(0.)))||any(greaterThanEqual(to,count))) continue;
         int j=int(pane.w+to.y*pane.z+to.x);
         by=max(by,step(.5,texelFetch(lamps,ivec2(j&255,j>>8),0).a));
       }
-      stay=mix(stay*(1.-by),1.,close);
     }
+    stay=mix(stay*(1.-by),1.,close);
     lit=min(1.,level*stay*1.4);
     vec3 tone=ink*mix(vec3(.93,1.,1.1),vec3(1.08,1.,.88),b)*(.5+.7*b);
     room=lamplight(e,a,b,tone*1.8,tone*.32,.75/max(2.,px));
@@ -270,6 +272,7 @@ void main(){
   vec2 rest=.5*cells.zw-abs(q);
   c+=rock*step(0.,sd)*(spill*lit*(.2*exp(-2.2*off2)+.06*exp(-.6*off2))*smoothstep(0.,1.4,min(rest.x,rest.y))+silver(.085)*band(q.x,-h.x-.34,-h.x,w.x)*step(abs(q.y),h.y)+silver(.12)*wide*band(q.y,h.y,h.y+.34,w.y));
   if(close<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(1.,1.25,1.66)*.05*(1.-close)*step(0.,sd);
+  plain=sd>1.5&&side>1.5;
   show(c,.96);
 }
 `;

@@ -60,6 +60,7 @@ void main(){
   float w=max(.01,.55*fwidth(pos.y)), lip=.5*shape.y-local.y;
   if(n.z>.5){
     float side=.5*shape.x-local.x, wx=max(.01,.55*fwidth(pos.x));
+    plain=side>1.5;
     c*=.78+.95*exp(-side*.055)-.2*exp(-(.5*shape.x+local.x)*.05);
     c+=rock*silver(.2)*(band(side,0.,.55,wx)+.8*band(lip,0.,.5,w));
   }
@@ -77,6 +78,7 @@ void main(){
     // Its light on the wall: close around it, and further down than up.
     vec2 far=vec2(q.x,q.y>0.?q.y*.55:q.y);
     c+=rock*warm*step(0.,sd)*(.55*exp(-1.1*max(0.,sd))+.16*exp(-.012*dot(far,far)));
+    plain=plain&&dot(far,far)>400.;
   }
   show(c,1.);
 }
