@@ -150,7 +150,7 @@ export class Light {
     if (written.length && quality < 2) for (const p of painted.patches) {
       const v = near(p.x, p.y);
       if (v < 0.07) continue;
-      ctx.globalAlpha = Math.min(this.theme === "starry-night" ? 0.42 : 0.3, v * 0.85) * (0.8 + p.phase * 0.2);
+      ctx.globalAlpha = Math.min(this.theme === "starry-night" ? 0.42 : 0.3, (v - 0.07) * 1.1) * (0.8 + p.phase * 0.2);
       this.wash.turn(ctx, p.tone * 5 + Math.floor(p.phase * 5), p.x, p.y, p.angle, p.len / (36 * u), p.width / (12 * u));
     }
 
@@ -164,9 +164,16 @@ export class Light {
       // Rooms behind the writing leave the wall to it.
       if (h.display) v *= clamp(1 - near(p.x, p.y) * 5);
       if (v < 0.06) return;
-      ctx.globalAlpha = Math.min(1, v * 4);
-      const n = Math.imul(i * 131 + k + 7, 0x9e3779b1) >>> 8;
-      this.rooms.lay(ctx, n % ROOMS + (v < 0.4 ? 0 : v < 0.72 ? ROOMS : 2 * ROOMS), p.x, p.y, p.w / (13 * u), p.h / (23 * u));
+      // Three paintings of a room, from dim to bright, laid one over the other
+      // as its light swells: it never jumps, least of all in a show that is
+      // meant to be still.
+      const n = (Math.imul(i * 131 + k + 7, 0x9e3779b1) >>> 8) % ROOMS, alpha = Math.min(1, (v - 0.06) * 4.6);
+      for (let tone = 0; tone < 3; tone++) {
+        const part = tone ? clamp((v - (tone === 1 ? 0.3 : 0.62)) * 5) : 1;
+        if (part <= 0.01) break;
+        ctx.globalAlpha = alpha * part;
+        this.rooms.lay(ctx, n + tone * ROOMS, p.x, p.y, p.w / (13 * u), p.h / (23 * u));
+      }
       const c = Math.floor(p.x / g);
       column[c] = column[c]! + v * 0.05;
     }));

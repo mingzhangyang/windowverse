@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { setCanvasFactory } from "../../src/engine/renderer/canvasFactory";
 import { sceneProjection, compactShoreTransform } from "../../src/engine/renderer/composition";
 import { computeSceneGeometry, PANE_SNAP_MIN } from "../../src/engine/renderer/sceneGeometry";
 import { CityGenerator } from "../../src/engine/city/city";
 import { CityLightEngineImpl } from "../../src/engine/engine";
+import { setPainting } from "../../src/engine/renderer/painting/support";
 import { CanvasRenderer, PARALLAX } from "../../src/engine/renderer/renderer";
 import { CAMERA_MODES, layerTransform, transformBounds } from "../../src/engine/renderer/camera";
 import { getTheme, THEME_IDS } from "../../src/engine/themes/themes";
@@ -73,7 +74,9 @@ describe("U14a-2 shared composition lens",()=>{
       expect(W/2+(W+ext-W/2)*t.s+t.tx).toBeGreaterThanOrEqual(W);
     }
   });
+  // The painted themes keep these layers as the look behind ?painting=0; painting.test.ts asks the same of the paintings.
   it.each(THEME_IDS)("preserves the message, cache and compact reflection clearance under cameras and quality levels (%s)",async theme=>{
+    setPainting(false);onTestFinished(()=>setPainting(null));
     const W=270,H=480,c=createCanvas(W,H),e=new CityLightEngineImpl(c as never);
     const base=createDefaultShowConfig();
     const cfg={...base,theme,aspectRatio:"9:16",scenes:[{text:"我"}],

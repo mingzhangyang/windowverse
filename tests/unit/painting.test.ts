@@ -10,6 +10,10 @@ import { paintPicture } from "../../src/engine/renderer/painting/picture";
 import { practise, touchesOf, writingOf } from "../../src/engine/renderer/painting/script";
 import { planSky } from "../../src/engine/renderer/painting/starry";
 import { lensFor, planTown } from "../../src/engine/renderer/painting/town";
+import { CAMERA_MODES, layerTransform, transformBounds } from "../../src/engine/renderer/camera";
+import { PARALLAX, type CanvasRenderer, type RenderFrameOpts, type FrameResult } from "../../src/engine/renderer/renderer";
+import { renderFrameExportCanvas } from "../../src/app/frameExport";
+import type { City } from "../../src/engine/city/city";
 import { mulberry32 } from "../../src/engine/city/city";
 import { createLetter } from "../../src/letter/document";
 import { directLetter } from "../../src/letter/director";
@@ -36,6 +40,9 @@ async function stage(cfg: ShowConfig, [w, h]: readonly [number, number]) {
   const at = (ms: number) => { engine.renderAt(ms); return canvas.getContext("2d").getImageData(0, 0, w, h).data.slice(); };
   return { engine, at };
 }
+const rendererOf = (e: CityLightEngineImpl) => (e as unknown as { renderer: CanvasRenderer }).renderer;
+/** The most any colour of any pixel differs. */
+const apart = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i]!)), 0);
 const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.length === b.length && a.every((v, i) => v === b[i]);
 /** The parts the painter plans with, for one show. */
 async function plan(cfg: ShowConfig, size: readonly [number, number]) {
@@ -67,6 +74,7 @@ describe("the painted themes as paintings", () => {
 
   for (const theme of THEMES) it(`paints ${theme} the same way twice, and leaves the show's clock alone`, async () => {
     const size = [320, 180] as const, cfg = show(theme, "想你", size);
+    setPainting(false);
     const old = await stage(cfg, size);
     setPainting(true);
     const a = await stage(cfg, size), b = await stage(cfg, size);
@@ -83,15 +91,82 @@ describe("the painted themes as paintings", () => {
     for (const { engine } of [old, a, b]) engine.destroy();
   });
 
-  it("keep a still sky with reduced motion", async () => {
-    setPainting(true);
-    const size = [320, 180] as const;
-    for (const lowMotion of [false, true]) {
-      const { engine, at } = await stage(show("starry-night", "想你", size, { lowMotion }), size), sky = (ms: number) => at(ms).slice(0, 320 * 30 * 4);
-      expect(sky(5000).join() === sky(5900).join()).toBe(lowMotion);
+  it("are the same at the same moment, from the first frame on", async () => {
+    for (const theme of THEMES) {
+      const size = [384, 216] as const, { engine, at } = await stage(show(theme, "想你", size), size), first = at(5000);
+      expect(apart(at(5000), first), theme).toBe(0);
+      at(5130);
+      expect(apart(at(5000), first), theme).toBe(0);
       engine.destroy();
     }
   });
+
+  for (const theme of THEMES) it(`keep ${theme} still with reduced motion, in any weather`, async () => {
+    const size = [270, 480] as const;
+    for (const kind of ["heavy-rain", "snow", "fog"] as const) {
+      const { engine, at } = await stage({ ...show(theme, "想你", size, { lowMotion: true }), weather: { kind, intensity: 0.65 } }, size), r = rendererOf(engine);
+      const draw = r.renderFrame.bind(r);
+      let last!: [City, FrameResult, RenderFrameOpts];
+      r.renderFrame = (city, frame, opts = {}) => { last = [city, frame, opts]; draw(city, frame, opts); };
+      const seg = engine.schedule!.segments[0]!, t = engine.openingMs + seg.startMs + seg.enterMs + 100, still = at(t);
+      expect(engine.lastFrame!.textCount).toBeGreaterThan(0);
+      // The same lights two seconds later: sky, water, weather and leaves stand still.
+      const [city, frame, opts] = last;
+      draw(city, frame, { ...opts, timeMs: opts.timeMs! + 2000 });
+      expect(same((r as unknown as { canvas: ReturnType<typeof createCanvas> }).canvas.getContext("2d").getImageData(0, 0, ...size).data.slice(), still), kind).toBe(true);
+      // Rooms swell and fade; none jumps from one frame to the next.
+      let before = still;
+      for (let k = 1; k <= 16; k++) { const now = at(t + k * 100); expect(apart(now, before), `${kind} ${k}`).toBeLessThanOrEqual(12); before = now; }
+      engine.destroy();
+    }
+  }, 20_000);
+
+  it("move their sky when motion is not reduced", async () => {
+    const size = [320, 180] as const, { engine, at } = await stage(show("starry-night", "想你", size), size), sky = (ms: number) => at(ms).slice(0, 320 * 30 * 4);
+    expect(same(sky(5000), sky(5900))).toBe(false);
+    engine.destroy();
+  });
+
+  it("keep the writing in the frame under every camera", async () => {
+    for (const theme of THEMES) for (const size of SIZES) {
+      const { engine, at } = await stage(show(theme, "我想你了", size), size), r = rendererOf(engine), [W, H] = size, horizon = H * (1 - engine.theme.water.band);
+      const box = r.painting!.writing!, writing = { minX: box.left * W, maxX: box.right * W, minY: box.top * H, maxY: box.bottom * H };
+      const seg = engine.schedule!.segments[0]!, start = engine.openingMs + seg.startMs;
+      for (const mode of CAMERA_MODES) {
+        engine.config!.camera.mode = mode;
+        for (const t of [start + seg.enterMs, start + seg.enterMs + seg.holdMs / 2, engine.openingMs + seg.endMs - 1]) {
+          at(t);
+          const b = transformBounds(writing, layerTransform(r.lastCameraClamp!.effective, PARALLAX.display, W, H), W / 2, horizon), name = `${theme} ${size} ${mode} ${t}`;
+          expect(Math.min(b.minX, b.minY), name).toBeGreaterThanOrEqual(-0.6);
+          expect(b.maxX, name).toBeLessThanOrEqual(W + 0.6);
+          expect(b.maxY, name).toBeLessThanOrEqual(horizon + 0.6);
+        }
+      }
+      engine.destroy();
+    }
+  }, 30_000);
+
+  it("write in the colour the sender chose, and export what the stage shows", async () => {
+    const size = [270, 480] as const, [W, H] = size;
+    for (const theme of THEMES) {
+      const { engine, at } = await stage(show(theme, "我", size), size), box = rendererOf(engine).painting!.writing!;
+      engine.quality.level = 0;
+      const seg = engine.schedule!.segments[0]!, t = engine.openingMs + seg.startMs + seg.enterMs + seg.holdMs / 2;
+      const inks = [];
+      for (const color of ["#ff4567", "#34e08a"]) {
+        engine.config!.textColor = color;
+        const pixels = at(t);
+        let red = 0, green = 0;
+        for (let y = Math.floor(box.top * H); y < box.bottom * H; y++) for (let x = Math.floor(box.left * W); x < box.right * W; x++) { red += pixels[(y * W + x) * 4]!; green += pixels[(y * W + x) * 4 + 1]!; }
+        inks.push(red - green);
+        const off = await renderFrameExportCanvas(engine.config!, t, W, H, 1, { quality: 0, reducedMotion: false, presentation: true });
+        expect(apart((off.getContext("2d") as CanvasRenderingContext2D).getImageData(0, 0, W, H).data, pixels), `${theme} ${color}`).toBe(0);
+      }
+      expect(inks[0], theme).toBeGreaterThan(0);
+      expect(inks[1], theme).toBeLessThan(0);
+      engine.destroy();
+    }
+  }, 20_000);
 
   it("are the same picture at every size", async () => {
     setPainting(true);

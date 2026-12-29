@@ -132,6 +132,10 @@ export function createPainting({ city, units, theme, glyph }: Subject, waterBand
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;
+      // The picture is laid on the same ground every time, or the last frame
+      // would show in the rounding of its pixels.
+      ctx.fillStyle = "#10162a";
+      ctx.fillRect(0, 0, W, H);
       ctx.translate(W / 2 + t.tx, horizon + t.ty);
       ctx.scale(t.s, t.s);
       ctx.translate(-W / 2, -horizon);
