@@ -1,4 +1,5 @@
 import type { City } from "../../../city/city";
+import { furnisher, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, lookFromTheme, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import type { Unit } from "../strokes/grid";
@@ -7,7 +8,9 @@ import { boatAt, buildPort } from "./build";
 import { sky, finish } from "./seaShaders";
 import { solidVS, solidFS, shoreFS } from "./shaders";
 
-export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+export { PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+const { pixelGlyphs, furnish } = furnisher("year", "slate");
+export { pixelGlyphs };
 
 export const port: Skin = {
   shaders: { sky, finish, solidVS, solidFS, shoreFS },
@@ -23,12 +26,14 @@ export const port: Skin = {
     set("waterDeep", .001, .0074, .0132);
     return { ...look, moonHalo: look.moonHalo * .53, moonPhase: 0, stars: look.stars * 2 };
   },
-  uniforms(gl, loc, world) {
+  uniforms(gl, loc, world, ms) {
+    light(gl, loc, world, ms);
     gl.uniform2f(loc("skiff"), ...boatAt(world.cx));
     gl.uniform1f(loc("focus"), world.focus ?? -1);
   },
 };
 
-export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null): World {
-  return { ...buildPort(city, units, pane), skin: port };
+export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
+  const world = buildPort(city, units, pane);
+  return furnish({ ...world, skin: port }, pane, rooms, city.seed);
 }

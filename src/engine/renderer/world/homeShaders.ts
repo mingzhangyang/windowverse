@@ -55,6 +55,60 @@ vec3 room(vec2 e,vec2 ray,float a,float b,vec3 ink,float detail){
 }
 `;
 
+/** Glass with nobody behind it. A hole swallows the light; glass hands some of
+ *  it back: one picture of the night on the camera's side, running on from
+ *  window to window and sliding over them as the camera moves. The city says
+ *  what stands there, these say which part of it a pane shows and how clearly.
+ *  Needs `hash`, `noise`, `pos` and `eye`. */
+export const glass = `
+// Where a sash looks. view: from the eye, m: outwards, e: −½…½ across the
+// window, k: 0…1, one for each sash. None hangs quite true, and each bows a
+// little in its frame, so the picture breaks at every bar.
+vec3 mirrored(vec3 view,vec3 m,vec2 e,float k){
+  vec2 lean=vec2(k,fract(k*57.31))-.5+vec2(.5,-.4)*e;
+  return reflect(view,normalize(m+.05*(lean.x*vec3(m.z,0.,-m.x)+vec3(0.,lean.y,0.))));
+}
+// How clearly: faintly straight on, almost a mirror along the wall.
+float sheen(vec3 view,vec3 m){
+  float f=1.-min(1.,abs(dot(view,m)));
+  return .4+.6*f*f*f;
+}
+// Broken cloud over there, 0…1. at: tangents of the direction.
+float banks(vec2 at){
+  float f=.62*noise(at*vec2(5.,13.)+7.)+.38*noise(at*vec2(13.,37.)+at.yx*9.);
+  return smoothstep(.3,.74,f);
+}
+// Lamps along a low shore and their light on the water before it. at.y: 0 at
+// the waterline. They stand in groups, a few bright ones among many faint.
+float shoreLamps(vec2 at){
+  if(at.y>.04||at.y<-.16) return 0.;
+  float sum=0.;
+  for(int i=0;i<2;i++){
+    float per=i<1?43.:71., x=at.x*per+.37*float(i), h=hash(vec2(floor(x),float(i)+5.)), power=fract(h*17.);
+    float dx=fract(x)-.3-.4*fract(h*37.), up=(at.y-.005-.02*fract(h*91.))*per;
+    float road=exp(-dx*dx*90.)*exp(min(0.,at.y)*24.)*(.14+.2*noise(vec2(at.x*90.,at.y*420.)))*step(at.y,0.);
+    sum+=step(.45,h)*(.12+1.3*power*power)*(exp(-(dx*dx+up*up)*150.)+.1*exp(-(dx*dx+up*up)*14.)+road);
+  }
+  return sum*smoothstep(.28,.6,noise(vec2(at.x*7.,2.)));
+}
+// The whole picture: sky from its thin parts to its lit cloud, a coast rising
+// this high, water that repeats the sky, lamps. From across the river it
+// melts into broad tones: outlines and lamps would break up the writing.
+vec3 prospect(vec2 at,vec3 thin,vec3 lit,vec3 coast,float rise,vec3 lamp){
+  float far=smoothstep(380.,900.,distance(pos,eye)), soft=mix(.002,.05,far);
+  vec3 c=mix(thin,lit,banks(at));
+  float crest=.008+rise*(.75*noise(vec2(at.x*9.,4.))+.25*noise(vec2(at.x*43.,9.)));
+  if(at.y>crest+soft) return c;
+  // Each distance only pays for what it shows.
+  float swell=0.; vec3 shore=vec3(0.);
+  if(far>0.) swell=far*.8*banks(at.yx*1.7+3.);
+  if(far<1.){swell+=(1.-far)*(.12+.45*noise(at*vec2(30.,260.))); shore=lamp*shoreLamps(at)*(1.-far);}
+  vec3 water=mix(thin,lit,swell)*(.95+2.*max(at.y,-.2));
+  vec3 low=mix(water,mix(coast,water,.75*far),smoothstep(-.002,.002,at.y));
+  return mix(low,c,smoothstep(crest-soft,crest+soft,at.y))+shore;
+}
+`;
+
 /** Light that written windows throw on the wall around them. Needs the sampler
  *  `lamps`. */
 export const bounce = `

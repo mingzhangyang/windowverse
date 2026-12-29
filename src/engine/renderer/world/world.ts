@@ -15,6 +15,7 @@ import { neonBuilding } from "./neon";
 import { harborBuilding, harborQuay, type Beacon } from "./harbor";
 import type { Building, City } from "../../city/city";
 import type { CityComposition } from "../../city/cityBlueprint";
+import type { Words } from "./keepsakes/words";
 import type { Skin } from "./skin";
 import type { ShowConfig } from "../../config/showConfig";
 
@@ -60,6 +61,10 @@ export interface World {
   standIns?: ReadonlyMap<string, string>;
   /** Address of the window the opening shot starts from. */
   focus?: number;
+  /** Rooms near it with something to be found in them (./keepsakes/pick). */
+  keepsakes?: Float32Array;
+  /** The words the writer hid there. */
+  words?: Words | null;
   winter: boolean;
   /** 静夜留白: quiet materials, no far districts or promenade furniture. */
   noir: boolean;

@@ -1,7 +1,8 @@
 import { edit } from "./edit";
 // Two programs keep the cut-outs of the fenders away from the deep window grids.
 import { harborVertex } from "../harborShaders";
-import { bounce, fade, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, rooms } from "../homeShaders";
+import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
 import { BAY, BRICK, BUOY, CABIN, CASTING, CRATE, GLASS, HULL, IRON, LAMP, NET, PAVING, QUAY, ROCK, ROPE, STAY, TYRE, VENT } from "./parts";
@@ -44,7 +45,7 @@ vec3 office(vec2 q,vec2 ray,float chosen,float a){
   vec2 d=p-vec2(.21,height);
   float light=1./(.14+dot(d,d)*8.);
   vec3 c=gold*(.37+light)*(.93+.1*noise(p*83.));
-  if(p.y<-.12 && abs(p.x)<.23 && p.y>-.39){
+  if(p.y<-.12 && abs(p.x)<.23 && p.y>-.39 && aside(0.)>.5){
     vec2 s=vec2(p.x,p.y+.255);
     float coast=smoothstep(.49,.51,noise(s*13.)+.14*noise(s*42.));
     c*=.85+.45*coast;
@@ -78,7 +79,12 @@ export const solidFS = head + `
 uniform sampler2D lamps;
 uniform vec4 lens;
 uniform float focus,bustle;
-` + rooms + bounce + office + `
+` + rooms + glass + bounce + keepsakes + office + `
+// What the windows see over the bay: torn cloud, blue-green where the moon
+// gets through, a dark coast with its lamps, the sea.
+vec3 across(vec3 d){
+  return prospect(d.xy/max(.3,abs(d.z)),vec3(.016,.041,.064),vec3(.08,.155,.215),vec3(.01,.022,.033),.06,gold*vec3(1.6,1.9,2.4));
+}
 void main(){
   vec2 p=vec2(local.x,-local.y)+shape.xy*.5;
   if(n.z<.5){
@@ -105,11 +111,16 @@ void main(){
   vec4 data=texelFetch(lamps,ivec2(i&255,i>>8),0);
   float power=round(255.*data.a);
   vec3 ink=data.rgb*data.rgb;
-  // Recessed industrial glazing. Bluish reflections are strongest just
-  // below the frame head. A broad steel section runs between floors.
-  float sky=smoothstep(-.2,.16,-ray.y+.045*(b-.5));
-  vec3 glass=vec3(.005,.011,.017)*(.48+.75*a)+cool*(.007+.035*sky)*(.5-e.y)*b;
-  glass*=1.-.68*bars;
+  // One wide pane where there is something to be read.
+  float what=close>0.?found(i):-1.;
+  if(what>=0.) bars=mix(bars,smoothstep(-.35,-.2,sd),close);
+  // Recessed industrial glazing in four lights, each a hair out of true.
+  // A broad steel section runs between floors.
+  vec3 view=normalize(pos-eye), glass=vec3(.004,.008,.012)*(.48+.75*a)*(1.-.68*bars);
+  float light4=fract(a*3.7+b*5.3+.37*step(0.,q.x)+.23*step(-.19*pane.y,q.y));
+  // The night on them goes out as soon as a lamp burns behind.
+  vec3 image=across(mirrored(view,n,e,light4))*sheen(view,n);
+  float lit=0.;
   vec3 c=mix(vec3(.004,.006,.008),vec3(.028,.04,.045),steel*(.84+.16*a));
   c+=vec3(.026,.032,.035)*rim;
   if(kind==2) c=mix(c,wall*.65,.58);
@@ -119,6 +130,7 @@ void main(){
     // At a distance light the full sash, leaving a dark line at the edge.
     float level=(power-128.)/127.;
     vec3 light=mix(ink*vec3(2.48,1.75,.85),home(e,ray,a,b,mix(burn(ink),ink,.28))*1.6,.82*detail);
+    lit=level;
     glass+=light*level*(1.-.68*bars*detail)*(.91+.22*a);
     inside=fade(-min(1.65*aa,.4*pane.x),0.,sd);
   }else if(power>0.){
@@ -145,14 +157,19 @@ void main(){
         if(b<.6) scene=light*vec3(1.,.82+.27*a,.67+.56*a);
         // Half-drawn roller shades, or curtains sweeping across a side.
         float blind=b<.32?step(e.y,b-.28):smoothstep(.25,.38,abs(e.x+.2*(a-.5))+.042*cos(e.y*7.));
+        blind*=aside(e.x);
         scene=mix(scene,vec3(.22,.1,.042)*(.7+.45*cos(e.x*82.)),blind);
       }
+      float tall=.5*pane.y/pane.x;
+      scene=settle(scene,e,ray,tall,tall-.05,vec3(1.,.55,.21),1./px);
+      if(what>=0.) scene=keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,vec3(1.,.55,.21),1./px)*1.6;
       light=mix(light,scene,close);
     }
+    lit=min(1.,1.6*level*stay);
     glass+=light*level*stay*(1.-.92*bars*detail);
     c+=gold*level*stay*(.12+.45*rim)*exp(-abs(sd)*1.7);
   }
-  show(mix(c,glass,inside),.96);
+  show(mix(c,glass+image*(1.-.68*bars)*(1.-.95*lit),inside),.96);
 }
 `;
 

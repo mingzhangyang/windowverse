@@ -140,7 +140,7 @@ test("a reply is written in the new page even when the letter was opened in the 
 for (const path of ["/", "/?classic"]) test(`a copy of a letter opened at ${path} keeps everything its author chose`, async ({ page }, info) => {
   const letter = createLetter(["今天下雪了。", "我想你了♡"], 776, "goodnight");
   Object.assign(letter, { theme: "winter-letter", cityId: WINTER_LAYOUT, textFit: "1", camera: { ...letter.camera, track: "2" },
-    recipient: "小北", sender: "小南", aspectRatio: "9:16", weather: { kind: "heavy-rain", intensity: .4 } });
+    recipient: "小北", sender: "小南", keepsake: "老地方见", aspectRatio: "9:16", weather: { kind: "heavy-rain", intensity: .4 } });
   letter.paragraphs[1]!.emphasis = true;
   await page.goto(path + "#l=" + await encodeShowConfig(letterConfig(letter)));
   const url = page.url();
@@ -153,11 +153,14 @@ for (const path of ["/", "/?classic"]) test(`a copy of a letter opened at ${path
   await expect(paragraphs.locator("option")).toHaveCount(2);
   await expect(page.locator("#toName")).toHaveValue("小北");
   await expect(page.locator("#fromName")).toHaveValue("小南");
+  // All but what is hidden in a window: that is for whoever finds it.
+  await expect(page.locator("#keepsake")).toHaveValue("");
   await expect(page.locator("#saveIssue")).toContainText("当前标签页");
   await page.screenshot({ path: info.outputPath("copy.png") });
 
   const same = await decodeLink((await sealLetter(page)).url);
-  expect(same).toMatchObject(JSON.parse(JSON.stringify(letterConfig(letter))));
+  expect(same).toMatchObject(JSON.parse(JSON.stringify(letterConfig({ ...letter, keepsake: undefined }))));
+  expect(same).not.toHaveProperty("keepsake");
   await page.locator("#shareClose").click();
 
   await text.fill("昨天下雪了。");

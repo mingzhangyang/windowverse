@@ -1,7 +1,8 @@
 // 静夜留白 in the lake: the program of the four message towers, and what it
 // shares with the other volumes, the tree and the boat (./landShaders.ts) and
 // with the sky and the water (./skyShaders.ts).
-import { bounce, fade, joints } from "../homeShaders";
+import { bounce, fade, glass, joints } from "../homeShaders";
+import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, DEPTH_A, DEPTH_B } from "../shaders";
 import { waterY } from "../world";
@@ -174,7 +175,14 @@ vec3 lamplight(vec2 e,float a,float b,vec3 hot,vec3 low,float soft){
 
 export const solidFS = head + `
 uniform float focus, bustle;
-` + bounce + people + nook + rooms + `
+` + glass + bounce + people + nook + rooms + keepsakes + `
+// What the windows see over the lake: the back of the fog, in banks, paler
+// towards the side the light comes from; no shore, and not a lamp.
+vec3 across(vec3 d){
+  vec2 at=d.xy/max(.3,abs(d.z));
+  float side=.55+.75*smoothstep(-.4,.4,at.x);
+  return prospect(at,silver(.055*side),silver(.3*side),silver(.07*side),.03,vec3(0.));
+}
 void main(){
   float seed=hash(vec2(shape.x,pane.w));
   vec2 pitch=vec2(3.*cells.z,2.*cells.w);
@@ -216,12 +224,14 @@ void main(){
   vec2 g=q+ray*deep, e=g/pane.xy, off=abs(g)-h;
   float inner=max(off.x,off.y);
   vec3 jamb=off.x>off.y?vec3(-sign(g.x),0.,0.):vec3(0.,sign(g.y),0.);
-  // Nobody at home: black glass with the night sky of this side in it.
-  float gleam=noise(vec2(pos.x*.03+a*2.1,pos.y*.021+b));
-  vec3 glass=silver(.0016+.0068*sq(gleam)*(.4+1.2*b)*(.8-.6*e.y));
-  // Its frame of dark steel, one post out of the middle.
-  float post=(a>.5?.17:-.17)*pane.x, bars=max(band(inner,-.26,0.,aa),band(g.x-post,-.12,.12,w.x));
-  glass*=1.-.55*max(fade(.1,1.3,h.x-q.x),fade(.1,1.7,q.y+h.y));
+  // Nobody at home: a black room behind glass with the fog of this side in it.
+  float post=(a>.5?.17:-.17)*pane.x;
+  vec3 view=normalize(pos-at), glass=across(mirrored(view,n,e,fract(a*3.7+b*5.3+.37*step(post,g.x))))*sheen(view,n);
+  // Its frame of dark steel, one post out of the middle; none where there is
+  // something to be read.
+  float what=close>0.?found(i):-1.;
+  float bars=max(band(inner,-.26,0.,aa),(what<0.?1.:1.-close)*band(g.x-post,-.12,.12,w.x));
+  glass=silver(.0016)+glass*(1.-.3*max(fade(.1,1.3,h.x-q.x),fade(.1,1.7,q.y+h.y)));
 
   float lit=0.;
   vec3 room=vec3(0.), spill=vec3(0.);
@@ -252,6 +262,14 @@ void main(){
     lit=min(1.,level*stay*1.4);
     vec3 tone=ink*mix(vec3(.93,1.,1.1),vec3(1.08,1.,.88),b)*(.5+.7*b);
     room=lamplight(e,a,b,tone*1.8,tone*.32,.75/max(2.,px));
+    float tall=.5*pane.y/pane.x;
+    if(guest>=0.){
+      hand=-sign(post);
+      vec3 grey=vec3(dot(tone,vec3(.333)));
+      room=mix(room,vec3(dot(settle(vec3(dot(room,vec3(.333))),e,ray,tall,tall-.05,grey,.5/px),vec3(.45,.32,.23))),close);
+    }
+    // Whatever its colours were, this city keeps the light and the shade.
+    if(what>=0.) room=mix(room,vec3(dot(keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,vec3(1.),.5/px),vec3(.5,.35,.25)))*tone*1.4,close);
     spill=tone*.55;
     if(own>.5){
       // The reader's lamp is the only one that burns gold.

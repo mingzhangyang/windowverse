@@ -1,6 +1,7 @@
 // The residential waterfront of 鎏金水岸: its own chunk, loaded by the world
 // stage only for a letter in that city. See docs/WATERFRONT.md.
 import type { City } from "../../../city/city";
+import { furnisher, light, type Rooms } from "../keepsakes/kit";
 import { LOOK_SLOTS, type LookSlot } from "../look";
 import type { Skin } from "../skin";
 import { stride, type World } from "../world";
@@ -8,7 +9,9 @@ import { buildWaterfront, ferryDepth, ferryOffsetAt, ferryStart } from "./build"
 import type { Unit } from "../strokes/grid";
 import * as shaders from "./shaders";
 
-export { pixelGlyphs, PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+export { PIXEL_MATRIX } from "../strokes/pixelGlyphs";
+const { pixelGlyphs, furnish } = furnisher("birthday", "paint");
+export { pixelGlyphs };
 
 /** Linear light, measured from the reference picture and undone through the
  *  composite's tone curve and vignette. */
@@ -37,8 +40,10 @@ export const residential: Skin = {
   // Room for gardens and river below the towers, more of it in tall frames.
   base: (aspect) => aspect >= 1.24 ? .774 : aspect < .75 ? .65 : .71,
   drift: .26,
-  uniforms(gl, loc, { cx, focus }, ms) {
+  uniforms(gl, loc, world, ms) {
+    const { cx, focus } = world;
     const offset = ferryOffsetAt(ms);
+    light(gl, loc, world, ms);
     gl.uniform1f(loc("ferryOffset"), offset);
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform3f(loc("riverfront"), cx + ferryStart + offset, ferryDepth, cx);
@@ -51,4 +56,7 @@ export function residentialWorld(city: City, units: readonly Unit[] = [], pane: 
   return buildWaterfront(city, residential, stride, units, pane);
 }
 
-export { residentialWorld as dress };
+export function dress(city: City, units: readonly Unit[] = [], pane: string | null = null, rooms?: Rooms): World {
+  const world = residentialWorld(city, units, pane);
+  return furnish(world, pane, rooms, city.seed);
+}

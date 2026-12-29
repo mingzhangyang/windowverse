@@ -122,7 +122,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     if (!gold && !own && query.get("strokes") !== "1" || plain.units.some((u) => u.firework)) return null;
     const kit = await (gold ? import("./waterfront/kit") : !own ? import("./strokes/kit")
       : own < 2 ? import("./winter/kit") : own < 3 ? import("./port/kit") : own < 4 ? import("./lakeside/kit") : own < 5 ? import("./plaza/kit") : import("./still/kit"));
-    const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane);
+    const build = (e: CityLightEngineImpl) => kit.dress(e.city!, e.units, scriptFrom(e).pane, e);
     const cfg = worldConfig(o.config), glyphs = await kit.pixelGlyphs(cfg, gold ? undefined : (g) => plain.drawnGlyph(g)?.snapshot);
     if (glyphs) {
       const engine = new CityLightEngineImpl(undefined, true);

@@ -75,4 +75,4 @@ export function strokeWorld(city: City, units: readonly Unit[] = [], pane: strin
   return { ...world, skin, standIns, indices, facades };
 }
 
-export { strokeWorld as dress };
+export const dress = (city: City, units: readonly Unit[], pane: string | null, _?: unknown): World => strokeWorld(city, units, pane);

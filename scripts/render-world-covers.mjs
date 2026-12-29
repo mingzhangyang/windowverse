@@ -51,7 +51,7 @@ try {
         engine.resize(width, height);
         engine.renderAt(engine.openingMs - 900);
         if (engine.rendererBackend !== "world") throw Error("Invalid still: " + name);
-        stills.push([name, canvas.toDataURL("image/webp", .7).split(",")[1]]);
+        stills.push([name, canvas.toDataURL("image/webp", .64).split(",")[1]]);
       }
     } finally { engine.destroy(); }
     return { covers, stills };

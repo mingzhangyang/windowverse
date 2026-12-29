@@ -60,7 +60,7 @@ describe("share-link v4", () => {
     expect(packBinary(def, V4)).toEqual(new Uint8Array([0, 0]));
     expect(await decodeShowConfig("n.AAA")).toEqual(wire(def));
     // A permutation of every field; scenes, then title, before the direction.
-    expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(40).keys()]);
+    expect([...V4.order].sort((a, b) => a - b)).toEqual([...Array(41).keys()]);
     expect(V4.order.slice(0, 3)).toEqual([0, 1, 37]);
     // The second mask byte: what choosing a city, a frame or the weather sets.
     expect(V4.order.slice(7, 14)).toEqual([30, 38, 39, 12, 13, 14, 11]);
@@ -79,6 +79,8 @@ describe("share-link v4", () => {
       fullLetter(),
       { ...fullLetter(), recipient: "另一个人", overrides: { enterMs: 1 } },
       { ...fullLetter(), recipient: undefined, sender: "Alex 🌙" },
+      { ...fullLetter(), keepsake: "老地方见 🌙" },
+      { ...newLetter("晚安"), keepsake: "7.11" },
       reordered,
       createLetter(["Hi 🌙", "晚安♡"], 42, "goodnight"),
     ];
@@ -113,9 +115,16 @@ describe("share-link v4", () => {
     expect(len(["Good night!!"]) - len(["Good night!"])).toBe(1);
   });
 
+  it("costs a letter without hidden words nothing, and one with them their text", () => {
+    const plain = newLetter("今晚月色很美，想你了。"), size = (l: Letter) => packBinary(letterConfig(l), V4)!.length;
+    expect(size({ ...plain, keepsake: undefined })).toBe(size(plain));
+    // Six mask bytes for the last field, one length byte, two bytes a character.
+    expect(size({ ...plain, keepsake: "老地方见" }) - size(plain)).toBeLessThanOrEqual(6 + 1 + 8);
+  });
+
   it("leaves the v3 format as it was: appended fields and forms are v4 only", async () => {
     const show = createTextShowConfig(createDefaultShowConfig(), "晚安");
-    for (const cfg of [{ ...show, sender: "小北" }, { ...show, replyWindow: "east" as const }, letterConfig(createLetter(["晚安"], 7))]) {
+    for (const cfg of [{ ...show, sender: "小北" }, { ...show, replyWindow: "east" as const }, { ...show, keepsake: "晚安" }, letterConfig(createLetter(["晚安"], 7))]) {
       expect(packBinary(cfg)).toBeNull();
       expect(unpackBinary(packBinary(cfg, V4)!, V4)).toEqual(wire(cfg));
     }
