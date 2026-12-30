@@ -96,3 +96,55 @@ test("other cities never load the waterfront", async ({ page }) => {
   expect(houses()).not.toEqual([]);
   expect((await play(page, { city: "winter-letter-v1" })).picture).toBe(winter.picture);
 });
+
+test("the lines between the floors hold still while the camera drifts", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?blueprints=0&renderer=world");
+  test.skip(!await webgl2(page));
+  // Every lamp stays as it is, only the camera follows the letter. A floor's
+  // edge is thinner than a pixel here and must not blink on its way over them.
+  const r = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
+    const { createLetter, letterConfig } = await load("/src/letter/document.ts");
+    const { currentGpu } = await load("/src/engine/renderer/world/gpu.ts");
+    const letter = createLetter(["我想你了"], 20261129);
+    letter.cityId = "midnight-gold-v1"; letter.textFit = "1"; letter.camera.track = "2";
+    const [W, H] = [960, 540], canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [W, H];
+    const engine = new CityLightEngineImpl(canvas, true);
+    try {
+      await engine.load(letterConfig(letter));
+      if (!await engine.prepareWorld()) throw Error(engine.worldFallback);
+      engine.renderAt(12000);
+      const { renderer, scene, canvas: drawn } = currentGpu();
+      const frame = { ...scene.engine.frameAt(12000).frame, lit: new Map(), bustle: 0 };
+      const ctx = Object.assign(document.createElement("canvas"), { width: W, height: H }).getContext("2d", { willReadFrequently: true })!;
+      const rows = [...scene.world.indices.keys()].filter((k: string) => k.startsWith("atrium:")).map((k: string) => k.split(":").map(Number));
+      const cols = rows.map((k: number[]) => k[2]!), left = Math.min(...cols) + 3, right = Math.max(...cols) - 3;
+      const top = Math.min(...rows.map((k: number[]) => k[1]!));
+      const lines: number[][] = [];
+      for (let t = 12000; t < 15000; t += 250) {
+        renderer.draw(frame, t, scene.track);
+        ctx.drawImage(drawn, 0, 0);
+        const px = ctx.getImageData(0, 0, W, H).data;
+        for (let i = 0; i < 20; i++) {
+          const keys = [`atrium:${top + i}:${left}`, `atrium:${top + i + 1}:${right}`], at = renderer.paneRects(scene.track, t, keys);
+          const a = at.get(keys[0])!, b = at.get(keys[1])!, mid = (a.y + a.h + b.y) / 2;
+          let peak = 0;
+          for (let y = Math.round(mid - 2.5); y < mid + 2; y++) {
+            let sum = 0, n = 0;
+            for (let x = Math.ceil(a.x); x < b.x + b.w; x++, n++) { const k = 4 * (y * W + x); sum += .2126 * px[k]! + .7152 * px[k + 1]! + .0722 * px[k + 2]!; }
+            peak = Math.max(peak, sum / n);
+          }
+          (lines[i] ??= []).push(peak);
+        }
+      }
+      const steps = lines.flatMap((v) => v.slice(1).map((p, i) => Math.abs(p - v[i]!)));
+      return { mean: steps.reduce((a, b) => a + b) / steps.length, seen: Math.min(...lines.flat()) };
+    } finally { engine.destroy(); }
+  });
+  expect(r.seen).toBeGreaterThan(15);
+  // Of 255. It was 8 while the ledges were drawn unfiltered.
+  expect(r.mean).toBeLessThan(2.5);
+});

@@ -115,7 +115,7 @@ layout(location=5) in vec4 windowInfo;
 uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
-uniform float ferryOffset;
+uniform float ferryOffset, texel; // texel: height of a pixel, −1…1 over the frame
 flat out vec4 shape, cells, pane;
 flat out vec3 n;
 flat out int kind;
@@ -136,14 +136,43 @@ void main(){
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
   // A tree is one card facing the river. Drop the other five faces here.
   if((kind==8 || kind==57) && normal.z<.5) gl_Position=vec4(2.,2.,2.,1.);
+  // A ledge between two floors that is a pixel or two high comes and goes as
+  // the camera moves. By then the wall behind it paints the edge (floorEdge,
+  // storey) and the ledge has taken on its colour.
+  bool ledge=kind==48?dimensions.x>dimensions.y:kind==43&&grid.x!=0.;
+  if(ledge && dimensions.y*lens.y<3.*texel*(basis*(center.xyz-eye)).z) gl_Position=vec4(2.,2.,2.,1.);
 }`;
 
 const surfaces = `
+// Lines finer than a pixel, averaged over it: x ± w. band: between a and b.
+// lip: light on an edge, 1 at 0 and gone at h.
+float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
+float lip(float x,float h,float w){
+  vec2 t=clamp(vec2(x+w,x-w)/h,0.,1.);
+  t-=t*t*t*(1.-.5*t);
+  return (t.x-t.y)*h/(2.*w);
+}
+// Half the width to average over. From afar two pixels: a line a pixel high
+// then keeps its brightness wherever it falls between the rows.
+float reach(float pixel){return max(.012,pixel*(.5+.5*smoothstep(.1,.5,pixel)));}
 // Honed limestone: large slabs, a slightly different tone each, fine grain.
 vec3 limestone(vec2 st){
   vec2 slab=st/vec2(9.,6.9);
   float tone=.88+.2*hash(floor(slab+.5))+.12*(noise(st*vec2(1.1,2.7))-.5);
   return stoneTone*tone*(1.-.34*joints(st.y,6.9,.1));
+}
+// The edge of a floor slab between two rows of windows: a lit nosing over a
+// shaded edge. y: down from the windows above, gap: to those below. The
+// colour is weighted by its share of the pixel, a.
+vec4 floorEdge(float y,float gap,float deep,vec3 stone,vec3 near,float w){
+  float on=band(y,0.,gap,w), nosing=lip(y,.62,w);
+  vec3 c=stone*(.5+.2*deep)*(on-.45*band(y,.5*gap,gap,w))+stoneTone*(.4+.3*deep)*nosing;
+  // Beside a stroke the stone steps back, so that the strokes keep their edges.
+  return vec4(c*(1.-.4*min(1.,max(near.r,max(near.g,near.b))))+near*.05*nosing,on);
+}
+// The same on walls without addresses. y: up from the floor line.
+vec3 storey(float y,vec3 stone,float w){
+  return stone*mix(vec3(.24,.27,.32),vec3(.5),band(y,-1.05,1.05,w))+stoneTone*.45*lip(y,.6,w);
 }
 // What the windows see from there: a hint of the last rose in the east and
 // blue above it, a hazy shore, the river. The returns between the towers look
@@ -156,8 +185,8 @@ vec3 across(vec3 d){
   return prospect(at,blue*.5,blue*1.55+rose,hazeTone*.5,.026,vec3(1.5,.66,.2));
 }
 // Unlit windows: a dim room, a pale curtain here and there, and over it all
-// the evening on the glass.
-vec3 glazing(vec2 e,float a,float b){
+// the evening on the glass. s: what to average over, as shares of the pane.
+vec3 glazing(vec2 e,float a,float b,vec2 s){
   vec3 view=normalize(pos-eye);
   bool three=b>.6;
   float bar=a>.5?.19:-.19, leaf=three?floor((e.x+.5)*3.):step(bar,e.x);
@@ -165,11 +194,11 @@ vec3 glazing(vec2 e,float a,float b){
   float cloth=step(.56,b)*smoothstep(.1+.3*a,.16+.3*a,abs(e.x+.5*(a-.5)));
   c=mix(c,stoneTone*(.4+.1*sin(e.x*55.+a*20.)),.6*cloth);
   // Glass balustrade and its handrail on about half the balconies.
-  float rail=step(.48,fract(a*7.3+b*3.1)), low=rail*smoothstep(.13,.16,e.y);
+  float rail=step(.48,fract(a*7.3+b*3.1)), low=rail*smoothstep(-1.,1.,(e.y-.145)/max(.015,s.y));
   c+=across(mirrored(view,n,e,fract(a*3.7+b*5.3+leaf*.37)))*sheen(view,n)*(1.-.35*cloth)*(1.+.3*low);
-  float sash=three?joints((e.x+.5)*3.,1.,.1):fade(.03,.06,abs(e.x-bar));
+  float sash=three?joints((e.x+.5)*3.,1.,.1):band(e.x,bar-.045,bar+.045,max(.015,s.x));
   c=mix(c,wallTone*.42,.8*sash*(1.-.6*low));
-  return c+stoneTone*.36*rail*(1.-smoothstep(.012,.04,abs(e.y-.14)));
+  return c+stoneTone*.36*rail*band(e.y,.114,.166,max(.014,s.y));
 }
 `;
 
@@ -252,10 +281,11 @@ vec3 flats(vec2 st,vec2 bay,vec2 open,float seed,vec3 wall,float share,vec2 ray)
   vec2 e=f/open;
   e.y=-e.y;
   float px=open.x*bay.x/max(.0001,fwidth(st.x));
-  vec3 glass=glazing(e,a,b);
+  float w=reach(fwidth(st.y));
+  vec3 glass=glazing(e,a,b,w/(open*bay));
   if(home>1.-(seed>=8.?.05:share)) glass=room(e,ray,a,b,warmRoom,smoothstep(3.,10.,px))*(.26+.6*a);
   // Sill catches light, the lintel shades the top of the opening.
-  wall*=1.+.4*(1.-smoothstep(.0,.8,d.y))*step(0.,d.y)*step(0.,-f.y)-.3*step(0.,f.y)*(1.-smoothstep(0.,1.1,d.y))*step(0.,d.y);
+  wall*=f.y<0.?1.+.4*lip(d.y,.8,w):1.-.3*lip(d.y,1.1,w);
   glass*=1.-.45*fade(-.5,-.32,e.y);
   return mix(wall,glass,inside);
 }
@@ -272,6 +302,8 @@ void main(){
   // Diffuse sky: most on what faces up, least on returns and soffits.
   float ambient=n.y>.5?1.35:n.y<-.5?.3:n.z>.5?1.:n.x<0.?.74:.5;
   vec3 c=wallTone;
+  // Alpha as in ../shaders: .96 marks window grids, filtered here already.
+  float mark=(kind==1||kind==5||kind==44)&&n.z>.5?.96:1.;
 #ifdef SHORE
   if(kind==8){
     c=tree(local.xy/shape.xy,shape.w);
@@ -315,24 +347,26 @@ void main(){
     float pier=abs(cell.x-1.5-floor(inner*j/bays+.5))*cells.z-${pierHalf};
     vec2 d=abs(q)-size*.5;
     float sd=max(max(d.x,d.y),-pier);
-    float aa=max(.02,.55*max(fwidth(p.x),fwidth(p.y)));
-    float inside=valid?1.-smoothstep(-aa,aa,sd):0.;
+    float aa=max(.02,.55*max(fwidth(p.x),fwidth(p.y))), w=reach(fwidth(p.y));
+    // Down from the lower edge of the windows above, and which floor that is.
+    float below=step(0.,q.y), gap=cells.w-size.y, y=q.y+cells.w*(1.-below)-.5*size.y;
+    float deep=step(.5,fract((id.y+below)/3.)*3.-1.);
+    // Glass, and glass without its frame, as shares of the pixel.
+    float side=max(d.x,-pier), clear=1.-smoothstep(-aa,aa,side);
+    float inside=valid?clear*(1.-band(y,0.,gap,w)):0.;
+    float frame=1.-(1.-smoothstep(-aa,aa,side+.5))*(1.-band(y,-.5,gap+.5,w))/max(.001,inside);
     float a=hash(id+pane.w*.37), b=hash(id.yx+pane.w*.71+9.);
     if(inside<.999){
-      // Floor slabs: a lit nosing over a shaded edge, deeper every third
-      // floor. Mullion strips stay darker than the piers.
-      float slab=smoothstep(-.1,.1,d.y), below=step(0.,q.y);
-      float nosing=slab*below*(1.-smoothstep(.0,.62,d.y));
-      float deep=step(.5,fract((id.y+below)/3.)*3.-1.);
-      vec3 stone=limestone(pos.xy);
-      c=stone*mix(vec3(.24,.27,.32),vec3(.5+.2*deep),slab);
-      c*=1.-.45*slab*(1.-below);
-      c+=stoneTone*(.4+.3*deep)*nosing;
+      // Floor slabs, deeper every third floor. Mullion strips stay darker
+      // than the piers.
+      vec3 stone=limestone(pos.xy), near=bounce(cell,vec2(pane.z,rows),pane.w,vec2(0.));
+      vec4 slab=floorEdge(y,gap,deep,stone,near,w);
+      // Of the wall in this pixel, the slab's part and the mullion's.
+      c=(slab.rgb+stone*vec3(.24,.27,.32)*(1.-slab.a)*(1.-clear*float(valid)))/max(.001,1.-inside);
       c=mix(c,stone*.95,1.-smoothstep(-aa,aa,pier));
       c+=stoneTone*fromBelow()*.8;
       if(edge<cells.x) c=stone*.9+stoneTone*fromBelow();
-      vec3 near=bounce(cell,vec2(pane.z,rows),pane.w,vec2(0.));
-      c+=near*(.05+.16*nosing)*(1.-.45*fade(-1.,1.5,pier));
+      c+=near*.05*(1.-.45*fade(-1.,1.5,pier));
     }
     if(inside>.001){
       int index=int(pane.w+id.y*pane.z+id.x);
@@ -341,9 +375,8 @@ void main(){
       vec3 ink=data.rgb*data.rgb;
       vec2 e=q/size;
       float px=size.x/max(.0001,fwidth(p.x)), detail=smoothstep(3.5,11.,px);
-      vec3 glass=glazing(e,a,b);
+      vec3 glass=glazing(e,a,b,w/size);
       // Painted frame just inside the opening.
-      float frame=smoothstep(-.5-aa,-.5+aa,sd);
       glass=mix(glass,stoneTone*.4,.75*frame);
       glass*=(1.-.4*fade(-.5,-.3,e.y))*(.6+.4*smoothstep(0.,4.5,pier));
       if(power>=128.){
@@ -418,6 +451,13 @@ void main(){
     if(!across && span.x>5.) c+=vec3(.6,.235,.078)*1.1*exp(-max(0.,up-84.)*.055)*(n.z>.5?relief(span.x):.4);
     vec3 near=bounce(cell,pane.xy,pane.z,n.xy*vec2(1.,-1.));
     c+=near*(.045+.1*abs(n.y)+.09*abs(n.x))/(1.+sq((pos.z-street.z)*.4));
+    if(across && n.z>.5){
+      // pane.w: from the windows above to those below, with this ledge halfway.
+      float deep=step(.5,fract((floor(cell.y)+1.)/3.)*3.-1.), solid=smoothstep(3.,5.,shape.y/fwidth(p.y));
+      vec4 slab=floorEdge(.5*pane.w-local.y,pane.w,deep,limestone(pos.xy),near,reach(fwidth(p.y)));
+      c=mix(slab.rgb/max(.001,slab.a)+stoneTone*fromBelow()*.8+near*.05,c,solid);
+      if(solid<.5) mark=.96;
+    }
   } else if(kind==1){
     // Returns between the towers: piers and ordinary windows.
     vec2 st=vec2(p.x,up);
@@ -485,9 +525,7 @@ void main(){
     vec3 stone=limestone(pos.xy)*ambient;
     if(cells.x>0.){
       // Between piers: the tower's own dark strips and pale floor edges.
-      float floor3=fract((shape.y-p.y)/cells.y)*cells.y;
-      stone*=mix(vec3(.24,.27,.32),vec3(.5),1.-smoothstep(.9,1.2,min(floor3,cells.y-floor3)));
-      stone+=stoneTone*.45*(1.-smoothstep(.0,.6,floor3));
+      stone=storey((fract((shape.y-p.y)/cells.y+.5)-.5)*cells.y,stone,reach(fwidth(p.y)));
     } else stone*=.72;
     c=flats(vec2(p.x,shape.y-p.y),cells.x>0.?cells.xy:vec2(12.7,12.9),vec2(.74,.7),shape.w,stone,cells.x>0.?.17:.3,ray);
     c+=stoneTone*fromBelow()*.7;
@@ -496,6 +534,12 @@ void main(){
     c=limestone(vec2(n.x==0.?pos.x:pos.z*1.7,up))*ambient*(.55+.45*min(shape.w,1.4));
     if(n.z>.5 && span.y>span.x) c*=relief(span.x);
     c+=stoneTone*fromBelow()*(.7+.5*shape.w);
+    // cells.x: how far the floor line runs below the middle of a ledge.
+    if(cells.x!=0. && n.z>.5){
+      float solid=smoothstep(3.,5.,shape.y/fwidth(p.y));
+      c=mix(storey(local.y+cells.x,limestone(pos.xy),reach(fwidth(p.y)))+stoneTone*fromBelow()*.7,c,solid);
+      if(solid<.5) mark=.96;
+    }
   } else if(kind==46){
     // Floodlit from the ledge below: gold at the lamps, stone at the top.
     float rise=shape.y-p.y, lampX=abs(fract(wall.x/9.+.5)-.5)*9.;
@@ -515,7 +559,7 @@ void main(){
     c=mix(c,stoneTone*.7*ambient,min(shape.w,1.));
     c+=stoneTone*fromBelow()*.1;
   } else if(kind==47){
-    c=wallTone*1.1+cool*.016+cool*.05*step(p.y,.5);
+    c=wallTone*1.1+cool*.016+cool*.05*band(p.y,0.,.5,reach(fwidth(p.y)));
   } else if(kind==4){
     c=accent*shape.w;
     if(shape.w>=1.) c=mix(accent*1.4,vec3(1.,.86,.62)*2.,1.-smoothstep(.1,.6,length(wall/span)))*shape.w;
@@ -551,8 +595,7 @@ void main(){
     float fog=sweep.z*(1.-exp(-max(0.,length(pos-eye)-260.)*.0012))*(.22+.78*exp(-max(up,0.)*.006));
     c=mix(c,mix(skyHorizon,hazeTone,.5),(kind==1?.2:.86)*fog);
   }
-  // Alpha as in ../shaders: .96 marks window grids, filtered here already.
-  pixel=vec4(sqrt(max(c,vec3(0.)))*.5+dither(),(kind==1||kind==5||kind==44)&&n.z>.5?.96:1.);
+  pixel=vec4(sqrt(max(c,vec3(0.)))*.5+dither(),mark);
 }`;
 
 export const shoreFS = solidFS.replace("\n", "\n#define SHORE\n");

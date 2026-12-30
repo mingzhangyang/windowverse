@@ -76,6 +76,10 @@ describe("residential waterfront", () => {
           if (w > h) {
             const row = Math.round((y0 - y) / f.pitchY);
             expect(Math.abs(y0 - row * f.pitchY - y)).toBeGreaterThan((h + f.paneH) / 2);
+            // From afar the wall paints the ledge: it must know the gap that
+            // the ledge lies in, and that it lies in the middle of it.
+            expect(b[15]).toBeCloseTo(f.pitchY - f.paneH, 4);
+            expect(((y0 - y) / f.pitchY % 1 + 1) % 1).toBeCloseTo(.5, 4);
             slabs++;
           } else if (x > x0 && x < x0 + (f.cols - 1) * f.pitchX) {
             // A bay pier may take a tenth of the window on either side.
@@ -87,6 +91,25 @@ describe("residential waterfront", () => {
         expect(piers).toBeGreaterThan(2);
         expect(slabs).toBeGreaterThan(5);
       }
+    } finally { engine.destroy(); }
+  });
+  it("leaves no ledge on the towers' fronts that would shrink to a flickering line", async () => {
+    // Ledges a pixel high come and go as the camera moves. The vertex shader
+    // takes them out in time, if they say what they are: kind 48, or 43 with
+    // the distance to the floor line.
+    const { engine, world } = await residence();
+    try {
+      let below = 0;
+      for (const b of engine.city!.buildings.filter((t) => t.isDisplay)) {
+        const f = world.facades.get(b.id)!, right = f.left + b.width * world.scale;
+        for (const p of boxes(world.instances)) {
+          const [x, y, z, kind, w, h, d] = p as unknown as number[];
+          if (kind! >= 50 || x! < f.left || x! > right || Math.abs(z! + d! / 2 - f.z) > 6 || h! > 2.5 || w! < 5 * h! || y! + h! / 2 > f.top - 1) continue;
+          expect(kind === 48 || (kind === 43 && p[8] !== 0), `kind ${kind} at ${x!.toFixed(0)}, ${y!.toFixed(0)}`).toBe(true);
+          if (kind === 43) below++;
+        }
+      }
+      expect(below).toBeGreaterThan(20);
     } finally { engine.destroy(); }
   });
   it("lets nothing else stand in front of the writing, whatever its height", async () => {
