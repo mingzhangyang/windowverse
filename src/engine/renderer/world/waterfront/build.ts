@@ -87,7 +87,7 @@ function addTower(batch: number[], id: string, f: Facade, w: number, d: number, 
   const x0 = f.left + f.ox + f.paneW / 2, y0 = h - f.oy - f.paneH / 2;
   /** Stone that is lit by the addressed windows around it. */
   const receiver = (cx: number, base: number, cz: number, rw: number, rh: number, rd: number, finish: number) =>
-    batch.push(cx, base + rh / 2, cz, RECEIVER, rw, rh, rd, finish, x0, y0, f.pitchX, f.pitchY, f.cols, f.rows, first, 0);
+    batch.push(cx, base + rh / 2, cz, RECEIVER, rw, rh, rd, finish, x0, y0, f.pitchX, f.pitchY, f.cols, f.rows, first, f.pitchY - f.paneH);
   const lines = pierLines(f.cols, bays), at = (line: number) => x0 + (line - .5) * f.pitchX;
 
   // Corner pilasters: a broad one at the edge, a slim return behind it.
@@ -104,7 +104,7 @@ function addTower(batch: number[], id: string, f: Facade, w: number, d: number, 
       jamb(outer - 6.8, outer, 6.4, 1.05);
       box(x + s * (inner + 4.6 + wing / 2), floor0, front, wing, floors * f.pitchY, .6, FLATS, .3 + s * .11 + rnd(), wing / Math.max(1, Math.round(wing / 12)), f.pitchY);
       for (let r = 1; r < floors; r++) if (r % 3 === 2 || rnd() < .2) {
-        box(x + s * (inner + 4.6 + wing / 2), floor0 + r * f.pitchY - 1.1, front + 1.2, wing, 1.8, 2.8, STONE, .95);
+        box(x + s * (inner + 4.6 + wing / 2), floor0 + r * f.pitchY - 1.1, front + 1.2, wing, 1.8, 2.8, STONE, .95, -.2);
       }
     } else jamb(inner, outer, 5.4, 1.05);
     box(x + s * (w / 2 + 1), 0, front - 5, 3.6, h + 1, 5, STONE, .7);
@@ -129,7 +129,7 @@ function addTower(batch: number[], id: string, f: Facade, w: number, d: number, 
   box(at(0) + f.cols * f.pitchX / 2, floor0, front, f.cols * f.pitchX, under * f.pitchY, .5, FLATS, rnd(), f.pitchX, f.pitchY);
   for (let r = 1; r < under; r++) for (let bay = 0; bay < bays; bay++) {
     const deep = rnd() < .42, a = at(lines[bay]!), b = at(lines[bay + 1]!), y = floor0 + r * f.pitchY;
-    box((a + b) / 2, y - .9, front + (deep ? 1.6 : .6), b - a - pierHalf * 2, 1.6, deep ? 4.4 : 2, STONE, 1.05);
+    box((a + b) / 2, y - .9, front + (deep ? 1.6 : .6), b - a - pierHalf * 2, 1.6, deep ? 4.4 : 2, STONE, 1.05, -.1);
     if (deep) box((a + b) / 2, y + .7, front + 3.5, b - a - pierHalf * 2, 3.4, .4, GLASS);
   }
   // Roof line, parapet and planting on both shoulders.
