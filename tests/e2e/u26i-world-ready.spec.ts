@@ -160,7 +160,9 @@ for (const query of ["", "?renderer=world-auto"]) test(`${query || "no parameter
 });
 
 test("a slow GPU gets fewer pixels first, a pinned quality holds, and only then is the show handed over", async ({ page }) => {
-  test.setTimeout(120_000);
+  // Some twenty frames of 1080p. The same test takes a rasterizer half a minute
+  // on one CI machine and over two on another.
+  test.setTimeout(240_000);
   await open(page, "?renderer=world");
   const r = await page.evaluate(async () => {
     const { make, letterShow, support, pixels, gap } = (window as any).u26i;
@@ -397,7 +399,8 @@ for (const aspect of ["9:16", "16:9"] as const) test(`a phone reads the ${aspect
 });
 
 test("a recipient on a GPU opens a blueprint letter in world space and any other letter as before", async ({ page }) => {
-  test.setTimeout(90_000);
+  // Two letters load in full, half a minute to over a minute and a half.
+  test.setTimeout(180_000);
   await gpuName(page);
   const chunks: string[] = [];
   page.on("request", (q) => { if (/world\/stage/.test(q.url())) chunks.push(q.url()); });

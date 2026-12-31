@@ -123,11 +123,14 @@ jobs:
   browser:
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
-    name: Browser shard ${{ matrix.shard }}/3
+    name: Browser shard ${{ matrix.shard }}/5
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Playwright deals out tests by number, not by length, and the world
+        # renderer's long ones stand together. In three shards one of them came to
+        # 19 of its 20 minutes on a slow machine; in five the longest is about 13.
+        shard: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -141,7 +144,7 @@ jobs:
       # dist-release.spec.mjs serves the real production build with _headers.
       # The check job runs the full build including tsc. Each shard needs dist.
       - run: npx vite build
-      - run: npx playwright test --shard=${{ matrix.shard }}/3
+      - run: npx playwright test --shard=${{ matrix.shard }}/5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
