@@ -137,6 +137,9 @@ test("the default refuses a software rasterizer before compiling anything and le
 });
 
 for (const query of ["", "?renderer=world-auto"]) test(`${query || "no parameter"}: a GPU draws every blueprint city in world space, and adapts`, async ({ page }) => {
+  // Six cities load one after another, each trying out frames of writing to
+  // choose its resolution. A rasterizer on a busy machine needs over 30 s.
+  test.setTimeout(90_000);
   await gpuName(page);
   await open(page, query);
   const r = await page.evaluate(async () => {
