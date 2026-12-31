@@ -16,7 +16,7 @@ import { GlSlowFrameGuard } from "../gl/glSupport";
 import type { FrameResult } from "../renderer";
 import { currentGpu, gpuBuilds, gpuFailed, releaseGpu, retainGpu, startGpu } from "./gpu";
 import { Pacer, scalesFor } from "./pacer";
-import { slidePage } from "./slide";
+import { builtColumns, slidePage } from "./slide";
 import { worldDisabledReason, worldExplicit, worldFramesTooSlow } from "./support";
 import { createTrack, scriptFrom, type Track } from "./track";
 import { buildWorld, worldConfig, type World } from "./world";
@@ -77,10 +77,14 @@ export interface WorldStage {
   destroy(): void;
 }
 
-interface Entry { engine: CityLightEngineImpl; world: World; track: Track }
+interface Entry {
+  engine: CityLightEngineImpl; world: World; track: Track;
+  /** how a page comes in, in a portrait frame */
+  entrance: Parameters<CityLightEngineImpl["frameAt"]>[1];
+}
 
 export function createWorldStage(o: WorldStageOptions): WorldStage {
-  const entrance = aspectRatioValue(o.config.aspectRatio) < 1 ? slidePage : undefined;
+  const portrait = aspectRatioValue(o.config.aspectRatio) < 1;
   const entries = new Map<boolean, Entry>();
   const loads = new Map<boolean, Promise<void>>();
   const pacer = new Pacer(o.startStep);
@@ -158,7 +162,11 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         ({ engine, world } = own);
       }
       world ??= buildWorld(engine.city!);
-      entries.set(reduced, { engine, world, track: createTrack(world, scriptFrom(engine, blueprintFor(o.config.city.layout))) });
+      const built = builtColumns(world);
+      entries.set(reduced, {
+        engine, world, track: createTrack(world, scriptFrom(engine, blueprintFor(o.config.city.layout))),
+        entrance: portrait ? (city, map, progress) => slidePage(city, map, progress, built) : undefined,
+      });
     } catch (e) {
       // Another letter, or another frame shape, may still fit.
       engine.destroy();
@@ -180,7 +188,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     gpu.scene = entry;
   }
   function paint(gpu: Ready, entry: Entry, ms: number, reduced: boolean): FrameResult {
-    const next = entry.engine.frameAt(ms, entrance).frame;
+    const next = entry.engine.frameAt(ms, entry.entrance).frame;
     gpu.renderer.draw(next, ms, entry.track, reduced, entry.engine.effectiveWeather, o.config.lighting.glow);
     return next;
   }
