@@ -19,19 +19,27 @@ vec3 dusk(vec2 v){
   return rose*(.72*exp(-d*d)*exp(-up*8.6)+1.7*exp(-3.*d*d)*exp(-up*17.))+vec3(.036,.028,.125)*exp(-up*3.8)*(.75+.25*exp(-sq(v.x*2.4)));
 }
 // Towers behind towers, each row a little paler. They keep clear of the middle.
+// How far below its roofs row j is here. id: the tower, u: 0…1 across it.
+float roofs(vec2 p,float j,out float id,out float u,out float k,out float s){
+  float at=p.x/(.017+.0065*j)+j*.37;
+  id=floor(at); u=fract(at); k=hash(vec2(id,j*7.+1.)); s=hash(vec2(id+3.,j));
+  float open=smoothstep(.06,.4,abs(p.x-.02));
+  float top=(.012+.012*j)+(.028+.15*open)*(.2+.8*k*k)*(1.-.12*j);
+  // Steps on some, on a few a thin aerial.
+  top+=.011*step(.45,s)*step(abs(u-.35-.3*s),.2);
+  return (u>.93-.1*s?top-.03:top)-p.y;
+}
 vec3 quarter(vec3 c,vec2 v){
   if(v.y>.3) return c;
   vec2 lean=(eye.xy-vec2(middle,120.))*vec2(1.,.5);
-  for(int i=0;i<4;i++){
+  float id, u, k, s;
+  // The nearest row that stands here hides the rest: start from it.
+  int first=3;
+  while(first>0&&roofs(v+lean/(6400.-1300.*float(first)),float(first),id,u,k,s)<.0011) first--;
+  for(int i=first;i<4;i++){
     float j=float(i), wide=.017+.0065*j;
     vec2 p=v+lean/(6400.-1300.*j);
-    float at=p.x/wide+j*.37, id=floor(at), k=hash(vec2(id,j*7.+1.)), u=fract(at);
-    float open=smoothstep(.06,.4,abs(p.x-.02));
-    float top=(.012+.012*j)+(.028+.15*open)*(.2+.8*k*k)*(1.-.12*j);
-    // Steps on some, on a few a thin aerial.
-    float s=hash(vec2(id+3.,j)); top+=.011*step(.45,s)*step(abs(u-.35-.3*s),.2);
-    if(u>.93-.1*s) top-=.03;
-    float under=top-p.y;
+    float under=roofs(p,j,id,u,k,s), open=smoothstep(.06,.4,abs(p.x-.02));
     vec3 body=mix(dusk(p)*(.86-.12*j)+skyUpper*.4,vec3(.0045,.0075,.017),.1+.17*j);
     if(under<0.){
       if(s>.74) c=mix(c,body,fade(.0001,.0006,abs(u-.5)*wide)*fade(.015,.02,-under));
@@ -87,33 +95,32 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
   float seam=max(line.x,line.y), channel=max(drain.x,drain.y), slab=hash(floor(at/26.+.5)+.5);
   float road=1.-smoothstep(64.,66.,hit.z);
   // Hollows hold water, the rest is wet.
-  float low=textureGrad(weather,at/vec2(560.,330.)+vec2(.18,.4),dx/vec2(560.,330.),dy/vec2(560.,330.)).r+.07*(slab-.5);
-  low+=.05*(textureGrad(weather,at/130.,dx/130.,dy/130.).r-.5);
+  float low=textureLod(weather,at/vec2(560.,330.)+vec2(.18,.4),mip(dx/vec2(560.,330.),dy/vec2(560.,330.))).r+.07*(slab-.5);
+  low+=.05*(textureLod(weather,at/130.,mip(dx/130.,dy/130.)).r-.5);
   float pool=(.72+.28*smoothstep(.36,.54,low))*(1.-.8*channel)*(1.-.5*seam)*(1.-.35*road);
   // Rain: rings that spread and fade, and the shiver they leave.
-  vec2 slope=(textureGrad(weather,hit.xz/vec2(150.,64.)+seconds*vec2(.008,-.02),dx/vec2(150.,64.),dy/vec2(150.,64.)).gb-.5)*(.3+.75*wet);
-  for(int i=0;i<2;i++){
+  vec2 slope=(textureLod(weather,hit.xz/vec2(150.,64.)+seconds*vec2(.008,-.02),mip(dx/vec2(150.,64.),dy/vec2(150.,64.))).gb-.5)*(.3+.75*wet);
+  if(wet>0.) for(int i=0;i<2;i++){
     float size=i<1?17.:29.;
     vec2 cell=hit.xz/size+float(i)*.37, id=floor(cell);
     float born=hash(id+float(i)*31.), life=seconds*(1.1-.4*float(i))+born*7., age=fract(life);
+    if(born>.35+.6*wet) continue;
     vec2 d=(fract(cell)-.5-.36*(vec2(hash(id+floor(life)),hash(id.yx+floor(life)+3.))-.5))*size;
     float r=length(d), ring=sin((r-age*size*.42)*2.6)*exp(-sq((r-age*size*.42)*.62))*(1.-age);
-    slope+=d/max(.3,r)*ring*1.5*min(1.,wet*3.)*min(1.,2.2/max(.01,foot.y))*step(born,.35+.6*wet);
+    slope+=d/max(.3,r)*ring*1.5*min(1.,wet*3.)*min(1.,2.2/max(.01,foot.y));
   }
   vec3 reflected=reflect(view,normalize(vec3(-.009*slope.x,1.,-.017*slope.y)));
   reflected.y=max(.004,reflected.y);
-  float back=max(0.,hit.z-street.z), rise=reflected.y/max(.05,-reflected.z), aside=reflected.x/max(.05,-reflected.z);
+  float back=max(0.,hit.z-street.z), climb=reflected.y/max(.05,-reflected.z), aside=reflected.x/max(.05,-reflected.z);
   vec3 clear=vec3(0.), film=vec3(0.);
+  // Low rays meet the traffic before they meet the towers.
+  vec3 tower=basis*(vec3(hit.x+back*aside,0.,street.z)-eye), traffic=basis*(vec3(hit.x+(hit.z-38.)*aside,0.,38.)-eye), across=basis[0]*2.*slope.x;
   for(int i=0;i<5;i++){
-    float k=float(i)-2.;
-    // Low rays meet the traffic before they meet the towers.
-    float Y=back*rise-1.+k*(.7+.0012*back), z=street.z;
-    float Y1=(hit.z-38.)*rise-1.+k*1.4;
-    vec3 far=vec3(hit.x+back*aside,max(.4,Y),z);
-    if(hit.z>38.&&Y1<12.) far=vec3(hit.x+(hit.z-38.)*aside,max(.2,Y1),38.);
-    vec2 s=clamp(onScreen(far),vec2(.004),vec2(.996));
+    float k=float(i)-2., Y=back*climb-1.+k*(.7+.0012*back), Y1=(hit.z-38.)*climb-1.+k*1.4;
+    bool low1=hit.z>38.&&Y1<12.;
+    vec2 s=clamp(low1?rise(traffic,max(.2,Y1)):rise(tower,max(.4,Y)),vec2(.004),vec2(.996));
     clear+=decode(textureLod(small,s,0.).rgb)*(k==0.?.4:abs(k)<1.5?.2:.1);
-    vec2 m=clamp(onScreen(vec3(far.x+2.*slope.x,max(.4,(Y+4.)*exp2(k*.75)),z)),vec2(.004),vec2(.996));
+    vec2 m=clamp(rise((low1?traffic+basis[2]*(street.z-38.):tower)+across,max(.4,(Y+4.)*exp2(k*.75))),vec2(.004),vec2(.996));
     film+=decode(textureLod(mediumGlow,m,0.).rgb)*(k==0.?.3:abs(k)<1.5?.22:.13);
   }
   // Colour streaks over the stone; white light stays in the mirror, so the
@@ -122,8 +129,8 @@ export const finish = section(edit(edit(edit(composite, "uniform vec4 lens;\nuni
   film*=smoothstep(.3,.8,1.-least/max(.0004,most));
   // The shops and the lit trees at the kerb reach further: columns of their
   // colour run down the square and leave the stone under the letters dark.
-  float down2=back*rise, column=hit.x+back*aside;
-  vec2 k1=clamp(onScreen(vec3(column+2.*slope.x,9.,street.z)),vec2(.004),vec2(.996)), k2=clamp(onScreen(vec3(column+3.*slope.x,24.,street.z)),vec2(.004),vec2(.996));
+  float down2=back*climb, column=hit.x+back*aside;
+  vec2 k1=clamp(rise(tower+across,9.),vec2(.004),vec2(.996)), k2=clamp(rise(tower+1.5*across,24.),vec2(.004),vec2(.996));
   vec3 kerb=decode(textureLod(small,k1,1.).rgb)*1.5*exp(-.0135*down2)+decode(textureLod(mediumGlow,k2,0.).rgb)*exp(-.0085*down2);
   most=max(kerb.r,max(kerb.g,kerb.b));
   film+=kerb*(.25+.75*kerb/max(.0004,most))*smoothstep(.01,.2,most)*(.3+.95*noise(vec2(column*.19,down2*.03)))*.6*step(66.,hit.z);

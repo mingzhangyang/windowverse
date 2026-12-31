@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MIN_SIDE, Pacer, scalesFor, SLOW_MS, TARGET_MS } from "../../src/engine/renderer/world/pacer";
+import { MIN_SIDE, Pacer, READING_MS, ROOM_MS, scalesFor, SLOW_MS, TARGET_MS } from "../../src/engine/renderer/world/pacer";
 
 /** Play `frames` frames on a GPU that needs `full` ms at full size. */
-function play(p: Pacer, full: number, frames: number, w = 2560, h = 1440, floor = 0) {
+function play(p: Pacer, full: number, frames: number, w = 2560, h = 1440, floor = 0, reading = false) {
   const scales: number[] = [];
   for (let i = 0; i < frames; i++) {
     const s = p.scale(w, h);
     scales.push(s);
-    p.note(floor + (full - floor) * s * s);
+    p.note(floor + (full - floor) * s * s, reading);
   }
   return scales;
 }
@@ -70,5 +70,40 @@ describe("U26f resolution pacer", () => {
     const p = new Pacer(1);
     expect(p.scale(1080, 1920)).toBe(0.8);
     expect(play(p, 9, 600, 1080, 1920).at(-1)).toBe(1);
+  });
+
+  it("leaves the resolution alone while someone reads", () => {
+    // Too slow for the target: the change waits for the writing to go out.
+    const p = new Pacer();
+    expect(new Set(play(p, 30, 900, 2560, 1440, 0, true))).toEqual(new Set([1]));
+    const after = play(p, 28, 60);
+    expect(after.findIndex((v) => v < 1)).toBeLessThanOrEqual(2);
+    // Nor does it become sharper halfway through a page.
+    const q = new Pacer(1);
+    expect(new Set(play(q, ROOM_MS - 1, 900, 2560, 1440, 0, true))).toEqual(new Set([0.8]));
+    expect(play(q, ROOM_MS - 1, 300).at(-1)).toBe(1);
+    // Below 30 frames a second the stutter is the worse of the two.
+    const s = play(new Pacer(), READING_MS + 7, 120, 2560, 1440, 0, true);
+    expect(changes(s)).toBe(1);
+    expect((READING_MS + 7) * s.at(-1)! ** 2).toBeLessThanOrEqual(TARGET_MS);
+  });
+
+  it("starts at the step a measured frame with writing asks for", () => {
+    const ms = (full: number, w = 2560, h = 1440) => { const p = new Pacer(); p.expect(full / (w * h)); return p; };
+    // Known to be fast enough, or not known at all: full size.
+    expect(ms(SLOW_MS).scale(2560, 1440)).toBe(1);
+    expect(ms(0).scale(2560, 1440)).toBe(1);
+    // Too slow: the first frame already has the size it will keep.
+    const p = ms(40), seen = play(p, 40, 1200, 2560, 1440, 0, true);
+    expect(changes(seen)).toBe(0);
+    expect(40 * seen[0]! ** 2).toBeLessThanOrEqual(TARGET_MS);
+    // A device that was held back to begin with is never sharpened by it.
+    const held = new Pacer(2);
+    held.expect(5 / (2560 * 1440));
+    expect(held.scale(2560, 1440)).toBe(0.64);
+    // The same GPU on a bigger stage: asked again for the new size.
+    const grown = ms(20, 1920, 1080);
+    expect(grown.scale(1920, 1080)).toBe(1);
+    expect(grown.scale(3840, 2160)).toBe(0.5);
   });
 });

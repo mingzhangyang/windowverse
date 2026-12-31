@@ -1,7 +1,7 @@
 // 月落长阶 by the lake: the program of the four towers, and what it shares
 // with the town around them (./townShaders.ts) and the terrace in front.
 import { harborVertex } from "../harborShaders";
-import { bounce, fade, glass, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, panes, rooms } from "../homeShaders";
 import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
@@ -14,7 +14,7 @@ export function edit(source: string, from: string, to: string): string {
   return parts.join(to);
 }
 
-export const head = common + fade + joints + `
+export const head = common + fade + joints + panes + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
 flat in int kind;
@@ -35,8 +35,6 @@ vec3 stone(vec2 p){
   float grain=.5*noise(p*1.7)+.5*noise(p*.31), run=noise(vec2(p.x*.55,p.y*.035));
   return vec3(.45,.415,.36)*(.6+.52*grain+.22*run);
 }
-// Share of a pixel, x ± w, that lies between a and b.
-float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
 float seam(vec2 at,vec2 pitch,float width){return max(joints(at.x,pitch.x,width),joints(at.y,pitch.y,width));}
 // What the windows see over the lake: moonlit cirrus, the hills of the other
 // shore in their mist, a few lamps, the water. e: y down, k: the sash.
@@ -102,12 +100,13 @@ vec3 suite(vec2 e,vec2 ray,float a,float b,float own,vec3 tone,float px){
 
 // A room as the writing shows it, from across the lake: lamplight in the
 // middle, curtains drawn a different way in every window, furniture below.
+// s: a pixel, as shares of the window.
 const evening = `
-vec3 evening(vec2 e,float a,float b,vec3 hot,vec3 low){
+vec3 evening(vec2 e,float a,float b,vec3 hot,vec3 low,vec2 s){
   vec2 d=(e-vec2((a-.5)*.42,.02+.3*(b-.5)))*vec2(1.15,.95);
   float halo=exp(-dot(d,d)*6.5);
-  float gap=.27+.16*b, cloth=smoothstep(gap-.05,gap+.07,abs(e.x+.16*(a-.5)));
-  float under=smoothstep(.3,.4,e.y+.1*a)*step(.35,b);
+  float gap=.27+.16*b, cloth=smoothstep(gap-.05-.5*s.x,gap+.07+.5*s.x,abs(e.x+.16*(a-.5)));
+  float under=smoothstep(.3-.5*s.y,.4+.5*s.y,e.y+.1*a)*step(.35,b);
   return mix(low,hot,halo*(1.-.62*cloth))*(.86+.34*halo)*(1.-.26*cloth)*(1.-.3*under);
 }
 `;
@@ -117,9 +116,9 @@ uniform float focus, bustle, hush; // hush: above this height people are at home
 ` + rooms + bounce + keepsakes + suite + evening + `
 void main(){
   if(n.z<.5){show(stone(vec2(pos.z,pos.y))*lightOn(n)*.5,1.);return;}
-  vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.55*fwidth(p));
+  vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.5*fwidth(p));
   vec2 count=vec2(pane.z,shape.w), cell=(p-cells.xy-.5*pane.xy)/cells.zw, id=clamp(floor(cell+.5),vec2(0.),count-1.);
-  vec2 q=(cell-id)*cells.zw, h=.5*pane.xy, e=q/pane.xy;
+  vec2 q=(cell-id)*cells.zw, h=.5*pane.xy, e=within(q,h,w)/pane.xy, fine=2.*w/pane.xy;
   vec2 ray=(pos.xy-eye.xy)*vec2(1.,-1.)/max(1.,eye.z-pos.z);
   float a=hash(id+pane.w*.37), b=hash(id.yx+pane.w*.71+9.);
   float px=pane.x/(2.*w.x), detail=smoothstep(9.,26.,px);
@@ -127,14 +126,24 @@ void main(){
   int i=int(pane.w+id.y*pane.z+id.x);
   vec4 data=texelFetch(lamps,ivec2(i&255,i>>8),0);
   float power=round(255.*data.a);
-  vec3 ink=data.rgb*data.rgb, light=lightOn(n), rock=stone(pos.xy);
+  vec3 ink=data.rgb*data.rgb, light=lightOn(n), rock=vec3(0.), c=rock;
 
   // The wall: dressed blocks, two to a window and four to a storey.
   float up=count.y-1.-id.y, aa=max(w.x,w.y);
   vec2 block=vec2(.5*cells.z,.25*cells.w), t=p-cells.xy-.5*pane.xy;
   float course=floor(t.y/block.y);
   t.x+=.5*block.x*mod(course,2.);
-  vec3 c=rock*light*(1.+.2*hash(vec2(floor(t.x/block.x),course)))*(1.-.42*seam(t,block,.07));
+  float cut=seam(t,block,.07);
+  // The opening: a round head on the top floor, straight heads below.
+  float crown=id.y<.5?1.:0., head2=-q.y-h.y+h.x*crown;
+  float sd=max(head2>0.&&crown>.5?length(vec2(q.x,head2))-h.x:max(abs(q.x)-h.x,-q.y-h.y),q.y-h.y);
+  vec2 lamp=h+(power>=128.?.44:0.)*w; // written windows spread a hair
+  float open=crown>.5?clamp(.5-.5*sd/aa,0.,1.):band(q.x,-lamp.x,lamp.x,w.x)*band(q.y,-lamp.y,lamp.y,w.y);
+  float wide=band(q.x,-h.x-1.05,h.x+1.05,w.x);
+  // What a pixel does not show is not worked out: wall, glass, a room.
+  if(open<1.){
+  rock=stone(pos.xy);
+  c=rock*light*(1.+.2*hash(vec2(floor(t.x/block.x),course)))*(1.-.42*cut);
   // Every fifth pier is a pilaster, every fourth floor stands on a moulded belt.
   float mid=.5*count.x, turn=mod(count.x,2.)>.5?2.5:0., gapX=(id.x+step(0.,q.x)-mid), x=q.x-sign(q.x)*.5*cells.z;
   if(mod(abs(gapX)+turn+.1,5.)<.3){
@@ -144,30 +153,30 @@ void main(){
   bool belt=mod(over,4.)<.5&&over>.5||over>count.y-1.5&&over<count.y-.5;
   if(belt) c*=1.+.95*band(s,-.85,.75,w.y)-.55*band(s,-2.1,-.85,w.y);
 
-  // The opening: a round head on the top floor, straight heads below.
-  float crown=id.y<.5?1.:0., head2=-q.y-h.y+h.x*crown;
-  float sd=max(head2>0.&&crown>.5?length(vec2(q.x,head2))-h.x:max(abs(q.x)-h.x,-q.y-h.y),q.y-h.y);
   // Architrave, a hood on small brackets, and a sill that throws a shadow.
-  float trim=band(sd,0.,.72,aa), wide=band(q.x,-h.x-1.05,h.x+1.05,w.x);
+  float trim=band(sd,0.,.72,aa);
   c*=1.+.42*trim-.34*band(sd,.72,1.05,aa);
   if(crown<.5) c*=1.+wide*(.6*band(q.y,-h.y-1.35,-h.y-.7,w.y)-.4*band(q.y,-h.y-.7,-h.y-.3,w.y));
   c*=1.+wide*(.75*band(q.y,h.y+.1,h.y+.95,w.y)-.5*band(q.y,h.y+.95,h.y+1.75,w.y));
+  }
 
   // A dark room behind the glass, deep in its reveal.
-  vec3 glass=vec3(.0024,.0054,.0135)*(.6+.9*a);
+  vec3 glass=vec3(0.); vec2 inside=vec2(h.x-q.x,q.y+h.y);
+  float what=close>0.?found(i):-1., bars=0.; hand=a>.5?1.:-1.;
+  if(open>0.){
+  glass=vec3(.0024,.0054,.0135)*(.6+.9*a);
   // Pale curtains behind some of them, a blind let down in others.
   glass+=vec3(.012,.0155,.025)*step(.6,b)*smoothstep(.08,.2,(a>.5?e.x:-e.x)+.2*a);
   glass+=vec3(.017,.022,.034)*step(b,.26)*fade(-.02,.06,e.y+.42-.8*fract(a*7.3)*fract(b*31.));
-  vec2 inside=vec2(h.x-q.x,q.y+h.y);
   float shade=1.-.62*max(fade(.25,.95,inside.x),fade(.3,1.3,inside.y));
   glass*=shade;
   // The night on the glass itself: no shadow falls on that.
   glass+=mirror(e,fract(a*3.7+b*5.3+.37*step(0.,q.x)))*(.75+.25*shade);
   // Painted sashes: a frame, one post and one bar; without them where there
   // is something to be read.
-  float what=close>0.?found(i):-1.; hand=a>.5?1.:-1.;
-  float bars=max(band(sd,-.42,0.,aa),(what<0.?1.:1.-close)*max(band(q.x,-.2,.2,w.x),band(q.y+.2*pane.y,-.2,.2,w.y)));
+  bars=max(min(1.,band(sd,-.42,0.,aa)/max(.01,open)),(what<0.?1.:1.-close)*max(band(q.x,-.2,.2,w.x),band(q.y+.2*pane.y,-.2,.2,w.y)));
   glass=mix(glass,vec3(.4,.41,.4)*light*(.35+.65*shade),bars*.72);
+  }
 
   float lit=0.;
   vec3 room=vec3(0.), spill=vec3(0.);
@@ -178,14 +187,14 @@ void main(){
     float warm=max(smoothstep(.35,.7,min(ink.r,min(ink.g,ink.b))/max(.01,max(ink.r,max(ink.g,ink.b)))),smoothstep(.12,.5,ink.r-ink.b));
     vec3 hot=ink*mix(vec3(2.3,2.1,2.1),mix(vec3(7.2,3.1,1.),vec3(6.6,3.3,1.35),a),warm);
     vec3 low=ink*mix(vec3(.8,.78,.85),vec3(2.7,.86,.17),warm);
-    room=mix(evening(e,a,b,hot,low),home(e,ray,a,b,mix(burn(ink),ink,.3))*2.,.7*detail)*(.74+.42*fract(a*5.7+b*3.1));
+    room=mix(evening(e,a,b,hot,low,fine),home(e,ray,a,b,mix(burn(ink),ink,.3),fine)*2.,.7*detail)*(.74+.42*fract(a*5.7+b*3.1));
     lit=level; room*=mix(1.,level,step(.5,level));
     spill=mix(low,hot,.3);
   }else{
     float level=power/${roomScale.toFixed(1)}, own=1.-step(.5,abs(float(i)-focus));
     // Rooms go dark while the writing is up, first of all beside it.
     float stay=max(close,bustle*smoothstep(.4,1.,bustle+.35*b))*.85;
-    if(power>0.&&(stay<.8||close<1.)){
+    if(power>0.&&stay>0.&&(stay<.8||close<1.)){
       float near=0.;
       for(int k=0;k<9;k++){
         vec2 at=id+vec2(k%3-1,k/3-1);
@@ -200,18 +209,20 @@ void main(){
     // High above the writing some never leave.
     float late=step(hush,pos.y+q.y)*step(.91,fract(a*13.7+b*5.3))*(1.-close);
     if(late>lit){lit=late;tone=vec3(.62,.27,.075);}
-    room=mix(evening(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.8,.52,.36)),home(e,ray,a,b,mix(burn(ink),amber,.8)),max(detail,close))*(.55+.7*b);
-    if(close>0.){
+    if(lit>0.&&open>0.) room=mix(evening(e,a,b,tone*vec3(1.9,1.75,1.5),tone*vec3(.8,.52,.36),fine),home(e,ray,a,b,mix(burn(ink),amber,.8),fine),max(detail,close))*(.55+.7*b);
+    if(close>0.&&open>0.){
       float tall=.5*pane.y/pane.x;
       room=mix(room,(what<0.?settle(suite(e,ray,a,b,own,tone,px),e,ray,tall,tall-.05,tone,1./px):keepsake(vec2(e.x+ray.x*.12,(e.y+ray.y*.12)*2.*tall),tall,what,tone,1./px))*level,close);
     }
     spill=tone*.55*(.55+.7*b);
   }
-  room*=(1.-.8*bars)*(1.-.3*fade(.2,1.1,inside.y));
-  c=mix(c,mix(glass,room,lit),fade(-aa,aa,sd));
+  room=cover(.2*room,room,1.-bars)*(1.-.3*fade(.2,1.1,inside.y));
   // Its light on the reveal, the sill and the wall around.
-  c+=rock*spill*lit*step(0.,sd)*(.3*exp(-1.5*max(0.,sd))+.34*wide*band(q.y,h.y+.1,h.y+.95,w.y));
-  if(close<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(.2,.085,.024)*(1.-close)*step(0.,sd);
+  if(open<1.){
+  c+=rock*spill*lit*(.3*exp(-1.5*max(0.,sd))+.34*wide*band(q.y,h.y+.1,h.y+.95,w.y));
+  if(close<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(.2,.085,.024)*(1.-close);
+  }
+  c=cover(c,mix(glass,room,lit),open);
   // Iron balconies on the floors that stand on a belt.
   if(mod(up,4.)<.5&&up>.5){
     float foot=h.y+.1-q.y, rail=max(band(foot,2.35,2.75,w.y),band(foot,0.,.3,w.y));

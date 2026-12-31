@@ -541,7 +541,7 @@ export class CityLightEngineImpl implements CityLightEngine {
       // the production renderer takes the show and the world city takes over
       // when it is ready.
       this.world = stages.createWorldStage({
-        config: cfg, schedule, durationMs: this.durationMs, looping: this.looping, startStep: this.quality.startLevel,
+        config: cfg, schedule, durationMs: this.durationMs, looping: this.looping, startStep: this.quality.startLevel, size: () => this.renderer!.size,
         redraw: () => { if (this.world && this.city && !this.settling) this.renderAt(this.elapsedMs); },
       });
       this.settling = true;

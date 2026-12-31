@@ -6,8 +6,8 @@
 // and quay wall, 8 tree, 10 shopfront, 11 river, 42 plaster house, 43 stone,
 // 44 apartment bays, 45 slate and metal, 46 floodlit crown, 47 glass rail,
 // 48 stone beside addressed windows, 53–56 ferry, 57 railing.
-import { bounce, fade, glass, joints, rooms } from "../homeShaders";
-import { common, DEPTH_A, DEPTH_B, finish as cityFinish } from "../shaders";
+import { bounce, fade, glass, joints, panes, rooms } from "../homeShaders";
+import { common, DEPTH_A, DEPTH_B, finish as cityFinish, lookups } from "../shaders";
 import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 
@@ -42,12 +42,14 @@ in vec3 ray;
 uniform sampler2D vapor;
 // Blurred levels of the baked clouds: soft bodies without speckle.
 float vapour(vec2 st,float level){return textureLod(vapor,st,level).r;}
-float crest(float x,float layer){
+float slope(float x,float layer){
   float far=.196+.062*x+.036*smoothstep(.05,.25,x)+.02*smoothstep(.42,.56,x)-.05*fade(-.48,-.12,x);
   float mid=.132+.03*smoothstep(-.05,.3,x)+.052*smoothstep(.4,.57,x)-.02*fade(-.5,-.2,x);
   float near=.122+.045*smoothstep(-.1,.3,x)+.03*smoothstep(.4,.6,x)+.022*fade(-.56,-.3,x);
-  float h=layer<.5?far:layer<1.5?mid:layer<2.5?near:.1+.03*smoothstep(.34,.62,x);
-  float u=x+layer*3.7;
+  return layer<.5?far:layer<1.5?mid:layer<2.5?near:.1+.03*smoothstep(.34,.62,x);
+}
+float crest(float x,float layer){
+  float u=x+layer*3.7, h=slope(x,layer);
   h+=.022*(noise(vec2(u*6.5,layer))-.5)+.009*(noise(vec2(u*23.,4.))-.5);
   // Tree tops: single crowns a few pixels wide, some of them taller.
   float crowns=noise(vec2(u*330.,2.)), few=noise(vec2(u*41.,9.));
@@ -69,8 +71,15 @@ void main(){
   float px=fwidth(e)*.8+1e-5;
   vec3 mist=mix(skyHorizon,hazeTone,.7);
   // No ridge reaches higher than .31 or lights a pixel above itself.
-  for(int i=e>.33?4:0;i<4;i++){
-    float k=float(i), top=crest(x,k), depth=top-e;
+  // The nearest that stands here hides the rest: start from it.
+  float tops[4]; int first=e>.33?4:3;
+  for(;first<4;first--){
+    // Well above it, whatever its trees do.
+    tops[first]=slope(x,float(first))+.022<e-.034?-1.:crest(x,float(first));
+    if(first==0||tops[first]-e>px) break;
+  }
+  for(int i=first;i<4;i++){
+    float k=float(i), depth=tops[i]-e;
     if(depth<-.034) continue;
     // Every ridge is darker than the air above it and dissolves into the
     // mist lying at its foot, which drifts higher in some valleys.
@@ -144,9 +153,7 @@ void main(){
 }`;
 
 const surfaces = `
-// Lines finer than a pixel, averaged over it: x ± w. band: between a and b.
-// lip: light on an edge, 1 at 0 and gone at h.
-float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
+// Light on an edge, 1 at 0 and gone at h, averaged over a pixel x ± w.
 float lip(float x,float h,float w){
   vec2 t=clamp(vec2(x+w,x-w)/h,0.,1.);
   t-=t*t*t*(1.-.5*t);
@@ -211,7 +218,7 @@ uniform vec3 eye;
 uniform sampler2D lamps;
 uniform float bustle, focus; // focus: address of the opening shot's window
 uniform vec4 lens;
-${joints}${rooms}${glass}${surfaces}${keepsakes}
+${joints}${panes}${rooms}${glass}${surfaces}${keepsakes}
 // Flat fronts of piers turn from the last light in the west to shade.
 float relief(float width){
   float x=local.x/width;
@@ -373,19 +380,21 @@ void main(){
       vec4 data=texelFetch(lamps,ivec2(index&255,index>>8),0);
       float power=round(data.a*255.);
       vec3 ink=data.rgb*data.rgb;
-      vec2 e=q/size;
+      vec2 fine=max(vec2(.012),.5*fwidth(p)), e=within(q,.5*size,fine)/size;
       float px=size.x/max(.0001,fwidth(p.x)), detail=smoothstep(3.5,11.,px);
-      vec3 glass=glazing(e,a,b,w/size);
+      // Behind a lamp at full light nothing shows of the glass.
+      vec3 glass=power>=208.?vec3(0.):glazing(e,a,b,w/size);
       // Painted frame just inside the opening.
       glass=mix(glass,stoneTone*.4,.75*frame);
       glass*=(1.-.4*fade(-.5,-.3,e.y))*(.6+.4*smoothstep(0.,4.5,pier));
       if(power>=128.){
         float light=(power-128.)/127.;
-        vec3 lit=room(e,ray,a,b,burn(ink),detail)*(.95+.55*fract(a*5.+b*3.));
+        vec3 lit=room(e,ray,a,b,burn(ink),detail,2.*fine/size)*(.95+.55*fract(a*5.+b*3.));
         lit*=1.-.5*frame*detail;
         glass=mix(glass,lit,min(1.,light*1.6))*mix(1.,light,step(.625,light));
-        // Everything a text pane covers is light: no soft edge into stone.
-        inside=1.-smoothstep(-min(1.4*aa,.4*size.x),0.,sd);
+        // Everything a text pane covers is light, but for a hair around it.
+        vec2 lamp=.5*size-.65*fine;
+        inside=band(q.x,-lamp.x,lamp.x,fine.x)*band(q.y,-lamp.y,lamp.y,fine.y)*clamp(.5+.5*pier/fine.x,0.,1.);
       } else if(power>0.){
         // Homes go dark while the writing is up. A few stay on, in ones and
         // twos; while the city is busy every addressed window counts.
@@ -401,7 +410,7 @@ void main(){
         stay*=1.-.86*min(1.,2.*max(text.r,max(text.g,text.b)))*(1.-close);
         float level=power/${roomScale.toFixed(1)}*stay*(.55+.75*a*a);
         vec3 tone=mix(ink,vec3(1.,.55,.21),.78);
-        vec3 lit=room(e,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.8),detail);
+        vec3 lit=level>0.?room(e,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.8),detail,2.*fine/size):vec3(0.);
         if(close>0.){
           // Near enough to look in: a lamp, someone at a desk, drawn curtains.
           // The room slides behind the frame as the camera moves.
@@ -436,7 +445,7 @@ void main(){
         lit*=mix(vec3(1.),vec3(1.,.86,.62),(1.-close)*fade(.3,1.1,level));
         glass=mix(glass,lit*level*(1.-.5*frame*(1.-close)),clamp(level*3.,0.,1.));
       }
-      c=mix(c,glass,inside);
+      c=cover(c,glass,inside);
     }
   } else if(kind==48){
     // Piers, slabs and jambs beside addressed windows, in full relief.
@@ -616,7 +625,7 @@ vec3 aces(vec3 x){
   return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
 }
 vec3 decode(vec3 c){return c*c*4.;}
-vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
+${lookups}vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
 // Waves keep a similar size on screen from the quay to the frame's lower
 // edge, growing half as fast as perspective would make them. The coordinates
 // are fixed to the water, in pixels of the resting 1080 px shot.
@@ -627,7 +636,7 @@ vec2 waves(vec2 at){
 // Weather.gb holds the slopes of a seamless height field. The pixel's own
 // footprint picks the mip, so far waves fade instead of sparkling.
 vec2 ripples(vec2 st,vec2 dx,vec2 dy,vec2 tile,vec2 drift){
-  return textureGrad(weather,(st+drift*seconds)/tile,dx/tile,dy/tile).gb-.5;
+  return textureLod(weather,(st+drift*seconds)/tile,mip(dx/tile,dy/tile)).gb-.5;
 }
 vec3 river(vec3 hit,vec3 view,vec2 dx,vec2 dy){
   vec2 at=hit.xz, st=waves(at), sx=waves(at+dx)-st, sy=waves(at+dy)-st;
@@ -655,9 +664,9 @@ vec3 river(vec3 hit,vec3 view,vec2 dx,vec2 dy){
   float foot=hit.x+turn*(hit.z-street.z)+drift*13.;
   vec3 bank=vec3(0.);
 #ifndef NO_BLOOM
+  vec3 below=basis*(vec3(foot,30.+16.*crest2,street.z)-eye);
   for(int i=0;i<8;i++){
-    float y=30.+52.*float(i)+16.*crest2;
-    vec2 s=onScreen(vec3(foot,y,street.z));
+    vec2 s=rise(below,52.*float(i));
     if(abs(s.x-.5)<.499 && abs(s.y-.5)<.499) bank+=decode(textureLod(wideGlow,s,0.).rgb);
   }
 #endif
@@ -743,7 +752,7 @@ vec4 nearBranch(){
 }
 void main(){
   vec3 rx=dFdx(ray), ry=dFdy(ray);
-  vec4 raw=silhouette(texture(scene,uv));
+  vec4 near=texture(small,uv), raw=silhouette(texture(scene,uv),near.a);
   // Restore the acutance the edge smoothing and the glow take away, on the
   // city only: the sky and the river have no edges to restore.
   if(raw.a>.9){
@@ -758,7 +767,7 @@ void main(){
 #ifndef NO_BLOOM
   vec3 wide=decode(texture(wideGlow,uv).rgb);
   float grid=1.-smoothstep(.0,.03,abs(raw.a-.96));
-  vec3 glow=decode(texture(small,uv).rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.03+wide*.085;
+  vec3 glow=decode(near.rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.03+wide*.085;
   c+=glow*bloom*(1.-.6*grid);
   if(ray.z<-.01 && eye.z>street.y){
     // Quay lamps through the lens: a small halo with six short rays, fixed

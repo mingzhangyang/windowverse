@@ -668,6 +668,7 @@ export class CanvasRenderer {
     return this.painting.ready;
   }
 
+  get size(): [number, number] { return [this.canvas.width, this.canvas.height]; }
   get theme(): Theme {
     return this.cityRef?.blueprint?.theme ?? getTheme(this.themeId);
   }

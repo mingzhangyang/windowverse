@@ -6,7 +6,7 @@
 // 65 clock tower, 66 limb, 67 quay wall, 68 copper crown, 69 coach, 70 the
 // near bank (./townShaders.ts).
 import { harborMaterials, harborVertex } from "../harborShaders";
-import { bounce, fade, glass, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, panes, rooms } from "../homeShaders";
 import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { neonMaterials } from "../neonShaders";
@@ -24,11 +24,7 @@ function edit(source: string, from: string, to: string): string {
 const masonry = `
 uniform float focus; // address of the opening shot's window
 uniform vec2 script; // the floors that carry writing: lowest and highest y
-${fade}${joints}${rooms}${glass}${bounce}${keepsakes}
-// Share of a pixel (half width w) that lies between a and b.
-float band(float x,float a,float b,float w){
-  return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);
-}
+${fade}${joints}${panes}${rooms}${glass}${bounce}${keepsakes}
 // Moon from the upper right, open sky, and the lamps on the quay below.
 vec3 lightOn(vec3 n){
   float key=max(0.,dot(n,vec3(.7,.58,.18)));
@@ -231,21 +227,23 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
   if(reveal>.001){
     vec3 ink=data.rgb*data.rgb;
     float what=close>0.?found(index):-1., bars=muntins(e,size,.12,w,what<0.?0.:close), rime=detail>0.?frost(e,pos.xy,a)*detail:0.; hand=fract(a*11.)>.5?-1.:1.;
-    vec3 glass=darkGlass(e,a,b);
+    vec3 glass=glassy>0.?darkGlass(e,a,b):vec3(0.);
     glass*=1.-.25*fade(-.5,-.36,e.y);
     glass=mix(glass,vec3(.13,.15,.2),.7*rime);
     glass=mix(glass,vec3(.0075,.0072,.0078),bars);
     if(text>0.){
       vec3 warm=mix(burn(ink),ink,.34);
-      vec3 lit=mix(ink*mix(vec3(1.),vec3(1.,.83,.56),.75)*1.5,home(e,ray,a,b,warm)*1.5,.72*detail)*(.92+.3*fract(a*5.+b*3.));
+      vec3 lit=mix(ink*mix(vec3(1.),vec3(1.,.83,.56),.75)*1.5,home(within(g,.5*size,w)/size,ray,a,b,warm,2.*w/size)*1.5,.72*detail)*(.92+.3*fract(a*5.+b*3.));
       lit*=1.-.7*bars*detail;
       lit=mix(lit,vec3(1.,.8,.55)*.8,.35*rime);
       // From across the river the whole recess shines; near by it is
       // brick and stone in lamplight.
       vec3 jamb=mix(ink*vec3(1.,.8,.52)*1.05,c+ink*vec3(.4,.22,.1),smoothstep(9.,30.,px));
       lit=mix(jamb,lit,glassy);
-      float whole=1.-smoothstep(-min(1.4*max(w.x,w.y)*2.,.4*pane.x),0.,max(abs(q.x)-.5*pane.x,abs(q.y)-.5*pane.y));
-      c=mix(mix(c,glass,glassy),lit*mix(1.,text,step(.625,text)),whole*min(1.,text*1.6));
+      c=mix(c,glass,glassy);
+      // A hair of wall stays between two of them.
+      vec2 lamp=.5*pane.xy-w;
+      c=cover(c,mix(c,lit*mix(1.,text,step(.625,text)),min(1.,text*1.6)),band(q.x,-lamp.x,lamp.x,w.x)*band(q.y,-lamp.y,lamp.y,w.y));
       shown=1.-smoothstep(9.,30.,px);
     } else if(power>0.){
       // Homes go dark while the writing is up. A few stay on, but none on the
@@ -256,7 +254,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
       float stay=mix(smoothstep(.78,.82,home2)*(1.-off),1.,max(close,bustle))*(1.-.92*min(1.,2.*beside));
       float level=power/${roomScale.toFixed(1)}, far=level*stay*(.5+.7*a*a);
       vec3 tone=mix(ink,vec3(1.,.55,.21),.72);
-      vec3 lit=home(e,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.7))*far;
+      vec3 lit=far>0.&&glassy>0.?home(within(g,.5*size,w)/size,ray,a,b,mix(burn(ink),vec3(1.,.46,.12),.7),2.*w/size)*far:vec3(0.);
       if(close>0.){
         float tall=.5*size.y/size.x;
         lit=mix(lit,(what<0.?settle(parlour(e,ray,size,px,a,b,1.-step(.5,abs(float(index)-focus)),tone),e,ray,tall,tall-.13,tone,1./px)
@@ -267,7 +265,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
       own=tone*level*mix(.25*stay,1.,close);
       glass=mix(glass,lit,clamp(level*mix(stay,1.,close)*3.,0.,1.));
     }
-    if(text==0.) c=mix(c,glass,glassy);
+    if(text==0.) c=cover(c,glass,glassy);
   }
   if(valid){
     // Sill and its snow, uneven along the edge. A written window outshines it.

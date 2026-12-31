@@ -6,6 +6,7 @@
 // photography) places the waterline. Frame shapes differ only in focal
 // length and shift. The aerial shot descends onto that pose and then
 // drifts slowly sideways.
+import { FAR, NEAR } from "./depth";
 import { horizontalScale, type World } from "./world";
 
 export type View = "fixed" | "film";
@@ -23,7 +24,7 @@ export const DISTANCE = 1160;
 /** Landing time of the aerial shot, and its full length. */
 export const LAND_MS = 2400;
 export const FILM_MS = 15000;
-export const NEAR = 40, FAR = 8000;
+export { NEAR, FAR };
 
 /** Landscape shows the whole waterfront as the 2D shot does; the narrower
  *  frames keep all four message towers with a margin either side. */

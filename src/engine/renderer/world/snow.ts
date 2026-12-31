@@ -1,6 +1,7 @@
 // Snow shares the solid pass's projection and depth buffer. A flake's ID and
 // the show clock completely describe its trajectory, even after a seek.
-import { type Camera, FAR, NEAR } from "./camera";
+import type { Camera } from "./camera";
+import { FAR, NEAR } from "./depth";
 
 export type Program = (vs: string, fs: string) => {
   use(): void;

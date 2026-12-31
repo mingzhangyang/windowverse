@@ -30,11 +30,23 @@ export const sky = section(edit(nightSky, harborAir, beamAir), `float lift=max(e
     // Rounded, wooded hills in four depths. Sea mist pools at the foot of each,
     // so the next one stands dark in front of it. Villages gather along the
     // shore: clusters of lamps at uneven heights, with dark coast in between.
-    for(int i=0;i<4;i++){
+    // The nearest one that stands here hides the rest: start from it.
+    float crest[4]; int first=3;
+    for(int i=3;i>=0;i--){
       float j=float(i), z=5200.-j*1430.;
       vec2 at=(eye.xy+v2*(eye.z+z))/(1160.+z);
-      float x=at.x+j*2.7, y=at.y;
-      float hill=.077-j*.004+(.082-.016*j)*noise(vec2(x*4.3,j))+.018*noise(vec2(x*13.,j+5.));
+      float x=at.x+j*2.7;
+      first=i; crest[i]=-1.;
+      // Well above it, whatever its trees do.
+      if(at.y>.183-j*.02) continue;
+      crest[i]=.077-j*.004+(.082-.016*j)*noise(vec2(x*4.3,j))+.018*noise(vec2(x*13.,j+5.));
+      if(crest[i]-at.y>.0006) break;
+    }
+    for(int i=first;i<4;i++){
+      float j=float(i), z=5200.-j*1430.;
+      vec2 at=(eye.xy+v2*(eye.z+z))/(1160.+z);
+      float x=at.x+j*2.7, y=at.y, hill=crest[i];
+      if(hill-y<-.0052) continue; // more than the trees can add
       hill+=.0024*noise(vec2(x*90.,j))+.0018*noise(vec2(x*330.,j));
       float under=hill-y;
       if(under<-.001) continue;
@@ -64,18 +76,20 @@ export const sky = section(edit(nightSky, harborAir, beamAir), `float lift=max(e
 // wave samples the same instantaneous lights but never a legible upside-down page.
 export const finish = section(edit(composite, "uniform float seconds", "uniform vec2 skiff;\nuniform float seconds"), `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
   const vec2 tile=vec2(128,57);
-  vec2 slope=textureGrad(weather,hit.xz/tile+seconds*vec2(.008,-.023),dx/tile,dy/tile).gb-.5;
-  vec2 fine=textureGrad(weather,hit.xz/tile*2.9+seconds*vec2(-.02,.046),dx/tile*2.9,dy/tile*2.9).gb-.5;
+  float level=mip(dx/tile,dy/tile); // of the swell; the finer waves stand log2(2.9) above it
+  vec2 slope=textureLod(weather,hit.xz/tile+seconds*vec2(.008,-.023),level).gb-.5;
+  vec2 fine=textureLod(weather,hit.xz/tile*2.9+seconds*vec2(-.02,.046),level+1.54).gb-.5;
   vec2 ripple=(slope+.58*fine)*(1.+wet);
   float glint=smoothstep(-.1,.34,ripple.y+.3*ripple.x);
   vec3 reflected=reflect(view,normalize(vec3(-.085*ripple.x,1.,-.16*ripple.y)));
   float x=hit.x+(hit.z-street.z)*reflected.x/max(.1,-reflected.z);
   // Quiet water: deep blue, a little sky on the backs of the waves.
   vec3 water=waterDeep+vec3(.1,.52,.86)*(.018+.031*glint*glint)*(.75+.25*smoothstep(700.,0.,hit.z));
-  float u=onScreen(vec3(x,0.,street.z)).x;
+  vec3 foot=basis*(vec3(x,0.,street.z)-eye);
+  float u=rise(foot,0.).x;
   vec3 sum=vec3(0.);
   for(int i=0;i<7;i++){
-    float v=onScreen(vec3(x,26.+float(i)*37.,street.z)).y;
+    float v=rise(foot,26.+float(i)*37.).y;
     if(v>.0 && v<1.) sum+=decode(textureLod(mediumGlow,vec2(clamp(u,.01,.99),v),0.).rgb);
   }
   // Lit writing makes columns; ordinary rooms leave just a trace of warmth,

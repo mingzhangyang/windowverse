@@ -1,7 +1,7 @@
 import { edit } from "./edit";
 // Two programs keep the cut-outs of the fenders away from the deep window grids.
 import { harborVertex } from "../harborShaders";
-import { bounce, fade, glass, joints, rooms } from "../homeShaders";
+import { bounce, fade, glass, joints, panes, rooms } from "../homeShaders";
 import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, solidVS as vertex } from "../shaders";
@@ -79,7 +79,7 @@ export const solidFS = head + `
 uniform sampler2D lamps;
 uniform vec4 lens;
 uniform float focus,bustle;
-` + rooms + glass + bounce + keepsakes + office + `
+` + panes + rooms + glass + bounce + keepsakes + office + `
 // What the windows see over the bay: torn cloud, blue-green where the moon
 // gets through, a dark coast with its lamps, the sea.
 vec3 across(vec3 d){
@@ -92,13 +92,13 @@ void main(){
     return;
   }
   vec2 cell=(p-cells.xy-.5*pane.xy)/cells.zw,id=floor(cell+.5);
-  vec2 q=(cell-id)*cells.zw, e=q/pane.xy, count=vec2(pane.z,shape.w);
+  vec2 q=(cell-id)*cells.zw, aa=max(vec2(.01),.5*fwidth(p)), e=within(q,.5*pane.xy,aa)/pane.xy, count=vec2(pane.z,shape.w);
   vec2 ray=(pos.xy-eye.xy)*vec2(1.,-1.)/max(1.,eye.z-pos.z);
   float px=pane.x/max(.001,fwidth(p.x)), detail=smoothstep(4.,19.,px);
   float close=smoothstep(.032,.085,pane.x*lens.x/max(1.,eye.z-pos.z));
   float a=hash(id+pane.w), b=hash(id.yx+pane.w+9.);
-  vec2 dist=abs(q)-.5*pane.xy;
-  float sd=max(dist.x,dist.y), aa=max(.01,.52*fwidth(sd));
+  vec2 dist=abs(q)-.5*pane.xy, open=.5*pane.xy;
+  float sd=max(dist.x,dist.y);
   float rim=fade(.02,.11,abs(e.y-.49));
   float bars=max(joints(q.x,pane.x*.5,.11),joints(q.y+pane.y*.19,pane.y*.58,.13));
   float steel=seam(q+.5*cells.zw,cells.zw,.29);
@@ -119,25 +119,26 @@ void main(){
   vec3 view=normalize(pos-eye), glass=vec3(.004,.008,.012)*(.48+.75*a)*(1.-.68*bars);
   float light4=fract(a*3.7+b*5.3+.37*step(0.,q.x)+.23*step(-.19*pane.y,q.y));
   // The night on them goes out as soon as a lamp burns behind.
-  vec3 image=across(mirrored(view,n,e,light4))*sheen(view,n);
+  // At a distance written windows light the full sash, but for a hair of wall between two.
+  if(power>=128.) open-=.55*aa;
+  float inside=band(q.x,-open.x,open.x,aa.x)*band(q.y,-open.y,open.y,aa.y);
+  // What a pixel does not show is not worked out: a room, its glass, the wall.
+  vec3 image=inside>0.?across(mirrored(view,n,e,light4))*sheen(view,n):vec3(0.);
   float lit=0.;
   vec3 c=mix(vec3(.004,.006,.008),vec3(.028,.04,.045),steel*(.84+.16*a));
   c+=vec3(.026,.032,.035)*rim;
   if(kind==2) c=mix(c,wall*.65,.58);
-  if(kind==1 && close<1.) c+=bounce(cell,count,pane.w,vec2(0.))*vec3(.084,.04,.017);
-  float inside=fade(-aa,aa,sd);
+  if(kind==1 && close<1. && inside<1.) c+=bounce(cell,count,pane.w,vec2(0.))*vec3(.084,.04,.017);
   if(power>=128.){
-    // At a distance light the full sash, leaving a dark line at the edge.
     float level=(power-128.)/127.;
-    vec3 light=mix(ink*vec3(2.48,1.75,.85),home(e,ray,a,b,mix(burn(ink),ink,.28))*1.6,.82*detail);
+    vec3 light=mix(ink*vec3(2.48,1.75,.85),home(e,ray,a,b,mix(burn(ink),ink,.28),2.*aa/pane.xy)*1.6,.82*detail);
     lit=level;
     glass+=light*level*(1.-.68*bars*detail)*(.91+.22*a);
-    inside=fade(-min(1.65*aa,.4*pane.x),0.,sd);
   }else if(power>0.){
     float level=power/${roomScale.toFixed(1)};
     float chosen=1.-step(.5,abs(float(i)-focus));
     float stay=kind==2?.62:mix(.099*step(.7,b),.78,max(close,bustle));
-    if(kind==1 && close<1.){
+    if(kind==1 && close<1. && stay>0.){
       // Suppress whole neighbours even for dark-coloured strokes.
       float near=0.;
       for(int k=0;k<25;k++){
@@ -148,9 +149,10 @@ void main(){
       }
       stay*=1.-near;
     }
+    if(stay>0.){
     // Mostly lamplight; here and there a cooler tube.
     vec3 hue=fract(a*7.3)>.87?vec3(.6,.62,.56):vec3(1.,.53,.14);
-    vec3 light=home(e,ray,a,b,mix(burn(ink),hue,.8))*(.5+.6*b);
+    vec3 light=home(e,ray,a,b,mix(burn(ink),hue,.8),2.*aa/pane.xy)*(.5+.6*b);
     if(close>0.){
       vec3 scene=office(e,ray,chosen,a)*(.52+.51*b);
       if(chosen<.5){
@@ -168,8 +170,9 @@ void main(){
     lit=min(1.,1.6*level*stay);
     glass+=light*level*stay*(1.-.92*bars*detail);
     c+=gold*level*stay*(.12+.45*rim)*exp(-abs(sd)*1.7);
+    }
   }
-  show(mix(c,glass+image*(1.-.68*bars)*(1.-.95*lit),inside),.96);
+  show(cover(c,glass+image*(1.-.68*bars)*(1.-.95*lit),inside),.96);
 }
 `;
 

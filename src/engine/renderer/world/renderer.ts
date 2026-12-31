@@ -17,6 +17,7 @@ export type Shot = View | Track;
 import { beaconDirection } from "./harbor";
 import { Lights } from "./lights";
 import { lookFromTheme, type Look } from "./look";
+import { SLOW_MS } from "./pacer";
 import * as shader from "./shaders";
 import { withCosts, type Costs } from "./shaders";
 import { atlasWidth, buildWorld, nearBankZ, paneRect, stride, type World } from "./world";
@@ -218,7 +219,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       instances: 0, panes: 0, draws: 0, upload: 0, triangles: 0,
       targetBytes: targetBytes(),
     };
-    const rehearsed = new Set<Skin | undefined>();
+    const rates = new Map<Skin | undefined, number>();
     let world: World | undefined, lights: Lights | undefined, look: Look | undefined;
     let allocatedRows = 0;
 
@@ -421,7 +422,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       }
       return rects;
     }
-    const until = async (done: () => boolean) => { while (!done() && release.length && !gl.isContextLost()) await new Promise((r) => setTimeout(r, 8)); };
+    const until = async (done: () => boolean, wait = 8) => { while (!done() && release.length && !gl.isContextLost()) await new Promise((r) => setTimeout(r, wait)); };
     /** Compile a skin's programs off the main thread, before its first frame. */
     async function warm(skin?: Skin) {
       programs(skin);
@@ -429,15 +430,34 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
     }
     /** Drivers finish a program only when it first draws. `first` asks for
      *  that frame where nobody sees it, once per skin; the page stays free
-     *  until the GPU has it done. */
-    async function rehearse(skin: Skin | undefined, first: () => void) {
-      if (rehearsed.has(skin)) return;
-      rehearsed.add(skin);
+     *  until the GPU has it done. `next` then draws one with writing, which
+     *  costs the most: the answer is what it takes in ms per pixel, 0 while
+     *  unknown. Two at a time, and the best of three goes where the page,
+     *  busy loading, or a GPU still waking up may have been in the way. */
+    async function rehearse(skin: Skin | undefined, first: () => void, next?: () => void): Promise<number> {
+      const known = rates.get(skin);
+      if (known !== undefined) return known;
+      rates.set(skin, 0);
+      const done = async () => {
+        const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+        gl.flush();
+        await until(() => gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED, 0);
+        gl.deleteSync(fence);
+      };
       first();
-      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
-      gl.flush();
-      await until(() => gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED);
-      gl.deleteSync(fence);
+      await done();
+      let ms = Infinity;
+      for (let i = 0; next && i < 3 && ms > SLOW_MS && !document.hidden; i++) {
+        next();
+        const from = performance.now();
+        next();
+        await done();
+        ms = Math.min(ms, (performance.now() - from) / 2);
+      }
+      // A tab in the background is given no time to answer in.
+      const rate = ms < Infinity && !document.hidden ? ms / (width * height) : 0;
+      rates.set(skin, rate);
+      return rate;
     }
     return {
       setCity, warm, rehearse, expect, draw, resize, paneRects, destroy, stats, cam, gl,

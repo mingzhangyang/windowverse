@@ -7,18 +7,39 @@ export const fade = `
 float fade(float from,float to,float x){return 1.-smoothstep(from,to,x);}
 `;
 
-/** Lines at multiples of `pitch`. The width is in world units. Courses
- *  narrower than a pixel fade to their mean instead of flashing during the dolly. */
+/** Lines at multiples of `pitch`, `width` to either side, in world units: the
+ *  share of the pixel they cover, so a line finer than a pixel weighs the same
+ *  wherever it falls between two of them and does not blink during the dolly.
+ *  Finer still, it fades: many hairlines would grey the wall. */
 export const joints = `
 float joints(float at,float pitch,float width){
-  float x=abs(fract(at/pitch+.5)-.5)*pitch;
-  float aa=max(.012,.55*fwidth(at));
-  return (1.-smoothstep(width-aa,width+aa,x))*min(1.,2.*width/aa);
+  float w=max(.012,.5*fwidth(at));
+  vec2 to=vec2(at+w,at-w), k=floor(to/pitch+.5), sum=2.*width*k+clamp(to-k*pitch,-width,width);
+  return min(1.,(sum.x-sum.y)/(2.*w))*min(1.,.375+1.2*width/w);
+}
+`;
+
+/** Lamps in their frames. band(): how much of the pixel x ± w lies between a
+ *  and b. toned(): the tone curve of the last pass (`aces`). cover(): a pixel that is partly lamp and partly wall, as the screen
+ *  adds the two, not the scene: a lamp is so bright that a tenth of it would
+ *  pass for all of it. A stroke then weighs the same wherever its windows fall
+ *  on the pixels, and does not swell and shrink during the dolly. within(): the
+ *  middle of what a pixel q ± w has of a pane ± h, where to look at the room. */
+export const panes = `
+vec2 within(vec2 q,vec2 h,vec2 w){return .5*(max(q-w,-h)+min(q+w,h));}
+float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
+vec3 toned(vec3 c){c=min(c,vec3(4.));return c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);}
+vec3 cover(vec3 under,vec3 over,float part){
+  if(part<=0.) return under;
+  if(part>=1.) return over;
+  vec3 t=mix(toned(under),toned(over),part), b=.59*t-.03, a=2.51-2.43*t;
+  return (b+sqrt(b*b+.56*a*t))/(2.*a);
 }
 `;
 
 /** burn(): a lamp's colour as light. home(): a home seen from across the river,
- *  room(): the same behind modern casements. Needs `fade` and `joints`. */
+ *  room(): the same behind modern casements. s: a pixel, as shares of the
+ *  pane; what is finer melts into it. Needs `fade`, `joints` and `panes`. */
 export const rooms = `
 // The colour that names a light, as the light itself: warm whites burn amber,
 // other colours only deepen.
@@ -29,7 +50,7 @@ vec3 burn(vec3 ink){
 // A furnished room behind its glass. e: −½…½ across the pane, y down. The
 // lamp is white-hot, the walls fall off to amber, curtains hang at the sides
 // and the furniture stands dark against it.
-vec3 home(vec2 e,vec2 ray,float a,float b,vec3 ink){
+vec3 home(vec2 e,vec2 ray,float a,float b,vec3 ink,vec2 s){
   vec3 deep=ink*mix(ink,vec3(1.),.3), hot=mix(ink,vec3(1.),.3);
   vec2 h=e+ray*.35;
   vec2 lamp=vec2((a-.5)*.7,-.2+.26*b);
@@ -39,20 +60,22 @@ vec3 home(vec2 e,vec2 ray,float a,float b,vec3 ink){
   wall*=1.1-.42*smoothstep(-.05,.5,h.y);
   wall+=hot*3.4*core;
   // Curtains are drawn a different way in every flat.
-  float gap=.24+.2*b, cloth=smoothstep(gap,gap+.05,abs(e.x+.22*(a-.5)));
-  wall=mix(wall,mix(deep,ink,.4)*(1.05+.3*sin(e.x*58.+a*9.)),.82*cloth);
-  float item=hash(vec2(floor(h.x*5.+a*3.),b*31.));
-  float furniture=smoothstep(-.03,.03,h.y-(.44-.27*item*item))*(1.-cloth);
+  float gap=.24+.2*b, cloth=smoothstep(gap-.5*s.x,gap+.05+.5*s.x,abs(e.x+.22*(a-.5)));
+  wall=mix(wall,mix(deep,ink,.4)*(1.05+.3*max(0.,1.-140.*s.x*s.x)*sin(e.x*58.+a*9.)),.82*cloth);
+  float at=h.x*5.+a*3.-.5, k=floor(at), high=mix(hash(vec2(k,b*31.)),hash(vec2(k+1.,b*31.)),clamp((at-k-.5)/max(.01,5.*s.x)+.5,0.,1.));
+  float soft=.03+.5*s.y, furniture=smoothstep(-soft,soft,h.y-(.44-.27*high*high))*(1.-cloth);
   return wall*(1.-.74*furniture);
 }
-vec3 room(vec2 e,vec2 ray,float a,float b,vec3 ink,float detail){
-  vec3 wall=home(e,ray,a,b,ink);
+vec3 home(vec2 e,vec2 ray,float a,float b,vec3 ink){return home(e,ray,a,b,ink,vec2(0.));}
+vec3 room(vec2 e,vec2 ray,float a,float b,vec3 ink,float detail,vec2 s){
+  vec3 wall=home(e,ray,a,b,ink,s);
   // A casement beside a wide pane, or three sashes; and a transom.
-  float sash=b>.6?joints((e.x+.5)*3.,1.,.1):fade(.03,.06,abs(e.x-(a>.5?.19:-.19)));
-  float transom=1.-smoothstep(.018,.045,abs(e.y+.27));
+  float x=e.x-(a>.5?.19:-.19), sash=b>.6?joints((e.x+.5)*3.,1.,.1):band(x,-.045,.045,max(.015,.5*s.x));
+  float transom=band(e.y,-.3015,-.2385,max(.0135,.5*s.y));
   wall*=1.-.66*max(sash,.6*transom);
   return mix(ink*vec3(1.12,1.,.88),wall,detail);
 }
+vec3 room(vec2 e,vec2 ray,float a,float b,vec3 ink,float detail){return room(e,ray,a,b,ink,detail,vec2(0.));}
 `;
 
 /** Glass with nobody behind it. A hole swallows the light; glass hands some of

@@ -124,22 +124,24 @@ in vec2 uv;
 in vec3 ray;
 uniform sampler2D vapor;
 float density(vec2 st){ return textureLod(vapor,st,0.).r; }
-vec3 starField(vec3 dir,float scale,float rarity){
-  vec2 grid=vec2(atan(dir.x,-dir.z),dir.y)*scale, id=floor(grid);
-  float k=hash(id), tint=hash(id+7.3);
+vec3 starField(vec2 at,float scale,float rarity){
+  vec2 grid=at*scale, id=floor(grid);
+  float k=hash(id);
+  if(k<rarity) return vec3(0.); // most cells hold none
+  float tint=hash(id+7.3);
   vec2 q=fract(grid)-vec2(.2+.6*hash(id+.58),.2+.6*hash(id+3.17));
   // Magnitudes follow a steep curve: a few bright stars over many faint.
   float power=pow(max(0.,(k-rarity)/(1.-rarity)),9.);
   float size=scale*(.00036+.0003*power);
   vec3 tone=mix(vec3(1.,.8,.62),vec3(.72,.84,1.),tint);
-  return tone*(.07+1.7*power)*step(rarity,k)*exp(-dot(q,q)/(size*size));
+  return tone*(.07+1.7*power)*exp(-dot(q,q)/(size*size));
 }
 void main(){
   vec3 dir=normalize(ray);
   float e=dir.y;
   vec3 c=air(dir);
-  vec3 stars=starField(dir,46.,.8);
-  stars+=.55*starField(dir,97.,.66);
+  vec2 at2=vec2(atan(dir.x,-dir.z),e);
+  vec3 stars=starField(at2,46.,.8)+.55*starField(at2,97.,.66);
   // The disc is measured in the image plane, so an off-axis or shifted lens
   // keeps it round.
   vec3 v=basis*dir, m=basis*moon.xyz;
@@ -553,6 +555,17 @@ void main(){
   pixel=vec4(sqrt(c.rgb)+dither(),c.a);
 }`;
 
+/** mip(): the level of `weather` for a step of dx and dy across it: what
+ *  textureGrad would work out by itself, for half of what that costs a GPU.
+ *  rise(): onScreen() for a point y above foot, in the camera's axes, for
+ *  loops that climb a column. */
+export const lookups = `vec2 rise(vec3 foot,float y){vec3 v=foot+basis[1]*y;return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
+float mip(vec2 dx,vec2 dy){
+  dx*=vec2(1024,384); dy*=vec2(1024,384);
+  return .5*log2(max(1e-9,max(dot(dx,dx),dot(dy,dy))));
+}
+`;
+
 export const finish = common + harborAir + `
 in vec2 uv;
 in vec3 ray;
@@ -567,7 +580,7 @@ vec3 aces(vec3 x){
   return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);
 }
 vec3 decode(vec3 c){return c*c*4.;}
-vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
+${lookups}vec2 onScreen(vec3 p){vec3 v=basis*(p-eye);return v.z>1.?.5+.5*(v.xy/v.z*lens.xy+lens.zw):vec2(-9.);}
 // The river is a backdrop: one slow swell, one soft mirror, the quay lamps.
 vec3 surface(vec3 rx,vec3 ry){
   vec3 view=normalize(ray);
@@ -580,7 +593,7 @@ vec3 surface(vec3 rx,vec3 ry){
   // The pixel's footprint picks the mip, so far waves fade instead of sparkling.
   vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;
   const vec2 tile=vec2(620,190);
-  vec2 slope=(textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.014),2.*dx/tile,2.*dy/tile).gb-.5)*vec2(.035,.055)*(1.-.3*quiet)*(1.+1.5*wet);
+  vec2 slope=(textureLod(weather,hit.xz/tile+seconds*vec2(.006,-.014),1.+mip(dx/tile,dy/tile)).gb-.5)*vec2(.035,.055)*(1.-.3*quiet)*(1.+1.5*wet);
   vec3 reflected=reflect(view,normalize(vec3(-slope.x,1.,-slope.y)));
   reflected.y=abs(reflected.y);
   vec3 image=air(reflected);
@@ -602,8 +615,10 @@ vec3 surface(vec3 rx,vec3 ry){
 }
 // Edge-directed smoothing of silhouettes. Window grids are already filtered
 // in the solid pass and stay untouched. Alpha is carried along, so a river
-// pixel on an edge knows how much of it the object covers.
-vec4 silhouette(vec4 mid){
+// pixel on an edge knows how much of it the object covers. about: the mean
+// mark of the pixels around; all river or all window grid has no edge to find.
+vec4 silhouette(vec4 mid,float about){
+  if(mid.a<.01&&about<.002||abs(mid.a-.96)+abs(about-.96)<.003) return mid;
   vec2 px=1./vec2(textureSize(scene,0));
   vec4 nw=texture(scene,uv+px*vec2(-.5,.5)*1.4), ne=texture(scene,uv+px*vec2(.5,.5)*1.4);
   vec4 sw=texture(scene,uv+px*vec2(-.5,-.5)*1.4), se=texture(scene,uv+px*vec2(.5,-.5)*1.4);
@@ -623,7 +638,7 @@ vec4 silhouette(vec4 mid){
 }
 void main(){
   vec3 rx=dFdx(ray), ry=dFdy(ray);
-  vec4 raw=silhouette(texture(scene,uv));
+  vec4 near=texture(small,uv), raw=silhouette(texture(scene,uv),near.a);
   vec3 c=decode(raw.rgb);
   float river=1.-smoothstep(.0,.48,raw.a);
   if(river>0.) {
@@ -637,7 +652,7 @@ void main(){
   // On the window grids themselves the haze is held back: the dark streets
   // between lit panes are what makes a letter legible.
   float grid=1.-smoothstep(.0,.03,abs(raw.a-.96));
-  vec3 glow=decode(texture(small,uv).rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15;
+  vec3 glow=decode(near.rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15;
   c+=glow*bloom*(1.-.25*winter)*(1.-.72*grid);
 #endif
   vec2 a=uv-.5;
