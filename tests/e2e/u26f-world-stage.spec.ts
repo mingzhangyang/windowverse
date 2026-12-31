@@ -307,7 +307,19 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
     for (let waited = 0; engine.rendererBackend !== "world" && waited < 60000; waited += 250) { await sleep(250); engine.renderAt(12000); }
     const start = engine.rendererBackend;
     engine.seek(12000);
-    const rec = new MediaRecorder(canvas.captureStream(30), { mimeType: mime });
+    const stream = canvas.captureStream(30), rec = new MediaRecorder(stream, { mimeType: mime });
+    // A busy machine draws more frames than reach the stream. Count those that
+    // do, as far apart as they are picked from the file below.
+    let caught = 0;
+    const track = stream.getVideoTracks()[0]!.clone(), reader = new (window as any).MediaStreamTrackProcessor({ track }).readable.getReader();
+    void (async () => {
+      for (let last = -Infinity;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        if (value.timestamp - last >= 400_000) { last = value.timestamp; caught++; }
+        value.close();
+      }
+    })();
     const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const stopped = new Promise<void>((res) => { rec.onstop = () => res(); });
@@ -317,10 +329,12 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
     player.play();
     rec.start(250);
     const during: string[] = [];
-    for (let i = 0; i < 16; i++) { await sleep(250); during.push(engine.rendererBackend); }
+    // Four seconds, or on through the letter until there is enough to look at.
+    for (let i = 0; i < 16 || (caught < 6 && engine.elapsedMs < engine.durationMs - 1000); i++) { await sleep(250); during.push(engine.rendererBackend); }
     const to = engine.elapsedMs;
     rec.stop();
     await stopped;
+    track.stop();
     player.pause();
     delete engine.renderAt;
     const blob = new Blob(chunks, { type: mime });
@@ -340,7 +354,7 @@ for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recordi
       video.onended = () => done();
       video.onerror = () => done();
       void video.play().catch(() => done());
-      setTimeout(done, 15000);
+      setTimeout(done, 45000);
     });
 
     // Reference frames for what was recorded, drawn by each renderer: the drawn
