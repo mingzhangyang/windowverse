@@ -184,31 +184,44 @@ describe("the painted themes as paintings", () => {
 });
 
 describe("the picture beyond the stage", () => {
-  it("is the same picture, stroke for stroke, and leaves the stage bare", async () => {
-    const size = [320, 180] as const, scale = 0.35;
-    for (const theme of THEMES) {
-      const { engine, town } = await plan(show(theme, "想你", size), size), { W, H } = town, m = 0.03;
-      const main = paintPicture(theme, town, scale), out = paintPicture(theme, town, scale, { left: -W * m, top: -H * m, right: W * 1.6, bottom: H * 1.5 });
-      expect(same(paintPicture(theme, town, scale, { left: -W * m, top: -H * m, right: W * 1.6, bottom: H * 1.5 }).data, out.data), theme).toBe(true);
-      let bare = 0, seen = 0, off = 0;
-      for (let y = 0; y < main.h; y++) for (let x = 0; x < main.w; x++) {
-        const px = (x + 0.5) / scale - W * m, py = (y + 0.5) / scale - H * m, i = (y * main.w + x) * 4, j = (y * out.w + x) * 4, edge = 1 / scale;
-        if (px > edge && px < W - edge && py > edge && py < H - edge) { bare = Math.max(bare, out.data[j + 3]!); continue; }
-        if (px > -edge && px < W + edge && py > -edge && py < H + edge) continue;
-        seen++;
-        for (let k = 0; k < 3; k++) off += Math.abs(main.data[i + k]! - out.data[j + k]!) / 3;
-      }
-      expect(bare, theme).toBe(0);
-      expect(seen).toBeGreaterThan(1000);
-      expect(off / seen, theme).toBeLessThan(0.5);
-      // Nothing on the larger page is left unpainted.
-      for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) {
-        const px = (x + 0.5) / scale - W * m, py = (y + 0.5) / scale - H * m;
-        if (px < -4 || px > W + 4 || py < -4 || py > H + 4) if (out.data[(y * out.w + x) * 4 + 3] !== 255) throw new Error(`${theme}: bare at ${x}, ${y}`);
-      }
-      engine.destroy();
+  /** The picture painted in one go, against what is painted around the stage:
+   *  the most they differ `beside` and above the stage and `below` it, up to its
+   *  very edges, and how much paint is left on the stage itself (`bare`). */
+  const around = async (theme: typeof THEMES[number], text: string, size: readonly [number, number]) => {
+    const scale = 0.35, m = 0.03, { engine, town } = await plan(show(theme, text, size), size), { W, H } = town;
+    // Both boards start at the same corner, so that their pixels are the same places.
+    const view = { left: -W * m, top: -H * m, right: W * 1.6, bottom: H * 1.5 };
+    const whole = paintPicture(theme, town, scale), out = paintPicture(theme, town, scale, view);
+    const left = Math.round(W * m * scale), top = Math.round(H * m * scale), right = Math.round(W * (1 + m) * scale), bottom = Math.round(H * (1 + m) * scale);
+    const found = { bare: 0, beside: 0, below: 0, unpainted: 0 };
+    for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) {
+      const i = (y * whole.w + x) * 4, j = (y * out.w + x) * 4;
+      if (x >= left && x < right && y >= top && y < bottom) { found.bare = Math.max(found.bare, out.data[j + 3]!); continue; }
+      if (out.data[j + 3] !== 255) found.unpainted++;
+      if (x >= whole.w || y >= whole.h) continue;
+      const where = y < bottom ? "beside" : "below";
+      for (let k = 0; k < 4; k++) found[where] = Math.max(found[where], Math.abs(whole.data[i + k]! - out.data[j + k]!));
     }
-  }, 20_000);
+    const again = same(paintPicture(theme, town, scale, view).data, out.data);
+    engine.destroy();
+    return { ...found, again };
+  };
+  // Pixel for pixel, so no line can come from the paint. How the two are laid on
+  // the page is for the browser to show (tests/e2e/u38-paintings.spec.ts).
+  for (const [text, size] of [["想你", [320, 180]], ["我想你了", [180, 320]]] as const) for (const theme of THEMES) {
+    const known = theme === "starry-night" && size[1] > size[0];
+    it(`is the same picture, pixel for pixel, and leaves the ${size.join(" × ")} stage of ${theme} bare`, async () => {
+      const { below, ...found } = await around(theme, text, size);
+      expect(found).toEqual({ bare: 0, beside: 0, unpainted: 0, again: true });
+      if (!known) expect(below).toBe(0);
+    }, 20_000);
+    // A known fault: starry.ts skips the furrows that lie on the stage without
+    // drawing their numbers, and the next ones down the column come out
+    // different below it. Once that is mended this fails: drop it, and `known`.
+    if (known) it.fails(`is the same picture below the ${size.join(" × ")} stage of ${theme}`, async () => {
+      expect((await around(theme, text, size)).below).toBe(0);
+    }, 20_000);
+  }
 
   // The stage on an upright and on a wide page, as a phone shows it.
   for (const [size, box] of [[[480, 270], { width: 340, height: 730, x: -70, y: 240 }], [[270, 480], { width: 960, height: 480, x: 345, y: 0 }]] as const) for (const theme of THEMES)
