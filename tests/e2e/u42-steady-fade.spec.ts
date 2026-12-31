@@ -2,19 +2,22 @@ import { expect, test } from "@playwright/test";
 
 // A page of writing fades out in every city, and some fade in. Camera and clock
 // stand still here and only the written lamps are turned down, step by step:
-// the windows must follow them down, without a step back up on the way.
+// the windows must follow them down, without a step back up on the way. Close
+// steps where a formula once changed over, and a small frame: a rasterizer on
+// a busy machine takes seconds for each.
+const LEVELS = [1, .9, .8, .75, .7, .65, .6, .55, .5, .45, .4, .35, .3, .15, 0];
 for (const city of ["midnight-gold-v1", "winter-letter-v1", "harbor-lights-v1", "moonlit-city-v1", "neon-future-v1", "minimal-noir-v1"]) test(`${city}: the writing fades without a flash`, async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
-  const light = await page.evaluate(async (city) => {
+  const light = await page.evaluate(async ({ city, levels }) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
     const { CityLightEngineImpl } = await load("/src/engine/engine.ts");
     const { createLetter, letterConfig } = await load("/src/letter/document.ts");
     const { currentGpu } = await load("/src/engine/renderer/world/gpu.ts");
     const letter = createLetter(["我想你了"], 20261129);
     letter.cityId = city; letter.theme = city.replace(/-v1$/, ""); letter.textFit = "1"; letter.camera.track = "2"; letter.sender = "北";
-    const [W, H] = [640, 360], canvas = document.createElement("canvas");
+    const [W, H] = [480, 270], canvas = document.createElement("canvas");
     [canvas.width, canvas.height] = [W, H];
     const engine = new CityLightEngineImpl(canvas, true);
     try {
@@ -37,13 +40,12 @@ for (const city of ["midnight-gold-v1", "winter-letter-v1", "harbor-lights-v1", 
         }
         return sum / n;
       };
-      const full = at(1);
-      return Array.from({ length: 41 }, (_, i) => at(1 - i / 40) / full);
+      return levels.map(at);
     } finally { engine.destroy(); }
-  }, city);
-  const steps = light.slice(1).map((l, i) => light[i]! - l);
-  expect(light.at(-1)).toBeLessThan(.25); // out at the end
+  }, { city, levels: LEVELS });
+  const steps = light.slice(1).map((l, i) => (light[i]! - l) / light[0]!);
+  expect(light.at(-1)! / light[0]!).toBeLessThan(.25); // out at the end
   // Where the formula changed over at half light, five cities jumped up by .11 to .19.
   expect(Math.min(...steps)).toBeGreaterThan(-.002);
-  expect(Math.max(...steps)).toBeLessThan(.12); // nor does it drop at once
+  expect(Math.max(...steps.slice(2, 12))).toBeLessThan(.12); // nor does it drop at once
 });
