@@ -1,7 +1,7 @@
 // 静夜留白 in the lake: the program of the four message towers, and what it
 // shares with the other volumes, the tree and the boat (./landShaders.ts) and
 // with the sky and the water (./skyShaders.ts).
-import { bounce, fade, glass, joints } from "../homeShaders";
+import { bounce, fade, glass, joints, panes } from "../homeShaders";
 import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 import { common, DEPTH_A, DEPTH_B } from "../shaders";
@@ -30,7 +30,7 @@ vec4 shoreless(vec2 v,float fog){
 }
 `;
 
-export const head = common + fade + joints + veil + `
+export const head = common + fade + joints + panes + veil + `
 flat in vec4 shape, cells, pane;
 flat in vec3 n;
 flat in int kind;
@@ -41,8 +41,6 @@ uniform vec4 lens, stage; // stage: x of the middle, 1 in a narrow frame, size o
 uniform sampler2D lamps;
 // Where this picture of a thing is seen from: the camera, or its own image under the lake.
 vec3 from(){return vec3(eye.x,under>.5?2.*W-eye.y:eye.y,eye.z);}
-// Share of a pixel, x ± w, that lies between a and b.
-float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
 // Fog has no edge: its light comes round every corner. Fronts keep what is
 // left of it, more towards the roof; mist lights them from the water.
 vec3 lightOn(vec3 m){
@@ -190,7 +188,7 @@ void main(){
     vec2 at=n.y>.5?pos.xz:vec2(pos.z,pos.y);
     show(concrete(at,vec2(22.,pitch.y),seed+2.)*lightOn(n),1.);return;
   }
-  vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.55*fwidth(p));
+  vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.5*fwidth(p));
   vec2 count=vec2(pane.z,shape.w), cell=(p-cells.xy-.5*pane.xy)/cells.zw, id=clamp(floor(cell+.5),vec2(0.),count-1.);
   vec2 q=(cell-id)*cells.zw, h=.5*pane.xy;
   vec3 at=from();
@@ -219,14 +217,15 @@ void main(){
   c+=rock*light*.5*band(dry,.3,1.,w.y);
 
   // The opening goes through a thick wall: first the reveal, then the glass.
-  float sd=max(abs(q.x)-h.x,abs(q.y)-h.y);
+  float sd=max(abs(q.x)-h.x,abs(q.y)-h.y), open=band(q.x,-h.x,h.x,w.x)*band(q.y,-h.y,h.y,w.y);
   const float deep=1.9;
   vec2 g=q+ray*deep, e=g/pane.xy, off=abs(g)-h;
   float inner=max(off.x,off.y);
   vec3 jamb=off.x>off.y?vec3(-sign(g.x),0.,0.):vec3(0.,sign(g.y),0.);
   // Nobody at home: a black room behind glass with the fog of this side in it.
   float post=(a>.5?.17:-.17)*pane.x;
-  vec3 view=normalize(pos-at), glass=across(mirrored(view,n,e,fract(a*3.7+b*5.3+.37*step(post,g.x))))*sheen(view,n);
+  // What a pixel does not show is not worked out.
+  vec3 view=normalize(pos-at), glass=open>0.?across(mirrored(view,n,e,fract(a*3.7+b*5.3+.37*step(post,g.x))))*sheen(view,n):vec3(0.);
   // Its frame of dark steel, one post out of the middle; none where there is
   // something to be read.
   float what=close>0.?found(i):-1.;
@@ -250,7 +249,7 @@ void main(){
     // Rooms go dark while the writing is up, first of all beside it.
     float stay=max(close,bustle*smoothstep(.4,1.,bustle+.35*b))*.85;
     float by=0.;
-    if(power>0.&&close<1.){
+    if(power>0.&&close<1.&&stay>0.){
       for(int k=0;k<9;k++){
         vec2 to=id+vec2(k%3-1,k/3-1);
         if(any(lessThan(to,vec2(0.)))||any(greaterThanEqual(to,count))) continue;
@@ -261,7 +260,7 @@ void main(){
     stay=mix(stay*(1.-by),1.,close);
     lit=min(1.,level*stay*1.4);
     vec3 tone=ink*mix(vec3(.93,1.,1.1),vec3(1.08,1.,.88),b)*(.5+.7*b);
-    room=lamplight(e,a,b,tone*1.8,tone*.32,.75/max(2.,px));
+    if(lit>0.&&open>0.) room=lamplight(e,a,b,tone*1.8,tone*.32,.75/max(2.,px));
     float tall=.5*pane.y/pane.x;
     if(guest>=0.){
       hand=-sign(post);
@@ -284,12 +283,12 @@ void main(){
   float depth=clamp(1.-(max(off.x,off.y))/max(.02,deep*max(abs(ray.x),abs(ray.y))),0.,1.);
   vec3 cheek=rock*(silver(.13*(.5+.5*jamb.x)*step(.1,abs(jamb.x))+.1*max(0.,jamb.y)+.006)+spill*lit*(.35+.75*depth));
   glass=mix(glass,cheek,smoothstep(-aa,aa,inner));
-  c=mix(c,glass,fade(-aa,aa,sd));
   // On the arris and on the wall around.
   float off2=max(0.,sd), wide=band(q.x,-h.x-.1,h.x+.1,w.x);
   vec2 rest=.5*cells.zw-abs(q);
-  c+=rock*step(0.,sd)*(spill*lit*(.2*exp(-2.2*off2)+.06*exp(-.6*off2))*smoothstep(0.,1.4,min(rest.x,rest.y))+silver(.085)*band(q.x,-h.x-.34,-h.x,w.x)*step(abs(q.y),h.y)+silver(.12)*wide*band(q.y,h.y,h.y+.34,w.y));
-  if(close<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(1.,1.25,1.66)*.05*(1.-close)*step(0.,sd);
+  c+=rock*(spill*lit*(.2*exp(-2.2*off2)+.06*exp(-.6*off2))*smoothstep(0.,1.4,min(rest.x,rest.y))+silver(.085)*band(q.x,-h.x-.34,-h.x,w.x)*step(abs(q.y),h.y)+silver(.12)*wide*band(q.y,h.y,h.y+.34,w.y));
+  if(close<1.&&open<1.) c+=rock*bounce(cell,count,pane.w,vec2(0.))*vec3(1.,1.25,1.66)*.05*(1.-close);
+  c=cover(c,glass,open);
   plain=sd>1.5&&side>1.5;
   show(c,.96);
 }

@@ -63,11 +63,14 @@ vec4 settled(vec2 at){
 `;
 
 const LAKE = `
+  // Far out the fog has taken the lake.
+  if(far.a>.998) return far.rgb;
   // Slow swell and a finer shiver. What stands near its own double shows it
   // clean; the higher it rises, the more the lake draws it out.
   const vec2 tile=vec2(310.,96.);
-  vec2 swell=textureGrad(weather,hit.xz/tile+seconds*vec2(.0035,-.011),dx/tile,dy/tile).gb-.5;
-  vec2 fine=textureGrad(weather,hit.xz/tile*3.1+seconds*vec2(-.011,.027),dx/tile*3.1,dy/tile*3.1).gb-.5;
+  float level=mip(dx/tile,dy/tile); // of the swell; the finer waves stand log2(3.1) above it
+  vec2 swell=textureLod(weather,hit.xz/tile+seconds*vec2(.0035,-.011),level).gb-.5;
+  vec2 fine=textureLod(weather,hit.xz/tile*3.1+seconds*vec2(-.011,.027),level+1.63).gb-.5;
   vec2 slope=(swell+.4*fine)*vec2(.0075,.016)*(1.+2.8*wet);
   float path=length(hit-eye);
   // Rings run out from the paper boat.
@@ -77,10 +80,12 @@ const LAKE = `
   if(wet>0.) for(int i=0;i<2;i++){
     float size=i<1?19.:33.;
     vec2 cell=hit.xz/size+float(i)*.37, id=floor(cell);
-    float born=hash(id+float(i)*31.), life=seconds*(1.05-.4*float(i))+born*7., age=fract(life);
+    float born=hash(id+float(i)*31.);
+    if(born>.3+.6*wet) continue;
+    float life=seconds*(1.05-.4*float(i))+born*7., age=fract(life);
     vec2 d=(fract(cell)-.5-.36*(vec2(hash(id+floor(life)),hash(id.yx+floor(life)+3.))-.5))*size;
-    float far=length(d), ring=sin((far-age*size*.42)*2.4)*exp(-sq((far-age*size*.42)*.6))*(1.-age);
-    slope+=d/max(.3,far)*ring*.05*min(1.,wet*3.)*min(1.,2.2/max(.01,abs(dx.y)+abs(dy.y)))*step(born,.3+.6*wet);
+    float out2=length(d), ring=sin((out2-age*size*.42)*2.4)*exp(-sq((out2-age*size*.42)*.6))*(1.-age);
+    slope+=d/max(.3,out2)*ring*.05*min(1.,wet*3.)*min(1.,2.2/max(.01,abs(dx.y)+abs(dy.y)));
   }
   vec3 mirrored=reflect(view,normalize(vec3(-slope.x,1.,-slope.y)));
   mirrored.y=max(.003,mirrored.y);
@@ -93,10 +98,11 @@ const LAKE = `
     vec2 to=clamp(uv+.5*lens.xy*vec2(turn.x,-turn.y)*spread*vec2(1.,1.9),vec2(.002),vec2(.998));
     vec4 there=settled(to);
     if(mark<.25&&there.a>.25&&there.a<.68) there=vec4(0.);
-    vec3 soft=decode(texture(small,to).rgb);
     float solid=smoothstep(.02,.17,there.a);
-    vec2 v=mirrored.xy/max(.05,-mirrored.z)+vec2(0.,k*.012);
-    image+=weight*mix(veil(v),mix(decode(there.rgb),soft,.75*smoothstep(.06,.4,spread)),solid);
+    vec3 seen=vec3(0.);
+    if(solid<1.) seen=veil(mirrored.xy/max(.05,-mirrored.z)+vec2(0.,k*.012));
+    if(solid>0.) seen=mix(seen,mix(decode(there.rgb),decode(textureLod(small,to,0.).rgb),.75*smoothstep(.06,.4,spread)),solid);
+    image+=weight*seen;
   }
   float grazing=clamp(1.+view.y,0.,1.), fresnel=.03+.97*sq(sq(grazing))*grazing;
   // The letter itself stays the brightest thing in the picture.
@@ -105,7 +111,6 @@ const LAKE = `
   vec3 water=waterDeep+image*fresnel*1.05;
   // Mist on the water: long rags near the houses, and beyond them nothing else.
   float rag=textureLod(weather,vec2(hit.x*.00083+seconds*.0013,hit.z*.0027-.2),0.).r*.65+textureLod(weather,vec2(hit.x*.0029-seconds*.0019,hit.z*.0071+.3),0.).r*.35;
-  vec4 far=shoreless(ray.xy/max(.05,-ray.z),sweep.z);
   float beyond=far.a, veiled=smoothstep(.36,.7,rag)*(.55*exp(-sq((hit.z-street.z-40.)/210.))+.35*beyond);
   vec3 lit=decode(texture(wideGlow,vec2(uv.x,min(.99,uv.y+.06))).rgb);
   water=mix(water,far.rgb*.8+lit*.35,veiled);
@@ -117,13 +122,13 @@ const LAKE = `
 
 export const finish = edit(edit(edit(section(edit(edit(composite,
   "uniform vec4 lens;\nuniform float seconds", `uniform vec4 lens;\nuniform vec2 boat;\n${fade}${veil}uniform float seconds`),
-  "vec3 surface(vec3 rx,vec3 ry){", `${SETTLED}vec3 surface(vec3 rx,vec3 ry,float mark){`),
-  "vec2 dx=(rx-ray*rx.y/down).xz*t", "vec4 silhouette(vec4 mid){", `vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;${LAKE}`),
+  "vec3 surface(vec3 rx,vec3 ry){", `${SETTLED}vec3 surface(vec3 rx,vec3 ry,float mark,vec4 far){`),
+  "vec2 dx=(rx-ray*rx.y/down).xz*t", "vec4 silhouette(vec4 mid,float about){", `vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;${LAKE}`),
   // The lake is not only where nothing stands, but also where a double lies.
   "float river=1.-smoothstep(.0,.48,raw.a);", "float river=1.-smoothstep(.34,.56,raw.a);"),
   "c=max(vec3(0.),c+river*(surface(rx,ry)-waterDeep));", `vec4 far=shoreless(ray.xy/max(.05,-ray.z),sweep.z);
     vec4 here=texture(scene,uv);
-    vec3 lake=surface(rx,ry,here.a);
+    vec3 lake=surface(rx,ry,here.a,far);
     // Snow and rain in front of the lake stay: over open water in the
     // difference, over a double in what stands out from its plain wall.
     if(here.a<.1) c=max(vec3(0.),c+river*(lake-far.rgb*far.a));

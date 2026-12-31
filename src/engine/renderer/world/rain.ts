@@ -2,7 +2,8 @@
 // in the world, so near drops are long and quick, far ones a fine veil, and
 // towers hide what falls behind them. A drop's number and the show clock
 // describe its path completely, even after a seek.
-import { type Camera, FAR, NEAR } from "./camera";
+import type { Camera } from "./camera";
+import { FAR, NEAR } from "./depth";
 import type { Program } from "./snow";
 import type { World } from "./world";
 

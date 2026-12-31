@@ -32,6 +32,12 @@ export interface PlayerStatus {
   renderer?: "webgl2" | "canvas2d" | "world";
 }
 
+/** Least time between two drawn frames. Screens up to about 100 Hz show every
+ *  refresh; faster ones every second or third (120 Hz: 60 frames a second,
+ *  144: 72, 240: 80). Nothing here moves fast enough to gain from more, and the
+ *  GPU would do two to four times the work. Room for clocks rounded to 1 ms. */
+export const FRAME_GAP_MS = 9.5;
+
 /** Owns the animation callback; the engine owns the running clock.
  * User intent survives a reload or hidden tab, but not an explicit pause. */
 export class Player {
@@ -114,10 +120,13 @@ export class Player {
     const from = this.engine.schedule && !this.engine.looping && elapsed >= this.engine.durationMs ? 0 : elapsed;
     this.engine.play();
     this.onClock?.(true, from);
-    const loop = (): void => {
+    let drawn = -Infinity;
+    const loop = (now: number): void => {
       this.raf = null;
       if (!this.engine.isPlaying) return;
       this.onClock?.(false);
+      if (now - drawn < FRAME_GAP_MS) { this.raf = requestAnimationFrame(loop); return; }
+      drawn = now;
       const t0 = performance.now();
       const elapsed = this.engine.elapsedMs;
       this.engine.renderAt(elapsed);

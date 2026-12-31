@@ -4,7 +4,8 @@
 import type { FireworkBounds } from "../fireworks";
 import type { FrameResult } from "../renderer";
 import { linear } from "./look";
-import { type Camera, FAR, NEAR } from "./camera";
+import type { Camera } from "./camera";
+import { FAR, NEAR } from "./depth";
 import type { Program } from "./snow";
 
 /** The sky above the message plane that a resting frame shows. */

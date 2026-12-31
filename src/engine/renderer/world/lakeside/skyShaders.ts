@@ -46,33 +46,42 @@ float beads(vec2 p,vec2 a,vec2 b,float seed){
 vec3 land(vec3 c,vec2 v){
   if(v.y>.32) return c;
   vec2 lean=(eye.xy-vec2(stage.x,120.))*vec2(1.,.4);
-  float drift=density(vec2(v.x*.62+seconds*.0007,v.y*2.6+.11)), wisp=density(vec2(v.x*1.7-seconds*.0011,v.y*6.3+.4));
-  float mist=.6*drift+.4*wisp;
-  vec3 pale=mix(vec3(.036,.076,.162),vec3(.108,.2,.39),smoothstep(-.32,.2,v.x)*(1.-.35*smoothstep(.24,.5,v.x)));
   // Wooded foothills in three depths, each rising to the sides of the lake.
   // Find the nearest one that stands here: nothing behind it needs drawing.
-  float over[3], x, h, under; int first=-1; vec2 p;
-  for(int i=0;i<3;i++){
+  float over[3], x, h, under, near=-1., back=-1.; int first=-1; vec2 p, q;
+  for(int i=2;i>=0;i--){
     float j=float(i);
     p=v+lean/(16000.-j*4200.); x=p.x;
-    h=(x<0.?.052+.335*max(0.,-x-.095):.046+.27*max(0.,x-.035))*(1.-.27*j)-.012*j+.03*(noise(vec2(x*9.,j*3.+1.))-.5);
+    h=(x<0.?.052+.335*max(0.,-x-.095):.046+.27*max(0.,x-.035))*(1.-.27*j)-.012*j;
+    // Well above it, whatever its trees do.
+    if(h-p.y<-.032){over[i]=-1.; continue;}
+    h+=.03*(noise(vec2(x*9.,j*3.+1.))-.5);
     under=h-p.y;
     if(abs(under+.007)<.009) under+=.008*noise(vec2(x*41.,j))+.0035*noise(vec2(x*190.,j))+.0022*noise(vec2(x*470.,j));
     over[i]=under;
-    if(under>.0006) first=i;
+    if(under>.0006){first=i; break;}
   }
   if(first<0){
     p=v+lean/30000.;
     h=0.;
     for(int i=0;i<7;i++) h=max(h,near0[i].y-near0[i].z*abs(p.x-near0[i].x)+.25*sq(p.x-near0[i].x));
-    under=h+jag(p.x,.71)-p.y;
-    if(under<.0009){
-      vec2 q=v+lean/60000.;
+    // No crag stands more than .041 above the line of its crest.
+    if(h+.042>p.y) near=h+jag(p.x,.71)-p.y;
+    if(near<.0009){
+      q=v+lean/60000.;
       h=0.;
       for(int i=0;i<4;i++) h=max(h,far0[i].y-far0[i].z*abs(q.x-far0[i].x));
-      float back=h+jag(q.x,.13)-q.y;
-      if(back>0.) c=mix(c,mix(mix(massif(q*1.3+.4,back,.7),pale*.45,.5),pale*.8,smoothstep(.02,.1,back+.3*(mist-.5))),smoothstep(0.,.0009,back));
+      if(h+.042>q.y) back=h+jag(q.x,.13)-q.y;
     }
+    // Most of the sky is above all of it.
+    if(max(near,max(back,max(over[0],max(over[1],over[2]))+.0005))<=0.) return c;
+  }
+  float drift=density(vec2(v.x*.62+seconds*.0007,v.y*2.6+.11)), wisp=density(vec2(v.x*1.7-seconds*.0011,v.y*6.3+.4));
+  float mist=.6*drift+.4*wisp;
+  vec3 pale=mix(vec3(.036,.076,.162),vec3(.108,.2,.39),smoothstep(-.32,.2,v.x)*(1.-.35*smoothstep(.24,.5,v.x)));
+  if(first<0){
+    if(back>0.) c=mix(c,mix(mix(massif(q*1.3+.4,back,.7),pale*.45,.5),pale*.8,smoothstep(.02,.1,back+.3*(mist-.5))),smoothstep(0.,.0009,back));
+    under=near;
     if(under>0.){
       vec3 m=mix(massif(p,under,.6),pale,.05+.16*smoothstep(0.,.3,v.x));
       // Banks of cloud lie on the shoulders and fill the valley.
@@ -140,18 +149,21 @@ export const sky = section(edit(edit(night, `void main(){
 // two tighter glows than the other cities have, less of the widest.
 export const finish = section(edit(composite, ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.03+decode(texture(mediumGlow,uv).rgb)*.1+wide*.085"), `const vec2 tile=vec2(620,190);`, `return mix(water,fogTone()`, `
   const vec2 tile=vec2(118,78);
-  vec2 slope=textureGrad(weather,hit.xz/tile+seconds*vec2(.006,-.019),dx/tile,dy/tile).gb-.5;
-  vec2 fine=textureGrad(weather,hit.xz/tile*2.3+seconds*vec2(-.017,.04),dx/tile*2.3,dy/tile*2.3).gb-.5;
+  float level=mip(dx/tile,dy/tile); // of the swell; the finer waves stand log2(2.3) above it
+  vec2 slope=textureLod(weather,hit.xz/tile+seconds*vec2(.006,-.019),level).gb-.5;
+  vec2 fine=textureLod(weather,hit.xz/tile*2.3+seconds*vec2(-.017,.04),level+1.20).gb-.5;
   vec2 ripple=(slope+.6*fine)*(1.+wet);
   float crest=ripple.y+.25*ripple.x, glint=smoothstep(-.06,.3,crest), spark=smoothstep(.02,.26,crest);
   vec3 reflected=reflect(view,normalize(vec3(-.07*ripple.x,1.,-.12*ripple.y)));
   float back=hit.z-street.z, x=hit.x+back*reflected.x/max(.1,-reflected.z);
   vec3 water=waterDeep*(.85+.75*glint)+vec3(.012,.0215,.037)*glint*glint*(.5+.7*smoothstep(500.,0.,hit.z));
   // How high up the far shore this stretch of water looks.
-  float up=back*(eye.y+7.)/max(1.,eye.z-hit.z), u=clamp(onScreen(vec3(x,0.,street.z)).x,.008,.992);
+  float up=back*(eye.y+7.)/max(1.,eye.z-hit.z), u;
+  vec3 foot=basis*(vec3(x,0.,street.z)-eye);
+  u=clamp(rise(foot,0.).x,.008,.992);
   vec3 sum=vec3(0.);
   for(int i=0;i<7;i++){
-    float v=onScreen(vec3(x,5.+up*(.7+.1*float(i))+(6.+5.*float(i))*ripple.y,street.z)).y;
+    float v=rise(foot,5.+up*(.7+.1*float(i))+(6.+5.*float(i))*ripple.y).y;
     sum+=decode(textureLod(small,vec2(u,clamp(v,.01,.99)),0.).rgb);
   }
   float lit=dot(sum,vec3(.3,.6,.1))/7.;

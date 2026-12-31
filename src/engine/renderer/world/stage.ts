@@ -43,6 +43,8 @@ export interface WorldStageOptions {
   looping: boolean;
   /** steps below full resolution to start at (a constrained device) */
   startStep?: number;
+  /** the stage's size in pixels, to choose the resolution before the show */
+  size?: () => [number, number];
 }
 
 export interface WorldStage {
@@ -200,7 +202,12 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
         await renderer.warm(skin);
         // Another show may have taken the renderer meanwhile: `draw` checks.
         try {
-          if (!destroyed && !unavailable()) await renderer.rehearse(skin, () => { place(gpu, entry!); paint(gpu, entry!, 0, reduced); });
+          const at = (ms: number) => { place(gpu, entry!); paint(gpu, entry!, ms, reduced); };
+          const size = worldExplicit() ? undefined : o.size?.(), page = o.schedule.segments[0]!;
+          if (!destroyed && !unavailable()) pacer.expect(await renderer.rehearse(skin, () => at(0), size && (() => {
+            renderer.resize(...bufferSize(...size));
+            at(entry!.engine.openingMs + page.enterMs + page.holdMs / 2);
+          })));
         } catch { /* the first real frame reports it */ }
       }
       return up && !destroyed && !unavailable() && entries.has(reduced);
@@ -243,7 +250,7 @@ export function createWorldStage(o: WorldStageOptions): WorldStage {
     note(cpuMs) {
       if (worldExplicit()) return "ok";
       const gpuMs = this.gpuMs, adaptive = this.pin === null;
-      if (adaptive) pacer.note(gpuMs);
+      if (adaptive) pacer.note(gpuMs, !!frame && (frame.textCount > 0 || !!frame.firework));
       // Fewer pixels cannot help a frame that the main thread holds up.
       const spent = !adaptive || pacer.lowest || cpuMs >= gpuMs;
       const leave = worldFramesTooSlow(slow, Math.max(cpuMs, gpuMs), spent);

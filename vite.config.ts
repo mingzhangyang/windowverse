@@ -141,6 +141,9 @@ export default defineConfig(({ mode }) => {
     // preload them alongside the driver and cache them independently.
     rollupOptions: { output: { manualChunks(id) {
       if (id.endsWith("/engine/renderer/gl/glShaders.ts")) return "glShaders";
+      // Fireworks, snow and rain of the 3D cities: beside the stage chunk, to
+      // keep each lazy chunk inside its budget.
+      if (/\/renderer\/world\/(sparks|snow|rain)\.ts$/.test(id)) return "particles";
     } } },
   },
   plugins: [firstPaint(), bundledFonts(), themeCovers(), minifyShaders(), {
