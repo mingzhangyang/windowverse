@@ -24,10 +24,14 @@ float joints(float at,float pitch,float width){
  *  adds the two, not the scene: a lamp is so bright that a tenth of it would
  *  pass for all of it. A stroke then weighs the same wherever its windows fall
  *  on the pixels, and does not swell and shrink during the dolly. within(): the
- *  middle of what a pixel q ± w has of a pane ± h, where to look at the room. */
+ *  middle of what a pixel q ± w has of a pane ± h, where to look at the room.
+ *  dimmed(): what a lamp turned down to `level` leaves of its room, on top of
+ *  how much of the room shows. Without a step, or the writing flashes as it
+ *  fades; from .8 up, where it rests and breathes, simply the level. */
 export const panes = `
 vec2 within(vec2 q,vec2 h,vec2 w){return .5*(max(q-w,-h)+min(q+w,h));}
 float band(float x,float a,float b,float w){return clamp((min(b,x+w)-max(a,x-w))/(2.*w),0.,1.);}
+float dimmed(float level){return mix(1.,level,smoothstep(0.,.8,level));}
 vec3 toned(vec3 c){c=min(c,vec3(4.));return c*(2.51*c+.03)/(c*(2.43*c+.59)+.14);}
 vec3 cover(vec3 under,vec3 over,float part){
   if(part<=0.) return under;

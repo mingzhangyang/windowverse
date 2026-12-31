@@ -242,7 +242,7 @@ void main(){
     vec3 bulb=mix(mix(vec3(.93,1.,1.09),vec3(1.1,1.,.84),a),vec3(1.),.8*chosen);
     vec3 hot=mix(ink,vec3(top),.5*chosen+.2)*bulb*3.0, low=ink*bulb*.66;
     room=lamplight(e,a,b,hot,low,.75/max(2.,px))*(.78+.4*fract(a*5.7+b*3.1));
-    lit=level; room*=mix(1.,level,step(.5,level));
+    lit=level; room*=dimmed(level);
     spill=mix(low,hot,.25);
   }else{
     float level=power/${roomScale.toFixed(1)}, own=1.-step(.5,abs(float(i)-focus));

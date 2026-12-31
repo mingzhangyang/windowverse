@@ -391,7 +391,7 @@ void main(){
         float light=(power-128.)/127.;
         vec3 lit=room(e,ray,a,b,burn(ink),detail,2.*fine/size)*(.95+.55*fract(a*5.+b*3.));
         lit*=1.-.5*frame*detail;
-        glass=mix(glass,lit,min(1.,light*1.6))*mix(1.,light,step(.625,light));
+        glass=mix(glass,lit,min(1.,light*1.6))*dimmed(light);
         // Everything a text pane covers is light, but for a hair around it.
         vec2 lamp=.5*size-.65*fine;
         inside=band(q.x,-lamp.x,lamp.x,fine.x)*band(q.y,-lamp.y,lamp.y,fine.y)*clamp(.5+.5*pier/fine.x,0.,1.);

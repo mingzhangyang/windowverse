@@ -283,7 +283,7 @@ void main(){
     vec3 tube=mix(vec3(.93,1.,1.04),vec3(1.16,1.,.8),step(.76,fract(a*5.1+b*2.3))*.85+.2*(a-.5));
     vec3 hot=mix(ink,vec3(top),pale)*tube*3.7, low=mix(ink,vec3(top),.3*(1.-.8*chosen))*tube*(.74+.5*chosen);
     room=mix(lodging(e,a,b,hot,low,fine),home(e,ray,a,b,mix(ink,vec3(top),.5*(1.-.8*chosen)),fine)*2.,.7*detail)*(.66+.62*fract(a*5.7+b*3.1));
-    lit=level; room*=mix(1.,level,step(.5,level));
+    lit=level; room*=dimmed(level);
     spill=mix(low,hot,.22);
   }else{
     float level=power/${roomScale.toFixed(1)}, own=1.-step(.5,abs(float(i)-focus));
