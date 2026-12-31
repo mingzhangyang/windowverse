@@ -243,7 +243,7 @@ vec3 facade(vec2 p,vec2 span,vec2 ray){
       c=mix(c,glass,glassy);
       // A hair of wall stays between two of them.
       vec2 lamp=.5*pane.xy-w;
-      c=cover(c,mix(c,lit*mix(1.,text,step(.625,text)),min(1.,text*1.6)),band(q.x,-lamp.x,lamp.x,w.x)*band(q.y,-lamp.y,lamp.y,w.y));
+      c=cover(c,mix(c,lit*dimmed(text),min(1.,text*1.6)),band(q.x,-lamp.x,lamp.x,w.x)*band(q.y,-lamp.y,lamp.y,w.y));
       shown=1.-smoothstep(9.,30.,px);
     } else if(power>0.){
       // Homes go dark while the writing is up. A few stay on, but none on the

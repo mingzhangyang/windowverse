@@ -188,7 +188,7 @@ void main(){
     vec3 hot=ink*mix(vec3(2.3,2.1,2.1),mix(vec3(7.2,3.1,1.),vec3(6.6,3.3,1.35),a),warm);
     vec3 low=ink*mix(vec3(.8,.78,.85),vec3(2.7,.86,.17),warm);
     room=mix(evening(e,a,b,hot,low,fine),home(e,ray,a,b,mix(burn(ink),ink,.3),fine)*2.,.7*detail)*(.74+.42*fract(a*5.7+b*3.1));
-    lit=level; room*=mix(1.,level,step(.5,level));
+    lit=level; room*=dimmed(level);
     spill=mix(low,hot,.3);
   }else{
     float level=power/${roomScale.toFixed(1)}, own=1.-step(.5,abs(float(i)-focus));
