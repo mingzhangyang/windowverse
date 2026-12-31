@@ -209,17 +209,8 @@ describe("the picture beyond the stage", () => {
   // Pixel for pixel, so no line can come from the paint. How the two are laid on
   // the page is for the browser to show (tests/e2e/u38-paintings.spec.ts).
   for (const [text, size] of [["想你", [320, 180]], ["我想你了", [180, 320]]] as const) for (const theme of THEMES) {
-    const known = theme === "starry-night" && size[1] > size[0];
     it(`is the same picture, pixel for pixel, and leaves the ${size.join(" × ")} stage of ${theme} bare`, async () => {
-      const { below, ...found } = await around(theme, text, size);
-      expect(found).toEqual({ bare: 0, beside: 0, unpainted: 0, again: true });
-      if (!known) expect(below).toBe(0);
-    }, 20_000);
-    // A known fault: starry.ts skips the furrows that lie on the stage without
-    // drawing their numbers, and the next ones down the column come out
-    // different below it. Once that is mended this fails: drop it, and `known`.
-    if (known) it.fails(`is the same picture below the ${size.join(" × ")} stage of ${theme}`, async () => {
-      expect((await around(theme, text, size)).below).toBe(0);
+      expect(await around(theme, text, size)).toEqual({ bare: 0, beside: 0, below: 0, unpainted: 0, again: true });
     }, 20_000);
   }
 

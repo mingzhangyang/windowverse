@@ -215,7 +215,8 @@ export function paintStarry(b: Board, t: Town, rand: Dice): Scene {
     const px = x + rand() * 11 * u, py = y + rand() * 9 * u + 4 * u, k = Math.min(1, Math.max(0, py / H - 1) / 1.1), roll = Math.min(1, k * 6);
     const crest = Math.sin(38 * Math.log(1 + (py - H + wave(px, py)) / (620 * u))), own = () => pick(rand, rand() < roll * (0.12 + 0.75 * Math.abs(crest)) ? crest > 0 ? crests : hollows : earth);
     const level = -0.18 + (rand() - 0.5) * 0.5, run = Math.atan2(wave(px, py) - wave(px + 20 * u, py), 20 * u) + (rand() - 0.5) * 0.18;
-    if (takes(px, py)) dab(b, px, py, (30 + rand() * 30) * (1 + roll * 0.8 + k * 0.5) * u, (7 + rand() * 4) * (1 + k * 0.6) * u, level + (run - level) * roll, 0.12 * (1 - roll * 0.6), vary(mix(own(), INK, k * 0.5), rand, 11), { with: vary(mix(own(), INK, k * 0.35), rand, 11), dry: 0.2 });
+    // Laid even where none of it shows: the next one down the column follows from it.
+    dab(b, px, py, (30 + rand() * 30) * (1 + roll * 0.8 + k * 0.5) * u, (7 + rand() * 4) * (1 + k * 0.6) * u, level + (run - level) * roll, 0.12 * (1 - roll * 0.6), vary(mix(own(), INK, k * 0.5), rand, 11), { with: vary(mix(own(), INK, k * 0.35), rand, 11), dry: 0.2 });
   } });
   const left = t.keep.min, right = W - t.keep.max, side = left >= right ? -1 : 1, room = Math.max(left, right);
   if (room > 100 * u) {
