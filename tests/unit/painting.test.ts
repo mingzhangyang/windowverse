@@ -10,6 +10,7 @@ import { paintPicture } from "../../src/engine/renderer/painting/picture";
 import { practise, touchesOf, writingOf } from "../../src/engine/renderer/painting/script";
 import { planSky } from "../../src/engine/renderer/painting/starry";
 import { lensFor, planTown } from "../../src/engine/renderer/painting/town";
+import { Light } from "../../src/engine/renderer/painting/light";
 import { CAMERA_MODES, layerTransform, transformBounds } from "../../src/engine/renderer/camera";
 import { PARALLAX, type CanvasRenderer, type RenderFrameOpts, type FrameResult } from "../../src/engine/renderer/renderer";
 import { renderFrameExportCanvas } from "../../src/app/frameExport";
@@ -286,6 +287,29 @@ describe("the writing on the painted houses", () => {
       expect(letters).toBe([...text].filter((c) => c.trim()).length);
       engine.destroy();
     }
+  });
+
+  it("cuts a travelling line at each house's window columns, so no stroke is painted twice", async () => {
+    const size = [320, 180] as const, cfg = show("painted-night", "Miss you", size);
+    type Strip = (...args: unknown[]) => void;
+    const proto = Light.prototype as unknown as { strip: Strip }, strip = proto.strip;
+    let inside = 0, outside = 0;
+    vi.spyOn(proto, "strip").mockImplementation(function (this: { walls: { grid: { x0: number; px: number; cols: number } }[]; town: { W: number; H: number } }, ...args: unknown[]) {
+      // The writing alone, on an empty sheet in picture units.
+      const W = Math.ceil(this.town.W), H = Math.ceil(this.town.H), ctx = createCanvas(W, H).getContext("2d");
+      strip.call(this, ctx, ...args.slice(1));
+      const { data } = ctx.getImageData(0, 0, W, H), spans = this.walls.map(({ grid: g }) => [g.x0 - g.px / 2 - 1, g.x0 + (g.cols - 0.5) * g.px + 1] as const);
+      for (let x = 0; x < W; x++) {
+        const within = spans.some(([left, right]) => x >= left && x <= right);
+        for (let y = 0; y < H; y++) if (data[(y * W + x) * 4 + 3]! > 16) within ? inside++ : outside++;
+      }
+    });
+    const { engine, at } = await stage(cfg, size);
+    expect(engine.units.some((u) => u.strip?.horizontal)).toBe(true);
+    for (let i = 1; i < 24; i++) at(engine.durationMs * i / 24);
+    expect(inside).toBeGreaterThan(0);
+    expect(outside).toBe(0);
+    engine.destroy();
   });
 
   it("works out its first words before the show begins, not in the frame that lights them", async () => {

@@ -330,9 +330,12 @@ export class Light {
       const wall = this.walls.find((v) => v.grid.id === id);
       if (!wall) return;
       const { grid, px, py, edge } = wall, top = this.town.houses.find((h) => h.id === id)?.top ?? 0;
+      // A line going across runs on from house to house: each keeps to its own
+      // columns, or the margins show a second, misplaced piece of the letter next door.
+      const left = across ? Math.max(edge.left, grid.x0 - px / 2) : edge.left, right = across ? Math.min(edge.right, grid.x0 + (grid.cols - 0.5) * px) : edge.right;
       ctx.save();
       ctx.beginPath();
-      ctx.rect(edge.left, top, edge.right - edge.left, this.lens.horizon - top);
+      ctx.rect(left, top, right - left, this.lens.horizon - top);
       ctx.clip();
       ctx.globalAlpha = alpha;
       for (const l of w.letters) if (seen(l)) {
