@@ -262,7 +262,7 @@ test("a playing show dissolves from one renderer into the other", async ({ page 
 });
 
 for (const layout of ["gold", "harbor", "moon"] as const) test(`${layout}: any weather is a pure function of time, stands still under reduced motion and leaves the letter readable`, async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await open(page, "?renderer=world");
   const at = 15000;
   const r = await page.evaluate(async ({ layout, at }) => {

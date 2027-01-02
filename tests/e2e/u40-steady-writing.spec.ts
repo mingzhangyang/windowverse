@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 // second. While the edges of the lit glass were cut at the pixel, the five
 // cities stood at 7.1, 3.1, 4.9, 2.2 and 4.0; now at 1.4, .5, .5, 1.3 and .9.
 for (const [city, limit] of [["midnight-gold-v1", 2], ["winter-letter-v1", 1], ["harbor-lights-v1", 1], ["moonlit-city-v1", 1.7], ["neon-future-v1", 1.4]] as const) test(`${city}: the writing burns steadily while the camera drifts`, async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async (city) => {

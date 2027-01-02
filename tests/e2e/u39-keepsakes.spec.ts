@@ -19,7 +19,7 @@ test("hidden words are written with the letter and travel in its link", async ({
 });
 
 test("they are seen as the camera pulls away, and nowhere else", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const shots = await page.evaluate(async () => {

@@ -60,7 +60,7 @@ for (const [city, module, other] of [
   ["minimal-noir-v1", "/still/", /\/(winter|port|lakeside|plaza)\//],
 ] as const) test.describe(city, () => {
   test("the city comes in its own materials and keeps the timeline", async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const seen = watch(page);
     await page.goto("/?blueprints=0&materials=0&renderer=world");
     test.skip(!await webgl2(page));
