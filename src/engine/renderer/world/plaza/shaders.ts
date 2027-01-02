@@ -80,7 +80,13 @@ vec4 railing(float y,float top,float w){
   return vec4(mix(vec3(.017,.03,.075)*(1.3-.6*y),vec3(.18,.16,.24),rail),max(.52*sheet,rail));
 }
 // The lamps hidden under every floor's edge. s: height above the edge.
-vec3 eaves(float s,float w){return shop*(1.9*band(s,-.36,.02,w)+.2*exp(-.36*max(0.,-s))*step(s,0.));}
+// The lamp itself is thinner than a pixel. Spread over one it is mixed in as
+// the eye sees it, so it weighs the same on one row as shared between two.
+void eaves(inout vec3 c,float s,float w,float k){
+  float h=max(.19,w);
+  c+=shop*k*.2*exp(-.36*max(0.,-s))*clamp(.5-.5*s/w,0.,1.);
+  c=mix(sqrt(c),sqrt(c+shop*k*1.9*.19/h),band(s+.17,-h,h,w)); c*=c;
+}
 void show(vec3 c,float mark){
   float away=1.-exp(-max(0.,street.z-pos.z-30.)*.0021), aside=abs(pos.x-middle);
   // The outer blocks stand further back in the rain than their plots say.
@@ -221,7 +227,7 @@ void main(){
     vec4 guard=railing(y,.16,w/cells.w);
     c=mix(c,guard.rgb+rose*.22*keyed(n),guard.a);
     float edge=(.5-y)*cells.w; edge-=edge>.5*cells.w?cells.w:0.;
-    c=mix(c,bronze(pos.zy,.1)*lit2*1.2,band(edge,-.1,1.1,w))+eaves(edge,w)*.9;
+    c=mix(c,bronze(pos.zy,.1)*lit2*1.2,band(edge,-.1,1.1,w)); eaves(c,edge,w,.9);
     show(c,1.);return;
   }
   vec2 p=vec2(local.x,-local.y)+shape.xy*.5, w=max(vec2(.008),.5*fwidth(p));

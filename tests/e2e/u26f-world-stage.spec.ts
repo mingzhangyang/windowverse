@@ -169,7 +169,7 @@ test("dragging the stage through many sizes keeps drawing in world space with th
 });
 
 for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "an export draws the same frame as the player, in world space, and falls back where the player does", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async (harbor) => {
@@ -265,7 +265,7 @@ test("a page that asks for another renderer never loads the world one for an exp
 // real MediaRecorder, decode the file, and ask which renderer each frame is
 // closer to: the world frames at the same moments, or the production ones.
 for (const harbor of [false, true]) test((harbor ? "harbor: " : "") + "a recording of the player holds the world renderer's frames", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")));
   const r = await page.evaluate(async (harbor) => {

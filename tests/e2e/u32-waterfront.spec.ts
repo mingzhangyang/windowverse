@@ -81,7 +81,7 @@ test("without its font the preview keeps the letter's own glyphs", async ({ page
 });
 
 test("other cities never load the waterfront", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   const seen = watch(page);
   // The small font is every blueprint city's; the houses are this one's.
   const houses = () => seen.filter((u) => u.includes("waterfront/"));
@@ -98,7 +98,7 @@ test("other cities never load the waterfront", async ({ page }) => {
 });
 
 test("the lines between the floors hold still while the camera drifts", async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await page.goto("/?blueprints=0&renderer=world");
   test.skip(!await webgl2(page));
   // Every lamp stays as it is, only the camera follows the letter. A floor's

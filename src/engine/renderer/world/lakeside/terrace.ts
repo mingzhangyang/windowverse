@@ -16,6 +16,9 @@ export function addTerrace(out: number[], cx: number) {
     all(cx + x, base, z + depth, w, h, d, kind, value, a, 0, 0, 0, 0, 0, 0, 1);
   all(cx, FLOOR - 16, z + 600, 9000, 16, 1200, PAVING);
   all(cx, FLOOR, z + 3, 9000, 26, .1, RAILING);
+  // Its rails, and the slats of the bench below, are boxes: a long edge that
+  // the shader cuts out would jump from one row of pixels to the next.
+  for (const [y, h] of [[1.1 + 22.8, 2], [20.27, .91], [2.14, 1.18]] as const) all(cx, FLOOR + y, z + 3, 9000, h, .2, RAILING, 1);
   all(cx, FLOOR - .4, z + 2, 9000, 1.5, 5, PILLAR, 1);
   for (const s of [-1, 1]) {
     const x = s * 134, y = FLOOR;
@@ -30,4 +33,5 @@ export function addTerrace(out: number[], cx: number) {
   }
   // Room above the rail for the scarf that hangs on it.
   part(-8, FLOOR - 1, 13, 76, 33, .1, BENCH);
+  for (const [y, h] of [[27.27, 2.87], [23.8, 2.78], [20.28, 2.78], [16.76, 2.78], [12.31, 2.04], [10.65, 1.3]] as const) part(-8, FLOOR - 1 + y, 12.8, 72.2, h, .2, BENCH, 1);
 }

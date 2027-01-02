@@ -15,11 +15,11 @@ float scroll(vec2 q,float r,float turn){
   return max(d,l-r);
 }
 // One panel of the balustrade, 29 wide, mirrored about its middle.
+// The three rails are boxes of their own (./terrace.ts).
 float panel(vec2 q){
   q.x=abs(q.x);
   q.y*=1.1;
-  float d=min(abs(q.y-27.4)-1.1,min(abs(q.y-22.8)-.5,abs(q.y-3.)-.65));
-  d=min(d,max(abs(q.x-14.5)-.75,q.y-28.4));
+  float d=max(abs(q.x-14.5)-.75,q.y-28.4);
   d=min(d,max(q.x-.36,abs(q.y-13.)-10.));
   if(q.y<3.||q.y>23.) return d;
   d=min(d,scroll(q-vec2(6.2,16.6),5.,1.)-.52);
@@ -119,8 +119,10 @@ export const terraceMaterials = `if(kind==${PAVING}){
     c*=.6+.4*smoothstep(-.5,-.2,local.y/shape.y);
   }else if(kind==${RAILING}){
     vec2 q=vec2(mod(pos.x-stage.x+14.5,29.)-14.5,p.y);
-    float d=panel(q);
-    if(d>w.x*.4) discard;
+    bool bar=shape.w>.5;
+    float d=bar?abs(p.y-.5*shape.y)-.5*shape.y:panel(q);
+    if(!bar&&d>w.x*.4) discard;
+    p.y=pos.y-5.;
     // Round bars: a cold line above, lantern light on the side that faces it.
     float round=smoothstep(-.5,0.,d);
     c=vec3(.0024,.0042,.0078)+vec3(.045,.072,.115)*sq(round)*(.3+.7*smoothstep(3.,28.,p.y))*(.35+.9*noise(f*.7));
@@ -143,22 +145,26 @@ export const terraceMaterials = `if(kind==${PAVING}){
     c+=vec3(.02,.028,.045)*smoothstep(.5,.0,abs(metal+.3))*step(22.,y);
     if(metal>0.) c=mix(vec3(.6,.22,.045)*(.6+.6*noise(f*.6))+vec3(1.6,.75,.2)*exp(-dot(flame,flame)*.09)+vec3(6.,3.6,1.3)*exp(-dot(flame,flame)*.55),c*1.4,bars);
   }else if(kind==${BENCH}){
+    bool bar=shape.w>.5;
+    p.y=pos.y-4.;
     vec2 q=vec2(abs(local.x),p.y)*1.08;
     float slat=min(min(box2(q-vec2(0.,31.),vec2(39.,1.55)),box2(q-vec2(0.,27.2),vec2(39.,1.5))),min(box2(q-vec2(0.,23.4),vec2(39.,1.5)),box2(q-vec2(0.,19.6),vec2(39.,1.5))));
     float seat=min(box2(q-vec2(0.,14.4),vec2(39.6,1.1)),box2(q-vec2(0.,12.2),vec2(40.,.7)));
     float iron=min(box2(q-vec2(39.6,17.),vec2(.95,16.)),box2(q-vec2(38.4,6.),vec2(.9,7.)));
-    iron=min(iron,min(abs(length(q-vec2(38.4,17.6))-3.)-.55,box2(q-vec2(0.,5.),vec2(.7,6.5))));
     iron=min(iron,box2(q-vec2(39.,.6),vec2(1.9,.6)));
-    iron=min(iron,max(abs(q.x-27.)-.35,abs(q.y-24.)-8.));
-    float d=min(min(slat,seat),iron);
+    // The arm rests, the middle leg and the braces are behind the wood.
+    float behind=min(abs(length(q-vec2(38.4,17.6))-3.)-.55,box2(q-vec2(0.,5.),vec2(.7,6.5)));
+    behind=min(behind,max(abs(q.x-27.)-.35,abs(q.y-24.)-8.));
+    iron=min(iron,max(behind,-min(slat,seat)));
+    float d=bar?min(slat,seat):iron;
     // Somebody left a scarf on the rail: a long end over a short one.
     vec2 at=vec2(local.x+18.,31.2-p.y);
     vec3 over=tail(at+vec2(.6,0.),-.035,17.4,4.9), under2=tail(at-vec2(3.9,.3),.075,12.2,4.3);
     float lamp2=.55*sqrt(lanterns(pos));
-    bool worn2=over.z<0., below=under2.z<0.;
-    if(!worn2&&!below&&d>0.) discard;
+    bool worn2=!bar&&over.z<0., below=!bar&&under2.z<0.;
+    if(!bar&&!worn2&&!below&&d>0.) discard;
     float wood=noise(vec2(f.x*.09,f.y*2.6)), lip=smoothstep(-.9,-.1,d);
-    c=iron<min(slat,seat)?vec3(.007,.009,.013)+vec3(.02,.028,.04)*smoothstep(-.5,0.,iron)
+    c=!bar?vec3(.007,.009,.013)+vec3(.02,.028,.04)*smoothstep(-.5,0.,iron)
       :vec3(.034,.017,.0135)*(.35+wood)+vec3(.02,.024,.033)*lip;
     c+=amber*.1*lanterns(pos)*(.4+lip);
     // It throws a soft shadow to the right, on the slats and on itself.

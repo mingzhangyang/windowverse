@@ -1,7 +1,7 @@
 // U26f · WebGL2 renderer for the world-space city. Eleven draws per
 // frame: solids (instanced, the city and the near shore), sky, five glow reductions, two passes that
 // widen the glow again, and the composite with the river and edge smoothing. RGBA8 scene in sqrt(linear / 4), 24-bit depth,
-// no multisampling. One renderer per canvas; setCity swaps data and resize swaps render targets only.
+// both multisampled. One renderer per canvas; setCity swaps data and resize swaps render targets only.
 import { createRain } from "./rain";
 import { createSnow } from "./snow";
 import { createSparks, type SkyView } from "./sparks";
@@ -38,6 +38,10 @@ function cube() {
   }
   return { vertices: new Float32Array(vertices), indices: new Uint8Array(indices) };
 }
+
+/** Samples to a pixel of a w × h frame. Above 2560 × 1600 a line is pixels
+ *  wide, and four samples would take a quarter of a gigabyte at 4K. */
+export const samplesFor = (w: number, h: number): number => w * h > 2560 * 1600 ? 2 : 4;
 
 /** The glow setting a new letter starts with; the bloom was tuned at it. */
 const DEFAULT_GLOW = .8;
@@ -105,22 +109,13 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
     return t;
   }
   /** `owned`: collects the disposers of a target that a resize replaces. */
-  function target(w: number, h: number, depth = false, levels = 1, owned = release) {
+  function target(w: number, h: number, levels = 1, owned = release) {
     const t = texture(true, owned);
     gl.texStorage2D(gl.TEXTURE_2D, levels, gl.RGBA8, w, h);
     const f = gl.createFramebuffer()!;
     owned.push(() => gl.deleteFramebuffer(f));
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-    if (depth) {
-      const z = gl.createRenderbuffer()!;
-      owned.push(() => gl.deleteRenderbuffer(z));
-      gl.bindRenderbuffer(gl.RENDERBUFFER, z);
-      // 24 bits: at the letter's distance 16 would step by half a unit,
-      // as much as thin trim stands out from its wall.
-      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
-      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, z);
-    }
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Incomplete render target");
     return { t, w, h, bind() { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); } };
   }
@@ -159,7 +154,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
   function init() {
     check();
     const drawSky = costs.sky !== false, bloom = costs.bloom !== false;
-    const clouds = target(1024, 384, false, 11);
+    const clouds = target(1024, 384, 11);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     // Bind sets the viewport: a context reused after a rebuild keeps the
@@ -172,15 +167,46 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
     const sized: (() => void)[] = [];
     release.push(freeSized);
     function freeSized() { while (sized.length) sized.pop()!(); }
+    /** Where the world is drawn: several samples to a pixel, or an edge jumps
+     *  by whole pixels as the camera drifts, and a cornice or a pier, a pixel
+     *  or two wide, blinks along its whole length. */
+    function sampled() {
+      const f = gl.createFramebuffer()!;
+      sized.push(() => gl.deleteFramebuffer(f));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      // 24 bits: at the letter's distance 16 would step by half a unit,
+      // as much as thin trim stands out from its wall.
+      for (const [format, slot] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]] as const) {
+        const b = gl.createRenderbuffer()!;
+        sized.push(() => gl.deleteRenderbuffer(b));
+        gl.bindRenderbuffer(gl.RENDERBUFFER, b);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samplesFor(width, height), format, width, height);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, slot, gl.RENDERBUFFER, b);
+      }
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error("Incomplete render target");
+      return {
+        bind() { gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, width, height); },
+        /** Average the samples into `to`; nothing of them is kept. */
+        resolve(to: ReturnType<typeof target>) {
+          // Tile-based GPUs need not write either buffer back to memory.
+          gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+          to.bind();
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f);
+          gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+          gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+        },
+      };
+    }
     function allocate() {
       freeSized();
       return {
-        scene: target(width, height, true, 1, sized),
-        chain: [2, 4, 8, 16, 32].map((k) => target(Math.max(1, width / k | 0), Math.max(1, height / k | 0), false, 1, sized)),
+        edges: sampled(),
+        scene: target(width, height, 1, sized),
+        chain: [2, 4, 8, 16, 32].map((k) => target(Math.max(1, width / k | 0), Math.max(1, height / k | 0), 1, sized)),
       };
     }
-    let { scene, chain } = allocate();
-    const targetBytes = () => width * height * 8 + 4 * (clouds.w * clouds.h * 4 / 3 + chain.reduce((s, t) => s + t.w * t.h, 0));
+    let { edges, scene, chain } = allocate();
+    const targetBytes = () => width * height * 4 * (1 + 2 * samplesFor(width, height)) + 4 * (clouds.w * clouds.h * 4 / 3 + chain.reduce((s, t) => s + t.w * t.h, 0));
     const atlas = texture(false);
     const mesh = cube();
     const corners = buffer(gl.ARRAY_BUFFER);
@@ -229,7 +255,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       canvas.width = w; canvas.height = h;
       width = gl.drawingBufferWidth; height = gl.drawingBufferHeight;
       aspect = width / height;
-      ({ scene, chain } = allocate());
+      ({ edges, scene, chain } = allocate());
       stats.targetBytes = targetBytes();
     }
 
@@ -304,7 +330,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
       const rows = lights.end - lights.first;
       stats.upload = rows * atlasWidth * 4;
       if (rows) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, lights.first, atlasWidth, rows, gl.RGBA, gl.UNSIGNED_BYTE, lights.bytes, lights.first * atlasWidth * 4);
-      scene.bind();
+      edges.bind();
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.CULL_FACE);
       if (drawSky) gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -325,6 +351,7 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
         gl.uniform3fv(p.loc("eye"), cam.eye);
         gl.uniformMatrix3fv(p.loc("basis"), false, cam.basis);
         gl.uniform4f(p.loc("lens"), ...lens);
+        gl.uniform2f(p.loc("fine"), 2 / width, 2 / height);
         gl.uniform1f(p.loc("bustle"), frame.bustle ?? 0);
         gl.bindVertexArray(vao);
         gl.drawElementsInstanced(gl.TRIANGLES, 36, gl.UNSIGNED_BYTE, 0, count);
@@ -363,9 +390,8 @@ export function beginRenderer(canvas: HTMLCanvasElement, costs: Partial<Costs> =
         gl.disable(gl.BLEND);
         gl.depthMask(true);
       }
-      // Tile-based GPUs need not write the depth buffer back to memory.
-      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
       gl.disable(gl.DEPTH_TEST);
+      edges.resolve(scene);
       reduce.use();
       let src = scene;
       if (bloom) for (const dst of chain) {

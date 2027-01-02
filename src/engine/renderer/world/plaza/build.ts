@@ -142,7 +142,13 @@ export function buildPlaza(city: City, units: readonly Unit[] = [], pane: string
     const foot = f.top - f.oy + half - f.rows * f.pitchY, wide = (w - grid) / 2;
     // Balconies round the front corners, party walls behind them, shops, the roof.
     for (const s of [-1, 1]) if (wide > .3) part(x + s * (w - wide) / 2, foot, f.z + .5, wide, f.top - foot, 2.4, CONCRETE, 2, 0, 0, 0, rank, f.pitchY);
-    for (const s of [-1, 1]) part(x + s * (w / 2 - wide + (wide + 3) / 2), foot, f.z - 6, wide + 3, f.top - foot, 17, BALCONY, f.pitchY);
+    // Each balcony is a box of its own, from under its slab to its handrail, and
+    // a second one for the plants: an edge cut out by the shader would flicker.
+    for (const s of [-1, 1]) for (let floor = 0; floor < f.rows; floor++) {
+      const edge = x + s * (w / 2 - wide + (wide + 3) / 2), y = foot + floor * f.pitchY;
+      part(edge, y - .7, f.z - 6, wide + 3, 4.8, 17, BALCONY, 0, floor);
+      part(edge, y + 4.1, f.z - 6, wide + 3, 2.5, 17, BALCONY, 1, floor);
+    }
     part(x, 0, f.z + 1.4, w + 1, foot - 1.4, 3.6, SHOPS, 6, rank * 3.7 + 1);
     part(x, foot - 1.6, f.z + 3.4, w + 1.4, 1.5, 9, CONCRETE, 1.1);
     part(x, foot - 1.5, f.z + 8, w + 1.4, .7, .3, LINE, .7, 0, 0, 0, GOLD);

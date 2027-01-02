@@ -125,8 +125,9 @@ export const finish = edit(edit(edit(section(edit(edit(composite,
   "vec3 surface(vec3 rx,vec3 ry){", `${SETTLED}vec3 surface(vec3 rx,vec3 ry,float mark,vec4 far){`),
   "vec2 dx=(rx-ray*rx.y/down).xz*t", "vec4 silhouette(vec4 mid,float about){", `vec2 dx=(rx-ray*rx.y/down).xz*t, dy=(ry-ray*ry.y/down).xz*t;${LAKE}`),
   // The lake is not only where nothing stands, but also where a double lies.
-  "float river=1.-smoothstep(.0,.48,raw.a);", "float river=1.-smoothstep(.34,.56,raw.a);"),
-  "c=max(vec3(0.),c+river*(surface(rx,ry)-waterDeep));", `vec4 far=shoreless(ray.xy/max(.05,-ray.z),sweep.z);
+  "float river=afloat(raw.a);", "float river=1.-smoothstep(.34,.56,raw.a);"),
+  "c=flooded(raw.rgb,river,surface(rx,ry));", `{
+    vec4 far=shoreless(ray.xy/max(.05,-ray.z),sweep.z);
     vec4 here=texture(scene,uv);
     vec3 lake=surface(rx,ry,here.a,far);
     // Snow and rain in front of the lake stay: over open water in the
@@ -135,5 +136,6 @@ export const finish = edit(edit(edit(section(edit(edit(composite,
     else {
       vec3 fallen=here.a<.215?decode(here.rgb)-decode(settled(uv).rgb):vec3(0.);
       c=mix(c,lake+fallen,river);
-    }`),
+    }
+  }`),
   ".rgb)*.012+decode(texture(mediumGlow,uv).rgb)*.034+wide*.15", ".rgb)*.022+decode(texture(mediumGlow,uv).rgb)*.062+wide*.125");

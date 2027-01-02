@@ -9,7 +9,7 @@ export const lampsAt = `float lampOffset(float x){return mod(x-${LAMP_PHASE.toFi
 /** Kind 66, a limb: turned to its direction, never thinner than a pixel. */
 export const limbVertex = `if(kind==66){
     float far=(basis*(center.xyz-eye)).z;
-    float width=max(mix(dimensions.y,dimensions.z,vertex.x+.5),1.05*texel*far/lens.y);
+    float width=max(mix(dimensions.y,dimensions.z,vertex.x+.5),1.05*fine.y*far/lens.y);
     vec2 across=vec2(-grid.y,grid.x);
     local=vec3(grid.xy*(vertex.x+.5)*dimensions.x+across*vertex.y*width,vertex.z*width);
     n=vec3(grid.xy*normal.x+across*normal.y,normal.z);
@@ -255,14 +255,20 @@ vec3 bank(){
     float z=depth+18.;
     vec2 w=max(vec2(.02),.5*fwidth(st));
     for(int k=0;k<2;k++){
-      float d=abs(z-15.*float(k)), bed=fade(4.2,6.4,d+2.2*(noise(st*.35)-.5));
-      float buried=smoothstep(.36,.62,noise(st*vec2(.11,.5)+float(k)*7.)*.6+noise(st*vec2(.6,1.1))*.4);
-      float tie=1.-joints(pos.x,3.4,.9), rail=exp(-sq((d-2.9)*1.1));
+      // A row of pixels spans more than a rail or the snow between the beds:
+      // each counts by its share of the row, and the grain evens out.
+      float q=z-15.*float(k), rough=2.2*(noise(st*.35)-.5), even=smoothstep(.6,2.4,w.y);
+      float bed=band(q,rough-5.3,5.3-rough,max(1.1,w.y));
+      float buried=smoothstep(.36,.62,mix(noise(st*vec2(.11,.5)+float(k)*7.)*.6+noise(st*vec2(.6,1.1))*.4,.49,even));
+      float tie=1.-joints(pos.x,3.4,.9), rail=band(abs(q),2.1,3.7,max(.4,w.y));
       vec3 stones=vec3(.024,.023,.026)*(.6+.9*noise(st*2.6));
       vec3 bedding=mix(stones,vec3(.034,.027,.024),1.-tie);
       c=mix(c,bedding,bed*max(.85*(1.-buried),.8*rail));
     }
   }
+  // At the water's edge the snow thins out and darkens, or its rim would be a
+  // bright thread that is now one pixel high and now two.
+  if(shape.w<1.) c*=mix(.1,1.,sq(smoothstep(-29.5,-24.5,depth)));
   // The train's windows light the snow beside it.
   float along=pos.x-middle-trainX;
   float beside=smoothstep(116.,88.,abs(along))*exp(-abs(depth+12.)*.09);

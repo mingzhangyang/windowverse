@@ -7,7 +7,7 @@
 // 44 apartment bays, 45 slate and metal, 46 floodlit crown, 47 glass rail,
 // 48 stone beside addressed windows, 53–56 ferry, 57 railing.
 import { bounce, fade, glass, joints, panes, rooms } from "../homeShaders";
-import { common, DEPTH_A, DEPTH_B, finish as cityFinish, lookups } from "../shaders";
+import { common, DEPTH_A, DEPTH_B, finish as cityFinish, lookups, slivers, snug } from "../shaders";
 import { keepsakes } from "../keepsakes/shaders";
 import { roomScale } from "../lights";
 
@@ -124,7 +124,8 @@ layout(location=5) in vec4 windowInfo;
 uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
-uniform float ferryOffset, texel; // texel: height of a pixel, −1…1 over the frame
+uniform vec2 fine; // a pixel, −1…1 over the frame
+uniform float ferryOffset;
 flat out vec4 shape, cells, pane;
 flat out vec3 n;
 flat out int kind;
@@ -142,6 +143,7 @@ void main(){
   pos=center.xyz+local;
   if(kind>=53 && kind<=56) pos.x+=ferryOffset;
   vec3 view=basis*(pos-eye);
+  ${snug}
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
   // A tree is one card facing the river. Drop the other five faces here.
   if((kind==8 || kind==57) && normal.z<.5) gl_Position=vec4(2.,2.,2.,1.);
@@ -149,7 +151,8 @@ void main(){
   // the camera moves. By then the wall behind it paints the edge (floorEdge,
   // storey) and the ledge has taken on its colour.
   bool ledge=kind==48?dimensions.x>dimensions.y:kind==43&&grid.x!=0.;
-  if(ledge && dimensions.y*lens.y<3.*texel*(basis*(center.xyz-eye)).z) gl_Position=vec4(2.,2.,2.,1.);
+  if(ledge && dimensions.y*lens.y<3.*fine.y*(basis*(center.xyz-eye)).z) gl_Position=vec4(2.,2.,2.,1.);
+  ${slivers}
 }`;
 
 const surfaces = `
@@ -762,8 +765,8 @@ void main(){
     raw.rgb=max(vec3(0.),raw.rgb+clamp((raw.rgb-ring)*.45,-.05,.05));
   }
   vec3 c=decode(raw.rgb);
-  float water=1.-smoothstep(.0,.48,raw.a);
-  if(water>0.) c=max(vec3(0.),c+water*(surface(rx,ry)-waterDeep));
+  float water=afloat(raw.a);
+  if(water>0.) c=flooded(raw.rgb,water,surface(rx,ry));
 #ifndef NO_BLOOM
   vec3 wide=decode(texture(wideGlow,uv).rgb);
   float grid=1.-smoothstep(.0,.03,abs(raw.a-.96));
