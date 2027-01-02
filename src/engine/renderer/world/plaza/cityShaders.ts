@@ -88,7 +88,7 @@ const materials = `
     c=mix(glass,room+glass*.4,mix(.08,1.,step(.3,fract(a*13.7))));
     float post=band(abs(abs(x)-.5*bay),-.3,.3,w.x);
     c=mix(c,rock*light*1.15,max(post,.7*band(x,-.1,.1,w.x)));
-    c=mix(c,rock*light*1.35,band(y,-.5,.75,w.y))+(level>.5?eaves(y,w.y)*.5:vec3(0.));
+    c=mix(c,rock*light*1.35,band(y,-.5,.75,w.y)); if(level>.5) eaves(c,y,w.y,.5);
     if(side) c*=.75;
   }else if(kind==${LINE}){
     c=(cells.w<.5?vec3(.1,.56,.95):cells.w<1.5?vec3(1.,.13,.6):cells.w<2.5?vec3(1.,.55,.2):vec3(.42,.2,1.))*shape.w;
@@ -115,7 +115,7 @@ const materials = `
     c=mix(c,rock*light*1.4,band(s,-.4,.5,w.y));
     c=mix(c,rock*light*1.5+rose*rock*.5*keyed(vec3(1.,0.,0.)),band(abs(abs(q.x)-.5*pitch.x),0.,.22,w.x));
     // Some floors are lit from under their edge.
-    if(seed>.42) c+=eaves(s,w.y)*(front?.62:.8);
+    if(seed>.42) eaves(c,s,w.y,front?.62:.8);
     // The garden lamps on the terrace below reach a few floors up, and the
     // trees before them throw their shadows on the wall.
     c+=rock*vec3(1.,.5,.13)*(front?2.3:1.2)*exp(-p.y*.072)*mix(.22,1.,smoothstep(.34,.62,noise(pos.xy*vec2(.2,.12)+seed*7.)+p.y*.004));
@@ -142,25 +142,26 @@ const materials = `
     c*=1.-.25*fade(0.,1.4,.5*(front?shape.x:shape.z)-abs(front?local.x:local.z));
 
   }else if(kind==${BALCONY}){
-    // Balconies one above the other round the corner of a block, the light
-    // under each slab. Between railing and slab one sees through.
+    // A balcony round the corner of a block, the light under its slab. cells.x:
+    // its floor. Above the railing (shape.w 1) only what grows in the pots.
     if(abs(n.y)>.5) discard;
-    float y=fract(p.y/shape.w)*shape.w, along=side?local.z:local.x, slim=max(.01,w.y);
+    float y=p.y-.7+4.8*shape.w, along=side?local.z:local.x, slim=max(.01,w.y), level=cells.x;
     // Pots along the railing on some floors.
-    float level=floor(p.y/shape.w), pot=fract(along/3.4+hash(vec2(level,3.)))-.5, k=hash(vec2(floor(along/3.4+hash(vec2(level,3.))),level+cells.w));
-    float leaf=y-4.1-3.1*(k-.45)*(1.-3.4*pot*pot)+1.5*(noise(vec2(along,p.y)*2.6)-.5);
-    bool green=k>.52&&leaf<0.&&abs(pot)<.46;
-    if(y>4.1&&y<shape.w-.7&&!green) discard;
-    c=vec3(.018,.032,.08)*(1.2+.5*noise(vec2(along*.8,level*3.)))+rose*.3*keyed(n);
-    // Sheets of glass between slim posts, the plants dim behind them.
-    if(k>.52) c=mix(c,vec3(.016,.03,.014),.5*fade(.12,.46,abs(pot))*smoothstep(1.2,2.4,y));
-    float post=abs(fract(along/2.9+.5)-.5)*2.9;
-    c=mix(c,vec3(.1,.085,.13)*(.5+light*2.),fade(.05,.05+w.x,post)*min(1.,.1/w.x)*step(1.,y));
-    if(y>4.1) c=mix(vec3(.02,.045,.014),vec3(.05,.085,.022),noise(vec2(along,p.y)*4.))*(.6+light*2.+shop*.7*smoothstep(4.,8.,y));
-    c=mix(c,vec3(.16,.14,.21)*(.6+light*3.),band(y,3.75,4.1,slim));
-    c=mix(c,bronze(f,.2)*light*1.6,1.-smoothstep(1.-slim,1.+slim,y));
-    if(y>shape.w-.7) c=vec3(0.);
-    c+=eaves(y>.5*shape.w?y-shape.w:y,slim)*.45;
+    float pot=fract(along/3.4+hash(vec2(level,3.)))-.5, k=hash(vec2(floor(along/3.4+hash(vec2(level,3.))),level));
+    if(shape.w>.5){
+      if(k<=.52||abs(pot)>.46||y-4.1-3.1*(k-.45)*(1.-3.4*pot*pot)+1.5*(noise(vec2(along,y+level*7.)*2.6)-.5)>0.) discard;
+      c=mix(vec3(.02,.045,.014),vec3(.05,.085,.022),noise(vec2(along,y+level*7.)*4.))*(.6+light*2.+shop*.7*smoothstep(4.,8.,y));
+    }else{
+      c=vec3(.018,.032,.08)*(1.2+.5*noise(vec2(along*.8,level*3.)))+rose*.3*keyed(n);
+      // Sheets of glass between slim posts, the plants dim behind them.
+      if(k>.52) c=mix(c,vec3(.016,.03,.014),.5*fade(.12,.46,abs(pot))*smoothstep(1.2,2.4,y));
+      float post=abs(fract(along/2.9+.5)-.5)*2.9;
+      c=mix(c,vec3(.1,.085,.13)*(.5+light*2.),fade(.05,.05+w.x,post)*min(1.,.1/w.x)*step(1.,y));
+      c=mix(c,vec3(.16,.14,.21)*(.6+light*3.),band(y,3.75,4.1,slim));
+      c=mix(c,bronze(f,.2)*light*1.6,1.-smoothstep(1.-slim,1.+slim,y));
+      c*=clamp(.5+.5*y/slim,0.,1.);
+      eaves(c,y,slim,.45);
+    }
   }else if(kind==${SHOPS}){
     // A row of shops under one canopy, each with its own light.
     if(n.z<.5){show(rock*light*.5,1.);return;}
@@ -207,11 +208,8 @@ const materials = `
     if(min(d,lampAt)>.12) discard;
     c=lampAt<.12?vec3(1.5,.1,.08):murk(pos.x,pos.y)*.35+vec3(.003,.004,.007);
   }else if(kind==${LAMP}){
-    // A street lamp with one arm: the only lights that stand in the open.
-    vec2 q=vec2(local.x*(shape.w>.5?1.:-1.),p.y);
-    float d=min(box2(q-vec2(-3.4,14.),vec2(.22,14.)),box2(q-vec2(-.6,28.),vec2(3.,.22))), bulb=box2(q-vec2(2.1,27.6),vec2(1.5,.4));
-    if(min(d,bulb)>.1) discard;
-    c=bulb<.1?vec3(2.1,1.35,.72):vec3(.012,.014,.02)+shop*.05*exp(-p.y*.12);
+    // Post and arm of a street lamp, or its bulb: the only lights that stand in the open.
+    c=shape.w>.5?vec3(2.1,1.35,.72):vec3(.012,.014,.02)+shop*.05*exp(-pos.y*.12);
   }else if(kind==${CAR}){
     // Lamps at the two ends, a wet body on wheels and a cabin with dark glass.
     float along=local.x/shape.x*sign(pane.x)+.5, up=p.y/shape.y, x=(along-.5)*shape.x, aa=max(w.x,w.y);

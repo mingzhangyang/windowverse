@@ -406,9 +406,8 @@ const materials = `if(kind==60){
 const LAMPS = `float lampOffset(float x){return mod(x,street.x)-.5*street.x;}`;
 const lit = (source: string) => edit(source, LAMPS, lampsAt);
 
-const TAPERS = `bool winterPart=kind>=12 && kind<20;`, RIDES = `if(winterPart) pos.x+=trainX`, MOTION = `uniform float trainX, traffic;`;
-export const turnedVS = edit(edit(edit(edit(solidVS, harborVertex, limbVertex), MOTION, `uniform float trainX, traffic, texel;`),
-  RIDES, `if(winterPart||kind==69) pos.x+=trainX`), TAPERS, `bool winterPart=kind>=12 && kind<20 || kind==70;`);
+const TAPERS = `bool winterPart=kind>=12 && kind<20;`, RIDES = `if(winterPart) pos.x+=trainX`;
+export const turnedVS = edit(edit(edit(solidVS, harborVertex, limbVertex), RIDES, `if(winterPart||kind==69) pos.x+=trainX`), TAPERS, `bool winterPart=kind>=12 && kind<20 || kind==70;`);
 
 // Lights lie on the river as long broken streaks, not as a mirror image. At
 // the sides of the frame the town goes on, so its last column does too.

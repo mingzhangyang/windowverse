@@ -185,6 +185,31 @@ void main(){
   pixel=vec4(.5*sqrt(max(c,vec3(0.)))+dither(),.75);
 }`;
 
+/** For the vertex stage, before it works out `gl_Position` from `view`. The
+ *  four samples of a pixel lie a quarter of a pixel apart, across and down, so
+ *  a bar that is a whole number of quarters wide covers the same number of
+ *  them wherever it stands. Any other width gains and loses a sample, over its
+ *  whole length at once, as the camera drifts. So the front of a thin box, and
+ *  then the front and the top together, are made that wide: an edge moves by
+ *  an eighth of a pixel or two. Needs `fine`, see below. */
+export const snug = `vec3 face=view+basis[2]*(.5-vertex.z)*dimensions.z, rear=face-basis[2]*dimensions.z;
+  vec2 unit=lens.xy/fine, spans=max(vec2(.01),dimensions.xy*unit/face.z), whole=max(vec2(1.),floor(spans*4.+.5))*.25;
+  whole=mix(spans,whole,step(.12,spans)*step(spans,vec2(4.)));
+  float rise=(rear.y/rear.z-face.y/face.z)*unit.y, level=whole.y+abs(rise);
+  view.xy+=vertex.xy*dimensions.xy*(whole/spans-1.);
+  if(vertex.z<0. && level<4.) view.y+=sign(rise)*(floor(level*4.+.5)*.25-level)*view.z/unit.y;`;
+
+/** The last step of a vertex stage for boxes that face the river. A top or a
+ *  side seen so nearly edge-on that it is less than a pixel across would show
+ *  in some samples and not in others, a bright thread that comes and goes as
+ *  the camera drifts: it takes on the light of the front instead. Needs `fine`,
+ *  a pixel where the frame runs from −1 to 1, and `view`. */
+export const slivers = `if(normal.z==0.&&n.z==0.){
+    vec3 back=view-basis[2]*2.*vertex.z*dimensions.z;
+    float across=dot(abs(normal.xy),abs(view.xy/view.z-back.xy/back.z)*lens.xy/fine);
+    n=normalize(mix(vec3(0.,0.,1.),n,smoothstep(.5,1.5,across)));
+  }`;
+
 export const solidVS = `#version 300 es
 layout(location=0) in vec3 vertex;
 layout(location=1) in vec3 normal;
@@ -195,6 +220,7 @@ layout(location=5) in vec4 windowInfo;
 uniform vec3 eye;
 uniform mat3 basis;
 uniform vec4 lens;
+uniform vec2 fine;
 uniform float trainX, traffic;
 flat out vec4 shape, cells, pane;
 flat out vec3 n;
@@ -219,7 +245,9 @@ void main(){
   if(winterPart) pos.x+=trainX*windowInfo.x;
   ${carVertex}
   vec3 view=basis*(pos-eye);
+  ${snug}
   gl_Position=vec4(view.xy*lens.xy+lens.zw*view.z,${DEPTH_A}*view.z${DEPTH_B},view.z);
+  ${slivers}
 }`;
 
 // Kinds: 1 message glass, 2 punched stone, 3 crown tier, 4 lit trim and
@@ -636,16 +664,31 @@ vec4 silhouette(vec4 mid,float about){
   float o=min(.7,dot(outer,luma));
   return o<lo||o>hi?inner:outer;
 }
+// How much of a pixel is river. At an edge the marks are mixed, and .5 is half
+// a wall or all of the near promenade: the pixels around tell which.
+float afloat(float mark){
+  if(mark<.004||mark>.99) return step(mark,.5);
+  ivec2 at=ivec2(gl_FragCoord.xy), last=textureSize(scene,0)-1;
+  float lo=mark, hi=max(mark,.5);
+  for(int i=0;i<4;i++){
+    float a=texelFetch(scene,clamp(at+ivec2(i&1,i>>1)*2-1,ivec2(0),last),0).a;
+    lo=min(lo,a); hi=max(hi,a);
+  }
+  return lo<.4?1.-mark/hi:0.;
+}
+// The solid pass left the deep-water tone on the river; this lays its surface
+// there. Snow in front of it stays in the difference. On an edge the two are
+// mixed as the screen shows them, so a bank keeps its weight on every row.
+vec3 flooded(vec3 raw,float river,vec3 water){
+  if(river>=1.) return max(vec3(0.),decode(raw)+water-waterDeep);
+  return decode(max(vec3(0.),raw+.5*river*(sqrt(max(water,vec3(0.)))-sqrt(waterDeep))));
+}
 void main(){
   vec3 rx=dFdx(ray), ry=dFdy(ray);
   vec4 near=texture(small,uv), raw=silhouette(texture(scene,uv),near.a);
   vec3 c=decode(raw.rgb);
-  float river=1.-smoothstep(.0,.48,raw.a);
-  if(river>0.) {
-    // The solid pass left the deep-water tone here; swap it for the surface.
-    // Snow in front of the river stays in the difference.
-    c=max(vec3(0.),c+river*(surface(rx,ry)-waterDeep));
-  }
+  float river=afloat(raw.a);
+  if(river>0.) c=flooded(raw.rgb,river,surface(rx,ry));
 #ifndef NO_BLOOM
   // Tight, middle and wide lobes, weighted like scatter in a lens.
   vec3 wide=decode(texture(wideGlow,uv).rgb);

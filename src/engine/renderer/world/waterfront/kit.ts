@@ -45,7 +45,6 @@ export const residential: Skin = {
     const offset = ferryOffsetAt(ms);
     light(gl, loc, world, ms);
     gl.uniform1f(loc("ferryOffset"), offset);
-    gl.uniform1f(loc("texel"), 2 / gl.drawingBufferHeight);
     gl.uniform1f(loc("focus"), focus ?? -1);
     gl.uniform3f(loc("riverfront"), cx + ferryStart + offset, ferryDepth, cx);
   },

@@ -10,7 +10,7 @@ const railY = 20, scale = .74;
 export function addRailway(out: number[], cx: number, nearBankZ: number): void {
   const part = partsTo(out), rnd = mulberry32("winter-railway"), far = nearBankZ - 18, near = far + 15;
   // One bed for both tracks, then the slope and the field down to the camera.
-  part(cx, -8, far + 11, 9000, railY - .6 + 8, 40, BANK);
+  part(cx, -8, far + 10, 9000, railY - .6 + 8, 42, BANK);
   part(cx, -8.4, far + 31, 9000, railY + 7.8, 84, BANK, 0, 0, .96);
   part(cx, -8, nearBankZ + 600, 9000, 9.4, 1200, BANK, 2);
   for (const z of [far, near]) for (const s of [-1, 1]) {

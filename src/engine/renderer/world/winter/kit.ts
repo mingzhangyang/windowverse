@@ -21,8 +21,6 @@ export const snowbound: Skin = {
     gl.uniform3fv(loc("flues"), (world as WinterWorld).flues);
     gl.uniform2fv(loc("script"), (world as WinterWorld).script);
     gl.uniform1f(loc("middle"), world.cx);
-    // The height of a pixel, for limbs that must not vanish.
-    gl.uniform1f(loc("texel"), 2 / gl.drawingBufferHeight);
   },
 };
 

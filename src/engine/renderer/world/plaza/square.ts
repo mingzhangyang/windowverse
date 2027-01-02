@@ -24,7 +24,12 @@ export function addSquare(out: number[], cx: number, plane: number) {
     const long = k > .86 ? 34 : 17 + 2 * k, high = k > .86 ? 11 : 5.2 + k;
     part(cx, -1, 17 + 12 * lane, long, high, 7, CAR, k, 0, 0, 0, 0, (east ? 1 : -1) * (21 + 9 * k), 1900, 1900 * ((i * .618034) % 1), k);
   }
-  for (let i = -9; i <= 9; i++) part(cx + (i + .5) * 82, -.2, 9, 13, 30, .1, LAMP, i & 1);
+  for (let i = -9; i <= 9; i++) {
+    const x = cx + (i + .5) * 82, way = i & 1 ? 1 : -1;
+    part(x - way * 3.4, -.2, 9, .6, 28, .5, LAMP);
+    part(x - way * .6, 27.5, 9, 6.2, .6, .5, LAMP);
+    part(x + way * 2.1, 26.9, 9.1, 3.2, 1, .7, LAMP, 1);
+  }
   // Trees along the kerb, every third in blossom.
   for (let i = -8; i <= 8; i++) {
     const h = 23 + 5 * Math.abs(Math.sin(i * 2.3));
